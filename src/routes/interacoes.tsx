@@ -1,0 +1,234 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { PageShell, PageHeader } from "@/components/PageShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { toast } from "sonner";
+import { Plus, Trash2, Search } from "lucide-react";
+import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
+
+export const Route = createFileRoute("/interacoes")({ component: InteracoesPage });
+
+type Interacao = {
+  id: string; contato_id: string | null; empresa_id: string | null;
+  data: string; canal: string | null; tipo: string | null; resumo: string | null;
+  resultado: string | null; proxima_acao: string | null; proximo_followup: string | null;
+};
+type Contato = { id: string; nome: string; empresa_id: string | null };
+type Empresa = { id: string; nome: string };
+
+const EMPTY: Partial<Interacao> = { data: new Date().toISOString().slice(0, 16), canal: "LinkedIn", tipo: "Mensagem LinkedIn" };
+
+function InteracoesPage() {
+  const qc = useQueryClient();
+  const [openDlg, setOpenDlg] = useState(false);
+  const [editing, setEditing] = useState<Partial<Interacao> | null>(null);
+  const [busca, setBusca] = useState("");
+  const [fCanal, setFCanal] = useState("all");
+
+  const { data: interacoes = [] } = useQuery({
+    queryKey: ["interacoes"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("interacoes").select("*").order("data", { ascending: false });
+      if (error) throw error;
+      return data as Interacao[];
+    },
+  });
+  const { data: contatos = [] } = useQuery({
+    queryKey: ["contatos-min"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("contatos").select("id,nome,empresa_id").order("nome");
+      if (error) throw error;
+      return data as Contato[];
+    },
+  });
+  const { data: empresas = [] } = useQuery({
+    queryKey: ["empresas-min2"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("empresas").select("id,nome").order("nome");
+      if (error) throw error;
+      return data as Empresa[];
+    },
+  });
+  const empMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
+  const contMap = useMemo(() => Object.fromEntries(contatos.map((c) => [c.id, c])), [contatos]);
+
+  const filtered = useMemo(() => interacoes.filter((i) => {
+    if (fCanal !== "all" && i.canal !== fCanal) return false;
+    if (busca) {
+      const q = busca.toLowerCase();
+      const cont = contMap[i.contato_id ?? ""];
+      const emp = empMap[i.empresa_id ?? ""] ?? "";
+      const hay = [cont?.nome ?? "", emp, i.resumo ?? "", i.tipo ?? ""].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  }), [interacoes, fCanal, busca, contMap, empMap]);
+
+  const saveMut = useMutation({
+    mutationFn: async (p: Partial<Interacao>) => {
+      const payload = { ...p };
+      if (payload.contato_id && !payload.empresa_id) {
+        payload.empresa_id = contMap[payload.contato_id]?.empresa_id ?? null;
+      }
+      if (p.id) {
+        const { error } = await supabase.from("interacoes").update(payload as never).eq("id", p.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("interacoes").insert(payload as never);
+        if (error) throw error;
+        // atualiza data_ultima_interacao / proximo_followup do contato
+        if (payload.contato_id) {
+          await supabase.from("contatos").update({
+            data_ultima_interacao: new Date(payload.data ?? new Date()).toISOString().slice(0, 10),
+            proximo_followup: payload.proximo_followup ?? null,
+          }).eq("id", payload.contato_id);
+        }
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["interacoes"] });
+      qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Interação registrada");
+      setOpenDlg(false); setEditing(null);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const delMut = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("interacoes").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["interacoes"] }); toast.success("Interação removida"); },
+  });
+
+  return (
+    <PageShell>
+      <PageHeader title="Interações" description="Histórico de conversas, reuniões e follow-ups."
+        actions={
+          <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
+            <DialogTrigger asChild>
+              <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova interação</Button>
+            </DialogTrigger>
+            <InteracaoDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+          </Dialog>
+        } />
+      <Card className="p-3 mb-4">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+          <div className="relative md:col-span-2">
+            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input placeholder="Buscar…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          </div>
+          <Select value={fCanal} onValueChange={setFCanal}>
+            <SelectTrigger><SelectValue placeholder="Canal" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todos canais</SelectItem>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      </Card>
+      <Card>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Data</TableHead>
+              <TableHead>Contato</TableHead>
+              <TableHead>Empresa</TableHead>
+              <TableHead>Canal / Tipo</TableHead>
+              <TableHead>Resumo</TableHead>
+              <TableHead>Resultado</TableHead>
+              <TableHead>Próx. follow-up</TableHead>
+              <TableHead className="w-16"></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
+            {filtered.map((i) => (
+              <TableRow key={i.id}>
+                <TableCell className="text-sm">{new Date(i.data).toLocaleDateString("pt-BR")}</TableCell>
+                <TableCell className="text-sm">{contMap[i.contato_id ?? ""]?.nome ?? "—"}</TableCell>
+                <TableCell className="text-sm">{empMap[i.empresa_id ?? ""] ?? "—"}</TableCell>
+                <TableCell className="text-sm">{i.canal} · {i.tipo}</TableCell>
+                <TableCell className="text-sm max-w-md truncate">{i.resumo ?? "—"}</TableCell>
+                <TableCell className="text-sm">{i.resultado ?? "—"}</TableCell>
+                <TableCell className="text-sm">{i.proximo_followup ?? "—"}</TableCell>
+                <TableCell>
+                  <Button size="icon" variant="ghost" onClick={() => { if (confirm("Remover?")) delMut.mutate(i.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
+    </PageShell>
+  );
+}
+
+function InteracaoDialog({
+  value, onChange, contatos, empresas, onSubmit, saving,
+}: {
+  value: Partial<Interacao> | null;
+  onChange: (v: Partial<Interacao> | null) => void;
+  contatos: Contato[]; empresas: Empresa[];
+  onSubmit: () => void; saving: boolean;
+}) {
+  if (!value) return null;
+  const set = (k: keyof Interacao, v: unknown) => onChange({ ...value, [k]: v });
+  return (
+    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogHeader><DialogTitle>Nova interação</DialogTitle></DialogHeader>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <Label>Contato</Label>
+          <Select value={value.contato_id ?? ""} onValueChange={(v) => set("contato_id", v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>{contatos.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Empresa</Label>
+          <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
+            <SelectTrigger><SelectValue placeholder="Auto pelo contato" /></SelectTrigger>
+            <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div><Label>Data</Label><Input type="datetime-local" value={value.data?.slice(0,16) ?? ""} onChange={(e) => set("data", e.target.value)} /></div>
+        <div>
+          <Label>Canal</Label>
+          <Select value={value.canal ?? ""} onValueChange={(v) => set("canal", v)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Tipo</Label>
+          <Select value={value.tipo ?? ""} onValueChange={(v) => set("tipo", v)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{TIPO_INTERACAO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Resultado</Label>
+          <Select value={value.resultado ?? ""} onValueChange={(v) => set("resultado", v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>{RESULTADO_INTERACAO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div className="col-span-2"><Label>Resumo</Label><Textarea rows={3} value={value.resumo ?? ""} onChange={(e) => set("resumo", e.target.value)} /></div>
+        <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+        <div><Label>Próximo follow-up</Label><Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
+      </div>
+      <DialogFooter>
+        <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
+      </DialogFooter>
+    </DialogContent>
+  );
+}

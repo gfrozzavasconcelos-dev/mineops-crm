@@ -1,0 +1,252 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { PageShell, PageHeader } from "@/components/PageShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from "@/components/ui/table";
+import { Card } from "@/components/ui/card";
+import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
+import { toast } from "sonner";
+import { Plus, Pencil, Trash2, Search } from "lucide-react";
+import {
+  SEGMENTOS, COMMODITIES, STATUS_EMPRESA, PRIORIDADE_EMPRESA,
+} from "@/lib/crm/constants";
+
+export const Route = createFileRoute("/empresas")({
+  component: EmpresasPage,
+});
+
+type Empresa = {
+  id: string; nome: string; pais: string | null; estado: string | null;
+  segmento: string | null; commodity: string | null; tipo_operacao: string | null;
+  porte: string | null; website: string | null; linkedin: string | null;
+  status: string; prioridade: string; observacoes: string | null;
+  responsavel_id: string | null; created_at: string; updated_at: string;
+};
+
+const EMPTY: Partial<Empresa> = {
+  nome: "", pais: "Brasil", status: "Não iniciada", prioridade: "Média",
+};
+
+function EmpresasPage() {
+  const qc = useQueryClient();
+  const [busca, setBusca] = useState("");
+  const [fStatus, setFStatus] = useState<string>("all");
+  const [fSegmento, setFSegmento] = useState<string>("all");
+  const [fPrioridade, setFPrioridade] = useState<string>("all");
+  const [openDlg, setOpenDlg] = useState(false);
+  const [editing, setEditing] = useState<Partial<Empresa> | null>(null);
+
+  const { data: empresas = [], isLoading } = useQuery({
+    queryKey: ["empresas"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("empresas").select("*").order("nome");
+      if (error) throw error;
+      return data as Empresa[];
+    },
+  });
+
+  const filtered = useMemo(() => {
+    return empresas.filter((e) => {
+      if (busca && !e.nome.toLowerCase().includes(busca.toLowerCase())) return false;
+      if (fStatus !== "all" && e.status !== fStatus) return false;
+      if (fSegmento !== "all" && e.segmento !== fSegmento) return false;
+      if (fPrioridade !== "all" && e.prioridade !== fPrioridade) return false;
+      return true;
+    });
+  }, [empresas, busca, fStatus, fSegmento, fPrioridade]);
+
+  const saveMut = useMutation({
+    mutationFn: async (payload: Partial<Empresa>) => {
+      if (!payload.nome?.trim()) throw new Error("Nome da empresa é obrigatório");
+      const clean = { ...payload, nome: payload.nome.trim() };
+      if (payload.id) {
+        const { error } = await supabase.from("empresas").update(clean as never).eq("id", payload.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("empresas").insert(clean as never);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["empresas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Empresa salva");
+      setOpenDlg(false);
+      setEditing(null);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const delMut = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("empresas").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["empresas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Empresa removida");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <PageShell>
+      <PageHeader
+        title="Empresas"
+        description={`${empresas.length} empresas cadastradas · ${filtered.length} exibidas`}
+        actions={
+          <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
+            <DialogTrigger asChild>
+              <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" /> Nova empresa</Button>
+            </DialogTrigger>
+            <EmpresaDialog value={editing} onChange={setEditing} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+          </Dialog>
+        }
+      />
+
+      <Card className="p-3 mb-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+          <div className="relative md:col-span-2">
+            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input placeholder="Buscar empresa…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          </div>
+          <Select value={fStatus} onValueChange={setFStatus}>
+            <SelectTrigger><SelectValue placeholder="Status" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todos os status</SelectItem>{STATUS_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={fSegmento} onValueChange={setFSegmento}>
+            <SelectTrigger><SelectValue placeholder="Segmento" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todos os segmentos</SelectItem>{SEGMENTOS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={fPrioridade} onValueChange={setFPrioridade}>
+            <SelectTrigger><SelectValue placeholder="Prioridade" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todas</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      </Card>
+
+      <Card>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Empresa</TableHead>
+              <TableHead>Segmento</TableHead>
+              <TableHead>Commodity</TableHead>
+              <TableHead>País/UF</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Prioridade</TableHead>
+              <TableHead className="w-24"></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
+            {filtered.map((e) => (
+              <TableRow key={e.id}>
+                <TableCell>
+                  <div className="font-medium">{e.nome}</div>
+                  {e.linkedin && <a href={e.linkedin} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">LinkedIn</a>}
+                </TableCell>
+                <TableCell className="text-sm">{e.segmento ?? "—"}</TableCell>
+                <TableCell className="text-sm">{e.commodity ?? "—"}</TableCell>
+                <TableCell className="text-sm">{[e.pais, e.estado].filter(Boolean).join(" / ") || "—"}</TableCell>
+                <TableCell><StatusBadge value={e.status} /></TableCell>
+                <TableCell><PriorityBadge value={e.prioridade} /></TableCell>
+                <TableCell>
+                  <div className="flex gap-1 justify-end">
+                    <Button size="icon" variant="ghost" onClick={() => { setEditing(e); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" onClick={() => { if (confirm(`Remover ${e.nome}?`)) delMut.mutate(e.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
+    </PageShell>
+  );
+}
+
+function EmpresaDialog({
+  value, onChange, onSubmit, saving,
+}: {
+  value: Partial<Empresa> | null;
+  onChange: (v: Partial<Empresa> | null) => void;
+  onSubmit: () => void;
+  saving: boolean;
+}) {
+  if (!value) return null;
+  const set = (k: keyof Empresa, v: unknown) => onChange({ ...value, [k]: v });
+  return (
+    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogHeader><DialogTitle>{value.id ? "Editar empresa" : "Nova empresa"}</DialogTitle></DialogHeader>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2">
+          <Label>Nome *</Label>
+          <Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} />
+        </div>
+        <div><Label>País</Label><Input value={value.pais ?? ""} onChange={(e) => set("pais", e.target.value)} /></div>
+        <div><Label>Estado/UF</Label><Input value={value.estado ?? ""} onChange={(e) => set("estado", e.target.value)} /></div>
+        <div>
+          <Label>Segmento</Label>
+          <Select value={value.segmento ?? ""} onValueChange={(v) => set("segmento", v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>{SEGMENTOS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Commodity</Label>
+          <Select value={value.commodity ?? ""} onValueChange={(v) => set("commodity", v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>{COMMODITIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div><Label>Tipo de operação</Label><Input value={value.tipo_operacao ?? ""} onChange={(e) => set("tipo_operacao", e.target.value)} /></div>
+        <div>
+          <Label>Porte</Label>
+          <Select value={value.porte ?? ""} onValueChange={(v) => set("porte", v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>{["Pequena","Média","Grande","Multinacional"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div><Label>Website</Label><Input value={value.website ?? ""} onChange={(e) => set("website", e.target.value)} /></div>
+        <div><Label>LinkedIn</Label><Input value={value.linkedin ?? ""} onChange={(e) => set("linkedin", e.target.value)} /></div>
+        <div>
+          <Label>Status</Label>
+          <Select value={value.status ?? "Não iniciada"} onValueChange={(v) => set("status", v)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{STATUS_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Prioridade</Label>
+          <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div className="col-span-2">
+          <Label>Observações</Label>
+          <Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} />
+        </div>
+      </div>
+      <DialogFooter>
+        <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
+      </DialogFooter>
+    </DialogContent>
+  );
+}
