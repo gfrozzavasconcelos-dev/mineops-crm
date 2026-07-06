@@ -80,10 +80,10 @@ function InteracoesPage() {
         payload.empresa_id = contMap[payload.contato_id]?.empresa_id ?? null;
       }
       if (p.id) {
-        const { error } = await supabase.from("interacoes").update(payload).eq("id", p.id);
+        const { error } = await supabase.from("interacoes").update(payload as never).eq("id", p.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("interacoes").insert(payload);
+        const { error } = await supabase.from("interacoes").insert(payload as never);
         if (error) throw error;
         // atualiza data_ultima_interacao / proximo_followup do contato
         if (payload.contato_id) {

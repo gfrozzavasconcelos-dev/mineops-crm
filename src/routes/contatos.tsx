@@ -90,10 +90,10 @@ function ContatosPage() {
       if (!payload.empresa_id) throw new Error("Empresa é obrigatória");
       const clean = { ...payload, nome: payload.nome.trim(), cargo: payload.cargo.trim() };
       if (payload.id) {
-        const { error } = await supabase.from("contatos").update(clean).eq("id", payload.id);
+        const { error } = await supabase.from("contatos").update(clean as never).eq("id", payload.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("contatos").insert(clean);
+        const { error } = await supabase.from("contatos").insert(clean as never);
         if (error) throw error;
       }
     },

@@ -75,7 +75,7 @@ function ImportPage() {
         canal_principal: r["Canal"] ?? null, fonte: r["Fonte"] ?? "LinkedIn",
       };
       if (!payload.nome) { fail++; continue; }
-      const { error } = await supabase.from("contatos").insert(payload);
+      const { error } = await supabase.from("contatos").insert(payload as never);
       if (error) fail++; else ok++;
     }
     setImportResult(`${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).`);

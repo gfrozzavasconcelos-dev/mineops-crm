@@ -73,10 +73,10 @@ function EmpresasPage() {
       if (!payload.nome?.trim()) throw new Error("Nome da empresa é obrigatório");
       const clean = { ...payload, nome: payload.nome.trim() };
       if (payload.id) {
-        const { error } = await supabase.from("empresas").update(clean).eq("id", payload.id);
+        const { error } = await supabase.from("empresas").update(clean as never).eq("id", payload.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("empresas").insert(clean);
+        const { error } = await supabase.from("empresas").insert(clean as never);
         if (error) throw error;
       }
     },

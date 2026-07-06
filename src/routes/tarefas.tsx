@@ -80,10 +80,10 @@ function TarefasPage() {
     mutationFn: async (p: Partial<Tarefa>) => {
       if (!p.titulo?.trim()) throw new Error("Título é obrigatório");
       if (p.id) {
-        const { error } = await supabase.from("tarefas").update(p).eq("id", p.id);
+        const { error } = await supabase.from("tarefas").update(p as never).eq("id", p.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("tarefas").insert(p);
+        const { error } = await supabase.from("tarefas").insert(p as never);
         if (error) throw error;
       }
     },

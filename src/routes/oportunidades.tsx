@@ -57,10 +57,10 @@ function OpsPage() {
     mutationFn: async (p: Partial<Op>) => {
       if (!p.nome?.trim()) throw new Error("Nome da oportunidade é obrigatório");
       if (p.id) {
-        const { error } = await supabase.from("oportunidades").update(p).eq("id", p.id);
+        const { error } = await supabase.from("oportunidades").update(p as never).eq("id", p.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("oportunidades").insert(p);
+        const { error } = await supabase.from("oportunidades").insert(p as never);
         if (error) throw error;
       }
     },

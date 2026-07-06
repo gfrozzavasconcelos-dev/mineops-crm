@@ -38,8 +38,8 @@ function ModelosPage() {
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Modelo>) => {
       if (!p.nome?.trim() || !p.texto?.trim()) throw new Error("Nome e texto são obrigatórios");
-      if (p.id) { const { error } = await supabase.from("modelos_mensagem").update(p).eq("id", p.id); if (error) throw error; }
-      else { const { error } = await supabase.from("modelos_mensagem").insert(p); if (error) throw error; }
+      if (p.id) { const { error } = await supabase.from("modelos_mensagem").update(p as never).eq("id", p.id); if (error) throw error; }
+      else { const { error } = await supabase.from("modelos_mensagem").insert(p as never); if (error) throw error; }
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["modelos"] }); toast.success("Modelo salvo"); setOpenDlg(false); setEditing(null); },
     onError: (e: Error) => toast.error(e.message),
