@@ -1,0 +1,180 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { PageShell, PageHeader } from "@/components/PageShell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "sonner";
+import { Plus, Pencil, Trash2 } from "lucide-react";
+import { ETAPAS_FUNIL } from "@/lib/crm/constants";
+
+export const Route = createFileRoute("/oportunidades")({ component: OpsPage });
+
+type Op = {
+  id: string; nome: string; empresa_id: string | null; contato_id: string | null;
+  etapa: string; valor_estimado: number | null; probabilidade: number | null;
+  data_abertura: string; data_prevista_fechamento: string | null;
+  proxima_acao: string | null; observacoes: string | null;
+};
+type Empresa = { id: string; nome: string };
+type Contato = { id: string; nome: string };
+
+const EMPTY: Partial<Op> = { nome: "", etapa: "Lead identificado", probabilidade: 20, data_abertura: new Date().toISOString().slice(0, 10) };
+
+function OpsPage() {
+  const qc = useQueryClient();
+  const [openDlg, setOpenDlg] = useState(false);
+  const [editing, setEditing] = useState<Partial<Op> | null>(null);
+
+  const { data: ops = [] } = useQuery({
+    queryKey: ["oportunidades"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("oportunidades").select("*").order("data_abertura", { ascending: false });
+      if (error) throw error;
+      return data as Op[];
+    },
+  });
+  const { data: empresas = [] } = useQuery({
+    queryKey: ["empresas-min2"],
+    queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
+  });
+  const { data: contatos = [] } = useQuery({
+    queryKey: ["contatos-min"],
+    queryFn: async () => (await supabase.from("contatos").select("id,nome").order("nome")).data as Contato[] ?? [],
+  });
+  const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
+
+  const totalPipeline = ops.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
+  const ganho = ops.filter((o) => o.etapa === "Ganho").reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
+
+  const saveMut = useMutation({
+    mutationFn: async (p: Partial<Op>) => {
+      if (!p.nome?.trim()) throw new Error("Nome da oportunidade é obrigatório");
+      if (p.id) {
+        const { error } = await supabase.from("oportunidades").update(p).eq("id", p.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("oportunidades").insert(p);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["oportunidades"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const delMut = useMutation({
+    mutationFn: async (id: string) => { const { error } = await supabase.from("oportunidades").delete().eq("id", id); if (error) throw error; },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["oportunidades"] }),
+  });
+  const moveMut = useMutation({
+    mutationFn: async ({ id, etapa }: { id: string; etapa: string }) => {
+      const { error } = await supabase.from("oportunidades").update({ etapa }).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["oportunidades"] }),
+  });
+
+  const fmt = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+  return (
+    <PageShell>
+      <PageHeader title="Oportunidades" description={`Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`}
+        actions={
+          <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
+            <DialogTrigger asChild>
+              <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>
+            </DialogTrigger>
+            <OpDialog value={editing} onChange={setEditing} empresas={empresas} contatos={contatos} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+          </Dialog>
+        } />
+
+      <div className="flex gap-3 overflow-x-auto pb-3">
+        {ETAPAS_FUNIL.map((etapa) => {
+          const items = ops.filter((o) => o.etapa === etapa);
+          const total = items.reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
+          const tone = etapa === "Ganho" ? "border-success/40" : etapa === "Perdido" ? "border-destructive/40" : "";
+          return (
+            <Card key={etapa} className={`min-w-[260px] w-[260px] shrink-0 ${tone}`}>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-xs uppercase tracking-wide text-muted-foreground flex justify-between">
+                  <span>{etapa}</span>
+                  <span>{items.length}</span>
+                </CardTitle>
+                <div className="text-xs text-muted-foreground">{fmt(total)}</div>
+              </CardHeader>
+              <CardContent className="space-y-2 max-h-[520px] overflow-y-auto">
+                {items.map((o) => (
+                  <div key={o.id} className="border rounded-md p-2 bg-card hover:border-accent transition-colors">
+                    <div className="font-medium text-sm">{o.nome}</div>
+                    <div className="text-xs text-muted-foreground">{eMap[o.empresa_id ?? ""] ?? "—"}</div>
+                    <div className="text-xs mt-1">{o.valor_estimado ? fmt(Number(o.valor_estimado)) : "—"} · {o.probabilidade ?? 0}%</div>
+                    <div className="flex gap-1 mt-2">
+                      <Select value={o.etapa} onValueChange={(v) => moveMut.mutate({ id: o.id, etapa: v })}>
+                        <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>{ETAPAS_FUNIL.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setEditing(o); setOpenDlg(true); }}><Pencil className="h-3 w-3" /></Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { if (confirm("Remover?")) delMut.mutate(o.id); }}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+                    </div>
+                  </div>
+                ))}
+                {items.length === 0 && <div className="text-xs text-muted-foreground text-center py-4">Vazio</div>}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </PageShell>
+  );
+}
+
+function OpDialog({
+  value, onChange, empresas, contatos, onSubmit, saving,
+}: {
+  value: Partial<Op> | null; onChange: (v: Partial<Op> | null) => void;
+  empresas: Empresa[]; contatos: Contato[]; onSubmit: () => void; saving: boolean;
+}) {
+  if (!value) return null;
+  const set = (k: keyof Op, v: unknown) => onChange({ ...value, [k]: v });
+  return (
+    <DialogContent className="max-w-xl">
+      <DialogHeader><DialogTitle>{value.id ? "Editar oportunidade" : "Nova oportunidade"}</DialogTitle></DialogHeader>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="col-span-2"><Label>Nome *</Label><Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
+        <div>
+          <Label>Empresa</Label>
+          <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Contato principal</Label>
+          <Select value={value.contato_id ?? ""} onValueChange={(v) => set("contato_id", v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>{contatos.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Etapa</Label>
+          <Select value={value.etapa ?? ""} onValueChange={(v) => set("etapa", v)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{ETAPAS_FUNIL.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div><Label>Valor estimado (R$)</Label><Input type="number" value={value.valor_estimado ?? ""} onChange={(e) => set("valor_estimado", e.target.value ? Number(e.target.value) : null)} /></div>
+        <div><Label>Probabilidade %</Label><Input type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
+        <div><Label>Abertura</Label><Input type="date" value={value.data_abertura ?? ""} onChange={(e) => set("data_abertura", e.target.value)} /></div>
+        <div><Label>Previsão fechamento</Label><Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
+        <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+        <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+      </div>
+      <DialogFooter><Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button></DialogFooter>
+    </DialogContent>
+  );
+}
