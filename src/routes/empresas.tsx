@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,7 +22,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
@@ -30,6 +31,7 @@ import { Plus, Pencil, Trash2, Search } from "lucide-react";
 import {
   SEGMENTOS, COMMODITIES, STATUS_EMPRESA, PRIORIDADE_EMPRESA,
 } from "@/lib/crm/constants";
+import { situacaoEmpresa, contatosStats, type SituacaoEmpresa } from "@/lib/crm/situacao";
 
 export const Route = createFileRoute("/empresas")({
   component: EmpresasPage,
@@ -45,10 +47,30 @@ type Empresa = {
   responsavel_id: string | null; created_at: string; updated_at: string;
 };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
+type ContatoMin = { id: string; empresa_id: string | null; status: string };
+type OportunidadeMin = { id: string; empresa_id: string | null; etapa: string };
 
 const EMPTY: Partial<Empresa> = {
   nome: "", pais: "Brasil", status: "Não iniciada", prioridade: "Média",
 };
+
+type View =
+  | "geral" | "prioridade_alta" | "em_mapeamento" | "abordagem_iniciada" | "em_relacionamento"
+  | "oportunidade_aberta" | "cliente" | "sem_fit" | "sem_contatos" | "sem_conversa" | "com_conversa";
+
+const VIEWS: { key: View; label: string }[] = [
+  { key: "geral", label: "Geral" },
+  { key: "prioridade_alta", label: "Prioridade alta" },
+  { key: "em_mapeamento", label: "Em mapeamento" },
+  { key: "abordagem_iniciada", label: "Abordagem iniciada" },
+  { key: "em_relacionamento", label: "Em relacionamento" },
+  { key: "oportunidade_aberta", label: "Oportunidade aberta" },
+  { key: "cliente", label: "Cliente" },
+  { key: "sem_fit", label: "Sem fit" },
+  { key: "sem_contatos", label: "Sem contatos cadastrados" },
+  { key: "sem_conversa", label: "Sem conversa ativa" },
+  { key: "com_conversa", label: "Com conversa ativa" },
+];
 
 function EmpresasPage() {
   const qc = useQueryClient();
@@ -62,6 +84,7 @@ function EmpresasPage() {
   const [toDelete, setToDelete] = useState<Empresa | null>(null);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [view, setView] = useState<View>("geral");
 
   const { data: empresas = [], isLoading } = useQuery({
     queryKey: ["empresas"],
@@ -79,7 +102,47 @@ function EmpresasPage() {
       return data as Responsavel[];
     },
   });
+  const { data: contatosStatus = [] } = useQuery({
+    queryKey: ["contatos-situacao"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("contatos").select("id,empresa_id,status");
+      if (error) throw error;
+      return data as ContatoMin[];
+    },
+  });
+  const { data: oportunidadesMin = [] } = useQuery({
+    queryKey: ["oportunidades-min"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("oportunidades").select("id,empresa_id,etapa");
+      if (error) throw error;
+      return data as OportunidadeMin[];
+    },
+  });
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
+
+  const contatosPorEmpresa = useMemo(() => {
+    const map: Record<string, ContatoMin[]> = {};
+    contatosStatus.forEach((c) => {
+      if (!c.empresa_id) return;
+      (map[c.empresa_id] ??= []).push(c);
+    });
+    return map;
+  }, [contatosStatus]);
+  const oportunidadesPorEmpresa = useMemo(() => {
+    const map: Record<string, OportunidadeMin[]> = {};
+    oportunidadesMin.forEach((o) => {
+      if (!o.empresa_id) return;
+      (map[o.empresa_id] ??= []).push(o);
+    });
+    return map;
+  }, [oportunidadesMin]);
+  const situacaoPorEmpresa = useMemo(() => {
+    const map: Record<string, SituacaoEmpresa> = {};
+    empresas.forEach((e) => {
+      map[e.id] = situacaoEmpresa(contatosPorEmpresa[e.id] ?? [], oportunidadesPorEmpresa[e.id] ?? []);
+    });
+    return map;
+  }, [empresas, contatosPorEmpresa, oportunidadesPorEmpresa]);
 
   const filtered = useMemo(() => {
     return empresas.filter((e) => {
@@ -88,9 +151,22 @@ function EmpresasPage() {
       if (fSegmento !== "all" && e.segmento !== fSegmento) return false;
       if (fPrioridade !== "all" && e.prioridade !== fPrioridade) return false;
       if (fResp !== "all" && e.responsavel_id !== fResp) return false;
+      const situacao = situacaoPorEmpresa[e.id];
+      switch (view) {
+        case "prioridade_alta": if (e.prioridade !== "Alta") return false; break;
+        case "em_mapeamento": if (e.status !== "Em mapeamento") return false; break;
+        case "abordagem_iniciada": if (e.status !== "Abordagem iniciada") return false; break;
+        case "em_relacionamento": if (e.status !== "Em relacionamento") return false; break;
+        case "oportunidade_aberta": if (e.status !== "Oportunidade aberta") return false; break;
+        case "cliente": if (e.status !== "Cliente") return false; break;
+        case "sem_fit": if (e.status !== "Sem fit") return false; break;
+        case "sem_contatos": if (situacao !== "sem_contatos") return false; break;
+        case "sem_conversa": if (situacao === "conversa_ativa" || situacao === "oportunidade_aberta") return false; break;
+        case "com_conversa": if (situacao !== "conversa_ativa" && situacao !== "oportunidade_aberta") return false; break;
+      }
       return true;
     });
-  }, [empresas, busca, fStatus, fSegmento, fPrioridade, fResp]);
+  }, [empresas, busca, fStatus, fSegmento, fPrioridade, fResp, view, situacaoPorEmpresa]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -176,6 +252,12 @@ function EmpresasPage() {
         }
       />
 
+      <Tabs value={view} onValueChange={(v) => setView(v as View)} className="mb-4">
+        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+          {VIEWS.map((v) => <TabsTrigger key={v.key} value={v.key}>{v.label}</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
+
       <Card className="p-3 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
           <div className="relative md:col-span-2">
@@ -219,18 +301,22 @@ function EmpresasPage() {
               <TableHead>País/UF</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Prioridade</TableHead>
+              <TableHead>Situação da abordagem</TableHead>
               <TableHead>Responsável</TableHead>
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
-            {paged.map((e) => (
+            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
+            {paged.map((e) => {
+              const stats = contatosStats(contatosPorEmpresa[e.id] ?? []);
+              return (
               <TableRow key={e.id}>
                 <TableCell><Checkbox checked={selected.has(e.id)} onCheckedChange={() => toggleOne(e.id)} /></TableCell>
                 <TableCell>
-                  <div className="font-medium">{e.nome}</div>
+                  <Link to="/empresas/$id" params={{ id: e.id }} className="font-medium hover:underline hover:text-accent">{e.nome}</Link>
+                  <div className="text-xs text-muted-foreground">{stats.total} contato{stats.total === 1 ? "" : "s"} · {stats.conversaAtiva} em conversa</div>
                   {e.linkedin && <a href={e.linkedin} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">LinkedIn</a>}
                 </TableCell>
                 <TableCell className="text-sm">{e.segmento ?? "—"}</TableCell>
@@ -238,6 +324,7 @@ function EmpresasPage() {
                 <TableCell className="text-sm">{[e.pais, e.estado].filter(Boolean).join(" / ") || "—"}</TableCell>
                 <TableCell><StatusBadge value={e.status} /></TableCell>
                 <TableCell><PriorityBadge value={e.prioridade} /></TableCell>
+                <TableCell><SituacaoBadge value={situacaoPorEmpresa[e.id] ?? "sem_contatos"} /></TableCell>
                 <TableCell className="text-sm">{respMap[e.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
@@ -246,7 +333,8 @@ function EmpresasPage() {
                   </div>
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
         <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />

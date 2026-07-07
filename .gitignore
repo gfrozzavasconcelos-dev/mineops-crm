@@ -23,6 +23,9 @@ dist-ssr
 # Environment variables
 .env
 
+# Contains a live Notion API token — never commit
+NOTIONREFERENCE.md
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

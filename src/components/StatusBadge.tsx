@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { SITUACAO_LABEL, type SituacaoEmpresa } from "@/lib/crm/situacao";
 
 export function StatusBadge({ value }: { value: string | null | undefined }) {
   if (!value) return <span className="text-xs text-muted-foreground">—</span>;
@@ -14,6 +15,18 @@ export function StatusBadge({ value }: { value: string | null | undefined }) {
     ? "bg-warning/15 text-warning-foreground border-warning/40"
     : "bg-secondary text-secondary-foreground border-border";
   return <Badge variant="outline" className={cn("font-normal", cls)}>{value}</Badge>;
+}
+
+export function SituacaoBadge({ value }: { value: SituacaoEmpresa }) {
+  const cls =
+    value === "conversa_ativa" || value === "oportunidade_aberta"
+      ? "bg-success/15 text-success border-success/30"
+      : value === "sem_abordagem" || value === "sem_contatos"
+      ? "bg-secondary text-secondary-foreground border-border"
+      : value === "encerrada"
+      ? "bg-destructive/10 text-destructive border-destructive/30"
+      : "bg-warning/15 text-warning-foreground border-warning/40";
+  return <Badge variant="outline" className={cn("font-normal", cls)}>{SITUACAO_LABEL[value]}</Badge>;
 }
 
 export function PriorityBadge({ value }: { value: string | null | undefined }) {

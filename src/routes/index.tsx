@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { STATUS_CONTATO } from "@/lib/crm/constants";
+import { situacaoEmpresa } from "@/lib/crm/situacao";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
@@ -17,9 +18,9 @@ export const Route = createFileRoute("/")({
 async function fetchStats() {
   const [empresas, contatos, tarefas, oportunidades] = await Promise.all([
     supabase.from("empresas").select("id,status,prioridade"),
-    supabase.from("contatos").select("id,status,proximo_followup,empresa_id"),
+    supabase.from("contatos").select("id,status,prioridade,proximo_followup,empresa_id"),
     supabase.from("tarefas").select("id,status,data_vencimento"),
-    supabase.from("oportunidades").select("id,etapa,valor_estimado"),
+    supabase.from("oportunidades").select("id,etapa,valor_estimado,empresa_id"),
   ]);
   return {
     empresas: empresas.data ?? [],
@@ -71,6 +72,20 @@ function Dashboard() {
   const taxaResposta = contatosMsgEnviada > 0 ? Math.round((responderam / contatosMsgEnviada) * 100) : 0;
   const taxaReuniao = contatosMsgEnviada > 0 ? Math.round((reunioes / contatosMsgEnviada) * 100) : 0;
 
+  const contatosPorEmpresa: Record<string, { status: string }[]> = {};
+  data.contatos.forEach((c) => { if (c.empresa_id) (contatosPorEmpresa[c.empresa_id] ??= []).push(c); });
+  const oportunidadesPorEmpresa: Record<string, { etapa: string }[]> = {};
+  data.oportunidades.forEach((o) => { if (o.empresa_id) (oportunidadesPorEmpresa[o.empresa_id] ??= []).push(o); });
+  let empresasSemContatos = 0;
+  let empresasComConversa = 0;
+  data.empresas.forEach((e) => {
+    const situacao = situacaoEmpresa(contatosPorEmpresa[e.id] ?? [], oportunidadesPorEmpresa[e.id] ?? []);
+    if (situacao === "sem_contatos") empresasSemContatos++;
+    if (situacao === "conversa_ativa" || situacao === "oportunidade_aberta") empresasComConversa++;
+  });
+  const empresasSemConversa = data.empresas.length - empresasComConversa;
+  const contatosAltaPrioridadeSemAbordagem = data.contatos.filter((c) => c.prioridade === "Alta" && c.status === "Não abordado").length;
+
   const funil = STATUS_CONTATO.map((s) => ({
     status: s,
     total: data.contatos.filter((c) => c.status === s).length,
@@ -91,6 +106,10 @@ function Dashboard() {
         <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" />
         <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" />
         <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" />
+        <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" />
+        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" />
+        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" />
+        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" />
         <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="respostas / mensagens" />
         <KpiCard icon={TrendingUp} label="Taxa de reunião" value={`${taxaReuniao}%`} hint="reuniões / mensagens" />
       </div>

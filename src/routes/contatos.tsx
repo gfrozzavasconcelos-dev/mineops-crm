@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,6 +18,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
@@ -27,10 +28,28 @@ import {
   AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
 } from "@/lib/crm/constants";
 import { classificarContato } from "@/lib/crm/classify";
+import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
 
 export const Route = createFileRoute("/contatos")({ component: ContatosPage });
 
 const PAGE_SIZE = 20;
+
+type View =
+  | "geral" | "prioridade_alta" | "nao_abordados" | "abordados" | "conversa_ativa"
+  | "negociacao" | "reuniao_agendada" | "apresentacao_enviada" | "followup_necessario" | "sem_interesse";
+
+const VIEWS: { key: View; label: string }[] = [
+  { key: "geral", label: "Geral" },
+  { key: "prioridade_alta", label: "Alta prioridade" },
+  { key: "nao_abordados", label: "Não abordados" },
+  { key: "abordados", label: "Abordados" },
+  { key: "conversa_ativa", label: "Em conversa ativa" },
+  { key: "negociacao", label: "Negociação" },
+  { key: "reuniao_agendada", label: "Reunião agendada" },
+  { key: "apresentacao_enviada", label: "Apresentação enviada" },
+  { key: "followup_necessario", label: "Follow-up necessário" },
+  { key: "sem_interesse", label: "Sem interesse" },
+];
 
 type Contato = {
   id: string; nome: string; empresa_id: string | null; cargo: string;
@@ -63,6 +82,7 @@ function ContatosPage() {
   const [toDelete, setToDelete] = useState<Contato | null>(null);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [view, setView] = useState<View>("geral");
 
   const { data: contatos = [], isLoading } = useQuery({
     queryKey: ["contatos"],
@@ -104,8 +124,19 @@ function ContatosPage() {
     if (fArea !== "all" && c.area !== fArea) return false;
     if (fSen !== "all" && c.senioridade !== fSen) return false;
     if (fResp !== "all" && c.responsavel_id !== fResp) return false;
+    switch (view) {
+      case "prioridade_alta": if (c.prioridade !== "Alta") return false; break;
+      case "nao_abordados": if (isAbordado(c.status)) return false; break;
+      case "abordados": if (!isAbordado(c.status)) return false; break;
+      case "conversa_ativa": if (!isConversaAtiva(c.status)) return false; break;
+      case "negociacao": if (c.status !== "Oportunidade criada") return false; break;
+      case "reuniao_agendada": if (c.status !== "Reunião agendada") return false; break;
+      case "apresentacao_enviada": if (c.status !== "Apresentação enviada") return false; break;
+      case "followup_necessario": if (c.status !== "Follow-up necessário") return false; break;
+      case "sem_interesse": if (c.status !== "Sem interesse") return false; break;
+    }
     return true;
-  }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, empresaMap]);
+  }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view, empresaMap]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -219,6 +250,12 @@ function ContatosPage() {
         </div>
       )}
 
+      <Tabs value={view} onValueChange={(v) => setView(v as View)} className="mb-4">
+        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+          {VIEWS.map((v) => <TabsTrigger key={v.key} value={v.key}>{v.label}</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
+
       <Card className="p-3 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-8 gap-2">
           <div className="relative md:col-span-2 lg:col-span-2">
@@ -283,8 +320,8 @@ function ContatosPage() {
                 <TableRow key={c.id}>
                   <TableCell><Checkbox checked={selected.has(c.id)} onCheckedChange={() => toggleOne(c.id)} /></TableCell>
                   <TableCell>
-                    <div className="font-medium">{c.nome}</div>
-                    {c.linkedin && <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">LinkedIn</a>}
+                    <Link to="/contatos/$id" params={{ id: c.id }} className="font-medium hover:underline hover:text-accent">{c.nome}</Link>
+                    {c.linkedin && <div><a href={c.linkedin} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">LinkedIn</a></div>}
                   </TableCell>
                   <TableCell className="text-sm">{empresaMap[c.empresa_id ?? ""] ?? <span className="text-muted-foreground">—</span>}</TableCell>
                   <TableCell className="text-sm">
