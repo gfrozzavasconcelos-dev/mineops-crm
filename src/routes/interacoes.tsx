@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -228,7 +228,11 @@ function InteracoesPage() {
                 <TableCell><Checkbox checked={selected.has(i.id)} onCheckedChange={() => toggleOne(i.id)} /></TableCell>
                 <TableCell className="text-sm">{new Date(i.data).toLocaleDateString("pt-BR")}</TableCell>
                 <TableCell className="text-sm">{contMap[i.contato_id ?? ""]?.nome ?? "—"}</TableCell>
-                <TableCell className="text-sm">{empMap[i.empresa_id ?? ""] ?? "—"}</TableCell>
+                <TableCell className="text-sm">
+                  {i.empresa_id && empMap[i.empresa_id]
+                    ? <Link to="/empresas/$id" params={{ id: i.empresa_id }} className="hover:underline hover:text-accent">{empMap[i.empresa_id]}</Link>
+                    : "—"}
+                </TableCell>
                 <TableCell className="text-sm">{i.canal} · {i.tipo}</TableCell>
                 <TableCell className="text-sm max-w-md truncate">{i.resumo ?? "—"}</TableCell>
                 <TableCell className="text-sm">{i.resultado ?? "—"}</TableCell>

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -33,8 +33,11 @@ import {
 } from "@/lib/crm/constants";
 import { situacaoEmpresa, contatosStats, type SituacaoEmpresa } from "@/lib/crm/situacao";
 
-export const Route = createFileRoute("/empresas")({
+export const Route = createFileRoute("/empresas/")({
   component: EmpresasPage,
+  validateSearch: (search: Record<string, unknown>): { view?: string } => ({
+    view: typeof search.view === "string" ? search.view : undefined,
+  }),
 });
 
 const PAGE_SIZE = 20;
@@ -55,25 +58,32 @@ const EMPTY: Partial<Empresa> = {
 };
 
 type View =
-  | "geral" | "prioridade_alta" | "em_mapeamento" | "abordagem_iniciada" | "em_relacionamento"
-  | "oportunidade_aberta" | "cliente" | "sem_fit" | "sem_contatos" | "sem_conversa" | "com_conversa";
+  | "geral" | "prioridade-alta" | "em-mapeamento" | "abordagem-iniciada" | "em-relacionamento"
+  | "oportunidade-aberta" | "cliente" | "sem-fit" | "sem-abordagem" | "sem-contatos" | "sem-conversa" | "com-conversa";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "geral", label: "Geral" },
-  { key: "prioridade_alta", label: "Prioridade alta" },
-  { key: "em_mapeamento", label: "Em mapeamento" },
-  { key: "abordagem_iniciada", label: "Abordagem iniciada" },
-  { key: "em_relacionamento", label: "Em relacionamento" },
-  { key: "oportunidade_aberta", label: "Oportunidade aberta" },
+  { key: "prioridade-alta", label: "Prioridade alta" },
+  { key: "sem-abordagem", label: "Sem abordagem" },
+  { key: "em-mapeamento", label: "Em mapeamento" },
+  { key: "abordagem-iniciada", label: "Abordagem iniciada" },
+  { key: "em-relacionamento", label: "Em relacionamento" },
+  { key: "oportunidade-aberta", label: "Oportunidade aberta" },
   { key: "cliente", label: "Cliente" },
-  { key: "sem_fit", label: "Sem fit" },
-  { key: "sem_contatos", label: "Sem contatos cadastrados" },
-  { key: "sem_conversa", label: "Sem conversa ativa" },
-  { key: "com_conversa", label: "Com conversa ativa" },
+  { key: "sem-fit", label: "Sem fit" },
+  { key: "sem-contatos", label: "Sem contatos cadastrados" },
+  { key: "sem-conversa", label: "Sem conversa ativa" },
+  { key: "com-conversa", label: "Com conversa ativa" },
 ];
+const VIEW_KEYS = new Set<string>(VIEWS.map((v) => v.key));
+function isView(v: string | undefined): v is View {
+  return !!v && VIEW_KEYS.has(v);
+}
 
 function EmpresasPage() {
   const qc = useQueryClient();
+  const navigate = Route.useNavigate();
+  const search = Route.useSearch();
   const [busca, setBusca] = useState("");
   const [fStatus, setFStatus] = useState<string>("all");
   const [fSegmento, setFSegmento] = useState<string>("all");
@@ -84,7 +94,18 @@ function EmpresasPage() {
   const [toDelete, setToDelete] = useState<Empresa | null>(null);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [view, setView] = useState<View>("geral");
+  const [view, setView] = useState<View>(isView(search.view) ? search.view : "geral");
+
+  useEffect(() => {
+    if (isView(search.view) && search.view !== view) setView(search.view);
+    if (search.view === undefined && view !== "geral") setView("geral");
+  }, [search.view]);
+
+  const changeView = (v: View) => {
+    setView(v);
+    setPage(1);
+    navigate({ search: (prev) => ({ ...prev, view: v === "geral" ? undefined : v }) });
+  };
 
   const { data: empresas = [], isLoading } = useQuery({
     queryKey: ["empresas"],
@@ -153,16 +174,17 @@ function EmpresasPage() {
       if (fResp !== "all" && e.responsavel_id !== fResp) return false;
       const situacao = situacaoPorEmpresa[e.id];
       switch (view) {
-        case "prioridade_alta": if (e.prioridade !== "Alta") return false; break;
-        case "em_mapeamento": if (e.status !== "Em mapeamento") return false; break;
-        case "abordagem_iniciada": if (e.status !== "Abordagem iniciada") return false; break;
-        case "em_relacionamento": if (e.status !== "Em relacionamento") return false; break;
-        case "oportunidade_aberta": if (e.status !== "Oportunidade aberta") return false; break;
+        case "prioridade-alta": if (e.prioridade !== "Alta") return false; break;
+        case "sem-abordagem": if (situacao !== "sem_abordagem") return false; break;
+        case "em-mapeamento": if (e.status !== "Em mapeamento") return false; break;
+        case "abordagem-iniciada": if (e.status !== "Abordagem iniciada") return false; break;
+        case "em-relacionamento": if (e.status !== "Em relacionamento") return false; break;
+        case "oportunidade-aberta": if (e.status !== "Oportunidade aberta") return false; break;
         case "cliente": if (e.status !== "Cliente") return false; break;
-        case "sem_fit": if (e.status !== "Sem fit") return false; break;
-        case "sem_contatos": if (situacao !== "sem_contatos") return false; break;
-        case "sem_conversa": if (situacao === "conversa_ativa" || situacao === "oportunidade_aberta") return false; break;
-        case "com_conversa": if (situacao !== "conversa_ativa" && situacao !== "oportunidade_aberta") return false; break;
+        case "sem-fit": if (e.status !== "Sem fit") return false; break;
+        case "sem-contatos": if (situacao !== "sem_contatos") return false; break;
+        case "sem-conversa": if (situacao === "conversa_ativa" || situacao === "oportunidade_aberta") return false; break;
+        case "com-conversa": if (situacao !== "conversa_ativa" && situacao !== "oportunidade_aberta") return false; break;
       }
       return true;
     });
@@ -241,7 +263,11 @@ function EmpresasPage() {
     <PageShell>
       <PageHeader
         title="Empresas"
-        description={`${empresas.length} empresas cadastradas · ${filtered.length} exibidas`}
+        description={
+          view === "geral"
+            ? `${empresas.length} empresas cadastradas · ${filtered.length} exibidas`
+            : `Filtro: ${VIEWS.find((v) => v.key === view)?.label} · ${filtered.length} exibidas`
+        }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
             <DialogTrigger asChild>
@@ -252,7 +278,7 @@ function EmpresasPage() {
         }
       />
 
-      <Tabs value={view} onValueChange={(v) => setView(v as View)} className="mb-4">
+      <Tabs value={view} onValueChange={(v) => changeView(v as View)} className="mb-4">
         <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
           {VIEWS.map((v) => <TabsTrigger key={v.key} value={v.key}>{v.label}</TabsTrigger>)}
         </TabsList>

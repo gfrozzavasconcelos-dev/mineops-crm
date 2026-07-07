@@ -1,5 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -23,7 +23,12 @@ import { toast } from "sonner";
 import { Plus, Pencil, Check, Trash2 } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 
-export const Route = createFileRoute("/tarefas")({ component: TarefasPage });
+export const Route = createFileRoute("/tarefas")({
+  component: TarefasPage,
+  validateSearch: (search: Record<string, unknown>): { status?: string } => ({
+    status: typeof search.status === "string" ? search.status : undefined,
+  }),
+});
 
 const PAGE_SIZE = 20;
 
@@ -41,10 +46,15 @@ const EMPTY: Partial<Tarefa> = { titulo: "", tipo: "Fazer follow-up", prioridade
 
 function TarefasPage() {
   const qc = useQueryClient();
+  const search = Route.useSearch();
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Tarefa> | null>(null);
   const [toDelete, setToDelete] = useState<Tarefa | null>(null);
-  const [fStatus, setFStatus] = useState("all");
+  const [fStatus, setFStatus] = useState(search.status ?? "all");
+
+  useEffect(() => {
+    if (search.status) setFStatus(search.status);
+  }, [search.status]);
   const [fEmpresa, setFEmpresa] = useState("all");
   const [fPrioridade, setFPrioridade] = useState("all");
   const [fResp, setFResp] = useState("all");
@@ -231,7 +241,11 @@ function TarefasPage() {
                 <TableCell className="text-sm">{t.tipo ?? "—"}</TableCell>
                 <TableCell className="text-sm">
                   <div>{cMap[t.contato_id ?? ""] ?? "—"}</div>
-                  <div className="text-xs text-muted-foreground">{eMap[t.empresa_id ?? ""] ?? ""}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {t.empresa_id && eMap[t.empresa_id]
+                      ? <Link to="/empresas/$id" params={{ id: t.empresa_id }} className="hover:underline hover:text-accent">{eMap[t.empresa_id]}</Link>
+                      : ""}
+                  </div>
                 </TableCell>
                 <TableCell className={`text-sm ${t._vencida ? "text-destructive font-medium" : ""}`}>{t.data_vencimento ?? "—"}</TableCell>
                 <TableCell><PriorityBadge value={t.prioridade} /></TableCell>

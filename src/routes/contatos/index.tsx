@@ -23,14 +23,20 @@ import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle, X } from "lucide-react";
 import {
   AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
 } from "@/lib/crm/constants";
 import { classificarContato } from "@/lib/crm/classify";
 import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
 
-export const Route = createFileRoute("/contatos")({ component: ContatosPage });
+export const Route = createFileRoute("/contatos/")({
+  component: ContatosPage,
+  validateSearch: (search: Record<string, unknown>): { status?: string; prioridade?: string } => ({
+    status: typeof search.status === "string" ? search.status : undefined,
+    prioridade: typeof search.prioridade === "string" ? search.prioridade : undefined,
+  }),
+});
 
 const PAGE_SIZE = 20;
 
@@ -70,6 +76,8 @@ const EMPTY: Partial<Contato> = {
 
 function ContatosPage() {
   const qc = useQueryClient();
+  const navigate = Route.useNavigate();
+  const search = Route.useSearch();
   const [busca, setBusca] = useState("");
   const [fEmpresa, setFEmpresa] = useState("all");
   const [fStatus, setFStatus] = useState("all");
@@ -111,6 +119,10 @@ function ContatosPage() {
 
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
+  const urlStatusList = useMemo(
+    () => (search.status ? search.status.split(",").map((s) => s.trim()) : null),
+    [search.status],
+  );
 
   const filtered = useMemo(() => contatos.filter((c) => {
     if (busca) {
@@ -124,6 +136,8 @@ function ContatosPage() {
     if (fArea !== "all" && c.area !== fArea) return false;
     if (fSen !== "all" && c.senioridade !== fSen) return false;
     if (fResp !== "all" && c.responsavel_id !== fResp) return false;
+    if (urlStatusList && !urlStatusList.includes(c.status)) return false;
+    if (search.prioridade && c.prioridade !== search.prioridade) return false;
     switch (view) {
       case "prioridade_alta": if (c.prioridade !== "Alta") return false; break;
       case "nao_abordados": if (isAbordado(c.status)) return false; break;
@@ -136,7 +150,7 @@ function ContatosPage() {
       case "sem_interesse": if (c.status !== "Sem interesse") return false; break;
     }
     return true;
-  }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view, empresaMap]);
+  }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view, empresaMap, urlStatusList, search.prioridade]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -235,6 +249,21 @@ function ContatosPage() {
         }
       />
 
+      {(search.status || search.prioridade) && (
+        <div className="flex items-center justify-between gap-2 mb-4 px-3 py-2 rounded-md border bg-accent/10 text-sm">
+          <span>
+            Filtro do Dashboard:{" "}
+            {[
+              search.prioridade ? `Prioridade = ${search.prioridade}` : null,
+              search.status ? `Status = ${search.status.split(",").join(" ou ")}` : null,
+            ].filter(Boolean).join(" · ")}
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => navigate({ search: {} })}>
+            <X className="h-4 w-4 mr-1" /> Limpar filtro
+          </Button>
+        </div>
+      )}
+
       {(semEmpresa > 0 || followupVencido > 0) && (
         <div className="flex flex-wrap gap-2 mb-4">
           {semEmpresa > 0 && (
@@ -323,7 +352,11 @@ function ContatosPage() {
                     <Link to="/contatos/$id" params={{ id: c.id }} className="font-medium hover:underline hover:text-accent">{c.nome}</Link>
                     {c.linkedin && <div><a href={c.linkedin} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">LinkedIn</a></div>}
                   </TableCell>
-                  <TableCell className="text-sm">{empresaMap[c.empresa_id ?? ""] ?? <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell className="text-sm">
+                    {c.empresa_id && empresaMap[c.empresa_id]
+                      ? <Link to="/empresas/$id" params={{ id: c.empresa_id }} className="hover:underline hover:text-accent">{empresaMap[c.empresa_id]}</Link>
+                      : <span className="text-muted-foreground">—</span>}
+                  </TableCell>
                   <TableCell className="text-sm">
                     <div>{c.cargo}</div>
                     <div className="text-xs text-muted-foreground">{[c.area, c.senioridade].filter(Boolean).join(" · ")}</div>

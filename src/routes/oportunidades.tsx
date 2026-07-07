@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -156,7 +156,11 @@ function OpsPage() {
                     className={`border rounded-md p-2 bg-card hover:border-accent transition-colors cursor-grab active:cursor-grabbing ${dragId === o.id ? "opacity-40" : ""}`}
                   >
                     <div className="font-medium text-sm">{o.nome}</div>
-                    <div className="text-xs text-muted-foreground">{eMap[o.empresa_id ?? ""] ?? "—"}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {o.empresa_id && eMap[o.empresa_id]
+                        ? <Link to="/empresas/$id" params={{ id: o.empresa_id }} className="hover:underline hover:text-accent" onClick={(e) => e.stopPropagation()}>{eMap[o.empresa_id]}</Link>
+                        : "—"}
+                    </div>
                     <div className="text-xs mt-1">{o.valor_estimado ? fmt(Number(o.valor_estimado)) : "—"} · {o.probabilidade ?? 0}%</div>
                     <div className="text-xs text-muted-foreground">{rMap[o.responsavel_id ?? ""] ?? "Sem responsável"}</div>
                     <div className="flex gap-1 mt-2">

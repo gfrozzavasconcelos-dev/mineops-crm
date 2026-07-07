@@ -14,12 +14,12 @@ import { Route as OportunidadesRouteImport } from './routes/oportunidades'
 import { Route as ModelosRouteImport } from './routes/modelos'
 import { Route as InteracoesRouteImport } from './routes/interacoes'
 import { Route as ImportarRouteImport } from './routes/importar'
-import { Route as EmpresasRouteImport } from './routes/empresas'
-import { Route as ContatosRouteImport } from './routes/contatos'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as EmpresasIdRouteImport } from './routes/empresas.$id'
-import { Route as ContatosIdRouteImport } from './routes/contatos.$id'
+import { Route as EmpresasIndexRouteImport } from './routes/empresas/index'
+import { Route as ContatosIndexRouteImport } from './routes/contatos/index'
+import { Route as EmpresasIdRouteImport } from './routes/empresas/$id'
+import { Route as ContatosIdRouteImport } from './routes/contatos/$id'
 
 const TarefasRoute = TarefasRouteImport.update({
   id: '/tarefas',
@@ -46,16 +46,6 @@ const ImportarRoute = ImportarRouteImport.update({
   path: '/importar',
   getParentRoute: () => rootRouteImport,
 } as any)
-const EmpresasRoute = EmpresasRouteImport.update({
-  id: '/empresas',
-  path: '/empresas',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ContatosRoute = ContatosRouteImport.update({
-  id: '/contatos',
-  path: '/contatos',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
   id: '/configuracoes',
   path: '/configuracoes',
@@ -66,22 +56,30 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EmpresasIndexRoute = EmpresasIndexRouteImport.update({
+  id: '/empresas/',
+  path: '/empresas/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContatosIndexRoute = ContatosIndexRouteImport.update({
+  id: '/contatos/',
+  path: '/contatos/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EmpresasIdRoute = EmpresasIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => EmpresasRoute,
+  id: '/empresas/$id',
+  path: '/empresas/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ContatosIdRoute = ContatosIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => ContatosRoute,
+  id: '/contatos/$id',
+  path: '/contatos/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
-  '/contatos': typeof ContatosRouteWithChildren
-  '/empresas': typeof EmpresasRouteWithChildren
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
   '/modelos': typeof ModelosRoute
@@ -89,12 +87,12 @@ export interface FileRoutesByFullPath {
   '/tarefas': typeof TarefasRoute
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
+  '/contatos/': typeof ContatosIndexRoute
+  '/empresas/': typeof EmpresasIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
-  '/contatos': typeof ContatosRouteWithChildren
-  '/empresas': typeof EmpresasRouteWithChildren
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
   '/modelos': typeof ModelosRoute
@@ -102,13 +100,13 @@ export interface FileRoutesByTo {
   '/tarefas': typeof TarefasRoute
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
+  '/contatos': typeof ContatosIndexRoute
+  '/empresas': typeof EmpresasIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
-  '/contatos': typeof ContatosRouteWithChildren
-  '/empresas': typeof EmpresasRouteWithChildren
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
   '/modelos': typeof ModelosRoute
@@ -116,14 +114,14 @@ export interface FileRoutesById {
   '/tarefas': typeof TarefasRoute
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
+  '/contatos/': typeof ContatosIndexRoute
+  '/empresas/': typeof EmpresasIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/configuracoes'
-    | '/contatos'
-    | '/empresas'
     | '/importar'
     | '/interacoes'
     | '/modelos'
@@ -131,12 +129,12 @@ export interface FileRouteTypes {
     | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
+    | '/contatos/'
+    | '/empresas/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/configuracoes'
-    | '/contatos'
-    | '/empresas'
     | '/importar'
     | '/interacoes'
     | '/modelos'
@@ -144,12 +142,12 @@ export interface FileRouteTypes {
     | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
+    | '/contatos'
+    | '/empresas'
   id:
     | '__root__'
     | '/'
     | '/configuracoes'
-    | '/contatos'
-    | '/empresas'
     | '/importar'
     | '/interacoes'
     | '/modelos'
@@ -157,18 +155,22 @@ export interface FileRouteTypes {
     | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
+    | '/contatos/'
+    | '/empresas/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
-  ContatosRoute: typeof ContatosRouteWithChildren
-  EmpresasRoute: typeof EmpresasRouteWithChildren
   ImportarRoute: typeof ImportarRoute
   InteracoesRoute: typeof InteracoesRoute
   ModelosRoute: typeof ModelosRoute
   OportunidadesRoute: typeof OportunidadesRoute
   TarefasRoute: typeof TarefasRoute
+  ContatosIdRoute: typeof ContatosIdRoute
+  EmpresasIdRoute: typeof EmpresasIdRoute
+  ContatosIndexRoute: typeof ContatosIndexRoute
+  EmpresasIndexRoute: typeof EmpresasIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -208,20 +210,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ImportarRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/empresas': {
-      id: '/empresas'
-      path: '/empresas'
-      fullPath: '/empresas'
-      preLoaderRoute: typeof EmpresasRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/contatos': {
-      id: '/contatos'
-      path: '/contatos'
-      fullPath: '/contatos'
-      preLoaderRoute: typeof ContatosRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/configuracoes': {
       id: '/configuracoes'
       path: '/configuracoes'
@@ -236,57 +224,49 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/empresas/': {
+      id: '/empresas/'
+      path: '/empresas'
+      fullPath: '/empresas/'
+      preLoaderRoute: typeof EmpresasIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contatos/': {
+      id: '/contatos/'
+      path: '/contatos'
+      fullPath: '/contatos/'
+      preLoaderRoute: typeof ContatosIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/empresas/$id': {
       id: '/empresas/$id'
-      path: '/$id'
+      path: '/empresas/$id'
       fullPath: '/empresas/$id'
       preLoaderRoute: typeof EmpresasIdRouteImport
-      parentRoute: typeof EmpresasRoute
+      parentRoute: typeof rootRouteImport
     }
     '/contatos/$id': {
       id: '/contatos/$id'
-      path: '/$id'
+      path: '/contatos/$id'
       fullPath: '/contatos/$id'
       preLoaderRoute: typeof ContatosIdRouteImport
-      parentRoute: typeof ContatosRoute
+      parentRoute: typeof rootRouteImport
     }
   }
 }
 
-interface ContatosRouteChildren {
-  ContatosIdRoute: typeof ContatosIdRoute
-}
-
-const ContatosRouteChildren: ContatosRouteChildren = {
-  ContatosIdRoute: ContatosIdRoute,
-}
-
-const ContatosRouteWithChildren = ContatosRoute._addFileChildren(
-  ContatosRouteChildren,
-)
-
-interface EmpresasRouteChildren {
-  EmpresasIdRoute: typeof EmpresasIdRoute
-}
-
-const EmpresasRouteChildren: EmpresasRouteChildren = {
-  EmpresasIdRoute: EmpresasIdRoute,
-}
-
-const EmpresasRouteWithChildren = EmpresasRoute._addFileChildren(
-  EmpresasRouteChildren,
-)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
-  ContatosRoute: ContatosRouteWithChildren,
-  EmpresasRoute: EmpresasRouteWithChildren,
   ImportarRoute: ImportarRoute,
   InteracoesRoute: InteracoesRoute,
   ModelosRoute: ModelosRoute,
   OportunidadesRoute: OportunidadesRoute,
   TarefasRoute: TarefasRoute,
+  ContatosIdRoute: ContatosIdRoute,
+  EmpresasIdRoute: EmpresasIdRoute,
+  ContatosIndexRoute: ContatosIndexRoute,
+  EmpresasIndexRoute: EmpresasIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

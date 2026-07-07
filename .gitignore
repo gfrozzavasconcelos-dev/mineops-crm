@@ -26,6 +26,9 @@ dist-ssr
 # Contains a live Notion API token — never commit
 NOTIONREFERENCE.md
 
+# Playwright MCP session artifacts (screenshots, snapshots, logs)
+.playwright-mcp/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

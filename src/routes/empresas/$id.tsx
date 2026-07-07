@@ -166,7 +166,7 @@ function EmpresaDetailPage() {
         </Dialog>
       </div>
       <div className="text-sm text-muted-foreground mb-4">
-        {[empresa.segmento, empresa.commodity, [empresa.pais, empresa.estado].filter(Boolean).join("/"), respMap[empresa.responsavel_id ?? ""]].filter(Boolean).join(" · ")}
+        {[empresa.segmento, empresa.commodity, empresa.tipo_operacao, [empresa.pais, empresa.estado].filter(Boolean).join("/"), respMap[empresa.responsavel_id ?? ""]].filter(Boolean).join(" · ")}
         {empresa.linkedin && <> · <a href={empresa.linkedin} target="_blank" rel="noreferrer" className="text-accent hover:underline">LinkedIn</a></>}
         {empresa.website && <> · <a href={empresa.website} target="_blank" rel="noreferrer" className="text-accent hover:underline">Website</a></>}
       </div>
@@ -240,6 +240,10 @@ function ContatoSection({ titulo, contatos, vazio, tone }: {
             <div className="min-w-0">
               <Link to="/contatos/$id" params={{ id: c.id }} className="font-medium hover:underline hover:text-accent">{c.nome}</Link>
               <div className="text-xs text-muted-foreground truncate">{c.cargo}{c.area ? ` · ${c.area}` : ""}</div>
+              <div className="text-xs text-muted-foreground flex gap-2 mt-0.5">
+                {c.linkedin && <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-accent hover:underline">LinkedIn</a>}
+                {c.proximo_followup && <span>Follow-up: {c.proximo_followup}</span>}
+              </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <StatusBadge value={c.status} />

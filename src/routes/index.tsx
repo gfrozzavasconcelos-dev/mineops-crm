@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -30,14 +30,16 @@ async function fetchStats() {
   };
 }
 
-function KpiCard({ icon: Icon, label, value, hint, tone }: {
+function KpiCard({ icon: Icon, label, value, hint, tone, to, search }: {
   icon: React.ComponentType<{ className?: string }>; label: string; value: number | string; hint?: string;
   tone?: "default" | "success" | "warning" | "destructive";
+  to?: string;
+  search?: Record<string, string>;
 }) {
   const toneClass = tone === "success" ? "text-success" : tone === "warning" ? "text-warning-foreground"
     : tone === "destructive" ? "text-destructive" : "text-primary";
-  return (
-    <Card>
+  const card = (
+    <Card className={to ? "transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full" : "h-full"}>
       <CardContent className="p-4">
         <div className="flex items-center justify-between">
           <div>
@@ -50,6 +52,12 @@ function KpiCard({ icon: Icon, label, value, hint, tone }: {
       </CardContent>
     </Card>
   );
+  if (!to) return card;
+  return (
+    <Link to={to} search={search} className="block" title="Clique para ver detalhes">
+      {card}
+    </Link>
+  );
 }
 
 function Dashboard() {
@@ -59,7 +67,6 @@ function Dashboard() {
     return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
   }
 
-  const empresasSemAbordagem = data.empresas.filter((e) => e.status === "Não iniciada" || e.status === "Em mapeamento").length;
   const contatosMsgEnviada = data.contatos.filter((c) => ["Mensagem enviada","Conexão aceita","Respondeu","E-mail enviado","Apresentação enviada"].includes(c.status)).length;
   const conexoesAceitas = data.contatos.filter((c) => c.status === "Conexão aceita" || c.status === "Respondeu").length;
   const responderam = data.contatos.filter((c) => c.status === "Respondeu" || c.status === "Oportunidade criada").length;
@@ -77,10 +84,12 @@ function Dashboard() {
   const oportunidadesPorEmpresa: Record<string, { etapa: string }[]> = {};
   data.oportunidades.forEach((o) => { if (o.empresa_id) (oportunidadesPorEmpresa[o.empresa_id] ??= []).push(o); });
   let empresasSemContatos = 0;
+  let empresasSemAbordagem = 0;
   let empresasComConversa = 0;
   data.empresas.forEach((e) => {
     const situacao = situacaoEmpresa(contatosPorEmpresa[e.id] ?? [], oportunidadesPorEmpresa[e.id] ?? []);
     if (situacao === "sem_contatos") empresasSemContatos++;
+    if (situacao === "sem_abordagem") empresasSemAbordagem++;
     if (situacao === "conversa_ativa" || situacao === "oportunidade_aberta") empresasComConversa++;
   });
   const empresasSemConversa = data.empresas.length - empresasComConversa;
@@ -96,22 +105,22 @@ function Dashboard() {
       <PageHeader title="Dashboard" description="Visão geral da operação comercial do SIMUL8." />
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 mb-6">
-        <KpiCard icon={Building2} label="Empresas" value={data.empresas.length} />
-        <KpiCard icon={Users} label="Contatos" value={data.contatos.length} />
-        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={contatosMsgEnviada} />
-        <KpiCard icon={Users} label="Conexões aceitas" value={conexoesAceitas} tone="success" />
-        <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" />
-        <KpiCard icon={Calendar} label="Reuniões" value={reunioes} tone="success" />
-        <KpiCard icon={FileText} label="Apresentações enviadas" value={apresentacoes} />
-        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" />
-        <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" />
-        <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" />
-        <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" />
-        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" />
-        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" />
-        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" />
-        <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="respostas / mensagens" />
-        <KpiCard icon={TrendingUp} label="Taxa de reunião" value={`${taxaReuniao}%`} hint="reuniões / mensagens" />
+        <KpiCard icon={Building2} label="Empresas" value={data.empresas.length} to="/empresas" />
+        <KpiCard icon={Users} label="Contatos" value={data.contatos.length} to="/contatos" />
+        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={contatosMsgEnviada} to="/contatos" search={{ status: "Mensagem enviada" }} />
+        <KpiCard icon={Users} label="Conexões aceitas" value={conexoesAceitas} tone="success" to="/contatos" search={{ status: "Conexão aceita" }} />
+        <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ status: "Respondeu" }} />
+        <KpiCard icon={Calendar} label="Reuniões" value={reunioes} tone="success" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
+        <KpiCard icon={FileText} label="Apresentações enviadas" value={apresentacoes} to="/contatos" search={{ status: "Apresentação enviada" }} />
+        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" />
+        <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} />
+        <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" search={{ status: "Vencida" }} />
+        <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} />
+        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "com-conversa" }} />
+        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa" }} />
+        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} />
+        <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="respostas / mensagens" to="/contatos" search={{ status: "Respondeu" }} />
+        <KpiCard icon={TrendingUp} label="Taxa de reunião" value={`${taxaReuniao}%`} hint="reuniões / mensagens" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
       </div>
 
       <Card>
