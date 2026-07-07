@@ -29,6 +29,7 @@ import {
 } from "@/lib/crm/constants";
 import { classificarContato } from "@/lib/crm/classify";
 import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
+import { formatDateBR } from "@/lib/crm/format";
 
 export const Route = createFileRoute("/contatos/")({
   component: ContatosPage,
@@ -336,13 +337,14 @@ function ContatosPage() {
               <TableHead>Status</TableHead>
               <TableHead>Prioridade</TableHead>
               <TableHead>Responsável</TableHead>
+              <TableHead>1ª abordagem</TableHead>
               <TableHead>Próx. follow-up</TableHead>
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
             {paged.map((c) => {
               const vencido = c.proximo_followup && new Date(c.proximo_followup) < new Date();
               return (
@@ -364,7 +366,8 @@ function ContatosPage() {
                   <TableCell><StatusBadge value={c.status} /></TableCell>
                   <TableCell><PriorityBadge value={c.prioridade} /></TableCell>
                   <TableCell className="text-sm">{respMap[c.responsavel_id ?? ""] ?? "—"}</TableCell>
-                  <TableCell className={`text-sm ${vencido ? "text-destructive font-medium" : ""}`}>{c.proximo_followup ?? "—"}</TableCell>
+                  <TableCell className="text-sm">{formatDateBR(c.data_primeira_abordagem)}</TableCell>
+                  <TableCell className={`text-sm ${vencido ? "text-destructive font-medium" : ""}`}>{formatDateBR(c.proximo_followup)}</TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
                       <Button size="icon" variant="ghost" onClick={() => { setEditing(c); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>

@@ -18,6 +18,7 @@ import { STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
   situacaoEmpresa, contatosStats, isAbordado, isConversaAtiva, isEncerrado, ACAO_RECOMENDADA,
 } from "@/lib/crm/situacao";
+import { formatDateBR } from "@/lib/crm/format";
 
 export const Route = createFileRoute("/empresas/$id")({
   component: EmpresaDetailPage,
@@ -31,8 +32,10 @@ type Empresa = {
   responsavel_id: string | null;
 };
 type Contato = {
-  id: string; nome: string; cargo: string; area: string | null; status: string;
+  id: string; nome: string; cargo: string; area: string | null; senioridade: string | null; status: string;
   prioridade: string; proximo_followup: string | null; linkedin: string | null;
+  data_primeira_abordagem: string | null; data_ultima_interacao: string | null;
+  responsavel_id: string | null; observacoes: string | null;
 };
 type Oportunidade = { id: string; etapa: string };
 type Responsavel = { id: string; nome: string };
@@ -56,7 +59,7 @@ function EmpresaDetailPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("contatos")
-        .select("id,nome,cargo,area,status,prioridade,proximo_followup,linkedin")
+        .select("id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes")
         .eq("empresa_id", id)
         .order("nome");
       if (error) throw error;
@@ -188,16 +191,16 @@ function EmpresaDetailPage() {
           {proximoFollowup && (
             <div className="text-sm">
               <span className="text-muted-foreground">Próximo follow-up: </span>
-              <span className="font-medium">{proximoFollowup}</span>
+              <span className="font-medium">{formatDateBR(proximoFollowup)}</span>
             </div>
           )}
         </CardContent>
       </Card>
 
-      <ContatoSection titulo="Contatos em conversa ativa" contatos={emConversa} tone="success" vazio="Nenhum contato em conversa ativa." />
-      <ContatoSection titulo="Contatos já abordados" contatos={jaAbordados} vazio="Nenhum contato abordado sem resposta ativa." />
-      <ContatoSection titulo="Contatos ainda não abordados" contatos={naoAbordados} vazio="Todos os contatos já foram abordados." />
-      <ContatoSection titulo="Contatos encerrados / descartados" contatos={encerrados} tone="destructive" vazio="Nenhum contato encerrado." />
+      <ContatoSection titulo="Contatos em conversa ativa" contatos={emConversa} respMap={respMap} tone="success" vazio="Nenhum contato em conversa ativa." />
+      <ContatoSection titulo="Contatos já abordados" contatos={jaAbordados} respMap={respMap} vazio="Nenhum contato abordado sem resposta ativa." />
+      <ContatoSection titulo="Contatos ainda não abordados" contatos={naoAbordados} respMap={respMap} vazio="Todos os contatos já foram abordados." />
+      <ContatoSection titulo="Contatos encerrados / descartados" contatos={encerrados} respMap={respMap} tone="destructive" vazio="Nenhum contato encerrado." />
 
       {empresa.observacoes && (
         <Card>
@@ -221,8 +224,8 @@ function Indicator({ label, value, tone }: { label: string; value: number; tone?
   );
 }
 
-function ContatoSection({ titulo, contatos, vazio, tone }: {
-  titulo: string; contatos: Contato[]; vazio: string; tone?: "success" | "destructive";
+function ContatoSection({ titulo, contatos, respMap, vazio, tone }: {
+  titulo: string; contatos: Contato[]; respMap: Record<string, string>; vazio: string; tone?: "success" | "destructive";
 }) {
   const borderClass = tone === "success" ? "border-success/30" : tone === "destructive" ? "border-destructive/30" : "";
   return (
@@ -235,22 +238,40 @@ function ContatoSection({ titulo, contatos, vazio, tone }: {
       </CardHeader>
       <CardContent className="space-y-2">
         {contatos.length === 0 && <div className="text-sm text-muted-foreground">{vazio}</div>}
-        {contatos.map((c) => (
-          <div key={c.id} className="flex items-center justify-between gap-2 border rounded-md p-2">
-            <div className="min-w-0">
-              <Link to="/contatos/$id" params={{ id: c.id }} className="font-medium hover:underline hover:text-accent">{c.nome}</Link>
-              <div className="text-xs text-muted-foreground truncate">{c.cargo}{c.area ? ` · ${c.area}` : ""}</div>
-              <div className="text-xs text-muted-foreground flex gap-2 mt-0.5">
-                {c.linkedin && <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-accent hover:underline">LinkedIn</a>}
-                {c.proximo_followup && <span>Follow-up: {c.proximo_followup}</span>}
+        {contatos.map((c) => {
+          const meta = [
+            c.data_primeira_abordagem && `1ª abordagem: ${formatDateBR(c.data_primeira_abordagem)}`,
+            c.data_ultima_interacao && `Última interação: ${formatDateBR(c.data_ultima_interacao)}`,
+            c.proximo_followup && `Follow-up: ${formatDateBR(c.proximo_followup)}`,
+            `Responsável: ${respMap[c.responsavel_id ?? ""] ?? "—"}`,
+          ].filter(Boolean) as string[];
+          return (
+            <div key={c.id} className="border rounded-md p-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <Link to="/contatos/$id" params={{ id: c.id }} className="font-medium hover:underline hover:text-accent">{c.nome}</Link>
+                  <div className="text-xs text-muted-foreground truncate">{[c.cargo, c.area, c.senioridade].filter(Boolean).join(" · ")}</div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <StatusBadge value={c.status} />
+                  <PriorityBadge value={c.prioridade} />
+                </div>
               </div>
+              <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 mt-1.5">
+                {c.linkedin && <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-accent hover:underline">LinkedIn</a>}
+                {c.linkedin && meta.length > 0 && <span>·</span>}
+                {meta.map((m, i) => (
+                  <span key={i} className="flex items-center gap-1.5">
+                    {m}{i < meta.length - 1 && <span>·</span>}
+                  </span>
+                ))}
+              </div>
+              {c.observacoes && (
+                <div className="text-xs text-muted-foreground mt-1 line-clamp-2">{c.observacoes}</div>
+              )}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <StatusBadge value={c.status} />
-              <PriorityBadge value={c.prioridade} />
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </CardContent>
     </Card>
   );
