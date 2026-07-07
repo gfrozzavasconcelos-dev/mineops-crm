@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell } from "@/components/PageShell";
@@ -15,11 +15,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineTextarea } from "@/components/InlineEdit";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Pencil } from "lucide-react";
+import { ArrowLeft, Pencil, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES } from "@/lib/crm/constants";
 import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
+import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 
 export const Route = createFileRoute("/contatos/$id")({
   component: ContatoDetailPage,
@@ -113,6 +114,13 @@ function ContatoDetailPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const mensagens = useMemo(() => {
+    if (!contato) return null;
+    return gerarMensagensSugeridasContato({
+      nome: contato.nome, area: contato.area, idioma: contato.idioma, pais: contato.pais,
+    });
+  }, [contato]);
 
   if (isLoading || !contato) {
     return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
@@ -289,6 +297,16 @@ function ContatoDetailPage() {
         </Card>
       </div>
 
+      {mensagens && (
+        <Card className="mt-4">
+          <CardHeader><CardTitle className="text-base">Mensagens sugeridas</CardTitle></CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <MensagemSugeridaCard label="Pedido de conexão" idioma={mensagens.idioma} texto={mensagens.mensagemConexao} />
+            <MensagemSugeridaCard label="Primeiro contato (pós-aceite)" idioma={mensagens.idioma} texto={mensagens.mensagemPrimeiroContato} />
+          </CardContent>
+        </Card>
+      )}
+
       <Card className="mt-4">
         <CardHeader><CardTitle className="text-base">Interações registradas</CardTitle></CardHeader>
         <CardContent className="space-y-2">
@@ -322,6 +340,34 @@ function ContatoDetailPage() {
         </CardContent>
       </Card>
     </PageShell>
+  );
+}
+
+/** Mensagem sugerida (conexão ou primeiro contato): texto editável localmente + botão de copiar. */
+function MensagemSugeridaCard({ label, idioma, texto }: { label: string; idioma: string; texto: string }) {
+  const [draft, setDraft] = useState(texto);
+
+  useEffect(() => { setDraft(texto); }, [texto]);
+
+  const copiar = () => {
+    navigator.clipboard.writeText(draft);
+    toast.success(`${label}: mensagem copiada`);
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">{label}</span>
+        <span className="text-xs text-muted-foreground shrink-0">Idioma: {idioma}</span>
+      </div>
+      <Textarea rows={5} value={draft} onChange={(e) => setDraft(e.target.value)} className="text-sm" />
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="outline" onClick={copiar}><Copy className="h-3.5 w-3.5 mr-1" /> Copiar</Button>
+        {draft !== texto && (
+          <Button size="sm" variant="ghost" onClick={() => setDraft(texto)}>Restaurar sugestão</Button>
+        )}
+      </div>
+    </div>
   );
 }
 

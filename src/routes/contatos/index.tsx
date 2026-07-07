@@ -19,17 +19,19 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle, X, MessageSquare } from "lucide-react";
 import {
   AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
 } from "@/lib/crm/constants";
 import { classificarContato, classificarAreaContato } from "@/lib/crm/classify";
 import { isAbordado, isConversaAtiva, isEncerrado } from "@/lib/crm/situacao";
+import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 
 export const Route = createFileRoute("/contatos/")({
   component: ContatosPage,
@@ -464,6 +466,31 @@ function ContatosPage() {
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="icon" variant="ghost" title="Copiar mensagem sugerida"><MessageSquare className="h-4 w-4" /></Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onClick={() => {
+                              const msg = gerarMensagensSugeridasContato({ nome: c.nome, area: c.area, idioma: c.idioma, pais: c.pais });
+                              navigator.clipboard.writeText(msg.mensagemConexao);
+                              toast.success("Mensagem de conexão copiada");
+                            }}
+                          >
+                            Copiar mensagem de conexão
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              const msg = gerarMensagensSugeridasContato({ nome: c.nome, area: c.area, idioma: c.idioma, pais: c.pais });
+                              navigator.clipboard.writeText(msg.mensagemPrimeiroContato);
+                              toast.success("Mensagem de primeiro contato copiada");
+                            }}
+                          >
+                            Copiar primeiro contato
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                       <Button size="icon" variant="ghost" onClick={() => { setEditing(c); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
                       <Button size="icon" variant="ghost" onClick={() => setToDelete(c)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                     </div>
