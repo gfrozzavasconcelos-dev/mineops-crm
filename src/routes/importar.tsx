@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -8,14 +8,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Download, Upload, Copy } from "lucide-react";
+import { Download, Copy } from "lucide-react";
 import { toCSV, downloadCSV, parseCSV } from "@/lib/crm/csv";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
 function ImportPage() {
   const qc = useQueryClient();
-  const [importResult, setImportResult] = useState<string>("");
+  const [results, setResults] = useState<Record<string, string>>({});
 
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas"],
@@ -25,6 +25,35 @@ function ImportPage() {
     queryKey: ["contatos"],
     queryFn: async () => (await supabase.from("contatos").select("*").order("nome")).data ?? [],
   });
+  const { data: interacoes = [] } = useQuery({
+    queryKey: ["interacoes"],
+    queryFn: async () => (await supabase.from("interacoes").select("*").order("data", { ascending: false })).data ?? [],
+  });
+  const { data: tarefas = [] } = useQuery({
+    queryKey: ["tarefas"],
+    queryFn: async () => (await supabase.from("tarefas").select("*").order("data_vencimento", { ascending: true, nullsFirst: false })).data ?? [],
+  });
+  const { data: oportunidades = [] } = useQuery({
+    queryKey: ["oportunidades"],
+    queryFn: async () => (await supabase.from("oportunidades").select("*").order("data_abertura", { ascending: false })).data ?? [],
+  });
+
+  const empMap = useMemo(
+    () => Object.fromEntries((empresas as Array<{ id: string; nome: string }>).map((e) => [e.id, e.nome])),
+    [empresas],
+  );
+  const contMap = useMemo(
+    () => Object.fromEntries((contatos as Array<{ id: string; nome: string }>).map((c) => [c.id, c.nome])),
+    [contatos],
+  );
+  const empresaIdByName = useMemo(
+    () => Object.fromEntries((empresas as Array<{ id: string; nome: string }>).map((e) => [e.nome.toLowerCase().trim(), e.id])),
+    [empresas],
+  );
+  const contatoIdByName = useMemo(
+    () => Object.fromEntries((contatos as Array<{ id: string; nome: string }>).map((c) => [c.nome.toLowerCase().trim(), c.id])),
+    [contatos],
+  );
 
   function exportEmpresas() {
     const rows = (empresas as Record<string, unknown>[]).map((e) => ({
@@ -34,7 +63,6 @@ function ImportPage() {
     downloadCSV(`empresas_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
   }
   function exportContatos() {
-    const empMap = Object.fromEntries((empresas as Array<{id:string;nome:string}>).map((e) => [e.id, e.nome]));
     const rows = (contatos as Record<string, unknown>[]).map((c) => ({
       Nome: c.nome, Empresa: empMap[c.empresa_id as string] ?? "", Cargo: c.cargo, Área: c.area,
       Senioridade: c.senioridade, LinkedIn: c.linkedin, Email: c.email, Telefone: c.telefone,
@@ -43,9 +71,33 @@ function ImportPage() {
     }));
     downloadCSV(`contatos_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
   }
+  function exportInteracoes() {
+    const rows = (interacoes as Record<string, unknown>[]).map((i) => ({
+      Data: i.data, Contato: contMap[i.contato_id as string] ?? "", Empresa: empMap[i.empresa_id as string] ?? "",
+      Canal: i.canal, Tipo: i.tipo, Resumo: i.resumo, Resultado: i.resultado,
+      "Próxima ação": i.proxima_acao, "Próx. follow-up": i.proximo_followup,
+    }));
+    downloadCSV(`interacoes_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
+  }
+  function exportTarefas() {
+    const rows = (tarefas as Record<string, unknown>[]).map((t) => ({
+      Título: t.titulo, Tipo: t.tipo, Contato: contMap[t.contato_id as string] ?? "",
+      Empresa: empMap[t.empresa_id as string] ?? "", Vencimento: t.data_vencimento,
+      Prioridade: t.prioridade, Status: t.status, Observações: t.observacoes,
+    }));
+    downloadCSV(`tarefas_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
+  }
+  function exportOportunidades() {
+    const rows = (oportunidades as Record<string, unknown>[]).map((o) => ({
+      Nome: o.nome, Empresa: empMap[o.empresa_id as string] ?? "", Contato: contMap[o.contato_id as string] ?? "",
+      Etapa: o.etapa, "Valor estimado": o.valor_estimado, "Probabilidade %": o.probabilidade,
+      Abertura: o.data_abertura, "Previsão fechamento": o.data_prevista_fechamento,
+      "Próxima ação": o.proxima_acao, Observações: o.observacoes,
+    }));
+    downloadCSV(`oportunidades_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
+  }
 
   function copyPorEmpresa() {
-    const empMap = Object.fromEntries((empresas as Array<{id:string;nome:string}>).map((e) => [e.id, e.nome]));
     const grupos: Record<string, string[]> = {};
     (contatos as Array<Record<string, unknown>>).forEach((c) => {
       const emp = empMap[c.empresa_id as string] ?? "SEM EMPRESA";
@@ -60,11 +112,10 @@ function ImportPage() {
   async function importContatos(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    const empMap = Object.fromEntries((empresas as Array<{id:string;nome:string}>).map((e) => [e.nome.toLowerCase().trim(), e.id]));
     let ok = 0, fail = 0;
     for (const r of rows) {
       const empresaNome = (r["Empresa"] ?? r["empresa"] ?? "").toLowerCase().trim();
-      const empresa_id = empMap[empresaNome];
+      const empresa_id = empresaIdByName[empresaNome];
       if (!empresa_id) { fail++; continue; }
       const payload = {
         nome: r["Nome"] ?? r["nome"], cargo: r["Cargo"] ?? r["cargo"] ?? "—",
@@ -78,43 +129,181 @@ function ImportPage() {
       const { error } = await supabase.from("contatos").insert(payload as never);
       if (error) fail++; else ok++;
     }
-    setImportResult(`${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).`);
+    setResults((prev) => ({ ...prev, contatos: `${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).` }));
     qc.invalidateQueries({ queryKey: ["contatos"] });
     toast.success(`${ok} contatos importados`);
+  }
+
+  async function importEmpresas(file: File) {
+    const text = await file.text();
+    const rows = parseCSV(text);
+    let ok = 0, fail = 0;
+    for (const r of rows) {
+      const nome = r["Nome"] ?? r["nome"];
+      if (!nome?.trim()) { fail++; continue; }
+      const payload = {
+        nome: nome.trim(),
+        pais: r["País"] ?? r["Pais"] ?? r["pais"] ?? null,
+        estado: r["UF"] ?? r["Estado"] ?? r["estado"] ?? null,
+        segmento: r["Segmento"] ?? null,
+        commodity: r["Commodity"] ?? null,
+        porte: r["Porte"] ?? null,
+        status: r["Status"] ?? "Não iniciada",
+        prioridade: r["Prioridade"] ?? "Média",
+        website: r["Website"] ?? null,
+        linkedin: r["LinkedIn"] ?? r["linkedin"] ?? null,
+      };
+      const { error } = await supabase.from("empresas").insert(payload as never);
+      if (error) fail++; else ok++;
+    }
+    setResults((prev) => ({ ...prev, empresas: `${ok} importadas, ${fail} falharam (nome ausente ou duplicado).` }));
+    qc.invalidateQueries({ queryKey: ["empresas"] });
+    toast.success(`${ok} empresas importadas`);
+  }
+
+  async function importTarefas(file: File) {
+    const text = await file.text();
+    const rows = parseCSV(text);
+    let ok = 0, fail = 0;
+    for (const r of rows) {
+      const titulo = r["Título"] ?? r["Titulo"] ?? r["titulo"];
+      if (!titulo?.trim()) { fail++; continue; }
+      const empresaNome = (r["Empresa"] ?? "").toLowerCase().trim();
+      const contatoNome = (r["Contato"] ?? "").toLowerCase().trim();
+      const payload = {
+        titulo: titulo.trim(),
+        tipo: r["Tipo"] ?? null,
+        empresa_id: empresaNome ? empresaIdByName[empresaNome] ?? null : null,
+        contato_id: contatoNome ? contatoIdByName[contatoNome] ?? null : null,
+        data_vencimento: r["Vencimento"] ?? null,
+        prioridade: r["Prioridade"] ?? "Média",
+        status: r["Status"] ?? "Aberta",
+        observacoes: r["Observações"] ?? r["Observacoes"] ?? null,
+      };
+      const { error } = await supabase.from("tarefas").insert(payload as never);
+      if (error) fail++; else ok++;
+    }
+    setResults((prev) => ({ ...prev, tarefas: `${ok} importadas, ${fail} falharam.` }));
+    qc.invalidateQueries({ queryKey: ["tarefas"] });
+    toast.success(`${ok} tarefas importadas`);
+  }
+
+  async function importOportunidades(file: File) {
+    const text = await file.text();
+    const rows = parseCSV(text);
+    let ok = 0, fail = 0;
+    for (const r of rows) {
+      const nome = r["Nome"] ?? r["nome"];
+      if (!nome?.trim()) { fail++; continue; }
+      const empresaNome = (r["Empresa"] ?? "").toLowerCase().trim();
+      const contatoNome = (r["Contato"] ?? "").toLowerCase().trim();
+      const payload = {
+        nome: nome.trim(),
+        empresa_id: empresaNome ? empresaIdByName[empresaNome] ?? null : null,
+        contato_id: contatoNome ? contatoIdByName[contatoNome] ?? null : null,
+        etapa: r["Etapa"] ?? "Lead identificado",
+        valor_estimado: r["Valor estimado"] ? Number(r["Valor estimado"]) : null,
+        probabilidade: r["Probabilidade %"] ? Number(r["Probabilidade %"]) : null,
+        data_abertura: r["Abertura"] ?? new Date().toISOString().slice(0, 10),
+        data_prevista_fechamento: r["Previsão fechamento"] ?? null,
+        proxima_acao: r["Próxima ação"] ?? r["Proxima acao"] ?? null,
+        observacoes: r["Observações"] ?? null,
+      };
+      const { error } = await supabase.from("oportunidades").insert(payload as never);
+      if (error) fail++; else ok++;
+    }
+    setResults((prev) => ({ ...prev, oportunidades: `${ok} importadas, ${fail} falharam.` }));
+    qc.invalidateQueries({ queryKey: ["oportunidades"] });
+    toast.success(`${ok} oportunidades importadas`);
   }
 
   return (
     <PageShell>
       <PageHeader title="Importar / Exportar" description="CSV, cópia rápida e reaproveitamento entre planilhas." />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         <Card>
           <CardHeader><CardTitle className="text-base">Exportar</CardTitle></CardHeader>
           <CardContent className="space-y-2">
             <Button variant="outline" className="w-full justify-start" onClick={exportEmpresas}><Download className="h-4 w-4 mr-2" /> Exportar empresas (CSV)</Button>
             <Button variant="outline" className="w-full justify-start" onClick={exportContatos}><Download className="h-4 w-4 mr-2" /> Exportar contatos (CSV)</Button>
+            <Button variant="outline" className="w-full justify-start" onClick={exportInteracoes}><Download className="h-4 w-4 mr-2" /> Exportar interações (CSV)</Button>
+            <Button variant="outline" className="w-full justify-start" onClick={exportTarefas}><Download className="h-4 w-4 mr-2" /> Exportar tarefas (CSV)</Button>
+            <Button variant="outline" className="w-full justify-start" onClick={exportOportunidades}><Download className="h-4 w-4 mr-2" /> Exportar oportunidades (CSV)</Button>
             <Button variant="outline" className="w-full justify-start" onClick={copyPorEmpresa}><Copy className="h-4 w-4 mr-2" /> Copiar contatos agrupados por empresa</Button>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader><CardTitle className="text-base">Importar contatos</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <div className="text-xs text-muted-foreground">
-              Colunas esperadas: <code>Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status, Prioridade, Canal, Fonte</code>.
-              A empresa precisa existir cadastrada (pelo nome).
-            </div>
-            <div>
-              <Label>Arquivo CSV</Label>
-              <Input type="file" accept=".csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) importContatos(f); }} />
-            </div>
-            {importResult && <div className="text-sm text-muted-foreground">{importResult}</div>}
-            <div className="pt-2">
-              <Button variant="outline" size="sm" onClick={() => {
-                downloadCSV("modelo_contatos.csv", "Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status,Prioridade,Canal,Fonte\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,,Não abordado,Alta,LinkedIn,LinkedIn");
-              }}><Download className="h-4 w-4 mr-2" />Baixar modelo CSV</Button>
-            </div>
-          </CardContent>
-        </Card>
+        <ImportCard
+          title="Importar contatos"
+          columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status, Prioridade, Canal, Fonte"
+          note="A empresa precisa existir cadastrada (pelo nome)."
+          sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status,Prioridade,Canal,Fonte\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,,Não abordado,Alta,LinkedIn,LinkedIn"
+          sampleName="modelo_contatos.csv"
+          onFile={importContatos}
+          result={results.contatos}
+        />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <ImportCard
+          title="Importar empresas"
+          columns="Nome, País, UF, Segmento, Commodity, Porte, Status, Prioridade, Website, LinkedIn"
+          note="Nomes duplicados são rejeitados."
+          sample="Nome,País,UF,Segmento,Commodity,Porte,Status,Prioridade,Website,LinkedIn\nExemplo Mineração,Brasil,MG,Mineração,Minério de ferro,Grande,Não iniciada,Alta,https://exemplo.com,https://linkedin.com/company/exemplo"
+          sampleName="modelo_empresas.csv"
+          onFile={importEmpresas}
+          result={results.empresas}
+        />
+        <ImportCard
+          title="Importar tarefas"
+          columns="Título, Tipo, Empresa, Contato, Vencimento, Prioridade, Status, Observações"
+          note="Empresa e Contato são vinculados pelo nome, se existirem cadastrados."
+          sample="Título,Tipo,Empresa,Contato,Vencimento,Prioridade,Status,Observações\nFazer follow-up,Fazer follow-up,Vale,Exemplo Silva,2026-08-01,Alta,Aberta,"
+          sampleName="modelo_tarefas.csv"
+          onFile={importTarefas}
+          result={results.tarefas}
+        />
+        <ImportCard
+          title="Importar oportunidades"
+          columns="Nome, Empresa, Contato, Etapa, Valor estimado, Probabilidade %, Abertura, Previsão fechamento, Próxima ação, Observações"
+          note="Empresa e Contato são vinculados pelo nome, se existirem cadastrados."
+          sample="Nome,Empresa,Contato,Etapa,Valor estimado,Probabilidade %,Abertura,Previsão fechamento,Próxima ação,Observações\nProjeto SIMUL8 Vale,Vale,Exemplo Silva,Lead identificado,150000,20,2026-08-01,,,"
+          sampleName="modelo_oportunidades.csv"
+          onFile={importOportunidades}
+          result={results.oportunidades}
+        />
       </div>
     </PageShell>
+  );
+}
+
+function ImportCard({
+  title, columns, note, sample, sampleName, onFile, result,
+}: {
+  title: string;
+  columns: string;
+  note: string;
+  sample: string;
+  sampleName: string;
+  onFile: (file: File) => void;
+  result?: string;
+}) {
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">{title}</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <div className="text-xs text-muted-foreground">
+          Colunas esperadas: <code>{columns}</code>. {note}
+        </div>
+        <div>
+          <Label>Arquivo CSV</Label>
+          <Input type="file" accept=".csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
+        </div>
+        {result && <div className="text-sm text-muted-foreground">{result}</div>}
+        <div className="pt-1">
+          <Button variant="outline" size="sm" onClick={() => downloadCSV(sampleName, sample)}>
+            <Download className="h-4 w-4 mr-2" />Baixar modelo CSV
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
