@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogT
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Plus, Trash2, Search } from "lucide-react";
+import { Plus, Pencil, Trash2, Search } from "lucide-react";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
 
 export const Route = createFileRoute("/interacoes")({ component: InteracoesPage });
@@ -21,9 +21,11 @@ type Interacao = {
   id: string; contato_id: string | null; empresa_id: string | null;
   data: string; canal: string | null; tipo: string | null; resumo: string | null;
   resultado: string | null; proxima_acao: string | null; proximo_followup: string | null;
+  responsavel_id: string | null;
 };
 type Contato = { id: string; nome: string; empresa_id: string | null };
 type Empresa = { id: string; nome: string };
+type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Interacao> = { data: new Date().toISOString().slice(0, 16), canal: "LinkedIn", tipo: "Mensagem LinkedIn" };
 
@@ -33,6 +35,7 @@ function InteracoesPage() {
   const [editing, setEditing] = useState<Partial<Interacao> | null>(null);
   const [busca, setBusca] = useState("");
   const [fCanal, setFCanal] = useState("all");
+  const [fResp, setFResp] = useState("all");
 
   const { data: interacoes = [] } = useQuery({
     queryKey: ["interacoes"],
@@ -58,11 +61,21 @@ function InteracoesPage() {
       return data as Empresa[];
     },
   });
+  const { data: responsaveis = [] } = useQuery({
+    queryKey: ["responsaveis"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("responsaveis").select("id,nome,ativo").order("nome");
+      if (error) throw error;
+      return data as Responsavel[];
+    },
+  });
   const empMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const contMap = useMemo(() => Object.fromEntries(contatos.map((c) => [c.id, c])), [contatos]);
+  const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
   const filtered = useMemo(() => interacoes.filter((i) => {
     if (fCanal !== "all" && i.canal !== fCanal) return false;
+    if (fResp !== "all" && i.responsavel_id !== fResp) return false;
     if (busca) {
       const q = busca.toLowerCase();
       const cont = contMap[i.contato_id ?? ""];
@@ -71,7 +84,7 @@ function InteracoesPage() {
       if (!hay.includes(q)) return false;
     }
     return true;
-  }), [interacoes, fCanal, busca, contMap, empMap]);
+  }), [interacoes, fCanal, fResp, busca, contMap, empMap]);
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Interacao>) => {
@@ -120,7 +133,7 @@ function InteracoesPage() {
             <DialogTrigger asChild>
               <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova interação</Button>
             </DialogTrigger>
-            <InteracaoDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            <InteracaoDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
       <Card className="p-3 mb-4">
@@ -132,6 +145,10 @@ function InteracoesPage() {
           <Select value={fCanal} onValueChange={setFCanal}>
             <SelectTrigger><SelectValue placeholder="Canal" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Todos canais</SelectItem>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={fResp} onValueChange={setFResp}>
+            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
           </Select>
         </div>
       </Card>
@@ -145,12 +162,13 @@ function InteracoesPage() {
               <TableHead>Canal / Tipo</TableHead>
               <TableHead>Resumo</TableHead>
               <TableHead>Resultado</TableHead>
+              <TableHead>Responsável</TableHead>
               <TableHead>Próx. follow-up</TableHead>
-              <TableHead className="w-16"></TableHead>
+              <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
+            {filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
             {filtered.map((i) => (
               <TableRow key={i.id}>
                 <TableCell className="text-sm">{new Date(i.data).toLocaleDateString("pt-BR")}</TableCell>
@@ -159,9 +177,13 @@ function InteracoesPage() {
                 <TableCell className="text-sm">{i.canal} · {i.tipo}</TableCell>
                 <TableCell className="text-sm max-w-md truncate">{i.resumo ?? "—"}</TableCell>
                 <TableCell className="text-sm">{i.resultado ?? "—"}</TableCell>
+                <TableCell className="text-sm">{respMap[i.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell className="text-sm">{i.proximo_followup ?? "—"}</TableCell>
                 <TableCell>
-                  <Button size="icon" variant="ghost" onClick={() => { if (confirm("Remover?")) delMut.mutate(i.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  <div className="flex gap-1 justify-end">
+                    <Button size="icon" variant="ghost" onClick={() => { setEditing(i); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" onClick={() => { if (confirm("Remover?")) delMut.mutate(i.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -173,18 +195,18 @@ function InteracoesPage() {
 }
 
 function InteracaoDialog({
-  value, onChange, contatos, empresas, onSubmit, saving,
+  value, onChange, contatos, empresas, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Interacao> | null;
   onChange: (v: Partial<Interacao> | null) => void;
-  contatos: Contato[]; empresas: Empresa[];
+  contatos: Contato[]; empresas: Empresa[]; responsaveis: Responsavel[];
   onSubmit: () => void; saving: boolean;
 }) {
   if (!value) return null;
   const set = (k: keyof Interacao, v: unknown) => onChange({ ...value, [k]: v });
   return (
     <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-      <DialogHeader><DialogTitle>Nova interação</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>{value.id ? "Editar interação" : "Nova interação"}</DialogTitle></DialogHeader>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label>Contato</Label>
@@ -220,6 +242,16 @@ function InteracaoDialog({
           <Select value={value.resultado ?? ""} onValueChange={(v) => set("resultado", v)}>
             <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{RESULTADO_INTERACAO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Responsável comercial</Label>
+          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sem responsável</SelectItem>
+              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
         <div className="col-span-2"><Label>Resumo</Label><Textarea rows={3} value={value.resumo ?? ""} onChange={(e) => set("resumo", e.target.value)} /></div>

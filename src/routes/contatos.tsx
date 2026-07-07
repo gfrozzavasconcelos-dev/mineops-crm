@@ -34,6 +34,7 @@ type Contato = {
   tags: string[] | null; fonte: string | null;
 };
 type Empresa = { id: string; nome: string };
+type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Contato> = {
   nome: "", cargo: "", status: "Não abordado", prioridade: "Média", pais: "Brasil", idioma: "Português",
@@ -47,6 +48,7 @@ function ContatosPage() {
   const [fPrio, setFPrio] = useState("all");
   const [fArea, setFArea] = useState("all");
   const [fSen, setFSen] = useState("all");
+  const [fResp, setFResp] = useState("all");
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Contato> | null>(null);
 
@@ -66,8 +68,17 @@ function ContatosPage() {
       return data as Empresa[];
     },
   });
+  const { data: responsaveis = [] } = useQuery({
+    queryKey: ["responsaveis"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("responsaveis").select("id,nome,ativo").order("nome");
+      if (error) throw error;
+      return data as Responsavel[];
+    },
+  });
 
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
+  const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
   const filtered = useMemo(() => contatos.filter((c) => {
     if (busca) {
@@ -80,8 +91,9 @@ function ContatosPage() {
     if (fPrio !== "all" && c.prioridade !== fPrio) return false;
     if (fArea !== "all" && c.area !== fArea) return false;
     if (fSen !== "all" && c.senioridade !== fSen) return false;
+    if (fResp !== "all" && c.responsavel_id !== fResp) return false;
     return true;
-  }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, empresaMap]);
+  }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, empresaMap]);
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Contato>) => {
@@ -140,7 +152,7 @@ function ContatosPage() {
               <DialogTrigger asChild>
                 <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" /> Novo contato</Button>
               </DialogTrigger>
-              <ContatoDialog value={editing} onChange={setEditing} empresas={empresas} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+              <ContatoDialog value={editing} onChange={setEditing} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
             </Dialog>
           </>
         }
@@ -162,8 +174,8 @@ function ContatosPage() {
       )}
 
       <Card className="p-3 mb-4">
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
-          <div className="relative md:col-span-2">
+        <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-8 gap-2">
+          <div className="relative md:col-span-2 lg:col-span-2">
             <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input placeholder="Buscar nome, cargo, empresa…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
           </div>
@@ -187,6 +199,10 @@ function ContatosPage() {
             <SelectTrigger><SelectValue placeholder="Senioridade" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Todas</SelectItem>{SENIORIDADES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
+          <Select value={fResp} onValueChange={setFResp}>
+            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+          </Select>
         </div>
       </Card>
 
@@ -199,13 +215,14 @@ function ContatosPage() {
               <TableHead>Cargo / Área</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Prioridade</TableHead>
+              <TableHead>Responsável</TableHead>
               <TableHead>Próx. follow-up</TableHead>
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
             {filtered.map((c) => {
               const vencido = c.proximo_followup && new Date(c.proximo_followup) < new Date();
               return (
@@ -221,6 +238,7 @@ function ContatosPage() {
                   </TableCell>
                   <TableCell><StatusBadge value={c.status} /></TableCell>
                   <TableCell><PriorityBadge value={c.prioridade} /></TableCell>
+                  <TableCell className="text-sm">{respMap[c.responsavel_id ?? ""] ?? "—"}</TableCell>
                   <TableCell className={`text-sm ${vencido ? "text-destructive font-medium" : ""}`}>{c.proximo_followup ?? "—"}</TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
@@ -239,11 +257,12 @@ function ContatosPage() {
 }
 
 function ContatoDialog({
-  value, onChange, empresas, onSubmit, saving,
+  value, onChange, empresas, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Contato> | null;
   onChange: (v: Partial<Contato> | null) => void;
   empresas: Empresa[];
+  responsaveis: Responsavel[];
   onSubmit: () => void;
   saving: boolean;
 }) {
@@ -320,6 +339,16 @@ function ContatoDialog({
         <div><Label>1ª abordagem</Label><Input type="date" value={value.data_primeira_abordagem ?? ""} onChange={(e) => set("data_primeira_abordagem", e.target.value || null)} /></div>
         <div><Label>Última interação</Label><Input type="date" value={value.data_ultima_interacao ?? ""} onChange={(e) => set("data_ultima_interacao", e.target.value || null)} /></div>
         <div><Label>Próximo follow-up</Label><Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
+        <div>
+          <Label>Responsável comercial</Label>
+          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sem responsável</SelectItem>
+              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         <div className="col-span-2"><Label>Tags (vírgula)</Label><Input value={(value.tags ?? []).join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))} /></div>
         <div className="col-span-2"><Label>Observações</Label><Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
       </div>

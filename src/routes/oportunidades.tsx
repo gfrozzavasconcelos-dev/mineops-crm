@@ -21,9 +21,11 @@ type Op = {
   etapa: string; valor_estimado: number | null; probabilidade: number | null;
   data_abertura: string; data_prevista_fechamento: string | null;
   proxima_acao: string | null; observacoes: string | null;
+  responsavel_id: string | null;
 };
 type Empresa = { id: string; nome: string };
 type Contato = { id: string; nome: string };
+type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Op> = { nome: "", etapa: "Lead identificado", probabilidade: 20, data_abertura: new Date().toISOString().slice(0, 10) };
 
@@ -31,6 +33,7 @@ function OpsPage() {
   const qc = useQueryClient();
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Op> | null>(null);
+  const [fResp, setFResp] = useState("all");
 
   const { data: ops = [] } = useQuery({
     queryKey: ["oportunidades"],
@@ -48,10 +51,20 @@ function OpsPage() {
     queryKey: ["contatos-min"],
     queryFn: async () => (await supabase.from("contatos").select("id,nome").order("nome")).data as Contato[] ?? [],
   });
+  const { data: responsaveis = [] } = useQuery({
+    queryKey: ["responsaveis"],
+    queryFn: async () => (await supabase.from("responsaveis").select("id,nome,ativo").order("nome")).data as Responsavel[] ?? [],
+  });
   const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
+  const rMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
-  const totalPipeline = ops.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
-  const ganho = ops.filter((o) => o.etapa === "Ganho").reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
+  const opsFiltradas = useMemo(
+    () => (fResp === "all" ? ops : ops.filter((o) => o.responsavel_id === fResp)),
+    [ops, fResp],
+  );
+
+  const totalPipeline = opsFiltradas.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
+  const ganho = opsFiltradas.filter((o) => o.etapa === "Ganho").reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Op>) => {
@@ -89,13 +102,20 @@ function OpsPage() {
             <DialogTrigger asChild>
               <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>
             </DialogTrigger>
-            <OpDialog value={editing} onChange={setEditing} empresas={empresas} contatos={contatos} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            <OpDialog value={editing} onChange={setEditing} empresas={empresas} contatos={contatos} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
 
+      <div className="mb-3 w-64">
+        <Select value={fResp} onValueChange={setFResp}>
+          <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
+          <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+
       <div className="flex gap-3 overflow-x-auto pb-3">
         {ETAPAS_FUNIL.map((etapa) => {
-          const items = ops.filter((o) => o.etapa === etapa);
+          const items = opsFiltradas.filter((o) => o.etapa === etapa);
           const total = items.reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
           const tone = etapa === "Ganho" ? "border-success/40" : etapa === "Perdido" ? "border-destructive/40" : "";
           return (
@@ -113,6 +133,7 @@ function OpsPage() {
                     <div className="font-medium text-sm">{o.nome}</div>
                     <div className="text-xs text-muted-foreground">{eMap[o.empresa_id ?? ""] ?? "—"}</div>
                     <div className="text-xs mt-1">{o.valor_estimado ? fmt(Number(o.valor_estimado)) : "—"} · {o.probabilidade ?? 0}%</div>
+                    <div className="text-xs text-muted-foreground">{rMap[o.responsavel_id ?? ""] ?? "Sem responsável"}</div>
                     <div className="flex gap-1 mt-2">
                       <Select value={o.etapa} onValueChange={(v) => moveMut.mutate({ id: o.id, etapa: v })}>
                         <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -134,10 +155,10 @@ function OpsPage() {
 }
 
 function OpDialog({
-  value, onChange, empresas, contatos, onSubmit, saving,
+  value, onChange, empresas, contatos, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Op> | null; onChange: (v: Partial<Op> | null) => void;
-  empresas: Empresa[]; contatos: Contato[]; onSubmit: () => void; saving: boolean;
+  empresas: Empresa[]; contatos: Contato[]; responsaveis: Responsavel[]; onSubmit: () => void; saving: boolean;
 }) {
   if (!value) return null;
   const set = (k: keyof Op, v: unknown) => onChange({ ...value, [k]: v });
@@ -171,6 +192,16 @@ function OpDialog({
         <div><Label>Probabilidade %</Label><Input type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
         <div><Label>Abertura</Label><Input type="date" value={value.data_abertura ?? ""} onChange={(e) => set("data_abertura", e.target.value)} /></div>
         <div><Label>Previsão fechamento</Label><Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
+        <div>
+          <Label>Responsável comercial</Label>
+          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sem responsável</SelectItem>
+              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
         <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
       </div>

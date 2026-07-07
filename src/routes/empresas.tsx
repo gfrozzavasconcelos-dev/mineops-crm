@@ -35,6 +35,7 @@ type Empresa = {
   status: string; prioridade: string; observacoes: string | null;
   responsavel_id: string | null; created_at: string; updated_at: string;
 };
+type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Empresa> = {
   nome: "", pais: "Brasil", status: "Não iniciada", prioridade: "Média",
@@ -46,6 +47,7 @@ function EmpresasPage() {
   const [fStatus, setFStatus] = useState<string>("all");
   const [fSegmento, setFSegmento] = useState<string>("all");
   const [fPrioridade, setFPrioridade] = useState<string>("all");
+  const [fResp, setFResp] = useState<string>("all");
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Empresa> | null>(null);
 
@@ -57,6 +59,15 @@ function EmpresasPage() {
       return data as Empresa[];
     },
   });
+  const { data: responsaveis = [] } = useQuery({
+    queryKey: ["responsaveis"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("responsaveis").select("id,nome,ativo").order("nome");
+      if (error) throw error;
+      return data as Responsavel[];
+    },
+  });
+  const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
   const filtered = useMemo(() => {
     return empresas.filter((e) => {
@@ -64,9 +75,10 @@ function EmpresasPage() {
       if (fStatus !== "all" && e.status !== fStatus) return false;
       if (fSegmento !== "all" && e.segmento !== fSegmento) return false;
       if (fPrioridade !== "all" && e.prioridade !== fPrioridade) return false;
+      if (fResp !== "all" && e.responsavel_id !== fResp) return false;
       return true;
     });
-  }, [empresas, busca, fStatus, fSegmento, fPrioridade]);
+  }, [empresas, busca, fStatus, fSegmento, fPrioridade, fResp]);
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Empresa>) => {
@@ -113,13 +125,13 @@ function EmpresasPage() {
             <DialogTrigger asChild>
               <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" /> Nova empresa</Button>
             </DialogTrigger>
-            <EmpresaDialog value={editing} onChange={setEditing} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            <EmpresaDialog value={editing} onChange={setEditing} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         }
       />
 
       <Card className="p-3 mb-4">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
           <div className="relative md:col-span-2">
             <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input placeholder="Buscar empresa…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
@@ -136,6 +148,10 @@ function EmpresasPage() {
             <SelectTrigger><SelectValue placeholder="Prioridade" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Todas</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
+          <Select value={fResp} onValueChange={setFResp}>
+            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+          </Select>
         </div>
       </Card>
 
@@ -149,12 +165,13 @@ function EmpresasPage() {
               <TableHead>País/UF</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Prioridade</TableHead>
+              <TableHead>Responsável</TableHead>
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
             {filtered.map((e) => (
               <TableRow key={e.id}>
                 <TableCell>
@@ -166,6 +183,7 @@ function EmpresasPage() {
                 <TableCell className="text-sm">{[e.pais, e.estado].filter(Boolean).join(" / ") || "—"}</TableCell>
                 <TableCell><StatusBadge value={e.status} /></TableCell>
                 <TableCell><PriorityBadge value={e.prioridade} /></TableCell>
+                <TableCell className="text-sm">{respMap[e.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
                     <Button size="icon" variant="ghost" onClick={() => { setEditing(e); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
@@ -182,10 +200,11 @@ function EmpresasPage() {
 }
 
 function EmpresaDialog({
-  value, onChange, onSubmit, saving,
+  value, onChange, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Empresa> | null;
   onChange: (v: Partial<Empresa> | null) => void;
+  responsaveis: Responsavel[];
   onSubmit: () => void;
   saving: boolean;
 }) {
@@ -237,6 +256,16 @@ function EmpresaDialog({
           <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Responsável comercial</Label>
+          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sem responsável</SelectItem>
+              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
         <div className="col-span-2">

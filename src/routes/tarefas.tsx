@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { toast } from "sonner";
-import { Plus, Check, Trash2 } from "lucide-react";
+import { Plus, Pencil, Check, Trash2 } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 
 export const Route = createFileRoute("/tarefas")({ component: TarefasPage });
@@ -22,9 +22,11 @@ type Tarefa = {
   id: string; titulo: string; tipo: string | null; contato_id: string | null;
   empresa_id: string | null; data_vencimento: string | null; prioridade: string;
   status: string; observacoes: string | null; concluida_em: string | null;
+  responsavel_id: string | null;
 };
 type Contato = { id: string; nome: string; empresa_id: string | null };
 type Empresa = { id: string; nome: string };
+type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Tarefa> = { titulo: "", tipo: "Fazer follow-up", prioridade: "Média", status: "Aberta" };
 
@@ -33,6 +35,9 @@ function TarefasPage() {
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Tarefa> | null>(null);
   const [fStatus, setFStatus] = useState("all");
+  const [fEmpresa, setFEmpresa] = useState("all");
+  const [fPrioridade, setFPrioridade] = useState("all");
+  const [fResp, setFResp] = useState("all");
 
   const { data: tarefas = [] } = useQuery({
     queryKey: ["tarefas"],
@@ -56,8 +61,17 @@ function TarefasPage() {
       return (data ?? []) as Empresa[];
     },
   });
+  const { data: responsaveis = [] } = useQuery({
+    queryKey: ["responsaveis"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("responsaveis").select("id,nome,ativo").order("nome");
+      if (error) throw error;
+      return data as Responsavel[];
+    },
+  });
   const cMap = useMemo(() => Object.fromEntries(contatos.map((c) => [c.id, c.nome])), [contatos]);
   const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
+  const rMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
   const withVenc = tarefas.map((t) => {
     if (t.status === "Concluída" || t.status === "Cancelada") return t;
@@ -68,9 +82,11 @@ function TarefasPage() {
   }) as (Tarefa & { _vencida?: boolean })[];
 
   const filtered = withVenc.filter((t) => {
-    if (fStatus === "all") return true;
-    if (fStatus === "Vencida") return t._vencida;
-    return t.status === fStatus;
+    if (fStatus === "Vencida" ? !t._vencida : fStatus !== "all" && t.status !== fStatus) return false;
+    if (fEmpresa !== "all" && t.empresa_id !== fEmpresa) return false;
+    if (fPrioridade !== "all" && t.prioridade !== fPrioridade) return false;
+    if (fResp !== "all" && t.responsavel_id !== fResp) return false;
+    return true;
   });
 
   const hoje = new Date().toISOString().slice(0, 10);
@@ -114,13 +130,25 @@ function TarefasPage() {
             <DialogTrigger asChild>
               <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova tarefa</Button>
             </DialogTrigger>
-            <TarefaDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            <TarefaDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
-      <div className="flex gap-2 mb-4">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mb-4">
         <Select value={fStatus} onValueChange={setFStatus}>
-          <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
+          <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent><SelectItem value="all">Todas</SelectItem><SelectItem value="Vencida">Vencidas</SelectItem>{STATUS_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={fEmpresa} onValueChange={setFEmpresa}>
+          <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
+          <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={fPrioridade} onValueChange={setFPrioridade}>
+          <SelectTrigger><SelectValue placeholder="Prioridade" /></SelectTrigger>
+          <SelectContent><SelectItem value="all">Todas prioridades</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={fResp} onValueChange={setFResp}>
+          <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
+          <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
         </Select>
       </div>
       <Card>
@@ -134,11 +162,12 @@ function TarefasPage() {
               <TableHead>Vencimento</TableHead>
               <TableHead>Prioridade</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="w-16"></TableHead>
+              <TableHead>Responsável</TableHead>
+              <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
+            {filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
             {filtered.map((t) => (
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
                 <TableCell>
@@ -155,7 +184,13 @@ function TarefasPage() {
                 <TableCell className={`text-sm ${t._vencida ? "text-destructive font-medium" : ""}`}>{t.data_vencimento ?? "—"}</TableCell>
                 <TableCell><PriorityBadge value={t.prioridade} /></TableCell>
                 <TableCell><StatusBadge value={t._vencida ? "Vencida" : t.status} /></TableCell>
-                <TableCell><Button size="icon" variant="ghost" onClick={() => { if (confirm("Remover?")) delMut.mutate(t.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                <TableCell className="text-sm">{rMap[t.responsavel_id ?? ""] ?? "—"}</TableCell>
+                <TableCell>
+                  <div className="flex gap-1 justify-end">
+                    <Button size="icon" variant="ghost" onClick={() => { setEditing(t); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" onClick={() => { if (confirm("Remover?")) delMut.mutate(t.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -166,11 +201,11 @@ function TarefasPage() {
 }
 
 function TarefaDialog({
-  value, onChange, contatos, empresas, onSubmit, saving,
+  value, onChange, contatos, empresas, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Tarefa> | null;
   onChange: (v: Partial<Tarefa> | null) => void;
-  contatos: Contato[]; empresas: Empresa[];
+  contatos: Contato[]; empresas: Empresa[]; responsaveis: Responsavel[];
   onSubmit: () => void; saving: boolean;
 }) {
   if (!value) return null;
@@ -214,6 +249,16 @@ function TarefaDialog({
           <Select value={value.status ?? "Aberta"} onValueChange={(v) => set("status", v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{STATUS_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label>Responsável comercial</Label>
+          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
+            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sem responsável</SelectItem>
+              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
         <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
