@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -20,6 +20,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
+import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
@@ -27,36 +28,39 @@ import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle, X } from "luc
 import {
   AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
 } from "@/lib/crm/constants";
-import { classificarContato } from "@/lib/crm/classify";
-import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
-import { formatDateBR } from "@/lib/crm/format";
+import { classificarContato, classificarAreaContato } from "@/lib/crm/classify";
+import { isAbordado, isConversaAtiva, isEncerrado } from "@/lib/crm/situacao";
 
 export const Route = createFileRoute("/contatos/")({
   component: ContatosPage,
-  validateSearch: (search: Record<string, unknown>): { status?: string; prioridade?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { status?: string; prioridade?: string; empresaId?: string; view?: string } => ({
     status: typeof search.status === "string" ? search.status : undefined,
     prioridade: typeof search.prioridade === "string" ? search.prioridade : undefined,
+    empresaId: typeof search.empresaId === "string" ? search.empresaId : undefined,
+    view: typeof search.view === "string" ? search.view : undefined,
   }),
 });
 
 const PAGE_SIZE = 20;
 
 type View =
-  | "geral" | "prioridade_alta" | "nao_abordados" | "abordados" | "conversa_ativa"
-  | "negociacao" | "reuniao_agendada" | "apresentacao_enviada" | "followup_necessario" | "sem_interesse";
+  | "todos" | "prioridade-alta" | "nao-abordados" | "abordados" | "conversa-ativa" | "encerrados"
+  | "negociacao" | "reuniao-agendada" | "apresentacao-enviada" | "followup-necessario" | "sem-interesse";
 
 const VIEWS: { key: View; label: string }[] = [
-  { key: "geral", label: "Geral" },
-  { key: "prioridade_alta", label: "Alta prioridade" },
-  { key: "nao_abordados", label: "Não abordados" },
+  { key: "todos", label: "Geral" },
+  { key: "prioridade-alta", label: "Alta prioridade" },
+  { key: "nao-abordados", label: "Não abordados" },
   { key: "abordados", label: "Abordados" },
-  { key: "conversa_ativa", label: "Em conversa ativa" },
+  { key: "conversa-ativa", label: "Em conversa ativa" },
+  { key: "encerrados", label: "Encerrados" },
   { key: "negociacao", label: "Negociação" },
-  { key: "reuniao_agendada", label: "Reunião agendada" },
-  { key: "apresentacao_enviada", label: "Apresentação enviada" },
-  { key: "followup_necessario", label: "Follow-up necessário" },
-  { key: "sem_interesse", label: "Sem interesse" },
+  { key: "reuniao-agendada", label: "Reunião agendada" },
+  { key: "apresentacao-enviada", label: "Apresentação enviada" },
+  { key: "followup-necessario", label: "Follow-up necessário" },
+  { key: "sem-interesse", label: "Sem interesse" },
 ];
+const VIEW_KEYS: string[] = VIEWS.map((v) => v.key);
 
 type Contato = {
   id: string; nome: string; empresa_id: string | null; cargo: string;
@@ -80,7 +84,7 @@ function ContatosPage() {
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
   const [busca, setBusca] = useState("");
-  const [fEmpresa, setFEmpresa] = useState("all");
+  const [fEmpresa, setFEmpresa] = useState(() => search.empresaId ?? "all");
   const [fStatus, setFStatus] = useState("all");
   const [fPrio, setFPrio] = useState("all");
   const [fArea, setFArea] = useState("all");
@@ -91,7 +95,12 @@ function ContatosPage() {
   const [toDelete, setToDelete] = useState<Contato | null>(null);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [view, setView] = useState<View>("geral");
+  const [view, setView] = useState<View>(() => (search.view && VIEW_KEYS.includes(search.view) ? (search.view as View) : "todos"));
+
+  useEffect(() => {
+    const next: View = search.view && VIEW_KEYS.includes(search.view) ? (search.view as View) : "todos";
+    setView((prev) => (prev === next ? prev : next));
+  }, [search.view]);
 
   const { data: contatos = [], isLoading } = useQuery({
     queryKey: ["contatos"],
@@ -140,15 +149,16 @@ function ContatosPage() {
     if (urlStatusList && !urlStatusList.includes(c.status)) return false;
     if (search.prioridade && c.prioridade !== search.prioridade) return false;
     switch (view) {
-      case "prioridade_alta": if (c.prioridade !== "Alta") return false; break;
-      case "nao_abordados": if (isAbordado(c.status)) return false; break;
+      case "prioridade-alta": if (c.prioridade !== "Alta") return false; break;
+      case "nao-abordados": if (isAbordado(c.status)) return false; break;
       case "abordados": if (!isAbordado(c.status)) return false; break;
-      case "conversa_ativa": if (!isConversaAtiva(c.status)) return false; break;
+      case "conversa-ativa": if (!isConversaAtiva(c.status)) return false; break;
+      case "encerrados": if (!isEncerrado(c.status)) return false; break;
       case "negociacao": if (c.status !== "Oportunidade criada") return false; break;
-      case "reuniao_agendada": if (c.status !== "Reunião agendada") return false; break;
-      case "apresentacao_enviada": if (c.status !== "Apresentação enviada") return false; break;
-      case "followup_necessario": if (c.status !== "Follow-up necessário") return false; break;
-      case "sem_interesse": if (c.status !== "Sem interesse") return false; break;
+      case "reuniao-agendada": if (c.status !== "Reunião agendada") return false; break;
+      case "apresentacao-enviada": if (c.status !== "Apresentação enviada") return false; break;
+      case "followup-necessario": if (c.status !== "Follow-up necessário") return false; break;
+      case "sem-interesse": if (c.status !== "Sem interesse") return false; break;
     }
     return true;
   }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view, empresaMap, urlStatusList, search.prioridade]);
@@ -178,7 +188,9 @@ function ContatosPage() {
       if (!payload.nome?.trim()) throw new Error("Nome é obrigatório");
       if (!payload.cargo?.trim()) throw new Error("Cargo é obrigatório");
       if (!payload.empresa_id) throw new Error("Empresa é obrigatória");
-      const clean = { ...payload, nome: payload.nome.trim(), cargo: payload.cargo.trim() };
+      const area = payload.area?.trim()
+        || classificarAreaContato({ cargo: payload.cargo, senioridade: payload.senioridade });
+      const clean = { ...payload, nome: payload.nome.trim(), cargo: payload.cargo.trim(), area };
       if (payload.id) {
         const { error } = await supabase.from("contatos").update(clean as never).eq("id", payload.id);
         if (error) throw error;
@@ -192,6 +204,19 @@ function ContatosPage() {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Contato salvo");
       setOpenDlg(false); setEditing(null);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const fieldMut = useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: Partial<Contato> }) => {
+      const { error } = await supabase.from("contatos").update(patch as never).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -259,8 +284,30 @@ function ContatosPage() {
               search.status ? `Status = ${search.status.split(",").join(" ou ")}` : null,
             ].filter(Boolean).join(" · ")}
           </span>
-          <Button variant="ghost" size="sm" onClick={() => navigate({ search: {} })}>
+          <Button variant="ghost" size="sm" onClick={() => navigate({ search: (prev) => ({ ...prev, status: undefined, prioridade: undefined }) })}>
             <X className="h-4 w-4 mr-1" /> Limpar filtro
+          </Button>
+        </div>
+      )}
+
+      {(fEmpresa !== "all" || view !== "todos") && (
+        <div className="flex items-center justify-between gap-2 mb-4 px-3 py-2 rounded-md border bg-accent/10 text-sm">
+          <span>
+            {[
+              fEmpresa !== "all" ? `Filtrando empresa: ${empresaMap[fEmpresa] ?? "—"}` : null,
+              view !== "todos" ? `Situação: ${VIEWS.find((v) => v.key === view)?.label}` : null,
+            ].filter(Boolean).join(" · ")}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setFEmpresa("all");
+              setView("todos");
+              navigate({ search: (prev) => ({ ...prev, empresaId: undefined, view: undefined }) });
+            }}
+          >
+            <X className="h-4 w-4 mr-1" /> Limpar filtros
           </Button>
         </div>
       )}
@@ -361,13 +408,60 @@ function ContatosPage() {
                   </TableCell>
                   <TableCell className="text-sm">
                     <div>{c.cargo}</div>
-                    <div className="text-xs text-muted-foreground">{[c.area, c.senioridade].filter(Boolean).join(" · ")}</div>
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground -ml-1.5">
+                      <InlineSelect
+                        value={c.area ?? ""}
+                        placeholder="Área"
+                        options={AREAS.map((a) => ({ value: a, label: a }))}
+                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { area: v } })}
+                      />
+                      <span>·</span>
+                      <InlineSelect
+                        value={c.senioridade ?? ""}
+                        placeholder="Senioridade"
+                        options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
+                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { senioridade: v } })}
+                      />
+                    </div>
                   </TableCell>
-                  <TableCell><StatusBadge value={c.status} /></TableCell>
-                  <TableCell><PriorityBadge value={c.prioridade} /></TableCell>
-                  <TableCell className="text-sm">{respMap[c.responsavel_id ?? ""] ?? "—"}</TableCell>
-                  <TableCell className="text-sm">{formatDateBR(c.data_primeira_abordagem)}</TableCell>
-                  <TableCell className={`text-sm ${vencido ? "text-destructive font-medium" : ""}`}>{formatDateBR(c.proximo_followup)}</TableCell>
+                  <TableCell>
+                    <InlineBadgeSelect
+                      value={c.status}
+                      options={STATUS_CONTATO}
+                      renderBadge={(v) => <StatusBadge value={v} />}
+                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { status: v } })}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <InlineBadgeSelect
+                      value={c.prioridade}
+                      options={PRIORIDADE_CONTATO}
+                      renderBadge={(v) => <PriorityBadge value={v} />}
+                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { prioridade: v } })}
+                    />
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    <InlineSelect
+                      value={c.responsavel_id ?? "none"}
+                      options={[{ value: "none", label: "—" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
+                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { responsavel_id: v === "none" ? null : v } })}
+                    />
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    <InlineText
+                      type="date"
+                      value={c.data_primeira_abordagem}
+                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { data_primeira_abordagem: v || null } })}
+                    />
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    <InlineText
+                      type="date"
+                      value={c.proximo_followup}
+                      valueClassName={vencido ? "text-destructive font-medium" : ""}
+                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { proximo_followup: v || null } })}
+                    />
+                  </TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
                       <Button size="icon" variant="ghost" onClick={() => { setEditing(c); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>

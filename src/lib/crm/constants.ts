@@ -15,10 +15,10 @@ export const STATUS_EMPRESA = [
 
 export const PRIORIDADE_EMPRESA = ["Alta","Média","Baixa"] as const;
 
+/** Lista oficial de áreas comerciais (padronizada — não adicionar valores fora desta lista). */
 export const AREAS = [
-  "Operações","Mina","Planta","Manutenção","Engenharia","Projetos","CAPEX",
-  "Planejamento","Serviços técnicos","Melhoria contínua","Performance",
-  "Confiabilidade","Automação","Logística","Supply Chain","Comercial","Outros",
+  "Operações","Planejamento","Engenharia","Projetos","TI/Inovação",
+  "Melhoria Contínua/Excelência Operacional",
 ] as const;
 
 export const SENIORIDADES = [

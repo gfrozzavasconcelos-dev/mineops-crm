@@ -175,11 +175,11 @@ function EmpresaDetailPage() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
-        <Indicator label="Contatos" value={stats.total} />
-        <Indicator label="Abordados" value={stats.abordados} />
-        <Indicator label="Não abordados" value={stats.naoAbordados} />
-        <Indicator label="Em conversa ativa" value={stats.conversaAtiva} tone="success" />
-        <Indicator label="Encerrados" value={stats.encerrados} tone={stats.encerrados > 0 ? "destructive" : "default"} />
+        <Indicator label="Contatos" value={stats.total} search={{ empresaId: id, view: "todos" }} />
+        <Indicator label="Abordados" value={stats.abordados} search={{ empresaId: id, view: "abordados" }} />
+        <Indicator label="Não abordados" value={stats.naoAbordados} search={{ empresaId: id, view: "nao-abordados" }} />
+        <Indicator label="Em conversa ativa" value={stats.conversaAtiva} tone="success" search={{ empresaId: id, view: "conversa-ativa" }} />
+        <Indicator label="Encerrados" value={stats.encerrados} tone={stats.encerrados > 0 ? "destructive" : "default"} search={{ empresaId: id, view: "encerrados" }} />
       </div>
 
       <Card className="mb-4">
@@ -212,15 +212,24 @@ function EmpresaDetailPage() {
   );
 }
 
-function Indicator({ label, value, tone }: { label: string; value: number; tone?: "success" | "destructive" | "default" }) {
+function Indicator({ label, value, tone, search }: {
+  label: string; value: number; tone?: "success" | "destructive" | "default";
+  search?: { empresaId: string; view: string };
+}) {
   const toneClass = tone === "success" ? "text-success" : tone === "destructive" ? "text-destructive" : "text-primary";
-  return (
-    <Card>
+  const card = (
+    <Card className={search ? "transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full" : "h-full"}>
       <CardContent className="p-4">
         <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
         <div className={`text-2xl font-semibold mt-1 ${toneClass}`}>{value}</div>
       </CardContent>
     </Card>
+  );
+  if (!search) return card;
+  return (
+    <Link to="/contatos" search={search} className="block" title="Ver contatos filtrados">
+      {card}
+    </Link>
   );
 }
 

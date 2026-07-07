@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Download, Copy } from "lucide-react";
 import { toCSV, downloadCSV, parseCSV } from "@/lib/crm/csv";
+import { classificarAreaContatoDetalhado } from "@/lib/crm/classify";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
@@ -112,15 +113,20 @@ function ImportPage() {
   async function importContatos(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    let ok = 0, fail = 0;
+    let ok = 0, fail = 0, fallbackArea = 0;
     for (const r of rows) {
       const empresaNome = (r["Empresa"] ?? r["empresa"] ?? "").toLowerCase().trim();
       const empresa_id = empresaIdByName[empresaNome];
       if (!empresa_id) { fail++; continue; }
+      const cargo = r["Cargo"] ?? r["cargo"] ?? "—";
+      const areaOriginal = r["Área"] ?? r["Area"] ?? r["area"] ?? null;
+      const senioridade = r["Senioridade"] ?? null;
+      const { area, fallback } = classificarAreaContatoDetalhado({ cargo, areaOriginal, senioridade });
+      if (fallback) fallbackArea++;
       const payload = {
-        nome: r["Nome"] ?? r["nome"], cargo: r["Cargo"] ?? r["cargo"] ?? "—",
-        empresa_id, area: r["Área"] ?? r["Area"] ?? r["area"] ?? null,
-        senioridade: r["Senioridade"] ?? null, linkedin: r["LinkedIn"] ?? r["linkedin"] ?? null,
+        nome: r["Nome"] ?? r["nome"], cargo,
+        empresa_id, area,
+        senioridade, linkedin: r["LinkedIn"] ?? r["linkedin"] ?? null,
         email: r["Email"] ?? r["email"] ?? null, telefone: r["Telefone"] ?? null,
         status: r["Status"] ?? "Não abordado", prioridade: r["Prioridade"] ?? "Média",
         canal_principal: r["Canal"] ?? null, fonte: r["Fonte"] ?? "LinkedIn",
@@ -129,7 +135,11 @@ function ImportPage() {
       const { error } = await supabase.from("contatos").insert(payload as never);
       if (error) fail++; else ok++;
     }
-    setResults((prev) => ({ ...prev, contatos: `${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).` }));
+    setResults((prev) => ({
+      ...prev,
+      contatos: `${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).`
+        + (fallbackArea > 0 ? ` ${fallbackArea} contato(s) sem indício claro de área — classificado(s) como "Operações" (revisar manualmente).` : ""),
+    }));
     qc.invalidateQueries({ queryKey: ["contatos"] });
     toast.success(`${ok} contatos importados`);
   }
