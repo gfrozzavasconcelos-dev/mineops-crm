@@ -16,8 +16,13 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Card } from "@/components/ui/card";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
+import { ListPagination } from "@/components/ListPagination";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search } from "lucide-react";
 import {
@@ -27,6 +32,8 @@ import {
 export const Route = createFileRoute("/empresas")({
   component: EmpresasPage,
 });
+
+const PAGE_SIZE = 20;
 
 type Empresa = {
   id: string; nome: string; pais: string | null; estado: string | null;
@@ -50,6 +57,8 @@ function EmpresasPage() {
   const [fResp, setFResp] = useState<string>("all");
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Empresa> | null>(null);
+  const [toDelete, setToDelete] = useState<Empresa | null>(null);
+  const [page, setPage] = useState(1);
 
   const { data: empresas = [], isLoading } = useQuery({
     queryKey: ["empresas"],
@@ -79,6 +88,13 @@ function EmpresasPage() {
       return true;
     });
   }, [empresas, busca, fStatus, fSegmento, fPrioridade, fResp]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paged = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage],
+  );
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Empresa>) => {
@@ -172,7 +188,7 @@ function EmpresasPage() {
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
             {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
-            {filtered.map((e) => (
+            {paged.map((e) => (
               <TableRow key={e.id}>
                 <TableCell>
                   <div className="font-medium">{e.nome}</div>
@@ -187,14 +203,30 @@ function EmpresasPage() {
                 <TableCell>
                   <div className="flex gap-1 justify-end">
                     <Button size="icon" variant="ghost" onClick={() => { setEditing(e); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" onClick={() => { if (confirm(`Remover ${e.nome}?`)) delMut.mutate(e.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    <Button size="icon" variant="ghost" onClick={() => setToDelete(e)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                   </div>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </Card>
+
+      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover empresa?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {toDelete ? `"${toDelete.nome}" será removida permanentemente. Contatos, interações, tarefas e oportunidades vinculados ficarão sem empresa associada.` : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }

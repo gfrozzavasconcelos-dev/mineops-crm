@@ -11,12 +11,19 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ListPagination } from "@/components/ListPagination";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { toast } from "sonner";
 import { Plus, Pencil, Check, Trash2 } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 
 export const Route = createFileRoute("/tarefas")({ component: TarefasPage });
+
+const PAGE_SIZE = 20;
 
 type Tarefa = {
   id: string; titulo: string; tipo: string | null; contato_id: string | null;
@@ -34,10 +41,12 @@ function TarefasPage() {
   const qc = useQueryClient();
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Tarefa> | null>(null);
+  const [toDelete, setToDelete] = useState<Tarefa | null>(null);
   const [fStatus, setFStatus] = useState("all");
   const [fEmpresa, setFEmpresa] = useState("all");
   const [fPrioridade, setFPrioridade] = useState("all");
   const [fResp, setFResp] = useState("all");
+  const [page, setPage] = useState(1);
 
   const { data: tarefas = [] } = useQuery({
     queryKey: ["tarefas"],
@@ -88,6 +97,10 @@ function TarefasPage() {
     if (fResp !== "all" && t.responsavel_id !== fResp) return false;
     return true;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const hoje = new Date().toISOString().slice(0, 10);
   const doDia = withVenc.filter((t) => t.data_vencimento === hoje && t.status !== "Concluída" && t.status !== "Cancelada");
@@ -168,7 +181,7 @@ function TarefasPage() {
           </TableHeader>
           <TableBody>
             {filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
-            {filtered.map((t) => (
+            {paged.map((t) => (
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
                 <TableCell>
                   <Button size="icon" variant="ghost" onClick={() => toggleMut.mutate(t)}>
@@ -188,14 +201,28 @@ function TarefasPage() {
                 <TableCell>
                   <div className="flex gap-1 justify-end">
                     <Button size="icon" variant="ghost" onClick={() => { setEditing(t); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" onClick={() => { if (confirm("Remover?")) delMut.mutate(t.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    <Button size="icon" variant="ghost" onClick={() => setToDelete(t)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                   </div>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </Card>
+
+      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover tarefa?</AlertDialogTitle>
+            <AlertDialogDescription>{toDelete ? `"${toDelete.titulo}" será removida permanentemente.` : ""}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }

@@ -13,7 +13,12 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
+import { ListPagination } from "@/components/ListPagination";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle } from "lucide-react";
 import {
@@ -22,6 +27,8 @@ import {
 import { classificarContato } from "@/lib/crm/classify";
 
 export const Route = createFileRoute("/contatos")({ component: ContatosPage });
+
+const PAGE_SIZE = 20;
 
 type Contato = {
   id: string; nome: string; empresa_id: string | null; cargo: string;
@@ -51,6 +58,8 @@ function ContatosPage() {
   const [fResp, setFResp] = useState("all");
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Contato> | null>(null);
+  const [toDelete, setToDelete] = useState<Contato | null>(null);
+  const [page, setPage] = useState(1);
 
   const { data: contatos = [], isLoading } = useQuery({
     queryKey: ["contatos"],
@@ -94,6 +103,13 @@ function ContatosPage() {
     if (fResp !== "all" && c.responsavel_id !== fResp) return false;
     return true;
   }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, empresaMap]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paged = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage],
+  );
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Contato>) => {
@@ -223,7 +239,7 @@ function ContatosPage() {
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
             {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
-            {filtered.map((c) => {
+            {paged.map((c) => {
               const vencido = c.proximo_followup && new Date(c.proximo_followup) < new Date();
               return (
                 <TableRow key={c.id}>
@@ -243,7 +259,7 @@ function ContatosPage() {
                   <TableCell>
                     <div className="flex gap-1 justify-end">
                       <Button size="icon" variant="ghost" onClick={() => { setEditing(c); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                      <Button size="icon" variant="ghost" onClick={() => { if (confirm(`Remover ${c.nome}?`)) delMut.mutate(c.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                      <Button size="icon" variant="ghost" onClick={() => setToDelete(c)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -251,7 +267,23 @@ function ContatosPage() {
             })}
           </TableBody>
         </Table>
+        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </Card>
+
+      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover contato?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {toDelete ? `"${toDelete.nome}" será removido permanentemente, junto com o histórico de interações registradas para ele.` : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }

@@ -10,6 +10,10 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { Plus, Copy, Pencil, Trash2 } from "lucide-react";
 import { TIPO_MODELO, CANAIS } from "@/lib/crm/constants";
@@ -25,6 +29,7 @@ function ModelosPage() {
   const qc = useQueryClient();
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Modelo> | null>(null);
+  const [toDelete, setToDelete] = useState<Modelo | null>(null);
 
   const { data: modelos = [] } = useQuery({
     queryKey: ["modelos"],
@@ -70,7 +75,7 @@ function ModelosPage() {
                 <div className="flex gap-1">
                   <Button size="icon" variant="ghost" onClick={() => { navigator.clipboard.writeText(m.texto); toast.success("Copiado"); }}><Copy className="h-4 w-4" /></Button>
                   <Button size="icon" variant="ghost" onClick={() => { setEditing(m); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" onClick={() => { if (confirm("Remover?")) delMut.mutate(m.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  <Button size="icon" variant="ghost" onClick={() => setToDelete(m)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                 </div>
               </div>
               <pre className="mt-3 text-sm whitespace-pre-wrap bg-muted/50 rounded p-3 max-h-40 overflow-y-auto">{m.texto}</pre>
@@ -79,6 +84,19 @@ function ModelosPage() {
         ))}
         {modelos.length === 0 && <div className="text-muted-foreground">Nenhum modelo cadastrado.</div>}
       </div>
+
+      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover modelo?</AlertDialogTitle>
+            <AlertDialogDescription>{toDelete ? `"${toDelete.nome}" será removido permanentemente.` : ""}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }

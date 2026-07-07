@@ -11,11 +11,18 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ListPagination } from "@/components/ListPagination";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search } from "lucide-react";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
 
 export const Route = createFileRoute("/interacoes")({ component: InteracoesPage });
+
+const PAGE_SIZE = 20;
 
 type Interacao = {
   id: string; contato_id: string | null; empresa_id: string | null;
@@ -33,9 +40,11 @@ function InteracoesPage() {
   const qc = useQueryClient();
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Interacao> | null>(null);
+  const [toDelete, setToDelete] = useState<Interacao | null>(null);
   const [busca, setBusca] = useState("");
   const [fCanal, setFCanal] = useState("all");
   const [fResp, setFResp] = useState("all");
+  const [page, setPage] = useState(1);
 
   const { data: interacoes = [] } = useQuery({
     queryKey: ["interacoes"],
@@ -85,6 +94,13 @@ function InteracoesPage() {
     }
     return true;
   }), [interacoes, fCanal, fResp, busca, contMap, empMap]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paged = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage],
+  );
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Interacao>) => {
@@ -169,7 +185,7 @@ function InteracoesPage() {
           </TableHeader>
           <TableBody>
             {filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
-            {filtered.map((i) => (
+            {paged.map((i) => (
               <TableRow key={i.id}>
                 <TableCell className="text-sm">{new Date(i.data).toLocaleDateString("pt-BR")}</TableCell>
                 <TableCell className="text-sm">{contMap[i.contato_id ?? ""]?.nome ?? "—"}</TableCell>
@@ -182,14 +198,28 @@ function InteracoesPage() {
                 <TableCell>
                   <div className="flex gap-1 justify-end">
                     <Button size="icon" variant="ghost" onClick={() => { setEditing(i); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" onClick={() => { if (confirm("Remover?")) delMut.mutate(i.id); }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    <Button size="icon" variant="ghost" onClick={() => setToDelete(i)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                   </div>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </Card>
+
+      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover interação?</AlertDialogTitle>
+            <AlertDialogDescription>Este registro de interação será removido permanentemente.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }
