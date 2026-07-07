@@ -39,6 +39,8 @@ function OpsPage() {
   const [editing, setEditing] = useState<Partial<Op> | null>(null);
   const [toDelete, setToDelete] = useState<Op | null>(null);
   const [fResp, setFResp] = useState("all");
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverEtapa, setDragOverEtapa] = useState<string | null>(null);
 
   const { data: ops = [] } = useQuery({
     queryKey: ["oportunidades"],
@@ -123,8 +125,20 @@ function OpsPage() {
           const items = opsFiltradas.filter((o) => o.etapa === etapa);
           const total = items.reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
           const tone = etapa === "Ganho" ? "border-success/40" : etapa === "Perdido" ? "border-destructive/40" : "";
+          const isDragOver = dragOverEtapa === etapa;
           return (
-            <Card key={etapa} className={`min-w-[260px] w-[260px] shrink-0 ${tone}`}>
+            <Card
+              key={etapa}
+              className={`min-w-[260px] w-[260px] shrink-0 ${tone} ${isDragOver ? "ring-2 ring-accent" : ""}`}
+              onDragOver={(e) => { e.preventDefault(); setDragOverEtapa(etapa); }}
+              onDragLeave={() => setDragOverEtapa((cur) => (cur === etapa ? null : cur))}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragId) moveMut.mutate({ id: dragId, etapa });
+                setDragId(null);
+                setDragOverEtapa(null);
+              }}
+            >
               <CardHeader className="pb-2">
                 <CardTitle className="text-xs uppercase tracking-wide text-muted-foreground flex justify-between">
                   <span>{etapa}</span>
@@ -134,7 +148,13 @@ function OpsPage() {
               </CardHeader>
               <CardContent className="space-y-2 max-h-[520px] overflow-y-auto">
                 {items.map((o) => (
-                  <div key={o.id} className="border rounded-md p-2 bg-card hover:border-accent transition-colors">
+                  <div
+                    key={o.id}
+                    draggable
+                    onDragStart={() => setDragId(o.id)}
+                    onDragEnd={() => setDragId(null)}
+                    className={`border rounded-md p-2 bg-card hover:border-accent transition-colors cursor-grab active:cursor-grabbing ${dragId === o.id ? "opacity-40" : ""}`}
+                  >
                     <div className="font-medium text-sm">{o.nome}</div>
                     <div className="text-xs text-muted-foreground">{eMap[o.empresa_id ?? ""] ?? "—"}</div>
                     <div className="text-xs mt-1">{o.valor_estimado ? fmt(Number(o.valor_estimado)) : "—"} · {o.probabilidade ?? 0}%</div>

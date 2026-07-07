@@ -21,8 +21,10 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
+import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search } from "lucide-react";
 import {
@@ -59,6 +61,7 @@ function EmpresasPage() {
   const [editing, setEditing] = useState<Partial<Empresa> | null>(null);
   const [toDelete, setToDelete] = useState<Empresa | null>(null);
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const { data: empresas = [], isLoading } = useQuery({
     queryKey: ["empresas"],
@@ -95,6 +98,19 @@ function EmpresasPage() {
     () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
     [filtered, safePage],
   );
+  const pagedIds = useMemo(() => paged.map((e) => e.id), [paged]);
+  const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
+  const toggleAll = () => setSelected((prev) => {
+    const next = new Set(prev);
+    if (allPagedSelected) pagedIds.forEach((id) => next.delete(id));
+    else pagedIds.forEach((id) => next.add(id));
+    return next;
+  });
+  const toggleOne = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Empresa>) => {
@@ -127,6 +143,20 @@ function EmpresasPage() {
       qc.invalidateQueries({ queryKey: ["empresas"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Empresa removida");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const bulkDelMut = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.from("empresas").delete().in("id", ids);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["empresas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Empresas removidas");
+      setSelected(new Set());
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -171,10 +201,18 @@ function EmpresasPage() {
         </div>
       </Card>
 
+      <BulkActionBar
+        count={selected.size}
+        label="empresa"
+        onClear={() => setSelected(new Set())}
+        onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+      />
+
       <Card>
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-8"><Checkbox checked={allPagedSelected} onCheckedChange={toggleAll} /></TableHead>
               <TableHead>Empresa</TableHead>
               <TableHead>Segmento</TableHead>
               <TableHead>Commodity</TableHead>
@@ -186,10 +224,11 @@ function EmpresasPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
             {paged.map((e) => (
               <TableRow key={e.id}>
+                <TableCell><Checkbox checked={selected.has(e.id)} onCheckedChange={() => toggleOne(e.id)} /></TableCell>
                 <TableCell>
                   <div className="font-medium">{e.nome}</div>
                   {e.linkedin && <a href={e.linkedin} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">LinkedIn</a>}

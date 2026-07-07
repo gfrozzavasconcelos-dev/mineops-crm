@@ -16,6 +16,8 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ListPagination } from "@/components/ListPagination";
+import { BulkActionBar } from "@/components/BulkActionBar";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { toast } from "sonner";
 import { Plus, Pencil, Check, Trash2 } from "lucide-react";
@@ -47,6 +49,7 @@ function TarefasPage() {
   const [fPrioridade, setFPrioridade] = useState("all");
   const [fResp, setFResp] = useState("all");
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const { data: tarefas = [] } = useQuery({
     queryKey: ["tarefas"],
@@ -101,6 +104,19 @@ function TarefasPage() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pagedIds = paged.map((t) => t.id);
+  const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
+  const toggleAll = () => setSelected((prev) => {
+    const next = new Set(prev);
+    if (allPagedSelected) pagedIds.forEach((id) => next.delete(id));
+    else pagedIds.forEach((id) => next.add(id));
+    return next;
+  });
+  const toggleOne = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const hoje = new Date().toISOString().slice(0, 10);
   const doDia = withVenc.filter((t) => t.data_vencimento === hoje && t.status !== "Concluída" && t.status !== "Cancelada");
@@ -134,6 +150,19 @@ function TarefasPage() {
     mutationFn: async (id: string) => { const { error } = await supabase.from("tarefas").delete().eq("id", id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["tarefas"] }),
   });
+  const bulkDelMut = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.from("tarefas").delete().in("id", ids);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tarefas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Tarefas removidas");
+      setSelected(new Set());
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   return (
     <PageShell>
@@ -164,10 +193,19 @@ function TarefasPage() {
           <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
         </Select>
       </div>
+
+      <BulkActionBar
+        count={selected.size}
+        label="tarefa"
+        onClear={() => setSelected(new Set())}
+        onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+      />
+
       <Card>
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-8"><Checkbox checked={allPagedSelected} onCheckedChange={toggleAll} /></TableHead>
               <TableHead className="w-10"></TableHead>
               <TableHead>Tarefa</TableHead>
               <TableHead>Tipo</TableHead>
@@ -180,9 +218,10 @@ function TarefasPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
+            {filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
             {paged.map((t) => (
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
+                <TableCell><Checkbox checked={selected.has(t.id)} onCheckedChange={() => toggleOne(t.id)} /></TableCell>
                 <TableCell>
                   <Button size="icon" variant="ghost" onClick={() => toggleMut.mutate(t)}>
                     <Check className={`h-4 w-4 ${t.status === "Concluída" ? "text-success" : "text-muted-foreground"}`} />

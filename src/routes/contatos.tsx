@@ -17,8 +17,10 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
+import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle } from "lucide-react";
 import {
@@ -60,6 +62,7 @@ function ContatosPage() {
   const [editing, setEditing] = useState<Partial<Contato> | null>(null);
   const [toDelete, setToDelete] = useState<Contato | null>(null);
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const { data: contatos = [], isLoading } = useQuery({
     queryKey: ["contatos"],
@@ -110,6 +113,19 @@ function ContatosPage() {
     () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
     [filtered, safePage],
   );
+  const pagedIds = useMemo(() => paged.map((c) => c.id), [paged]);
+  const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
+  const toggleAll = () => setSelected((prev) => {
+    const next = new Set(prev);
+    if (allPagedSelected) pagedIds.forEach((id) => next.delete(id));
+    else pagedIds.forEach((id) => next.add(id));
+    return next;
+  });
+  const toggleOne = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Contato>) => {
@@ -140,6 +156,20 @@ function ContatosPage() {
       if (error) throw error;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["contatos"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); toast.success("Contato removido"); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const bulkDelMut = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.from("contatos").delete().in("id", ids);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Contatos removidos");
+      setSelected(new Set());
+    },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -222,10 +252,18 @@ function ContatosPage() {
         </div>
       </Card>
 
+      <BulkActionBar
+        count={selected.size}
+        label="contato"
+        onClear={() => setSelected(new Set())}
+        onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+      />
+
       <Card>
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-8"><Checkbox checked={allPagedSelected} onCheckedChange={toggleAll} /></TableHead>
               <TableHead>Contato</TableHead>
               <TableHead>Empresa</TableHead>
               <TableHead>Cargo / Área</TableHead>
@@ -237,12 +275,13 @@ function ContatosPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
             {paged.map((c) => {
               const vencido = c.proximo_followup && new Date(c.proximo_followup) < new Date();
               return (
                 <TableRow key={c.id}>
+                  <TableCell><Checkbox checked={selected.has(c.id)} onCheckedChange={() => toggleOne(c.id)} /></TableCell>
                   <TableCell>
                     <div className="font-medium">{c.nome}</div>
                     {c.linkedin && <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">LinkedIn</a>}

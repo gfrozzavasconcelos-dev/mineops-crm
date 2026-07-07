@@ -16,6 +16,8 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ListPagination } from "@/components/ListPagination";
+import { BulkActionBar } from "@/components/BulkActionBar";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search } from "lucide-react";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
@@ -45,6 +47,7 @@ function InteracoesPage() {
   const [fCanal, setFCanal] = useState("all");
   const [fResp, setFResp] = useState("all");
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const { data: interacoes = [] } = useQuery({
     queryKey: ["interacoes"],
@@ -101,6 +104,19 @@ function InteracoesPage() {
     () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
     [filtered, safePage],
   );
+  const pagedIds = useMemo(() => paged.map((i) => i.id), [paged]);
+  const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
+  const toggleAll = () => setSelected((prev) => {
+    const next = new Set(prev);
+    if (allPagedSelected) pagedIds.forEach((id) => next.delete(id));
+    else pagedIds.forEach((id) => next.add(id));
+    return next;
+  });
+  const toggleOne = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Interacao>) => {
@@ -141,6 +157,19 @@ function InteracoesPage() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["interacoes"] }); toast.success("Interação removida"); },
   });
 
+  const bulkDelMut = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.from("interacoes").delete().in("id", ids);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["interacoes"] });
+      toast.success("Interações removidas");
+      setSelected(new Set());
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   return (
     <PageShell>
       <PageHeader title="Interações" description="Histórico de conversas, reuniões e follow-ups."
@@ -168,10 +197,19 @@ function InteracoesPage() {
           </Select>
         </div>
       </Card>
+
+      <BulkActionBar
+        count={selected.size}
+        label="interação"
+        onClear={() => setSelected(new Set())}
+        onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+      />
+
       <Card>
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-8"><Checkbox checked={allPagedSelected} onCheckedChange={toggleAll} /></TableHead>
               <TableHead>Data</TableHead>
               <TableHead>Contato</TableHead>
               <TableHead>Empresa</TableHead>
@@ -184,9 +222,10 @@ function InteracoesPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
+            {filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
             {paged.map((i) => (
               <TableRow key={i.id}>
+                <TableCell><Checkbox checked={selected.has(i.id)} onCheckedChange={() => toggleOne(i.id)} /></TableCell>
                 <TableCell className="text-sm">{new Date(i.data).toLocaleDateString("pt-BR")}</TableCell>
                 <TableCell className="text-sm">{contMap[i.contato_id ?? ""]?.nome ?? "—"}</TableCell>
                 <TableCell className="text-sm">{empMap[i.empresa_id ?? ""] ?? "—"}</TableCell>
