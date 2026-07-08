@@ -26,6 +26,10 @@ dist-ssr
 # Contains a live Notion API token — never commit
 NOTIONREFERENCE.md
 
+# Dados de importação local (CSVs reais e logs de importação) — nunca commitar
+imports/notion/*.csv
+imports/notion/logs/
+
 # Playwright MCP session artifacts (screenshots, snapshots, logs)
 .playwright-mcp/
 
