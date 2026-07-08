@@ -31,7 +31,7 @@ type Empresa = { id: string; nome: string };
 type Contato = { id: string; nome: string };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 
-const EMPTY: Partial<Op> = { nome: "", etapa: "Lead identificado", probabilidade: 20, data_abertura: new Date().toISOString().slice(0, 10) };
+const EMPTY: Partial<Op> = { nome: "", etapa: "Interesse confirmado", probabilidade: 20, data_abertura: new Date().toISOString().slice(0, 10) };
 
 function OpsPage() {
   const qc = useQueryClient();

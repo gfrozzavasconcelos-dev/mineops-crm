@@ -38,7 +38,17 @@ type Contato = {
   responsavel_id: string | null; observacoes: string | null;
 };
 type Oportunidade = { id: string; etapa: string };
+type Negocio = { id: string; nome: string; status: string; valor_total: number | null; moeda: string };
 type Responsavel = { id: string; nome: string };
+
+function formatMoeda(valor: number | null, moeda: string): string {
+  if (valor == null) return "—";
+  try {
+    return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: moeda || "BRL", maximumFractionDigits: 0 });
+  } catch {
+    return `${moeda} ${Number(valor).toLocaleString("pt-BR")}`;
+  }
+}
 
 function EmpresaDetailPage() {
   const { id } = Route.useParams();
@@ -77,6 +87,14 @@ function EmpresaDetailPage() {
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
+  });
+  const { data: negocios = [] } = useQuery({
+    queryKey: ["negocios-por-empresa", id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("negocios").select("id,nome,status,valor_total,moeda").eq("empresa_id", id);
+      if (error) throw error;
+      return data as Negocio[];
+    },
   });
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
@@ -201,6 +219,27 @@ function EmpresaDetailPage() {
       <ContatoSection titulo="Contatos já abordados" contatos={jaAbordados} respMap={respMap} vazio="Nenhum contato abordado sem resposta ativa." />
       <ContatoSection titulo="Contatos ainda não abordados" contatos={naoAbordados} respMap={respMap} vazio="Todos os contatos já foram abordados." />
       <ContatoSection titulo="Contatos encerrados / descartados" contatos={encerrados} respMap={respMap} tone="destructive" vazio="Nenhum contato encerrado." />
+
+      <Card className="mb-4">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base flex items-center justify-between">
+            <span>Negócios / Propostas</span>
+            <span className="text-sm text-muted-foreground font-normal">{negocios.length}</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {negocios.length === 0 && <div className="text-sm text-muted-foreground">Nenhum negócio/proposta vinculado a esta empresa.</div>}
+          {negocios.map((n) => (
+            <div key={n.id} className="flex items-center justify-between gap-2 border rounded-md p-2">
+              <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium text-sm hover:underline hover:text-accent">{n.nome}</Link>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-sm text-muted-foreground">{formatMoeda(n.valor_total, n.moeda)}</span>
+                <StatusBadge value={n.status} />
+              </div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
 
       {empresa.observacoes && (
         <Card>

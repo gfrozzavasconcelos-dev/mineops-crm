@@ -40,6 +40,16 @@ type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
 type Interacao = { id: string; data: string; canal: string | null; tipo: string | null; resumo: string | null; resultado: string | null };
 type Tarefa = { id: string; titulo: string; status: string; data_vencimento: string | null };
+type Negocio = { id: string; nome: string; status: string; valor_total: number | null; moeda: string };
+
+function formatMoeda(valor: number | null, moeda: string): string {
+  if (valor == null) return "—";
+  try {
+    return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: moeda || "BRL", maximumFractionDigits: 0 });
+  } catch {
+    return `${moeda} ${Number(valor).toLocaleString("pt-BR")}`;
+  }
+}
 
 function ContatoDetailPage() {
   const { id } = Route.useParams();
@@ -77,6 +87,23 @@ function ContatoDetailPage() {
       const { data, error } = await supabase.from("tarefas").select("id,titulo,status,data_vencimento").eq("contato_id", id);
       if (error) throw error;
       return data as Tarefa[];
+    },
+  });
+  const { data: negocioIds = [] } = useQuery({
+    queryKey: ["negocio-ids-por-contato", id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("negocios_contatos").select("negocio_id").eq("contato_id", id);
+      if (error) throw error;
+      return (data as { negocio_id: string }[]).map((r) => r.negocio_id);
+    },
+  });
+  const { data: negocios = [] } = useQuery({
+    queryKey: ["negocios-por-contato-detalhe", negocioIds],
+    enabled: negocioIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("negocios").select("id,nome,status,valor_total,moeda").in("id", negocioIds);
+      if (error) throw error;
+      return data as Negocio[];
     },
   });
 
@@ -334,6 +361,22 @@ function ContatoDetailPage() {
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">{formatDateBR(t.data_vencimento)}</span>
                 <StatusBadge value={t.status} />
+              </div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-4">
+        <CardHeader><CardTitle className="text-base">Negócios / Propostas vinculados</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          {negocios.length === 0 && <div className="text-sm text-muted-foreground">Nenhum negócio/proposta vinculado a este contato.</div>}
+          {negocios.map((n) => (
+            <div key={n.id} className="flex items-center justify-between gap-2 border rounded-md p-2 text-sm">
+              <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium hover:underline hover:text-accent">{n.nome}</Link>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-muted-foreground">{formatMoeda(n.valor_total, n.moeda)}</span>
+                <StatusBadge value={n.status} />
               </div>
             </div>
           ))}

@@ -55,10 +55,15 @@ export const TIPO_TAREFA = [
 
 export const STATUS_TAREFA = ["Aberta","Em andamento","Concluída","Cancelada","Vencida"] as const;
 
+/**
+ * Pipeline de Oportunidades — controla o avanço comercial inicial (até diagnóstico/
+ * apresentação). "Lead identificado" e "Abordagem iniciada" foram removidas por
+ * pertencerem à prospecção de Contatos, não ao controle de oportunidade em si.
+ */
 export const ETAPAS_FUNIL = [
-  "Lead identificado","Abordagem iniciada","Interesse confirmado","Reunião agendada",
-  "Diagnóstico em andamento","Apresentação realizada","Proposta solicitada",
-  "Proposta enviada","Negociação","Ganho","Perdido",
+  "Interesse confirmado","Reunião agendada","Diagnóstico em andamento",
+  "Apresentação realizada","Proposta solicitada","Proposta enviada",
+  "Negociação","Ganho","Perdido",
 ] as const;
 
 export const TIPO_MODELO = [
@@ -66,3 +71,18 @@ export const TIPO_MODELO = [
   "Follow-up 1","Follow-up 2","Envio de apresentação",
   "Convite para reunião","Pós-reunião",
 ] as const;
+
+/** Status de Negócios/Propostas — distintos do status de abordagem de Contatos. */
+export const STATUS_NEGOCIO = [
+  "Proposta em preparação","Proposta enviada","Em negociação","Aguardando retorno",
+  "Reunião de negociação agendada","Ajuste de proposta solicitado","Aprovada",
+  "Ganha","Perdida","Pausada",
+] as const;
+
+export const TIPO_VENDA = [
+  "Licença nova","Renovação","Expansão de licenças","Piloto","Treinamento","Consultoria associada",
+] as const;
+
+export const PERIODO_CONTRATADO = ["Mensal","Anual","Outro"] as const;
+
+export const MOEDAS = ["BRL","USD","EUR"] as const;

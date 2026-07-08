@@ -4,9 +4,9 @@ import { SITUACAO_LABEL, type SituacaoEmpresa } from "@/lib/crm/situacao";
 
 export function StatusBadge({ value }: { value: string | null | undefined }) {
   if (!value) return <span className="text-xs text-muted-foreground">—</span>;
-  const positive = ["Cliente","Ganho","Oportunidade criada","Reunião agendada","Reunião realizada","Respondeu","Conexão aceita","Oportunidade aberta"];
-  const negative = ["Sem interesse","Sem fit","Perdido","Pausada","Descartar","Vencida","Cancelada"];
-  const warn = ["Follow-up necessário","Em andamento"];
+  const positive = ["Cliente","Ganho","Ganha","Aprovada","Oportunidade criada","Reunião agendada","Reunião realizada","Respondeu","Conexão aceita","Oportunidade aberta"];
+  const negative = ["Sem interesse","Sem fit","Perdido","Perdida","Pausada","Descartar","Vencida","Cancelada"];
+  const warn = ["Follow-up necessário","Em andamento","Aguardando retorno","Ajuste de proposta solicitado"];
   const cls = positive.includes(value)
     ? "bg-success/15 text-success border-success/30"
     : negative.includes(value)

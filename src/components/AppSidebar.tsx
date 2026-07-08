@@ -1,7 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard, Building2, Users, MessageSquare, CheckSquare,
-  Target, FileText, Upload, Settings,
+  Target, Briefcase, FileText, Upload, Settings,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -15,6 +15,7 @@ const items = [
   { title: "Interações", url: "/interacoes", icon: MessageSquare },
   { title: "Tarefas", url: "/tarefas", icon: CheckSquare },
   { title: "Oportunidades", url: "/oportunidades", icon: Target },
+  { title: "Negócios", url: "/negocios", icon: Briefcase },
   { title: "Modelos", url: "/modelos", icon: FileText },
   { title: "Importar / Exportar", url: "/importar", icon: Upload },
   { title: "Configurações", url: "/configuracoes", icon: Settings },
