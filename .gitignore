@@ -22,6 +22,8 @@ dist-ssr
 
 # Environment variables
 .env
+.env.local
+.env.production
 
 # Contains a live Notion API token — never commit
 NOTIONREFERENCE.md
@@ -29,6 +31,9 @@ NOTIONREFERENCE.md
 # Dados de importação local (CSVs reais e logs de importação) — nunca commitar
 imports/notion/*.csv
 imports/notion/logs/
+
+# Backups locais de exportação do Supabase (dados comerciais reais) — nunca commitar
+backups/
 
 # Playwright MCP session artifacts (screenshots, snapshots, logs)
 .playwright-mcp/

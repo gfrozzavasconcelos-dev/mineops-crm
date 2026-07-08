@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "import:contatos": "tsx scripts/import-contatos.ts",
     "update:contact-status": "tsx scripts/update-contact-status-from-csv.ts",
-    "normalize:status": "tsx scripts/normalize-status-abordagem.ts"
+    "normalize:status": "tsx scripts/normalize-status-abordagem.ts",
+    "backup:supabase": "tsx scripts/backup-supabase-data.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
