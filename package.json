@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "import:contatos": "tsx scripts/import-contatos.ts"
+    "import:contatos": "tsx scripts/import-contatos.ts",
+    "update:contact-status": "tsx scripts/update-contact-status-from-csv.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
