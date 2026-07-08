@@ -24,6 +24,7 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBadge";
+import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
@@ -31,7 +32,11 @@ import { Plus, Pencil, Trash2, Search } from "lucide-react";
 import {
   SEGMENTOS, COMMODITIES, STATUS_EMPRESA, PRIORIDADE_EMPRESA,
 } from "@/lib/crm/constants";
-import { situacaoEmpresa, contatosStats, type SituacaoEmpresa } from "@/lib/crm/situacao";
+import {
+  situacaoEmpresa, contatosStats, type SituacaoEmpresa,
+  isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva, isEmpresaSemContatos, isEmpresaSemAbordagem,
+} from "@/lib/crm/situacao";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/empresas/")({
   component: EmpresasPage,
@@ -59,7 +64,7 @@ const EMPTY: Partial<Empresa> = {
 
 type View =
   | "geral" | "prioridade-alta" | "em-mapeamento" | "abordagem-iniciada" | "em-relacionamento"
-  | "oportunidade-aberta" | "cliente" | "sem-fit" | "sem-abordagem" | "sem-contatos" | "sem-conversa" | "com-conversa";
+  | "oportunidade-aberta" | "cliente" | "sem-fit" | "sem-abordagem" | "sem-contatos" | "sem-conversa-ativa" | "conversa-ativa";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "geral", label: "Geral" },
@@ -72,8 +77,8 @@ const VIEWS: { key: View; label: string }[] = [
   { key: "cliente", label: "Cliente" },
   { key: "sem-fit", label: "Sem fit" },
   { key: "sem-contatos", label: "Sem contatos cadastrados" },
-  { key: "sem-conversa", label: "Sem conversa ativa" },
-  { key: "com-conversa", label: "Com conversa ativa" },
+  { key: "sem-conversa-ativa", label: "Sem conversa ativa" },
+  { key: "conversa-ativa", label: "Com conversa ativa" },
 ];
 const VIEW_KEYS = new Set<string>(VIEWS.map((v) => v.key));
 function isView(v: string | undefined): v is View {
@@ -125,11 +130,7 @@ function EmpresasPage() {
   });
   const { data: contatosStatus = [] } = useQuery({
     queryKey: ["contatos-situacao"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("contatos").select("id,empresa_id,status");
-      if (error) throw error;
-      return data as ContatoMin[];
-    },
+    queryFn: () => fetchAllRows<ContatoMin>("contatos", "id,empresa_id,status"),
   });
   const { data: oportunidadesMin = [] } = useQuery({
     queryKey: ["oportunidades-min"],
@@ -157,6 +158,8 @@ function EmpresasPage() {
     });
     return map;
   }, [oportunidadesMin]);
+  // "Situação da abordagem" é sempre calculada a partir dos contatos/oportunidades — não é um
+  // campo salvo na empresa, então não deve virar editável (ver situacaoEmpresa em situacao.ts).
   const situacaoPorEmpresa = useMemo(() => {
     const map: Record<string, SituacaoEmpresa> = {};
     empresas.forEach((e) => {
@@ -172,23 +175,26 @@ function EmpresasPage() {
       if (fSegmento !== "all" && e.segmento !== fSegmento) return false;
       if (fPrioridade !== "all" && e.prioridade !== fPrioridade) return false;
       if (fResp !== "all" && e.responsavel_id !== fResp) return false;
+      const contatosDaEmpresa = contatosPorEmpresa[e.id] ?? [];
       const situacao = situacaoPorEmpresa[e.id];
       switch (view) {
         case "prioridade-alta": if (e.prioridade !== "Alta") return false; break;
-        case "sem-abordagem": if (situacao !== "sem_abordagem") return false; break;
+        case "sem-abordagem": if (!isEmpresaSemAbordagem(contatosDaEmpresa)) return false; break;
         case "em-mapeamento": if (e.status !== "Em mapeamento") return false; break;
         case "abordagem-iniciada": if (e.status !== "Abordagem iniciada") return false; break;
         case "em-relacionamento": if (e.status !== "Em relacionamento") return false; break;
         case "oportunidade-aberta": if (e.status !== "Oportunidade aberta") return false; break;
         case "cliente": if (e.status !== "Cliente") return false; break;
         case "sem-fit": if (e.status !== "Sem fit") return false; break;
-        case "sem-contatos": if (situacao !== "sem_contatos") return false; break;
-        case "sem-conversa": if (situacao === "conversa_ativa" || situacao === "oportunidade_aberta") return false; break;
-        case "com-conversa": if (situacao !== "conversa_ativa" && situacao !== "oportunidade_aberta") return false; break;
+        case "sem-contatos": if (!isEmpresaSemContatos(contatosDaEmpresa)) return false; break;
+        // Regra oficial: conversa ativa depende só do status dos contatos, nunca da situação
+        // "oportunidade aberta" — ver isEmpresaEmConversaAtiva/isEmpresaSemConversaAtiva.
+        case "sem-conversa-ativa": if (!isEmpresaSemConversaAtiva(contatosDaEmpresa)) return false; break;
+        case "conversa-ativa": if (!isEmpresaEmConversaAtiva(contatosDaEmpresa)) return false; break;
       }
       return true;
     });
-  }, [empresas, busca, fStatus, fSegmento, fPrioridade, fResp, view, situacaoPorEmpresa]);
+  }, [empresas, busca, fStatus, fSegmento, fPrioridade, fResp, view, situacaoPorEmpresa, contatosPorEmpresa]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -228,6 +234,19 @@ function EmpresasPage() {
       toast.success("Empresa salva");
       setOpenDlg(false);
       setEditing(null);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const fieldMut = useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: Partial<Empresa> }) => {
+      const { error } = await supabase.from("empresas").update(patch as never).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["empresas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -342,16 +361,81 @@ function EmpresasPage() {
                 <TableCell><Checkbox checked={selected.has(e.id)} onCheckedChange={() => toggleOne(e.id)} /></TableCell>
                 <TableCell>
                   <Link to="/empresas/$id" params={{ id: e.id }} className="font-medium hover:underline hover:text-accent">{e.nome}</Link>
-                  <div className="text-xs text-muted-foreground">{stats.total} contato{stats.total === 1 ? "" : "s"} · {stats.conversaAtiva} em conversa</div>
+                  <div className="text-xs text-muted-foreground">
+                    <Link
+                      to="/contatos"
+                      search={{ empresaId: e.id, view: "todos" }}
+                      className="hover:underline hover:text-accent"
+                      title="Ver contatos desta empresa"
+                    >
+                      {stats.total} contato{stats.total === 1 ? "" : "s"}
+                    </Link>
+                    {" · "}
+                    <Link
+                      to="/contatos"
+                      search={{ empresaId: e.id, view: "conversa-ativa" }}
+                      className="hover:underline hover:text-accent"
+                      title="Ver contatos em conversa ativa desta empresa"
+                    >
+                      {stats.conversaAtiva} em conversa
+                    </Link>
+                  </div>
                   {e.linkedin && <a href={e.linkedin} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">LinkedIn</a>}
                 </TableCell>
-                <TableCell className="text-sm">{e.segmento ?? "—"}</TableCell>
-                <TableCell className="text-sm">{e.commodity ?? "—"}</TableCell>
-                <TableCell className="text-sm">{[e.pais, e.estado].filter(Boolean).join(" / ") || "—"}</TableCell>
-                <TableCell><StatusBadge value={e.status} /></TableCell>
-                <TableCell><PriorityBadge value={e.prioridade} /></TableCell>
-                <TableCell><SituacaoBadge value={situacaoPorEmpresa[e.id] ?? "sem_contatos"} /></TableCell>
-                <TableCell className="text-sm">{respMap[e.responsavel_id ?? ""] ?? "—"}</TableCell>
+                <TableCell className="text-sm">
+                  <InlineSelect
+                    value={e.segmento ?? ""}
+                    placeholder="Selecionar"
+                    options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
+                    onSave={(v) => fieldMut.mutate({ id: e.id, patch: { segmento: v } })}
+                  />
+                </TableCell>
+                <TableCell className="text-sm">
+                  <InlineSelect
+                    value={e.commodity ?? ""}
+                    placeholder="Selecionar"
+                    options={COMMODITIES.map((s) => ({ value: s, label: s }))}
+                    onSave={(v) => fieldMut.mutate({ id: e.id, patch: { commodity: v } })}
+                  />
+                </TableCell>
+                <TableCell className="text-sm">
+                  <InlineText
+                    value={[e.pais, e.estado].filter(Boolean).join(" / ") || null}
+                    placeholder="—"
+                    onSave={(v) => {
+                      const [pais, estado] = v.split("/").map((s) => s.trim());
+                      fieldMut.mutate({ id: e.id, patch: { pais: pais || null, estado: estado || null } });
+                    }}
+                  />
+                </TableCell>
+                <TableCell>
+                  <InlineBadgeSelect
+                    value={e.status}
+                    options={STATUS_EMPRESA}
+                    renderBadge={(v) => <StatusBadge value={v} />}
+                    onSave={(v) => fieldMut.mutate({ id: e.id, patch: { status: v } })}
+                  />
+                </TableCell>
+                <TableCell>
+                  <InlineBadgeSelect
+                    value={e.prioridade}
+                    options={PRIORIDADE_EMPRESA}
+                    renderBadge={(v) => <PriorityBadge value={v} />}
+                    onSave={(v) => fieldMut.mutate({ id: e.id, patch: { prioridade: v } })}
+                  />
+                </TableCell>
+                <TableCell>
+                  <span title="Situação calculada automaticamente a partir dos contatos e oportunidades vinculados — não é editável diretamente.">
+                    <SituacaoBadge value={situacaoPorEmpresa[e.id] ?? "sem_contatos"} />
+                  </span>
+                </TableCell>
+                <TableCell className="text-sm">
+                  <InlineSelect
+                    value={e.responsavel_id ?? "none"}
+                    options={[{ value: "none", label: "—" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
+                    onSave={(v) => fieldMut.mutate({ id: e.id, patch: { responsavel_id: v === "none" ? null : v } })}
+                  />
+                </TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
                     <Button size="icon" variant="ghost" onClick={() => { setEditing(e); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>

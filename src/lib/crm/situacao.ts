@@ -85,3 +85,80 @@ export function contatosStats(contatosDaEmpresa: { status: string }[]) {
     encerrados: contatosDaEmpresa.filter((c) => isEncerrado(c.status)).length,
   };
 }
+
+// ---------------------------------------------------------------------------
+// API centralizada nomeada por entidade (contato/empresa) — fonte única de
+// verdade para os indicadores comerciais usados em Dashboard, Empresas,
+// página individual da Empresa e Contatos. Não duplicar estas regras.
+// ---------------------------------------------------------------------------
+
+export function isContatoAbordado(contato: { status: string }): boolean {
+  return isAbordado(contato.status);
+}
+
+export function isContatoNaoAbordado(contato: { status: string }): boolean {
+  return !isAbordado(contato.status);
+}
+
+export function isContatoEmConversaAtiva(contato: { status: string }): boolean {
+  return isConversaAtiva(contato.status);
+}
+
+export function isContatoEncerrado(contato: { status: string }): boolean {
+  return isEncerrado(contato.status);
+}
+
+export type SituacaoContato = "nao_abordado" | "conversa_ativa" | "encerrado" | "abordado";
+
+/**
+ * Situação individual do contato. "abordado" cobre estágios intermediários que já
+ * tiveram abordagem mas ainda não são conversa ativa nem encerramento
+ * (ex.: "Mensagem enviada", "Conexão aceita").
+ */
+export function getSituacaoContato(contato: { status: string }): SituacaoContato {
+  if (isContatoEncerrado(contato)) return "encerrado";
+  if (isContatoEmConversaAtiva(contato)) return "conversa_ativa";
+  if (isContatoNaoAbordado(contato)) return "nao_abordado";
+  return "abordado";
+}
+
+/** Alias nomeado de contatosStats() — indicadores agregados de uma empresa a partir de seus contatos. */
+export const getIndicadoresEmpresa = contatosStats;
+
+export function isEmpresaSemContatos(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.length === 0;
+}
+
+/**
+ * Empresa em conversa ativa: baseada SOMENTE no status dos contatos vinculados.
+ * Não considera o campo `status` da empresa nem a tabela `oportunidades` — uma
+ * oportunidade aberta sem nenhum contato em conversa ativa NÃO torna a empresa
+ * "em conversa ativa" (ver situacaoEmpresa(), que é uma régua diferente, usada
+ * para o badge de "situação da abordagem" e a próxima ação recomendada).
+ */
+export function isEmpresaEmConversaAtiva(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.some((c) => isConversaAtiva(c.status));
+}
+
+/** Empresa com contatos vinculados, porém nenhum em conversa ativa (empresas sem contato ficam de fora). */
+export function isEmpresaSemConversaAtiva(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.length > 0 && !isEmpresaEmConversaAtiva(contatosDaEmpresa);
+}
+
+/** Empresa com contatos vinculados, mas nenhum abordado (todos "Não abordado"). Empresas sem contato ficam de fora. */
+export function isEmpresaSemAbordagem(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.length > 0 && contatosDaEmpresa.every((c) => !isAbordado(c.status));
+}
+
+/** Empresa com pelo menos um contato abordado (status diferente de "Não abordado"). */
+export function isEmpresaComContatosAbordados(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.some((c) => isAbordado(c.status));
+}
+
+/** Próxima ação recomendada para a empresa, a partir da mesma régua usada pelo badge de situação. */
+export function getProximaAcaoEmpresa(
+  contatosDaEmpresa: { status: string }[],
+  oportunidadesDaEmpresa: { etapa: string }[] = [],
+): string {
+  return ACAO_RECOMENDADA[situacaoEmpresa(contatosDaEmpresa, oportunidadesDaEmpresa)];
+}

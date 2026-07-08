@@ -9,22 +9,30 @@ import {
 } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { STATUS_CONTATO } from "@/lib/crm/constants";
-import { situacaoEmpresa } from "@/lib/crm/situacao";
+import {
+  isAbordado, isConversaAtiva, isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva,
+  isEmpresaSemContatos, isEmpresaSemAbordagem,
+} from "@/lib/crm/situacao";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
 });
 
+type ContatoStat = { id: string; status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null };
+
 async function fetchStats() {
   const [empresas, contatos, tarefas, oportunidades] = await Promise.all([
     supabase.from("empresas").select("id,status,prioridade"),
-    supabase.from("contatos").select("id,status,prioridade,proximo_followup,empresa_id"),
+    // .select("*") sem range() fica limitado a 1000 linhas pelo PostgREST — a base de
+    // contatos já passou disso, então os indicadores precisam da tabela inteira.
+    fetchAllRows<ContatoStat>("contatos", "id,status,prioridade,proximo_followup,empresa_id"),
     supabase.from("tarefas").select("id,status,data_vencimento"),
     supabase.from("oportunidades").select("id,etapa,valor_estimado,empresa_id"),
   ]);
   return {
     empresas: empresas.data ?? [],
-    contatos: contatos.data ?? [],
+    contatos,
     tarefas: tarefas.data ?? [],
     oportunidades: oportunidades.data ?? [],
   };
@@ -67,32 +75,38 @@ function Dashboard() {
     return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
   }
 
-  const contatosMsgEnviada = data.contatos.filter((c) => ["Mensagem enviada","Conexão aceita","Respondeu","E-mail enviado","Apresentação enviada"].includes(c.status)).length;
-  const conexoesAceitas = data.contatos.filter((c) => c.status === "Conexão aceita" || c.status === "Respondeu").length;
-  const responderam = data.contatos.filter((c) => c.status === "Respondeu" || c.status === "Oportunidade criada").length;
+  // "Mensagens enviadas" = total de contatos já abordados (todo status diferente de "Não abordado"
+  // implica que uma mensagem foi enviada em algum momento do funil) — mesma regra de isAbordado()
+  // usada pela aba "Abordados" de /contatos, então o número bate com o filtro ao clicar.
+  const mensagensEnviadas = data.contatos.filter((c) => isAbordado(c.status)).length;
+  const conexoesAceitas = data.contatos.filter((c) => c.status === "Conexão aceita").length;
+  // "Responderam" = contatos em conversa ativa (mesma regra oficial de isConversaAtiva).
+  const responderam = data.contatos.filter((c) => isConversaAtiva(c.status)).length;
   const reunioes = data.contatos.filter((c) => c.status === "Reunião agendada" || c.status === "Reunião realizada").length;
   const apresentacoes = data.contatos.filter((c) => c.status === "Apresentação enviada").length;
   const oportunidadesAbertas = data.oportunidades.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).length;
   const followupsVencidos = data.contatos.filter((c) => c.proximo_followup && new Date(c.proximo_followup) < new Date()).length
     + data.tarefas.filter((t) => t.status !== "Concluída" && t.status !== "Cancelada" && t.data_vencimento && new Date(t.data_vencimento) < new Date()).length;
 
-  const taxaResposta = contatosMsgEnviada > 0 ? Math.round((responderam / contatosMsgEnviada) * 100) : 0;
-  const taxaReuniao = contatosMsgEnviada > 0 ? Math.round((reunioes / contatosMsgEnviada) * 100) : 0;
+  // Taxas usam o mesmo denominador (mensagensEnviadas = total abordado), evitando números ambíguos.
+  const taxaResposta = mensagensEnviadas > 0 ? Math.round((responderam / mensagensEnviadas) * 100) : 0;
+  const taxaReuniao = mensagensEnviadas > 0 ? Math.round((reunioes / mensagensEnviadas) * 100) : 0;
 
   const contatosPorEmpresa: Record<string, { status: string }[]> = {};
   data.contatos.forEach((c) => { if (c.empresa_id) (contatosPorEmpresa[c.empresa_id] ??= []).push(c); });
-  const oportunidadesPorEmpresa: Record<string, { etapa: string }[]> = {};
-  data.oportunidades.forEach((o) => { if (o.empresa_id) (oportunidadesPorEmpresa[o.empresa_id] ??= []).push(o); });
   let empresasSemContatos = 0;
   let empresasSemAbordagem = 0;
   let empresasComConversa = 0;
+  let empresasSemConversa = 0;
   data.empresas.forEach((e) => {
-    const situacao = situacaoEmpresa(contatosPorEmpresa[e.id] ?? [], oportunidadesPorEmpresa[e.id] ?? []);
-    if (situacao === "sem_contatos") empresasSemContatos++;
-    if (situacao === "sem_abordagem") empresasSemAbordagem++;
-    if (situacao === "conversa_ativa" || situacao === "oportunidade_aberta") empresasComConversa++;
+    const contatosDaEmpresa = contatosPorEmpresa[e.id] ?? [];
+    if (isEmpresaSemContatos(contatosDaEmpresa)) empresasSemContatos++;
+    if (isEmpresaSemAbordagem(contatosDaEmpresa)) empresasSemAbordagem++;
+    // Regra oficial: conversa ativa depende só do status dos contatos, nunca da tabela de
+    // oportunidades — uma oportunidade aberta sem contato ativo não conta aqui.
+    if (isEmpresaEmConversaAtiva(contatosDaEmpresa)) empresasComConversa++;
+    if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) empresasSemConversa++;
   });
-  const empresasSemConversa = data.empresas.length - empresasComConversa;
   const contatosAltaPrioridadeSemAbordagem = data.contatos.filter((c) => c.prioridade === "Alta" && c.status === "Não abordado").length;
 
   const funil = STATUS_CONTATO.map((s) => ({
@@ -107,20 +121,20 @@ function Dashboard() {
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 mb-6">
         <KpiCard icon={Building2} label="Empresas" value={data.empresas.length} to="/empresas" />
         <KpiCard icon={Users} label="Contatos" value={data.contatos.length} to="/contatos" />
-        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={contatosMsgEnviada} to="/contatos" search={{ status: "Mensagem enviada" }} />
+        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/contatos" search={{ view: "abordados" }} />
         <KpiCard icon={Users} label="Conexões aceitas" value={conexoesAceitas} tone="success" to="/contatos" search={{ status: "Conexão aceita" }} />
-        <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ status: "Respondeu" }} />
+        <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ view: "conversa-ativa" }} />
         <KpiCard icon={Calendar} label="Reuniões" value={reunioes} tone="success" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
         <KpiCard icon={FileText} label="Apresentações enviadas" value={apresentacoes} to="/contatos" search={{ status: "Apresentação enviada" }} />
         <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" />
         <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} />
-        <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" search={{ status: "Vencida" }} />
+        <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" />
         <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} />
-        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "com-conversa" }} />
-        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa" }} />
+        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} />
+        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} />
         <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} />
-        <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="respostas / mensagens" to="/contatos" search={{ status: "Respondeu" }} />
-        <KpiCard icon={TrendingUp} label="Taxa de reunião" value={`${taxaReuniao}%`} hint="reuniões / mensagens" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
+        <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="em conversa ativa / abordados" to="/contatos" search={{ view: "conversa-ativa" }} />
+        <KpiCard icon={TrendingUp} label="Taxa de reunião" value={`${taxaReuniao}%`} hint="reuniões / abordados" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
       </div>
 
       <Card>

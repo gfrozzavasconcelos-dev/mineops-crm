@@ -16,7 +16,7 @@ import { ArrowLeft, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
-  situacaoEmpresa, contatosStats, isAbordado, isConversaAtiva, isEncerrado, ACAO_RECOMENDADA,
+  situacaoEmpresa, contatosStats, isAbordado, isConversaAtiva, isEncerrado, getProximaAcaoEmpresa,
 } from "@/lib/crm/situacao";
 import { formatDateBR } from "@/lib/crm/format";
 
@@ -100,6 +100,7 @@ function EmpresaDetailPage() {
 
   const situacao = useMemo(() => situacaoEmpresa(contatos, oportunidades), [contatos, oportunidades]);
   const stats = useMemo(() => contatosStats(contatos), [contatos]);
+  const proximaAcao = useMemo(() => getProximaAcaoEmpresa(contatos, oportunidades), [contatos, oportunidades]);
 
   const emConversa = contatos.filter((c) => isConversaAtiva(c.status));
   const jaAbordados = contatos.filter((c) => isAbordado(c.status) && !isConversaAtiva(c.status) && !isEncerrado(c.status));
@@ -204,7 +205,7 @@ function EmpresaDetailPage() {
         <CardContent className="p-4 flex flex-wrap items-center gap-4">
           <div className="text-sm">
             <span className="text-muted-foreground">Próxima ação recomendada: </span>
-            <span className="font-medium">{ACAO_RECOMENDADA[situacao]}</span>
+            <span className="font-medium">{proximaAcao}</span>
           </div>
           {proximoFollowup && (
             <div className="text-sm">
