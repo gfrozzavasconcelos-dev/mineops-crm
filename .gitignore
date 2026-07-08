@@ -35,6 +35,9 @@ imports/notion/logs/
 # Backups locais de exportação do Supabase (dados comerciais reais) — nunca commitar
 backups/
 
+# Metadados locais da CLI do Supabase — pooler-url contém credencial de conexão direta
+supabase/.temp/
+
 # Playwright MCP session artifacts (screenshots, snapshots, logs)
 .playwright-mcp/
 
