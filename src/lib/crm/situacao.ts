@@ -22,15 +22,15 @@ function normalizarChave(v: string): string {
 
 const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
   "Não abordado": [
-    "Não abordado", "Não iniciado", "Iniciado", "A iniciar", "Sem abordagem",
+    "Não abordado", "Não iniciado", "Iniciado", "A iniciar", "Sem abordagem", "Não abordado/iniciado",
   ],
   // "Conectado" (nome antigo) e variações de convite/conexão do LinkedIn — nunca
   // deve virar "Mensagem enviada" (esse foi o bug corrigido nesta tarefa).
   "Convite enviado": [
     "Convite enviado", "Conectado", "Conexão aceita", "Convite enviado/conectado",
-    "Convite aceito", "Conectado aguardando mensagem",
+    "Convite aceito", "Conectado aguardando mensagem", "Convites enviados",
   ],
-  "Mensagem enviada": ["Mensagem enviada", "Enviado", "Mensagem enviada LinkedIn"],
+  "Mensagem enviada": ["Mensagem enviada", "Enviado", "Mensagem enviada LinkedIn", "Mensagens enviadas"],
   // "Em conversa" é resíduo do modelo simplificado anterior — mapeado para
   // "Respondeu" (estágio inicial de conversa ativa) para não deixar contato órfão.
   "Respondeu": ["Respondeu", "Respondido", "Respondeu LinkedIn", "Em conversa"],
