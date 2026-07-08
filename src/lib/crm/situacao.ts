@@ -1,12 +1,18 @@
 // ---------------------------------------------------------------------------
-// Régua oficial de Status de abordagem (8 valores) e normalização de status
-// antigos/variações do Notion/CSV para essa régua — ver STATUS_CONTATO em
-// constants.ts. Fonte única de verdade; não duplicar este mapeamento.
+// Régua oficial de Status de abordagem e normalização de status antigos/
+// variações do Notion/CSV para essa régua — ver STATUS_CONTATO em constants.ts.
+// Fonte única de verdade; não duplicar este mapeamento.
+//
+// "Convite enviado" é o status oficial para convite/conexão de LinkedIn enviado
+// (substitui o extinto "Conectado"). "Mensagem enviada" só deve ser usado quando
+// uma mensagem de fato foi enviada — os dois são "abordado", mas nenhum dos dois
+// é "conversa ativa".
 // ---------------------------------------------------------------------------
 
 export const STATUS_ABORDAGEM_OFICIAIS = [
-  "Não abordado/iniciado", "Conectado", "Mensagem enviada", "Em conversa",
-  "Em negociação", "Sem interesse", "Sem fit", "Perdido",
+  "Não abordado", "Convite enviado", "Mensagem enviada", "Respondeu", "E-mail enviado",
+  "Apresentação enviada", "Follow-up necessário", "Reunião agendada", "Reunião realizada",
+  "Oportunidade criada", "Sem interesse", "Sem fit", "Perdido", "Cliente",
 ] as const;
 export type StatusAbordagem = (typeof STATUS_ABORDAGEM_OFICIAIS)[number];
 
@@ -15,29 +21,33 @@ function normalizarChave(v: string): string {
 }
 
 const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
-  "Não abordado/iniciado": [
-    "Não abordado/iniciado", "Não abordado", "Não iniciado", "Iniciado", "A iniciar", "Sem abordagem",
+  "Não abordado": [
+    "Não abordado", "Não iniciado", "Iniciado", "A iniciar", "Sem abordagem",
   ],
-  "Conectado": [
-    "Conectado", "Conexão aceita", "Conectado aguardando mensagem",
-    "Conectado — aguardando mensagem", "Conectado - aguardando mensagem",
+  // "Conectado" (nome antigo) e variações de convite/conexão do LinkedIn — nunca
+  // deve virar "Mensagem enviada" (esse foi o bug corrigido nesta tarefa).
+  "Convite enviado": [
+    "Convite enviado", "Conectado", "Conexão aceita", "Convite enviado/conectado",
+    "Convite aceito", "Conectado aguardando mensagem",
   ],
-  "Mensagem enviada": [
-    "Mensagem enviada", "E-mail enviado", "Email enviado", "Convite enviado",
-    "Apresentação enviada", "Apresentacao enviada", "Follow-up necessário",
-    "Follow-up necessario", "Follow up necessario", "Sem resposta",
+  "Mensagem enviada": ["Mensagem enviada", "Enviado", "Mensagem enviada LinkedIn"],
+  // "Em conversa" é resíduo do modelo simplificado anterior — mapeado para
+  // "Respondeu" (estágio inicial de conversa ativa) para não deixar contato órfão.
+  "Respondeu": ["Respondeu", "Respondido", "Respondeu LinkedIn", "Em conversa"],
+  "E-mail enviado": ["E-mail enviado", "Email enviado"],
+  "Apresentação enviada": ["Apresentação enviada", "Apresentacao enviada"],
+  "Follow-up necessário": [
+    "Follow-up necessário", "Follow-up necessario", "Follow up necessario", "Follow up", "Follow-up",
   ],
-  "Em conversa": ["Em conversa", "Respondeu", "Reunião agendada", "Reunião realizada"],
-  "Em negociação": [
-    "Em negociação", "Oportunidade criada", "Proposta enviada", "Proposta solicitada",
-    "Ajuste de proposta solicitado", "Aguardando retorno", "Reunião de negociação agendada",
-    "Cliente", "Ganho", "Fechado — Ganho", "Fechado - Ganho",
-  ],
+  "Reunião agendada": ["Reunião agendada", "Reuniao agendada"],
+  "Reunião realizada": ["Reunião realizada", "Reuniao realizada"],
+  "Oportunidade criada": ["Oportunidade criada"],
   "Sem interesse": [
     "Sem interesse", "Não tem interesse", "Não têm interesse", "Não possui interesse", "Não demonstrou interesse",
   ],
   "Sem fit": ["Sem fit", "Fora do perfil", "Sem aderência", "Sem sinergia"],
   "Perdido": ["Perdido", "Fechado — Perdido", "Fechado - Perdido", "Cliente recusou", "Oportunidade perdida"],
+  "Cliente": ["Cliente", "Ganho", "Fechado — Ganho", "Fechado - Ganho"],
 };
 
 const STATUS_ABORDAGEM_MAP = new Map<string, StatusAbordagem>();
@@ -47,20 +57,20 @@ for (const [oficial, variantes] of Object.entries(STATUS_ABORDAGEM_ALIASES)) {
 
 /**
  * Normaliza um status de abordagem antigo/variação (Notion, CSV, dado legado) para
- * um dos 8 status oficiais. Nunca lança erro; valor vazio ou desconhecido cai no
- * fallback "Não abordado/iniciado" (nunca perde o contato, nunca quebra a tela).
+ * um dos status oficiais. Nunca lança erro; valor vazio ou desconhecido cai no
+ * fallback "Não abordado" (nunca perde o contato, nunca quebra a tela).
  */
 export function normalizarStatusAbordagem(status: string | null | undefined): StatusAbordagem {
-  if (!status) return "Não abordado/iniciado";
+  if (!status) return "Não abordado";
   const chave = normalizarChave(status);
-  if (!chave) return "Não abordado/iniciado";
-  return STATUS_ABORDAGEM_MAP.get(chave) ?? "Não abordado/iniciado";
+  if (!chave) return "Não abordado";
+  return STATUS_ABORDAGEM_MAP.get(chave) ?? "Não abordado";
 }
 
 /**
  * true se o valor bate com algum alias conhecido — usado para relatar (sem quebrar)
- * quando um status caiu no fallback "Não abordado/iniciado" por ser desconhecido,
- * em vez de já significar "não abordado" de fato.
+ * quando um status caiu no fallback "Não abordado" por ser desconhecido, em vez de
+ * já significar "não abordado" de fato.
  */
 export function isStatusAbordagemReconhecido(status: string | null | undefined): boolean {
   if (!status) return false;
@@ -69,12 +79,15 @@ export function isStatusAbordagemReconhecido(status: string | null | undefined):
 }
 
 /** Exportadas para uso em filtros server-side (ex.: .in("status", STATUS_CONVERSA_ATIVA)). */
-export const STATUS_CONVERSA_ATIVA = ["Em conversa", "Em negociação"] as const;
+export const STATUS_CONVERSA_ATIVA = [
+  "Respondeu", "E-mail enviado", "Apresentação enviada", "Follow-up necessário",
+  "Reunião agendada", "Reunião realizada", "Oportunidade criada",
+] as const;
 
 export const STATUS_ENCERRADO = ["Sem interesse", "Sem fit", "Perdido"] as const;
 
 export function isAbordado(status: string): boolean {
-  return status !== "Não abordado/iniciado";
+  return status !== "Não abordado";
 }
 
 export function isConversaAtiva(status: string): boolean {
@@ -97,7 +110,7 @@ export const SITUACAO_LABEL: Record<SituacaoEmpresa, string> = {
   sem_contatos: "Sem contatos",
   sem_abordagem: "Sem abordagem",
   abordagem_iniciada: "Abordagem iniciada",
-  conversa_ativa: "Em relacionamento",
+  conversa_ativa: "Conversa ativa",
   oportunidade_aberta: "Oportunidade aberta",
   encerrada: "Encerrada / sem fit",
 };
@@ -105,8 +118,8 @@ export const SITUACAO_LABEL: Record<SituacaoEmpresa, string> = {
 const ACAO_RECOMENDADA: Record<SituacaoEmpresa, string> = {
   sem_contatos: "Cadastrar ou importar contatos prioritários.",
   sem_abordagem: "Selecionar contato prioritário para primeira abordagem.",
-  // "abordagem_iniciada" tem duas variações (Conectado vs Mensagem enviada) tratadas
-  // à parte em getProximaAcaoEmpresa(); este texto é o fallback genérico.
+  // "abordagem_iniciada" tem duas variações (Convite enviado vs Mensagem enviada)
+  // tratadas à parte em getProximaAcaoEmpresa(); este texto é o fallback genérico.
   abordagem_iniciada: "Acompanhar resposta ou realizar follow-up.",
   conversa_ativa: "Avançar conversa comercial.",
   oportunidade_aberta: "Avançar negociação.",
@@ -116,13 +129,14 @@ const ACAO_RECOMENDADA: Record<SituacaoEmpresa, string> = {
 /**
  * "Situação da abordagem" é um indicador calculado, independente do campo
  * manual `status` da empresa (que reflete decisão comercial, não abordagem).
- * Prioridade: oportunidade_aberta > conversa_ativa (Em relacionamento) > encerrada
- * > abordagem_iniciada — ver ESCOPO 9 da régua de status de abordagem.
+ * Prioridade: oportunidade_aberta (algum contato "Oportunidade criada") >
+ * conversa_ativa (algum outro status de conversa ativa) > encerrada
+ * (todos abordados encerrados) > abordagem_iniciada (fallback).
  */
 export function situacaoEmpresa(
   contatosDaEmpresa: { status: string }[],
   // Mantido por compatibilidade de assinatura com os call-sites existentes — não é
-  // mais usado nesta régua, que agora depende só do status dos contatos (ESCOPO 9).
+  // usado nesta régua, que depende só do status dos contatos.
   _oportunidadesDaEmpresa: { etapa: string }[] = [],
 ): SituacaoEmpresa {
   if (contatosDaEmpresa.length === 0) return "sem_contatos";
@@ -130,8 +144,8 @@ export function situacaoEmpresa(
   const abordados = contatosDaEmpresa.filter((c) => isAbordado(c.status));
   if (abordados.length === 0) return "sem_abordagem";
 
-  if (contatosDaEmpresa.some((c) => c.status === "Em negociação")) return "oportunidade_aberta";
-  if (contatosDaEmpresa.some((c) => c.status === "Em conversa")) return "conversa_ativa";
+  if (contatosDaEmpresa.some((c) => c.status === "Oportunidade criada")) return "oportunidade_aberta";
+  if (contatosDaEmpresa.some((c) => isConversaAtiva(c.status))) return "conversa_ativa";
 
   const todosEncerrados = abordados.every((c) => isEncerrado(c.status));
   if (todosEncerrados) return "encerrada";
@@ -182,7 +196,7 @@ export type SituacaoContato = "nao_abordado" | "conversa_ativa" | "encerrado" | 
 /**
  * Situação individual do contato. "abordado" cobre estágios intermediários que já
  * tiveram abordagem mas ainda não são conversa ativa nem encerramento
- * (ex.: "Conectado", "Mensagem enviada").
+ * (ex.: "Convite enviado", "Mensagem enviada").
  */
 export function getSituacaoContato(contato: { status: string }): SituacaoContato {
   if (isContatoEncerrado(contato)) return "encerrado";
@@ -200,9 +214,10 @@ export function isEmpresaSemContatos(contatosDaEmpresa: { status: string }[]): b
 
 /**
  * Empresa em conversa ativa: baseada SOMENTE no status dos contatos vinculados
- * ("Em conversa" ou "Em negociação"). Não considera o campo `status` da empresa
- * nem a tabela `oportunidades` (ver situacaoEmpresa(), régua diferente usada para
- * o badge de "situação da abordagem" e a próxima ação recomendada).
+ * (Respondeu, E-mail enviado, Apresentação enviada, Follow-up necessário, Reunião
+ * agendada, Reunião realizada ou Oportunidade criada). Não considera o campo
+ * `status` da empresa nem a tabela `oportunidades` (ver situacaoEmpresa(), régua
+ * diferente usada para o badge de "situação da abordagem").
  */
 export function isEmpresaEmConversaAtiva(contatosDaEmpresa: { status: string }[]): boolean {
   return contatosDaEmpresa.some((c) => isConversaAtiva(c.status));
@@ -213,20 +228,21 @@ export function isEmpresaSemConversaAtiva(contatosDaEmpresa: { status: string }[
   return contatosDaEmpresa.length > 0 && !isEmpresaEmConversaAtiva(contatosDaEmpresa);
 }
 
-/** Empresa com contatos vinculados, mas nenhum abordado (todos "Não abordado/iniciado"). Empresas sem contato ficam de fora. */
+/** Empresa com contatos vinculados, mas nenhum abordado (todos "Não abordado"). Empresas sem contato ficam de fora. */
 export function isEmpresaSemAbordagem(contatosDaEmpresa: { status: string }[]): boolean {
   return contatosDaEmpresa.length > 0 && contatosDaEmpresa.every((c) => !isAbordado(c.status));
 }
 
-/** Empresa com pelo menos um contato abordado (status diferente de "Não abordado/iniciado"). */
+/** Empresa com pelo menos um contato abordado (status diferente de "Não abordado"). */
 export function isEmpresaComContatosAbordados(contatosDaEmpresa: { status: string }[]): boolean {
   return contatosDaEmpresa.some((c) => isAbordado(c.status));
 }
 
 /**
  * Próxima ação recomendada para a empresa. Segue a régua de situacaoEmpresa(), com um
- * refinamento em "abordagem_iniciada": prioriza orientar sobre o contato "Conectado"
- * (ainda sem mensagem) antes do genérico "Mensagem enviada" (aguardando resposta).
+ * refinamento em "abordagem_iniciada": prioriza orientar sobre o contato "Convite
+ * enviado" (aceitou conexão, ainda sem mensagem) antes do genérico "Mensagem
+ * enviada" (aguardando resposta).
  */
 export function getProximaAcaoEmpresa(
   contatosDaEmpresa: { status: string }[],
@@ -234,8 +250,8 @@ export function getProximaAcaoEmpresa(
 ): string {
   const situacao = situacaoEmpresa(contatosDaEmpresa, oportunidadesDaEmpresa);
   if (situacao === "abordagem_iniciada") {
-    if (contatosDaEmpresa.some((c) => c.status === "Conectado")) {
-      return "Enviar primeira mensagem ao contato conectado.";
+    if (contatosDaEmpresa.some((c) => c.status === "Convite enviado")) {
+      return "Enviar primeira mensagem ao contato que aceitou o convite.";
     }
     return "Acompanhar resposta ou realizar follow-up.";
   }

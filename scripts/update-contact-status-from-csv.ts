@@ -156,7 +156,7 @@ function normalizeEmail(raw: string | null | undefined): string | null {
 // Padronização de Status abordagem — usa a régua oficial centralizada em
 // situacao.ts (normalizarStatusAbordagem/isStatusAbordagemReconhecido), a mesma
 // usada pela interface, pela importação e pelo script de normalização geral.
-// SEM fallback para "Não abordado/iniciado" aqui: status não reconhecido não
+// SEM fallback para "Não abordado" aqui: status não reconhecido não
 // atualiza o contato, só avisa (comportamento intencional deste script).
 // ---------------------------------------------------------------------------
 function mapStatus(raw: string): { status: string | null; recognized: boolean } {

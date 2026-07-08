@@ -154,7 +154,7 @@ function ImportPage() {
       contatos: `${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).`
         + (fallbackArea > 0 ? ` ${fallbackArea} contato(s) sem indício claro de área — classificado(s) como "Operações" (revisar manualmente).` : "")
         + (senioridadeInferida > 0 ? ` ${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo.` : "")
-        + (statusNaoReconhecido > 0 ? ` ${statusNaoReconhecido} contato(s) com status desconhecido — classificado(s) como "Não abordado/iniciado" (revisar manualmente).` : ""),
+        + (statusNaoReconhecido > 0 ? ` ${statusNaoReconhecido} contato(s) com status desconhecido — classificado(s) como "Não abordado" (revisar manualmente).` : ""),
     }));
     qc.invalidateQueries({ queryKey: ["contatos"] });
     toast.success(`${ok} contatos importados`);
@@ -262,7 +262,7 @@ function ImportPage() {
           title="Importar contatos"
           columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte"
           note='A empresa precisa existir cadastrada (pelo nome). Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente (não é inferido a partir do LinkedIn).'
-          sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado/iniciado,Alta,LinkedIn,LinkedIn,LinkedIn"
+          sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn"
           sampleName="modelo_contatos.csv"
           onFile={importContatos}
           result={results.contatos}

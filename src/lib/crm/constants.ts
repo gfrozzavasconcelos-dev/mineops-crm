@@ -38,10 +38,14 @@ export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const
  * Régua oficial e única de status de abordagem de Contatos (padronizada — ver
  * normalizarStatusAbordagem em situacao.ts, que converte status antigos/variações
  * do Notion/CSV para esta lista). Não adicionar valores fora desta lista.
+ * "Convite enviado" substitui o extinto "Conectado". "Mensagem enviada" só deve
+ * ser usado quando uma mensagem de fato foi enviada — não confundir com convite/
+ * conexão do LinkedIn, que é "Convite enviado".
  */
 export const STATUS_CONTATO = [
-  "Não abordado/iniciado","Conectado","Mensagem enviada","Em conversa",
-  "Em negociação","Sem interesse","Sem fit","Perdido",
+  "Não abordado","Convite enviado","Mensagem enviada","Respondeu","E-mail enviado",
+  "Apresentação enviada","Follow-up necessário","Reunião agendada","Reunião realizada",
+  "Oportunidade criada","Sem interesse","Sem fit","Perdido","Cliente",
 ] as const;
 
 /**

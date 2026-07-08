@@ -47,17 +47,21 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
 
 type View =
-  | "todos" | "prioridade-alta" | "nao-abordados" | "conectados" | "abordados"
-  | "conversa-ativa" | "negociacao" | "encerrados" | "sem-interesse";
+  | "todos" | "prioridade-alta" | "nao-abordados" | "convite-enviado" | "abordados"
+  | "conversa-ativa" | "oportunidade-criada" | "reuniao-agendada" | "apresentacao-enviada"
+  | "followup-necessario" | "encerrados" | "sem-interesse";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "todos", label: "Geral" },
   { key: "prioridade-alta", label: "Alta prioridade" },
   { key: "nao-abordados", label: "Não abordados" },
-  { key: "conectados", label: "Conectados" },
+  { key: "convite-enviado", label: "Convite enviado" },
   { key: "abordados", label: "Abordados" },
   { key: "conversa-ativa", label: "Em conversa ativa" },
-  { key: "negociacao", label: "Em negociação" },
+  { key: "oportunidade-criada", label: "Oportunidade criada" },
+  { key: "reuniao-agendada", label: "Reunião agendada" },
+  { key: "apresentacao-enviada", label: "Apresentação enviada" },
+  { key: "followup-necessario", label: "Follow-up necessário" },
   { key: "encerrados", label: "Encerrados" },
   { key: "sem-interesse", label: "Sem interesse" },
 ];
@@ -77,7 +81,7 @@ type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Contato> = {
-  nome: "", cargo: "", status: "Não abordado/iniciado", prioridade: "Média", pais: "Brasil", idioma: "Português",
+  nome: "", cargo: "", status: "Não abordado", prioridade: "Média", pais: "Brasil", idioma: "Português",
 };
 
 /** Remove vírgulas/parênteses (delimitadores do filtro or() do PostgREST) do texto livre de busca. */
@@ -187,11 +191,14 @@ function ContatosPage() {
 
       switch (view) {
         case "prioridade-alta": q = q.eq("prioridade", "Alta"); break;
-        case "nao-abordados": q = q.eq("status", "Não abordado/iniciado"); break;
-        case "conectados": q = q.eq("status", "Conectado"); break;
-        case "abordados": q = q.neq("status", "Não abordado/iniciado"); break;
+        case "nao-abordados": q = q.eq("status", "Não abordado"); break;
+        case "convite-enviado": q = q.eq("status", "Convite enviado"); break;
+        case "abordados": q = q.neq("status", "Não abordado"); break;
         case "conversa-ativa": q = q.in("status", STATUS_CONVERSA_ATIVA); break;
-        case "negociacao": q = q.eq("status", "Em negociação"); break;
+        case "oportunidade-criada": q = q.eq("status", "Oportunidade criada"); break;
+        case "reuniao-agendada": q = q.eq("status", "Reunião agendada"); break;
+        case "apresentacao-enviada": q = q.eq("status", "Apresentação enviada"); break;
+        case "followup-necessario": q = q.eq("status", "Follow-up necessário"); break;
         case "encerrados": q = q.in("status", STATUS_ENCERRADO); break;
         case "sem-interesse": q = q.eq("status", "Sem interesse"); break;
       }
@@ -683,7 +690,7 @@ function ContatoDialog({
         <div><Label>Idioma</Label><Input value={value.idioma ?? ""} onChange={(e) => set("idioma", e.target.value)} /></div>
         <div>
           <Label>Status</Label>
-          <Select value={value.status ?? "Não abordado/iniciado"} onValueChange={(v) => set("status", v)}>
+          <Select value={value.status ?? "Não abordado"} onValueChange={(v) => set("status", v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>

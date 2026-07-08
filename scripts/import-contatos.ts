@@ -106,7 +106,7 @@ const COL_CANDIDATES = {
 // ---------------------------------------------------------------------------
 function normalizeStatus(raw: string): { status: string; recognized: boolean; original: string } {
   const trimmed = raw.trim();
-  if (!trimmed) return { status: "Não abordado/iniciado", recognized: true, original: raw };
+  if (!trimmed) return { status: "Não abordado", recognized: true, original: raw };
   return { status: normalizarStatusAbordagem(raw), recognized: isStatusAbordagemReconhecido(raw), original: raw };
 }
 
@@ -320,7 +320,7 @@ async function main() {
   console.log(`LinkedIn c/ formato suspeito: ${linkedinSuspeitoCount}`);
   console.log(`Status não reconhecidos: ${statusNaoReconhecidos.size} valor(es) distinto(s)`);
   if (statusNaoReconhecidos.size > 0) {
-    for (const [valor, qtd] of statusNaoReconhecidos) console.log(`  - "${valor}": ${qtd} linha(s) → usará "Não abordado/iniciado"`);
+    for (const [valor, qtd] of statusNaoReconhecidos) console.log(`  - "${valor}": ${qtd} linha(s) → usará "Não abordado"`);
   }
   if (semEmpresaCount === rows.length && rows.length > 0) {
     console.log('\n⚠ ATENÇÃO: a coluna "Empresa" está vazia em TODAS as linhas — nenhuma empresa será criada e todos os contatos ficarão sem empresa vinculada.');

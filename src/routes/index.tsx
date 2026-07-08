@@ -19,10 +19,12 @@ export const Route = createFileRoute("/")({
 
 type ContatoStat = { id: string; status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null };
 
-// "Mensagens enviadas" conta tudo que já avançou além de "Conectado" — ver ESCOPO 8
-// da régua de status de abordagem (Conectado sozinho ainda não significa mensagem enviada).
+// "Mensagens enviadas" conta tudo que já avançou além de "Convite enviado" — um convite/
+// conexão de LinkedIn aceito ainda não significa que uma mensagem foi enviada.
 const STATUS_MENSAGEM_OU_ALEM = [
-  "Mensagem enviada", "Em conversa", "Em negociação", "Sem interesse", "Sem fit", "Perdido",
+  "Mensagem enviada", "Respondeu", "E-mail enviado", "Apresentação enviada",
+  "Follow-up necessário", "Reunião agendada", "Reunião realizada", "Oportunidade criada",
+  "Sem interesse", "Sem fit", "Perdido", "Cliente",
 ];
 
 async function fetchStats() {
@@ -115,16 +117,18 @@ function Dashboard() {
     return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
   }
 
-  // "Mensagens enviadas" = tudo que avançou além de "Conectado" (ver STATUS_MENSAGEM_OU_ALEM).
+  // "Mensagens enviadas" = tudo que avançou além de "Convite enviado" (ver STATUS_MENSAGEM_OU_ALEM).
   const mensagensEnviadas = data.contatos.filter((c) => STATUS_MENSAGEM_OU_ALEM.includes(c.status)).length;
-  const conectados = data.contatos.filter((c) => c.status === "Conectado").length;
-  // "Responderam" = contatos em conversa ativa (Em conversa ou Em negociação — regra oficial de isConversaAtiva).
+  const convitesEnviados = data.contatos.filter((c) => c.status === "Convite enviado").length;
+  // "Responderam" = contatos em conversa ativa (Respondeu, E-mail enviado, Apresentação
+  // enviada, Follow-up necessário, Reunião agendada, Reunião realizada ou Oportunidade
+  // criada — regra oficial de isConversaAtiva).
   const responderam = data.contatos.filter((c) => isConversaAtiva(c.status)).length;
-  // "Abordados" = todos exceto "Não abordado/iniciado" — denominador oficial da taxa de resposta.
+  // "Abordados" = todos exceto "Não abordado" — denominador oficial da taxa de resposta.
   const abordados = data.contatos.filter((c) => isAbordado(c.status)).length;
-  // "Oportunidades abertas" agora é baseado no status do contato ("Em negociação"), não na
-  // tabela oportunidades — ver ESCOPO 8 da régua de status de abordagem.
-  const oportunidadesAbertas = data.contatos.filter((c) => c.status === "Em negociação").length;
+  // "Oportunidades abertas" = contatos com status "Oportunidade criada" (não a tabela
+  // oportunidades — ver situacao.ts, não misturar as duas entidades).
+  const oportunidadesAbertas = data.contatos.filter((c) => c.status === "Oportunidade criada").length;
   const followupsVencidos = data.contatos.filter((c) => c.proximo_followup && new Date(c.proximo_followup) < new Date()).length
     + data.tarefas.filter((t) => t.status !== "Concluída" && t.status !== "Cancelada" && t.data_vencimento && new Date(t.data_vencimento) < new Date()).length;
 
@@ -157,7 +161,7 @@ function Dashboard() {
       </KpiSection>
 
       <KpiSection title="Abordagem e engajamento">
-        <KpiCard icon={Users} label="Conectados" value={conectados} to="/contatos" search={{ status: "Conectado" }} />
+        <KpiCard icon={Users} label="Convites enviados" value={convitesEnviados} to="/contatos" search={{ status: "Convite enviado" }} />
         <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/contatos" search={{ status: STATUS_MENSAGEM_OU_ALEM.join(",") }} />
         <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ view: "conversa-ativa" }} />
       </KpiSection>
@@ -167,11 +171,11 @@ function Dashboard() {
         <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" />
         <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} />
         <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} />
-        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado/iniciado" }} />
+        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} />
       </KpiSection>
 
       <KpiSection title="Oportunidades e conversão">
-        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/contatos" search={{ status: "Em negociação" }} />
+        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/contatos" search={{ status: "Oportunidade criada" }} />
         <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} />
         <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="em conversa ativa / abordados" to="/contatos" search={{ view: "conversa-ativa" }} />
       </KpiSection>
@@ -199,12 +203,12 @@ function Dashboard() {
           <PriorityActionRow
             icon={Users} label="Alta prioridade sem abordagem" tone="destructive"
             description="Contatos de alta prioridade aguardando a primeira abordagem"
-            value={contatosAltaPrioridadeSemAbordagem} to="/contatos" search={{ prioridade: "Alta", status: "Não abordado/iniciado" }}
+            value={contatosAltaPrioridadeSemAbordagem} to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }}
           />
           <PriorityActionRow
             icon={Target} label="Oportunidades abertas"
-            description="Contatos em negociação ativa"
-            value={oportunidadesAbertas} to="/contatos" search={{ status: "Em negociação" }}
+            description="Contatos com status Oportunidade criada"
+            value={oportunidadesAbertas} to="/contatos" search={{ status: "Oportunidade criada" }}
           />
         </CardContent>
       </Card>
