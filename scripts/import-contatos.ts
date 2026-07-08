@@ -91,7 +91,7 @@ function resolveHeader(headers: string[], candidates: string[]): string | null {
 const COL_CANDIDATES = {
   nome: ["Nome", "Name"],
   cargo: ["Cargo", "Título", "Title", "Posição", "Position"],
-  empresa: ["Empresa", "Company", "Organização"],
+  empresa: ["Empresa", "Empresa vinculada", "Empresa atual", "Nome da empresa", "Company", "Organização"],
   linkedin: ["LinkedIn", "LinkedIn URL", "Link", "URL"],
   status: ["Status abordagem", "Status", "Status da abordagem"],
   dataAbordagem: ["1a abordagem", "1ª abordagem", "Primeira abordagem", "Data 1a abordagem", "Data primeira abordagem"],
@@ -162,6 +162,27 @@ type NormalizedContato = {
 type ExistenteContato = { id: string; nome: string; linkedin: string | null; empresa_id: string | null };
 type ExistenteEmpresa = { id: string; nome: string };
 
+/**
+ * Aliases confirmados manualmente: nome como aparece no CSV → nome canônico já
+ * cadastrado no CRM. Evita criar empresas duplicadas para a mesma empresa real
+ * quando a grafia difere além de maiúsculas/espaços (acento, sigla, sufixo etc).
+ * Revisado com o usuário antes da importação de imports/notion/contatos_lovable (1).csv.
+ */
+const EMPRESA_ALIASES: Record<string, string> = {
+  "vale s.a.": "Vale",
+  "samarco mineração": "Samarco",
+  "cbmm metalurgia": "CBMM",
+  "nexa resources brasil": "Nexa Resources",
+  "aura minerals brasil": "Aura Minerals",
+  "kinross brasil - paracatu": "Kinross Brasil",
+  "ero copper brasil": "Ero Brasil",
+  "bamin — bahia mineração": "BAMIN",
+};
+
+function resolveEmpresaAlias(nome: string): string {
+  return EMPRESA_ALIASES[nome.toLowerCase().trim()] ?? nome;
+}
+
 async function main() {
   console.log(`${DRY_RUN ? "[DRY-RUN] " : ""}Importando contatos de: ${csvPath}\n`);
 
@@ -211,7 +232,7 @@ async function main() {
     }
     const cargo = colCargo ? collapseSpaces(row[colCargo] ?? "") : "";
     const empresaRaw = colEmpresa ? collapseSpaces(row[colEmpresa] ?? "") : "";
-    const empresaNome = empresaRaw || null;
+    const empresaNome = empresaRaw ? resolveEmpresaAlias(empresaRaw) : null;
     if (!empresaNome) semEmpresaCount++;
 
     let linkedin: string | null = colLinkedin ? row[colLinkedin]?.trim() || null : null;
@@ -257,34 +278,40 @@ async function main() {
   const linkedinVistosNoBatch = new Set<string>();
   const nomeEmpresaVistosNoBatch = new Set<string>();
   const empresasNovasNomes = new Set<string>();
+  const empresasExistentesUsadas = new Set<string>();
 
   for (const c of validos) {
     const empresaKeyNorm = c.empresaNome ? c.empresaNome.toLowerCase().trim() : null;
     const empresaExistente = empresaKeyNorm ? empresaPorNomeNormalizado.get(empresaKeyNorm) : undefined;
     const empresaJaMarcadaNova = empresaKeyNorm ? empresasNovasNomes.has(empresaKeyNorm) : false;
 
+    // 1) Duplicidade por LinkedIn, quando houver.
     if (c.linkedin) {
       const key = c.linkedin.toLowerCase();
       if (linkedinExistente.has(key) || linkedinVistosNoBatch.has(key)) {
         duplicados.push({ linha: c.linha, nome: c.nome, motivo: `LinkedIn já cadastrado (${c.linkedin})` });
         continue;
       }
-      linkedinVistosNoBatch.add(key);
-    } else {
-      // fallback: nome + empresa (usa "id pendente" da empresa nova, ou id existente, ou "sem-empresa")
-      const empresaIdRef = empresaExistente?.id ?? (empresaKeyNorm ? `novo:${empresaKeyNorm}` : "sem-empresa");
-      const key = `${c.nome.toLowerCase()}|${empresaIdRef}`;
-      const keyExistenteDb = `${c.nome.toLowerCase()}|${empresaExistente?.id ?? "sem-empresa"}`;
-      if (nomeEmpresaExistente.has(keyExistenteDb) || nomeEmpresaVistosNoBatch.has(key)) {
-        duplicados.push({ linha: c.linha, nome: c.nome, motivo: `Nome + empresa já cadastrado (sem LinkedIn para desambiguar)` });
-        continue;
-      }
-      nomeEmpresaVistosNoBatch.add(key);
     }
+
+    // 2) Duplicidade por Nome + Empresa — verificada sempre (não só quando falta LinkedIn),
+    // pois o banco só proíbe duplicar nome+empresa quando há empresa vinculada, e duas linhas
+    // do CSV podem trazer LinkedIn diferentes para a mesma pessoa/empresa (viu-se isso na prática).
+    const empresaIdRef = empresaExistente?.id ?? (empresaKeyNorm ? `novo:${empresaKeyNorm}` : "sem-empresa");
+    const nomeEmpresaKey = `${c.nome.toLowerCase()}|${empresaIdRef}`;
+    const nomeEmpresaKeyDb = `${c.nome.toLowerCase()}|${empresaExistente?.id ?? "sem-empresa"}`;
+    if (nomeEmpresaExistente.has(nomeEmpresaKeyDb) || nomeEmpresaVistosNoBatch.has(nomeEmpresaKey)) {
+      duplicados.push({ linha: c.linha, nome: c.nome, motivo: "Nome + empresa já cadastrado" });
+      continue;
+    }
+
+    if (c.linkedin) linkedinVistosNoBatch.add(c.linkedin.toLowerCase());
+    nomeEmpresaVistosNoBatch.add(nomeEmpresaKey);
 
     if (empresaKeyNorm && !empresaExistente && !empresaJaMarcadaNova) {
       empresasNovasNomes.add(empresaKeyNorm);
     }
+    if (empresaExistente) empresasExistentesUsadas.add(empresaKeyNorm!);
     paraImportar.push(c);
   }
 
@@ -296,6 +323,7 @@ async function main() {
   console.log(`Duplicados ignorados:    ${duplicados.length}`);
   console.log(`Contatos a importar:     ${paraImportar.length}`);
   console.log(`Empresas novas:          ${empresasNovasNomes.size}`);
+  console.log(`Empresas já existentes reaproveitadas: ${empresasExistentesUsadas.size}`);
   console.log(`Contatos sem empresa:    ${semEmpresaCount}`);
   console.log(`LinkedIn c/ formato suspeito: ${linkedinSuspeitoCount}`);
   console.log(`Status não reconhecidos: ${statusNaoReconhecidos.size} valor(es) distinto(s)`);
@@ -337,7 +365,7 @@ async function main() {
   writeFileSync(logPath, JSON.stringify({
     csvPath, dryRun: DRY_RUN, linhasLidas: rows.length, contatosValidos: validos.length,
     erros, duplicados, statusNaoReconhecidos: Object.fromEntries(statusNaoReconhecidos), avisos,
-    empresasNovas: Array.from(empresasNovasNomes), paraImportar,
+    empresasNovas: Array.from(empresasNovasNomes), empresasExistentesReaproveitadas: Array.from(empresasExistentesUsadas), paraImportar,
   }, null, 2), "utf8");
   console.log(`\nLog salvo em: ${logPath}`);
 
