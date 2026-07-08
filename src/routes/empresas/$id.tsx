@@ -12,13 +12,14 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBadge";
-import { ArrowLeft, Pencil } from "lucide-react";
+import { ArrowLeft, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
   situacaoEmpresa, contatosStats, isAbordado, isConversaAtiva, isEncerrado, getProximaAcaoEmpresa,
 } from "@/lib/crm/situacao";
-import { formatDateBR } from "@/lib/crm/format";
+import { formatDateBR, formatMoeda } from "@/lib/crm/format";
+import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
 
 export const Route = createFileRoute("/empresas/$id")({
   component: EmpresaDetailPage,
@@ -38,17 +39,14 @@ type Contato = {
   responsavel_id: string | null; observacoes: string | null;
 };
 type Oportunidade = { id: string; etapa: string };
-type Negocio = { id: string; nome: string; status: string; valor_total: number | null; moeda: string };
+type Negocio = {
+  id: string; nome: string; status: string; valor_total: number | null; moeda: string;
+  quantidade_licencas: number | null; tipo_licenca: string | null;
+  periodo_contratado: string | null; duracao_meses: number | null;
+  data_envio_proposta: string | null; proximo_followup: string | null;
+  probabilidade: number | null; responsavel_id: string | null;
+};
 type Responsavel = { id: string; nome: string };
-
-function formatMoeda(valor: number | null, moeda: string): string {
-  if (valor == null) return "—";
-  try {
-    return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: moeda || "BRL", maximumFractionDigits: 0 });
-  } catch {
-    return `${moeda} ${Number(valor).toLocaleString("pt-BR")}`;
-  }
-}
 
 function EmpresaDetailPage() {
   const { id } = Route.useParams();
@@ -91,7 +89,10 @@ function EmpresaDetailPage() {
   const { data: negocios = [] } = useQuery({
     queryKey: ["negocios-por-empresa", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("negocios").select("id,nome,status,valor_total,moeda").eq("empresa_id", id);
+      const { data, error } = await supabase
+        .from("negocios")
+        .select("id,nome,status,valor_total,moeda,quantidade_licencas,tipo_licenca,periodo_contratado,duracao_meses,data_envio_proposta,proximo_followup,probabilidade,responsavel_id")
+        .eq("empresa_id", id);
       if (error) throw error;
       return data as Negocio[];
     },
@@ -101,6 +102,12 @@ function EmpresaDetailPage() {
   const situacao = useMemo(() => situacaoEmpresa(contatos, oportunidades), [contatos, oportunidades]);
   const stats = useMemo(() => contatosStats(contatos), [contatos]);
   const proximaAcao = useMemo(() => getProximaAcaoEmpresa(contatos, oportunidades), [contatos, oportunidades]);
+  const situacaoNegocios = useMemo(() => getSituacaoNegociosEmpresa(negocios), [negocios]);
+  const proximoFollowupNegocio = negocios
+    .map((n) => n.proximo_followup)
+    .filter((d): d is string => !!d)
+    .sort()[0] ?? null;
+  const responsavelNegocios = negocios.find((n) => n.responsavel_id)?.responsavel_id ?? null;
 
   const emConversa = contatos.filter((c) => isConversaAtiva(c.status));
   const jaAbordados = contatos.filter((c) => isAbordado(c.status) && !isConversaAtiva(c.status) && !isEncerrado(c.status));
@@ -223,22 +230,60 @@ function EmpresaDetailPage() {
 
       <Card className="mb-4">
         <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center justify-between">
+          <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
             <span>Negócios / Propostas</span>
-            <span className="text-sm text-muted-foreground font-normal">{negocios.length}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground font-normal">{negocios.length}</span>
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/negocios" search={{ criarNovo: "sim", empresaId: id }}>
+                  <Plus className="h-3.5 w-3.5 mr-1" /> Novo negócio
+                </Link>
+              </Button>
+            </div>
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {negocios.length === 0 && <div className="text-sm text-muted-foreground">Nenhum negócio/proposta vinculado a esta empresa.</div>}
-          {negocios.map((n) => (
-            <div key={n.id} className="flex items-center justify-between gap-2 border rounded-md p-2">
-              <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium text-sm hover:underline hover:text-accent">{n.nome}</Link>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-sm text-muted-foreground">{formatMoeda(n.valor_total, n.moeda)}</span>
-                <StatusBadge value={n.status} />
-              </div>
+        <CardContent className="space-y-3">
+          {negocios.length === 0 && (
+            <div className="text-sm text-muted-foreground">Nenhum negócio/proposta vinculada.</div>
+          )}
+          {negocios.length > 0 && (
+            <div className="text-sm flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 border-b">
+              <span><span className="text-muted-foreground">Status: </span><span className="font-medium">{STATUS_RESUMO_LABEL[situacaoNegocios.statusResumo]}</span></span>
+              <span><span className="text-muted-foreground">Valor em aberto: </span><span className="font-medium">{formatMoeda(situacaoNegocios.valorEmAberto)}</span></span>
+              <span><span className="text-muted-foreground">Valor ganho: </span><span className="font-medium">{formatMoeda(situacaoNegocios.valorGanho)}</span></span>
+              {proximoFollowupNegocio && (
+                <span><span className="text-muted-foreground">Próximo follow-up: </span><span className="font-medium">{formatDateBR(proximoFollowupNegocio)}</span></span>
+              )}
+              {responsavelNegocios && (
+                <span><span className="text-muted-foreground">Responsável: </span><span className="font-medium">{respMap[responsavelNegocios] ?? "—"}</span></span>
+              )}
             </div>
-          ))}
+          )}
+          {negocios.map((n) => {
+            const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
+            return (
+              <div key={n.id} className="border rounded-md p-2">
+                <div className="flex items-start justify-between gap-2">
+                  <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium text-sm hover:underline hover:text-accent">{n.nome}</Link>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-sm text-muted-foreground">{formatMoeda(n.valor_total, n.moeda)}</span>
+                    <StatusBadge value={n.status} />
+                  </div>
+                </div>
+                <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 mt-1.5">
+                  <span>Licenças: {n.quantidade_licencas ?? "—"}{n.tipo_licenca ? ` (${n.tipo_licenca})` : ""}</span>
+                  <span>·</span>
+                  <span>Tempo de uso: {n.duracao_meses ? `${n.duracao_meses} meses` : "—"}{n.periodo_contratado ? ` · ${n.periodo_contratado}` : ""}</span>
+                  <span>·</span>
+                  <span>Envio: {formatDateBR(n.data_envio_proposta)}</span>
+                  <span>·</span>
+                  <span className={vencido ? "text-destructive font-medium" : ""}>Próx. follow-up: {formatDateBR(n.proximo_followup)}</span>
+                  <span>·</span>
+                  <span>Responsável: {respMap[n.responsavel_id ?? ""] ?? "—"}</span>
+                </div>
+              </div>
+            );
+          })}
         </CardContent>
       </Card>
 
@@ -273,10 +318,15 @@ function Indicator({ label, value, tone, search }: {
   );
 }
 
+const LIMITE_CONTATOS_VISIVEIS = 5;
+
 function ContatoSection({ titulo, contatos, respMap, vazio, tone }: {
   titulo: string; contatos: Contato[]; respMap: Record<string, string>; vazio: string; tone?: "success" | "destructive";
 }) {
+  const [expandido, setExpandido] = useState(false);
   const borderClass = tone === "success" ? "border-success/30" : tone === "destructive" ? "border-destructive/30" : "";
+  const restantes = contatos.length - LIMITE_CONTATOS_VISIVEIS;
+  const visiveis = expandido ? contatos : contatos.slice(0, LIMITE_CONTATOS_VISIVEIS);
   return (
     <Card className={`mb-4 ${borderClass}`}>
       <CardHeader className="pb-2">
@@ -287,7 +337,7 @@ function ContatoSection({ titulo, contatos, respMap, vazio, tone }: {
       </CardHeader>
       <CardContent className="space-y-2">
         {contatos.length === 0 && <div className="text-sm text-muted-foreground">{vazio}</div>}
-        {contatos.map((c) => {
+        {visiveis.map((c) => {
           const meta = [
             c.data_primeira_abordagem && `1ª abordagem: ${formatDateBR(c.data_primeira_abordagem)}`,
             c.data_ultima_interacao && `Última interação: ${formatDateBR(c.data_ultima_interacao)}`,
@@ -321,6 +371,15 @@ function ContatoSection({ titulo, contatos, respMap, vazio, tone }: {
             </div>
           );
         })}
+        {contatos.length > LIMITE_CONTATOS_VISIVEIS && (
+          <Button
+            variant="ghost" size="sm"
+            className="w-full text-xs text-muted-foreground hover:text-accent"
+            onClick={() => setExpandido((v) => !v)}
+          >
+            {expandido ? "Mostrar menos" : `Exibir mais ${restantes} contato${restantes === 1 ? "" : "s"}`}
+          </Button>
+        )}
       </CardContent>
     </Card>
   );

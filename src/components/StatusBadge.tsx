@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { SITUACAO_LABEL, type SituacaoEmpresa } from "@/lib/crm/situacao";
+import type { SituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 
 export function StatusBadge({ value }: { value: string | null | undefined }) {
   if (!value) return <span className="text-xs text-muted-foreground">—</span>;
@@ -27,6 +28,16 @@ export function SituacaoBadge({ value }: { value: SituacaoEmpresa }) {
       ? "bg-destructive/10 text-destructive border-destructive/30"
       : "bg-warning/15 text-warning-foreground border-warning/40";
   return <Badge variant="outline" className={cn("font-normal", cls)}>{SITUACAO_LABEL[value]}</Badge>;
+}
+
+/** Badge discreto do resumo de Negócios/Propostas de uma empresa (ver getSituacaoNegociosEmpresa). */
+export function NegocioResumoBadge({ situacao }: { situacao: SituacaoNegociosEmpresa }) {
+  const cls =
+    situacao.badgeVariant === "success" ? "bg-success/15 text-success border-success/30"
+    : situacao.badgeVariant === "destructive" ? "bg-destructive/10 text-destructive border-destructive/30"
+    : situacao.badgeVariant === "warning" ? "bg-warning/15 text-warning-foreground border-warning/40"
+    : "bg-secondary text-secondary-foreground border-border";
+  return <Badge variant="outline" className={cn("font-normal", cls)}>{situacao.labelResumo}</Badge>;
 }
 
 export function PriorityBadge({ value }: { value: string | null | undefined }) {

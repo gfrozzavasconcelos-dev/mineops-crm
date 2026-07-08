@@ -10,6 +10,7 @@ import { InlineText, InlineSelect, InlineTextarea, InlineBadgeSelect } from "@/c
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
+import { formatMoeda } from "@/lib/crm/format";
 
 export const Route = createFileRoute("/negocios/$id")({ component: NegocioDetailPage });
 
@@ -27,15 +28,6 @@ type Negocio = {
 type Empresa = { id: string; nome: string };
 type Contato = { id: string; nome: string; empresa_id: string | null };
 type Responsavel = { id: string; nome: string };
-
-function formatMoeda(valor: number | null, moeda: string): string {
-  if (valor == null) return "—";
-  try {
-    return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: moeda || "BRL", maximumFractionDigits: 0 });
-  } catch {
-    return `${moeda} ${Number(valor).toLocaleString("pt-BR")}`;
-  }
-}
 
 function NegocioDetailPage() {
   const { id } = Route.useParams();

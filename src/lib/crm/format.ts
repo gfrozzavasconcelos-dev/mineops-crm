@@ -20,3 +20,13 @@ export function isValidUrl(value: string): boolean {
     return false;
   }
 }
+
+/** Formata valor monetário no padrão brasileiro (ex.: R$ 120.000). Retorna "—" se vazio. */
+export function formatMoeda(valor: number | null | undefined, moeda: string = "BRL"): string {
+  if (valor == null) return "—";
+  try {
+    return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: moeda || "BRL", maximumFractionDigits: 0 });
+  } catch {
+    return `${moeda} ${Number(valor).toLocaleString("pt-BR")}`;
+  }
+}

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -21,11 +21,33 @@ import {
 import { StatusBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
-import { formatDateBR } from "@/lib/crm/format";
+import { formatDateBR, formatMoeda } from "@/lib/crm/format";
+import {
+  NEGOCIO_VIEWS, type NegocioView, isNegocioView, matchesNegocioView,
+  STATUS_NEGOCIO_PROPOSTA_ENVIADA, STATUS_NEGOCIO_EM_NEGOCIACAO, STATUS_NEGOCIO_EM_ABERTO,
+} from "@/lib/crm/negocios";
 
-export const Route = createFileRoute("/negocios/")({ component: NegociosPage });
+type NegociosSearch = {
+  view?: NegocioView; empresaId?: string; status?: string; responsavel?: string;
+  tipoVenda?: string; criarNovo?: string;
+};
+
+export const Route = createFileRoute("/negocios/")({
+  component: NegociosPage,
+  validateSearch: (search: Record<string, unknown>): NegociosSearch => ({
+    view: isNegocioView(search.view as string) ? (search.view as NegocioView) : undefined,
+    empresaId: typeof search.empresaId === "string" ? search.empresaId : undefined,
+    status: typeof search.status === "string" ? search.status : undefined,
+    responsavel: typeof search.responsavel === "string" ? search.responsavel : undefined,
+    tipoVenda: typeof search.tipoVenda === "string" ? search.tipoVenda : undefined,
+    // Valor "sim" (em vez de "1"/true) de propósito: o parser de query string do
+    // TanStack Router faz JSON.parse dos valores, então "1"/"true" viram number/boolean
+    // e disparam um redirect de canonicalização — uma palavra não numérica evita isso.
+    criarNovo: search.criarNovo === "sim" ? "sim" : undefined,
+  }),
+});
 
 const PAGE_SIZE = 20;
 
@@ -52,26 +74,32 @@ const EMPTY: NegocioForm = {
   contatoIds: [],
 };
 
-function formatMoeda(valor: number | null, moeda: string): string {
-  if (valor == null) return "—";
-  try {
-    return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: moeda || "BRL", maximumFractionDigits: 0 });
-  } catch {
-    return `${moeda} ${Number(valor).toLocaleString("pt-BR")}`;
-  }
-}
-
 function NegociosPage() {
   const qc = useQueryClient();
+  const navigate = Route.useNavigate();
+  const search = Route.useSearch();
   const [busca, setBusca] = useState("");
-  const [fEmpresa, setFEmpresa] = useState("all");
-  const [fResp, setFResp] = useState("all");
-  const [fStatus, setFStatus] = useState("all");
-  const [fTipoVenda, setFTipoVenda] = useState("all");
+  const [fEmpresa, setFEmpresa] = useState(search.empresaId ?? "all");
+  const [fResp, setFResp] = useState(search.responsavel ?? "all");
+  const [fStatus, setFStatus] = useState(search.status ?? "all");
+  const [fTipoVenda, setFTipoVenda] = useState(search.tipoVenda ?? "all");
+  const [view, setView] = useState<NegocioView>(search.view ?? "todos");
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<NegocioForm | null>(null);
   const [toDelete, setToDelete] = useState<Negocio | null>(null);
   const [page, setPage] = useState(1);
+
+  // Reage a navegações que alterem a URL (cards clicados, links vindos de /empresas) —
+  // não reescreve a URL a cada mudança manual de filtro, então os selects funcionam
+  // como filtros locais combinados com o que veio pela URL (Escopo 9/11).
+  useEffect(() => {
+    setView(search.view ?? "todos");
+    setFEmpresa(search.empresaId ?? "all");
+    setFStatus(search.status ?? "all");
+    setFResp(search.responsavel ?? "all");
+    setFTipoVenda(search.tipoVenda ?? "all");
+    setPage(1);
+  }, [search.view, search.empresaId, search.status, search.responsavel, search.tipoVenda]);
 
   const { data: negocios = [], isLoading } = useQuery({
     queryKey: ["negocios"],
@@ -114,7 +142,18 @@ function NegociosPage() {
     return map;
   }, [negocioContatos]);
 
-  const filtered = useMemo(() => negocios.filter((n) => {
+  // Abre o dialog de criação já com a empresa pré-selecionada quando acessado via
+  // /negocios?criarNovo=sim&empresaId=<id> (link "Novo negócio" a partir da página da empresa).
+  useEffect(() => {
+    if (search.criarNovo === "sim") {
+      setEditing({ ...EMPTY, empresa_id: search.empresaId });
+      setOpenDlg(true);
+    }
+  }, [search.criarNovo]);
+
+  // Filtros manuais (busca, empresa, responsável, status, tipo de venda) — combinam com
+  // a `view` dos cards, mas não fazem parte dela (Escopo 10/11).
+  const baseFiltered = useMemo(() => negocios.filter((n) => {
     if (busca && !n.nome.toLowerCase().includes(busca.toLowerCase())) return false;
     if (fEmpresa !== "all" && n.empresa_id !== fEmpresa) return false;
     if (fResp !== "all" && n.responsavel_id !== fResp) return false;
@@ -123,17 +162,24 @@ function NegociosPage() {
     return true;
   }), [negocios, busca, fEmpresa, fResp, fStatus, fTipoVenda]);
 
+  const filtered = useMemo(
+    () => baseFiltered.filter((n) => matchesNegocioView(n, view)),
+    [baseFiltered, view],
+  );
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paged = useMemo(() => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filtered, safePage]);
 
+  // Cards refletem a base filtrada pelos filtros manuais, exceto a própria `view` sendo
+  // clicada — assim os contadores batem com "e se eu clicar neste card agora".
   const stats = useMemo(() => {
     const sum = (arr: Negocio[]) => arr.reduce((s, n) => s + Number(n.valor_total ?? 0), 0);
-    const enviadas = filtered.filter((n) => n.status !== "Proposta em preparação");
-    const emNegociacao = filtered.filter((n) => n.status === "Em negociação");
-    const ganhos = filtered.filter((n) => n.status === "Ganha");
-    const perdidos = filtered.filter((n) => n.status === "Perdida");
-    const abertos = filtered.filter((n) => !["Ganha", "Perdida", "Pausada"].includes(n.status));
+    const enviadas = baseFiltered.filter((n) => (STATUS_NEGOCIO_PROPOSTA_ENVIADA as readonly string[]).includes(n.status));
+    const emNegociacao = baseFiltered.filter((n) => (STATUS_NEGOCIO_EM_NEGOCIACAO as readonly string[]).includes(n.status));
+    const ganhos = baseFiltered.filter((n) => n.status === "Ganha");
+    const perdidos = baseFiltered.filter((n) => n.status === "Perdida");
+    const abertos = baseFiltered.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status));
     const valorPonderado = abertos.reduce((s, n) => s + Number(n.valor_total ?? 0) * (Number(n.probabilidade ?? 0) / 100), 0);
     return {
       enviadas: { count: enviadas.length, valor: sum(enviadas) },
@@ -143,7 +189,13 @@ function NegociosPage() {
       valorAberto: sum(abertos),
       valorPonderado,
     };
-  }, [filtered]);
+  }, [baseFiltered]);
+
+  const temFiltroAtivo = view !== "todos" || !!search.empresaId;
+  const limparFiltros = () => {
+    setBusca("");
+    navigate({ search: {} });
+  };
 
   const saveMut = useMutation({
     mutationFn: async (payload: NegocioForm) => {
@@ -212,13 +264,30 @@ function NegociosPage() {
         }
       />
 
+      {temFiltroAtivo && (
+        <div className="flex items-center gap-2 text-sm mb-4 text-muted-foreground">
+          <span>
+            Filtro:{" "}
+            <span className="font-medium text-foreground">
+              {[
+                view !== "todos" ? NEGOCIO_VIEWS.find((v) => v.key === view)?.label : null,
+                search.empresaId ? `Empresa: ${empresaMap[search.empresaId] ?? "—"}` : null,
+              ].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={limparFiltros}>
+            <X className="h-3 w-3 mr-1" /> Limpar filtros
+          </Button>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
-        <Indicator label="Propostas enviadas" value={stats.enviadas.count} hint={formatMoeda(stats.enviadas.valor, "BRL")} />
-        <Indicator label="Em negociação" value={stats.emNegociacao.count} hint={formatMoeda(stats.emNegociacao.valor, "BRL")} />
-        <Indicator label="Ganhos" value={stats.ganhos.count} hint={formatMoeda(stats.ganhos.valor, "BRL")} tone="success" />
-        <Indicator label="Perdidos" value={stats.perdidos.count} hint={formatMoeda(stats.perdidos.valor, "BRL")} tone="destructive" />
-        <Indicator label="Valor em aberto" value={formatMoeda(stats.valorAberto, "BRL")} />
-        <Indicator label="Valor ponderado" value={formatMoeda(stats.valorPonderado, "BRL")} />
+        <Indicator label="Propostas enviadas" value={stats.enviadas.count} hint={formatMoeda(stats.enviadas.valor)} view="propostas-enviadas" currentView={view} />
+        <Indicator label="Em negociação" value={stats.emNegociacao.count} hint={formatMoeda(stats.emNegociacao.valor)} view="em-negociacao" currentView={view} />
+        <Indicator label="Ganhos" value={stats.ganhos.count} hint={formatMoeda(stats.ganhos.valor)} tone="success" view="ganhos" currentView={view} />
+        <Indicator label="Perdidos" value={stats.perdidos.count} hint={formatMoeda(stats.perdidos.valor)} tone="destructive" view="perdidos" currentView={view} />
+        <Indicator label="Valor em aberto" value={formatMoeda(stats.valorAberto)} view="valor-em-aberto" currentView={view} />
+        <Indicator label="Valor ponderado" value={formatMoeda(stats.valorPonderado)} view="valor-ponderado" currentView={view} />
       </div>
 
       <Card className="p-3 mb-4">
@@ -331,18 +400,31 @@ function NegociosPage() {
   );
 }
 
-function Indicator({ label, value, hint, tone }: {
+function Indicator({ label, value, hint, tone, view, currentView }: {
   label: string; value: number | string; hint?: string; tone?: "success" | "destructive";
+  view?: NegocioView; currentView?: NegocioView;
 }) {
   const toneClass = tone === "success" ? "text-success" : tone === "destructive" ? "text-destructive" : "text-primary";
-  return (
-    <Card>
+  const ativo = !!view && view === currentView;
+  const card = (
+    <Card className={view ? `transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full ${ativo ? "border-accent ring-1 ring-accent/40" : ""}` : "h-full"}>
       <CardContent className="p-4">
         <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
         <div className={`text-xl font-semibold mt-1 ${toneClass}`}>{value}</div>
         {hint && <div className="text-xs text-muted-foreground mt-0.5">{hint}</div>}
       </CardContent>
     </Card>
+  );
+  if (!view) return card;
+  return (
+    <Link
+      to="/negocios"
+      search={(prev) => ({ ...prev, view: ativo ? undefined : view })}
+      className="block"
+      title={ativo ? "Clique para remover o filtro" : "Clique para filtrar"}
+    >
+      {card}
+    </Link>
   );
 }
 

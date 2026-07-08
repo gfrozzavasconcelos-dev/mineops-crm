@@ -23,7 +23,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBadge";
+import { StatusBadge, PriorityBadge, SituacaoBadge, NegocioResumoBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
@@ -36,6 +36,7 @@ import {
   situacaoEmpresa, contatosStats, type SituacaoEmpresa,
   isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva, isEmpresaSemContatos, isEmpresaSemAbordagem,
 } from "@/lib/crm/situacao";
+import { getSituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/empresas/")({
@@ -57,6 +58,7 @@ type Empresa = {
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 type ContatoMin = { id: string; empresa_id: string | null; status: string };
 type OportunidadeMin = { id: string; empresa_id: string | null; etapa: string };
+type NegocioMin = { id: string; empresa_id: string | null; status: string; valor_total: number | null };
 
 const EMPTY: Partial<Empresa> = {
   nome: "", pais: "Brasil", status: "Não iniciada", prioridade: "Média",
@@ -140,6 +142,16 @@ function EmpresasPage() {
       return data as OportunidadeMin[];
     },
   });
+  // Indicador de Negócios/Propostas usa EXCLUSIVAMENTE a tabela `negocios` — não confundir
+  // com `oportunidades` (avanço comercial inicial, entidade separada).
+  const { data: negociosMin = [] } = useQuery({
+    queryKey: ["negocios-min"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("negocios").select("id,empresa_id,status,valor_total");
+      if (error) throw error;
+      return data as NegocioMin[];
+    },
+  });
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
   const contatosPorEmpresa = useMemo(() => {
@@ -158,6 +170,14 @@ function EmpresasPage() {
     });
     return map;
   }, [oportunidadesMin]);
+  const negociosPorEmpresa = useMemo(() => {
+    const map: Record<string, NegocioMin[]> = {};
+    negociosMin.forEach((n) => {
+      if (!n.empresa_id) return;
+      (map[n.empresa_id] ??= []).push(n);
+    });
+    return map;
+  }, [negociosMin]);
   // "Situação da abordagem" é sempre calculada a partir dos contatos/oportunidades — não é um
   // campo salvo na empresa, então não deve virar editável (ver situacaoEmpresa em situacao.ts).
   const situacaoPorEmpresa = useMemo(() => {
@@ -347,13 +367,14 @@ function EmpresasPage() {
               <TableHead>Status</TableHead>
               <TableHead>Prioridade</TableHead>
               <TableHead>Situação da abordagem</TableHead>
+              <TableHead>Negócios</TableHead>
               <TableHead>Responsável</TableHead>
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
             {paged.map((e) => {
               const stats = contatosStats(contatosPorEmpresa[e.id] ?? []);
               return (
@@ -428,6 +449,28 @@ function EmpresasPage() {
                   <span title="Situação calculada automaticamente a partir dos contatos e oportunidades vinculados — não é editável diretamente.">
                     <SituacaoBadge value={situacaoPorEmpresa[e.id] ?? "sem_contatos"} />
                   </span>
+                </TableCell>
+                <TableCell>
+                  {(() => {
+                    const situacaoNegocios = getSituacaoNegociosEmpresa(negociosPorEmpresa[e.id] ?? []);
+                    if (situacaoNegocios.qtdNegocios === 0) {
+                      return (
+                        <Link
+                          to="/negocios"
+                          search={{ criarNovo: "sim", empresaId: e.id }}
+                          className="text-xs text-muted-foreground hover:text-accent hover:underline"
+                          title="Criar negócio para esta empresa"
+                        >
+                          Sem proposta
+                        </Link>
+                      );
+                    }
+                    return (
+                      <Link to="/negocios" search={{ empresaId: e.id }} title="Ver negócios desta empresa">
+                        <NegocioResumoBadge situacao={situacaoNegocios} />
+                      </Link>
+                    );
+                  })()}
                 </TableCell>
                 <TableCell className="text-sm">
                   <InlineSelect
