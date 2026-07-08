@@ -1,9 +1,10 @@
-const STATUS_CONVERSA_ATIVA = [
+/** Exportadas para uso em filtros server-side (ex.: .in("status", STATUS_CONVERSA_ATIVA)). */
+export const STATUS_CONVERSA_ATIVA = [
   "Respondeu", "E-mail enviado", "Apresentação enviada", "Follow-up necessário",
   "Reunião agendada", "Reunião realizada", "Oportunidade criada",
 ] as const;
 
-const STATUS_ENCERRADO = ["Sem interesse", "Sem fit", "Perdido"] as const;
+export const STATUS_ENCERRADO = ["Sem interesse", "Sem fit", "Perdido"] as const;
 
 export function isAbordado(status: string): boolean {
   return status !== "Não abordado";

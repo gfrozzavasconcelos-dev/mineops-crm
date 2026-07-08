@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ import {
   AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
 } from "@/lib/crm/constants";
 import { classificarContato, classificarAreaContato } from "@/lib/crm/classify";
-import { isAbordado, isConversaAtiva, isEncerrado } from "@/lib/crm/situacao";
+import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 
 export const Route = createFileRoute("/contatos/")({
@@ -43,7 +43,8 @@ export const Route = createFileRoute("/contatos/")({
   }),
 });
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE_OPTIONS = [25, 50, 100];
+const DEFAULT_PAGE_SIZE = 50;
 
 type View =
   | "todos" | "prioridade-alta" | "nao-abordados" | "abordados" | "conversa-ativa" | "encerrados"
@@ -81,11 +82,21 @@ const EMPTY: Partial<Contato> = {
   nome: "", cargo: "", status: "Não abordado", prioridade: "Média", pais: "Brasil", idioma: "Português",
 };
 
+/** Remove vírgulas/parênteses (delimitadores do filtro or() do PostgREST) do texto livre de busca. */
+function sanitizeSearchText(v: string): string {
+  return v.replace(/[,()]/g, " ").trim();
+}
+/** Escapa os curingas do ILIKE (%, _) para que a busca trate o texto como literal. */
+function escapeIlike(v: string): string {
+  return v.replace(/[%_]/g, "\\$&");
+}
+
 function ContatosPage() {
   const qc = useQueryClient();
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
   const [busca, setBusca] = useState("");
+  const [buscaDebounced, setBuscaDebounced] = useState("");
   const [fEmpresa, setFEmpresa] = useState(() => search.empresaId ?? "all");
   const [fStatus, setFStatus] = useState("all");
   const [fPrio, setFPrio] = useState("all");
@@ -96,6 +107,7 @@ function ContatosPage() {
   const [editing, setEditing] = useState<Partial<Contato> | null>(null);
   const [toDelete, setToDelete] = useState<Contato | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [view, setView] = useState<View>(() => (search.view && VIEW_KEYS.includes(search.view) ? (search.view as View) : "todos"));
 
@@ -104,14 +116,17 @@ function ContatosPage() {
     setView((prev) => (prev === next ? prev : next));
   }, [search.view]);
 
-  const { data: contatos = [], isLoading } = useQuery({
-    queryKey: ["contatos"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("contatos").select("*").order("nome");
-      if (error) throw error;
-      return data as Contato[];
-    },
-  });
+  // Busca com debounce: evita 1 requisição ao Supabase por tecla digitada.
+  useEffect(() => {
+    const t = setTimeout(() => setBuscaDebounced(busca), 300);
+    return () => clearTimeout(t);
+  }, [busca]);
+
+  // Qualquer alteração de filtro/aba volta para a página 1.
+  useEffect(() => {
+    setPage(1);
+  }, [buscaDebounced, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view, search.status, search.prioridade]);
+
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => {
@@ -135,43 +150,92 @@ function ContatosPage() {
     () => (search.status ? search.status.split(",").map((s) => s.trim()) : null),
     [search.status],
   );
+  const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
+  // Empresas cujo nome bate com a busca — usado para incluir contatos pela empresa no filtro server-side.
+  const empresaIdsDaBusca = useMemo(() => {
+    if (!buscaSan) return [];
+    const q = buscaSan.toLowerCase();
+    return empresas.filter((e) => e.nome.toLowerCase().includes(q)).map((e) => e.id);
+  }, [buscaSan, empresas]);
 
-  const filtered = useMemo(() => contatos.filter((c) => {
-    if (busca) {
-      const q = busca.toLowerCase();
-      const hay = [c.nome, c.cargo, c.email, empresaMap[c.empresa_id ?? ""] ?? ""].join(" ").toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    if (fEmpresa !== "all" && c.empresa_id !== fEmpresa) return false;
-    if (fStatus !== "all" && c.status !== fStatus) return false;
-    if (fPrio !== "all" && c.prioridade !== fPrio) return false;
-    if (fArea !== "all" && c.area !== fArea) return false;
-    if (fSen !== "all" && c.senioridade !== fSen) return false;
-    if (fResp !== "all" && c.responsavel_id !== fResp) return false;
-    if (urlStatusList && !urlStatusList.includes(c.status)) return false;
-    if (search.prioridade && c.prioridade !== search.prioridade) return false;
-    switch (view) {
-      case "prioridade-alta": if (c.prioridade !== "Alta") return false; break;
-      case "nao-abordados": if (isAbordado(c.status)) return false; break;
-      case "abordados": if (!isAbordado(c.status)) return false; break;
-      case "conversa-ativa": if (!isConversaAtiva(c.status)) return false; break;
-      case "encerrados": if (!isEncerrado(c.status)) return false; break;
-      case "negociacao": if (c.status !== "Oportunidade criada") return false; break;
-      case "reuniao-agendada": if (c.status !== "Reunião agendada") return false; break;
-      case "apresentacao-enviada": if (c.status !== "Apresentação enviada") return false; break;
-      case "followup-necessario": if (c.status !== "Follow-up necessário") return false; break;
-      case "sem-interesse": if (c.status !== "Sem interesse") return false; break;
-    }
-    return true;
-  }), [contatos, busca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view, empresaMap, urlStatusList, search.prioridade]);
+  const queryFiltros = {
+    page, pageSize, buscaSan, empresaIdsDaBusca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view,
+    urlStatusList, searchPrioridade: search.prioridade ?? null,
+  };
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paged = useMemo(
-    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [filtered, safePage],
-  );
-  const pagedIds = useMemo(() => paged.map((c) => c.id), [paged]);
+  const { data: contatosResult, isLoading } = useQuery({
+    queryKey: ["contatos", "page", queryFiltros],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      let q = supabase.from("contatos").select("*", { count: "exact" });
+
+      if (buscaSan) {
+        const pattern = `%${escapeIlike(buscaSan)}%`;
+        const orParts = [`nome.ilike.${pattern}`, `cargo.ilike.${pattern}`, `email.ilike.${pattern}`];
+        if (empresaIdsDaBusca.length > 0) orParts.push(`empresa_id.in.(${empresaIdsDaBusca.join(",")})`);
+        q = q.or(orParts.join(","));
+      }
+      if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+      if (fStatus !== "all") q = q.eq("status", fStatus);
+      if (fPrio !== "all") q = q.eq("prioridade", fPrio);
+      if (fArea !== "all") q = q.eq("area", fArea);
+      if (fSen !== "all") q = q.eq("senioridade", fSen);
+      if (fResp !== "all") q = q.eq("responsavel_id", fResp);
+      if (urlStatusList) q = q.in("status", urlStatusList);
+      if (search.prioridade) q = q.eq("prioridade", search.prioridade);
+
+      switch (view) {
+        case "prioridade-alta": q = q.eq("prioridade", "Alta"); break;
+        case "nao-abordados": q = q.eq("status", "Não abordado"); break;
+        case "abordados": q = q.neq("status", "Não abordado"); break;
+        case "conversa-ativa": q = q.in("status", STATUS_CONVERSA_ATIVA); break;
+        case "encerrados": q = q.in("status", STATUS_ENCERRADO); break;
+        case "negociacao": q = q.eq("status", "Oportunidade criada"); break;
+        case "reuniao-agendada": q = q.eq("status", "Reunião agendada"); break;
+        case "apresentacao-enviada": q = q.eq("status", "Apresentação enviada"); break;
+        case "followup-necessario": q = q.eq("status", "Follow-up necessário"); break;
+        case "sem-interesse": q = q.eq("status", "Sem interesse"); break;
+      }
+
+      const from = (page - 1) * pageSize;
+      const to = from + pageSize - 1;
+      const { data, error, count } = await q.order("nome").order("id").range(from, to);
+      if (error) throw error;
+      return { rows: data as Contato[], count: count ?? 0 };
+    },
+  });
+
+  const contatosPage = contatosResult?.rows ?? [];
+  const totalCount = contatosResult?.count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+
+  // Corrige a página se um filtro reduziu o total abaixo da página atual.
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [totalPages, page]);
+
+  const { data: semEmpresaCount = 0 } = useQuery({
+    queryKey: ["contatos-sem-empresa-count"],
+    queryFn: async () => {
+      const { count, error } = await supabase.from("contatos").select("id", { count: "exact", head: true }).is("empresa_id", null);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+  const { data: followupVencidoCount = 0 } = useQuery({
+    queryKey: ["contatos-followup-vencido-count"],
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from("contatos")
+        .select("id", { count: "exact", head: true })
+        .not("proximo_followup", "is", null)
+        .lt("proximo_followup", new Date().toISOString());
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  const pagedIds = useMemo(() => contatosPage.map((c) => c.id), [contatosPage]);
   const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
   const toggleAll = () => setSelected((prev) => {
     const next = new Set(prev);
@@ -203,6 +267,8 @@ function ContatosPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-followup-vencido-count"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Contato salvo");
       setOpenDlg(false); setEditing(null);
@@ -217,6 +283,8 @@ function ContatosPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-followup-vencido-count"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Salvo");
     },
@@ -228,7 +296,13 @@ function ContatosPage() {
       const { error } = await supabase.from("contatos").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["contatos"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); toast.success("Contato removido"); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-followup-vencido-count"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      toast.success("Contato removido");
+    },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -239,6 +313,8 @@ function ContatosPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-followup-vencido-count"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Contatos removidos");
       setSelected(new Set());
@@ -247,26 +323,25 @@ function ContatosPage() {
   });
 
   function copyList() {
-    const rows = filtered.map((c) => {
+    const rows = contatosPage.map((c) => {
       const emp = empresaMap[c.empresa_id ?? ""] ?? "";
       return `${emp} | ${c.nome} | ${c.cargo} | ${c.linkedin ?? ""} | ${c.status} | ${c.prioridade}`;
     });
     const text = ["Empresa | Nome | Cargo | LinkedIn | Status | Prioridade", ...rows].join("\n");
     navigator.clipboard.writeText(text);
-    toast.success(`${filtered.length} contatos copiados`);
+    toast.success(`${contatosPage.length} contatos copiados (página atual)`);
   }
-
-  const semEmpresa = contatos.filter((c) => !c.empresa_id).length;
-  const followupVencido = contatos.filter((c) => c.proximo_followup && new Date(c.proximo_followup) < new Date()).length;
 
   return (
     <PageShell>
       <PageHeader
         title="Contatos"
-        description={`${contatos.length} contatos · ${filtered.length} exibidos`}
+        description={`${totalCount.toLocaleString("pt-BR")} contatos · ${contatosPage.length} exibidos`}
         actions={
           <>
-            <Button variant="outline" onClick={copyList}><Copy className="h-4 w-4 mr-1" /> Copiar lista</Button>
+            <Button variant="outline" onClick={copyList} title="Copia apenas os contatos da página atual">
+              <Copy className="h-4 w-4 mr-1" /> Copiar página atual
+            </Button>
             <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
               <DialogTrigger asChild>
                 <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" /> Novo contato</Button>
@@ -314,16 +389,16 @@ function ContatosPage() {
         </div>
       )}
 
-      {(semEmpresa > 0 || followupVencido > 0) && (
+      {(semEmpresaCount > 0 || followupVencidoCount > 0) && (
         <div className="flex flex-wrap gap-2 mb-4">
-          {semEmpresa > 0 && (
+          {semEmpresaCount > 0 && (
             <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40">
-              <AlertTriangle className="h-4 w-4" /> {semEmpresa} contato(s) sem empresa vinculada
+              <AlertTriangle className="h-4 w-4" /> {semEmpresaCount} contato(s) sem empresa vinculada
             </div>
           )}
-          {followupVencido > 0 && (
+          {followupVencidoCount > 0 && (
             <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30">
-              <AlertTriangle className="h-4 w-4" /> {followupVencido} contato(s) com follow-up vencido
+              <AlertTriangle className="h-4 w-4" /> {followupVencidoCount} contato(s) com follow-up vencido
             </div>
           )}
         </div>
@@ -393,8 +468,8 @@ function ContatosPage() {
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
-            {paged.map((c) => {
+            {!isLoading && totalCount === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
+            {contatosPage.map((c) => {
               const vencido = c.proximo_followup && new Date(c.proximo_followup) < new Date();
               return (
                 <TableRow key={c.id}>
@@ -500,7 +575,15 @@ function ContatosPage() {
             })}
           </TableBody>
         </Table>
-        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+        <ListPagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={totalCount}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          pageSizeOptions={PAGE_SIZE_OPTIONS}
+          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+        />
       </Card>
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
