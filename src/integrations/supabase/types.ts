@@ -41,6 +41,7 @@ export type Database = {
       contatos: {
         Row: {
           area: string | null
+          canais_conversa: string[]
           canal_principal: string | null
           cargo: string
           created_at: string
@@ -66,6 +67,7 @@ export type Database = {
         }
         Insert: {
           area?: string | null
+          canais_conversa?: string[]
           canal_principal?: string | null
           cargo: string
           created_at?: string
@@ -91,6 +93,7 @@ export type Database = {
         }
         Update: {
           area?: string | null
+          canais_conversa?: string[]
           canal_principal?: string | null
           cargo?: string
           created_at?: string

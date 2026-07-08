@@ -11,8 +11,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseCSV } from "../src/lib/crm/csv";
-import { classificarAreaContato } from "../src/lib/crm/classify";
+import { classificarAreaContato, normalizarCanaisConversa } from "../src/lib/crm/classify";
 import { isValidUrl } from "../src/lib/crm/format";
+import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "../src/lib/crm/situacao";
 
 // ---------------------------------------------------------------------------
 // CLI args
@@ -95,36 +96,18 @@ const COL_CANDIDATES = {
   linkedin: ["LinkedIn", "LinkedIn URL", "Link", "URL"],
   status: ["Status abordagem", "Status", "Status da abordagem"],
   dataAbordagem: ["1a abordagem", "1ª abordagem", "Primeira abordagem", "Data 1a abordagem", "Data primeira abordagem"],
+  canal: ["Canal", "Canal de conversa", "Canais", "Canais de conversa", "Meio de contato", "Canal principal"],
 };
 
 // ---------------------------------------------------------------------------
-// Normalização de campos
+// Normalização de campos — status usa a régua oficial centralizada em situacao.ts
+// (normalizarStatusAbordagem), a mesma usada pela interface e pelo script de
+// normalização de dados existentes.
 // ---------------------------------------------------------------------------
-const STATUS_MAP: Record<string, string> = {
-  "nao iniciado": "Não abordado",
-  "nao abordado": "Não abordado",
-  "mensagem enviada": "Mensagem enviada",
-  "conexao aceita": "Conexão aceita",
-  "respondeu": "Respondeu",
-  "e-mail enviado": "E-mail enviado",
-  "email enviado": "E-mail enviado",
-  "apresentacao enviada": "Apresentação enviada",
-  "follow-up necessario": "Follow-up necessário",
-  "followup necessario": "Follow-up necessário",
-  "reuniao agendada": "Reunião agendada",
-  "reuniao realizada": "Reunião realizada",
-  "oportunidade criada": "Oportunidade criada",
-  "sem interesse": "Sem interesse",
-  "sem fit": "Sem fit",
-  "perdido": "Perdido",
-  "cliente": "Cliente",
-};
-
 function normalizeStatus(raw: string): { status: string; recognized: boolean; original: string } {
-  const key = normalizeKey(raw);
-  if (!key) return { status: "Não abordado", recognized: true, original: raw };
-  if (STATUS_MAP[key]) return { status: STATUS_MAP[key], recognized: true, original: raw };
-  return { status: "Não abordado", recognized: false, original: raw };
+  const trimmed = raw.trim();
+  if (!trimmed) return { status: "Não abordado/iniciado", recognized: true, original: raw };
+  return { status: normalizarStatusAbordagem(raw), recognized: isStatusAbordagemReconhecido(raw), original: raw };
 }
 
 function normalizeData(raw: string): { value: string | null; warning?: string } {
@@ -158,6 +141,7 @@ type NormalizedContato = {
   status: string;
   data_primeira_abordagem: string | null;
   area: string;
+  canaisConversa: string[];
 };
 type ExistenteContato = { id: string; nome: string; linkedin: string | null; empresa_id: string | null };
 type ExistenteEmpresa = { id: string; nome: string };
@@ -206,14 +190,18 @@ async function main() {
   const colLinkedin = resolveHeader(headers, COL_CANDIDATES.linkedin);
   const colStatus = resolveHeader(headers, COL_CANDIDATES.status);
   const colData = resolveHeader(headers, COL_CANDIDATES.dataAbordagem);
+  const colCanal = resolveHeader(headers, COL_CANDIDATES.canal);
 
   if (!colNome) {
     console.error(`Coluna "Nome" não encontrada no CSV. Colunas disponíveis: ${headers.join(", ")}`);
     process.exit(1);
   }
   console.log("Colunas reconhecidas:", {
-    nome: colNome, cargo: colCargo, empresa: colEmpresa, linkedin: colLinkedin, status: colStatus, dataAbordagem: colData,
+    nome: colNome, cargo: colCargo, empresa: colEmpresa, linkedin: colLinkedin, status: colStatus, dataAbordagem: colData, canal: colCanal,
   });
+  if (!colCanal) {
+    console.log('Nenhuma coluna de canal encontrada — canais_conversa ficará vazio para todos os contatos (não é inferido a partir de LinkedIn/telefone/e-mail).');
+  }
 
   // --- Normalização + validação -------------------------------------------------
   const validos: NormalizedContato[] = [];
@@ -256,9 +244,13 @@ async function main() {
 
     const area = classificarAreaContato({ cargo, areaOriginal: null });
 
+    // Só marca canal quando o CSV tem uma coluna explícita para isso — nunca infere
+    // a partir de LinkedIn/telefone/e-mail cadastrados (ver ESCOPO 10).
+    const canaisConversa = colCanal ? normalizarCanaisConversa(row[colCanal] ?? "") : [];
+
     validos.push({
       linha, nome, cargo: cargo || "—", empresaNome, linkedin, status,
-      data_primeira_abordagem: dataAbordagem, area,
+      data_primeira_abordagem: dataAbordagem, area, canaisConversa,
     });
   });
 
@@ -328,7 +320,7 @@ async function main() {
   console.log(`LinkedIn c/ formato suspeito: ${linkedinSuspeitoCount}`);
   console.log(`Status não reconhecidos: ${statusNaoReconhecidos.size} valor(es) distinto(s)`);
   if (statusNaoReconhecidos.size > 0) {
-    for (const [valor, qtd] of statusNaoReconhecidos) console.log(`  - "${valor}": ${qtd} linha(s) → usará "Não abordado"`);
+    for (const [valor, qtd] of statusNaoReconhecidos) console.log(`  - "${valor}": ${qtd} linha(s) → usará "Não abordado/iniciado"`);
   }
   if (semEmpresaCount === rows.length && rows.length > 0) {
     console.log('\n⚠ ATENÇÃO: a coluna "Empresa" está vazia em TODAS as linhas — nenhuma empresa será criada e todos os contatos ficarão sem empresa vinculada.');
@@ -350,7 +342,7 @@ async function main() {
   }
   console.log("\nAmostra dos dados normalizados (5 primeiros a importar):");
   paraImportar.slice(0, 5).forEach((c) => {
-    console.log(`  - ${c.nome} | ${c.cargo} | empresa=${c.empresaNome ?? "—"} | área=${c.area} | status=${c.status} | 1ª abordagem=${c.data_primeira_abordagem ?? "—"}`);
+    console.log(`  - ${c.nome} | ${c.cargo} | empresa=${c.empresaNome ?? "—"} | área=${c.area} | status=${c.status} | canais=${c.canaisConversa.join(",") || "—"} | 1ª abordagem=${c.data_primeira_abordagem ?? "—"}`);
   });
   if (avisos.length > 0) {
     console.log(`\nAvisos: ${avisos.length} (amostra)`);
@@ -408,6 +400,7 @@ async function main() {
         status: c.status,
         data_primeira_abordagem: c.data_primeira_abordagem,
         fonte: "LinkedIn",
+        canais_conversa: c.canaisConversa,
       });
       contatosImportados++;
     } catch (e) {

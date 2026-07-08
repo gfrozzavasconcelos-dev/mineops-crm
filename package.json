@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "import:contatos": "tsx scripts/import-contatos.ts",
-    "update:contact-status": "tsx scripts/update-contact-status-from-csv.ts"
+    "update:contact-status": "tsx scripts/update-contact-status-from-csv.ts",
+    "normalize:status": "tsx scripts/normalize-status-abordagem.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

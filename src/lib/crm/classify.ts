@@ -1,3 +1,5 @@
+import type { CanalConversa } from "./constants";
+
 const LIDERANCA = ["diretor","gerente","gerência","head","superintend","coordenador","líder","lider","chefe","supervisor"];
 const AREAS_ALTA = ["opera","mina","planta","manuten","engenharia","projeto","capex","planejamento","melhoria","performance","confiabilidade","automa","logíst","logist","supply","serviços técnicos","servicos tecnicos"];
 const DESCARTAR = ["rh","recursos humanos","jurídic","juridic","financeir","contab","comunica","marketing","esg","hse","meio ambiente","assistente","estagi","trainee","administrativ"];
@@ -204,4 +206,39 @@ export function classificarContato(cargo: string, area?: string | null): Priorid
   if (isAreaAlta && !TECNICO.some((k) => c.includes(k))) return "Média";
   if (TECNICO.some((k) => c.includes(k))) return "Baixa";
   return "Média";
+}
+
+// ---------------------------------------------------------------------------
+// Normalização de canais de conversa — ver CANAIS_CONVERSA em constants.ts.
+// Nunca infere canal a partir de LinkedIn/telefone/e-mail cadastrados no contato;
+// só reconhece um canal quando o texto de entrada o menciona explicitamente.
+// ---------------------------------------------------------------------------
+
+const CANAL_LINKEDIN_ALIASES = ["linkedin", "li", "inmail", "mensagem linkedin", "conexao linkedin", "conexão linkedin"];
+const CANAL_WHATSAPP_ALIASES = ["whatsapp", "whats", "zap", "telefone", "celular", "mensagem whatsapp"];
+const CANAL_EMAIL_ALIASES = ["e-mail", "email", "mail", "correio", "correio eletronico", "correio eletrônico"];
+
+function normalizarTokenCanal(token: string): CanalConversa | null {
+  const chave = token.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  if (!chave) return null;
+  if (CANAL_LINKEDIN_ALIASES.includes(chave)) return "LinkedIn";
+  if (CANAL_WHATSAPP_ALIASES.includes(chave)) return "WhatsApp";
+  if (CANAL_EMAIL_ALIASES.includes(chave)) return "E-mail";
+  return null;
+}
+
+/**
+ * Normaliza um valor livre (texto separado por vírgula/barra/"+"/"e"/"and", ou já um
+ * array) para os canais oficiais de conversa (CANAIS_CONVERSA). Remove duplicados e
+ * ignora tokens desconhecidos sem quebrar. Retorna array vazio se não houver canal.
+ */
+export function normalizarCanaisConversa(valor: string | string[] | null | undefined): CanalConversa[] {
+  if (!valor) return [];
+  const tokens = Array.isArray(valor) ? valor : valor.split(/[,/+;]| e | and /gi);
+  const resultado = new Set<CanalConversa>();
+  for (const t of tokens) {
+    const canal = normalizarTokenCanal(t);
+    if (canal) resultado.add(canal);
+  }
+  return Array.from(resultado);
 }

@@ -34,11 +34,23 @@ export const SENIORIDADES = [
 
 export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const;
 
+/**
+ * Régua oficial e única de status de abordagem de Contatos (padronizada — ver
+ * normalizarStatusAbordagem em situacao.ts, que converte status antigos/variações
+ * do Notion/CSV para esta lista). Não adicionar valores fora desta lista.
+ */
 export const STATUS_CONTATO = [
-  "Não abordado","Mensagem enviada","Conexão aceita","Respondeu","E-mail enviado",
-  "Apresentação enviada","Follow-up necessário","Reunião agendada","Reunião realizada",
-  "Oportunidade criada","Sem interesse","Sem fit","Perdido","Cliente",
+  "Não abordado/iniciado","Conectado","Mensagem enviada","Em conversa",
+  "Em negociação","Sem interesse","Sem fit","Perdido",
 ] as const;
+
+/**
+ * Canais oficiais de conversa em andamento com o contato (campo canais_conversa,
+ * múltipla seleção — ver normalizarCanaisConversa em classify.ts). Distinto de
+ * CANAIS/FONTES abaixo, que descrevem canal principal/origem do cadastro.
+ */
+export const CANAIS_CONVERSA = ["LinkedIn", "WhatsApp", "E-mail"] as const;
+export type CanalConversa = (typeof CANAIS_CONVERSA)[number];
 
 export const CANAIS = ["LinkedIn","E-mail","WhatsApp","Telefone","Indicação","Evento","Outro"] as const;
 export const FONTES = ["LinkedIn","Pesquisa manual","Base interna","Indicação","Evento","Site da empresa","Outro"] as const;

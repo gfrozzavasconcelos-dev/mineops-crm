@@ -75,6 +75,63 @@ export function InlineBadgeSelect({ value, onSave, options, renderBadge }: {
   );
 }
 
+/**
+ * Múltipla seleção editável com clique — exibe badges pequenos (ou "—" se vazio),
+ * vira uma checklist de badges clicáveis com "Salvar"/"Cancelar" ao clicar.
+ * Usado para canais de conversa (LinkedIn/WhatsApp/E-mail), mas genérico.
+ */
+export function InlineMultiSelect({ value, onSave, options, align = "end" }: {
+  value: string[]; onSave: (v: string[]) => void; options: readonly string[]; align?: "start" | "end";
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<string[]>(value);
+
+  useEffect(() => { setDraft(value); }, [value]);
+
+  const alignClass = align === "start" ? "justify-start" : "justify-end";
+
+  if (editing) {
+    const toggle = (opt: string) => setDraft((d) => (d.includes(opt) ? d.filter((x) => x !== opt) : [...d, opt]));
+    return (
+      <div className={`flex flex-col gap-1.5 ${align === "start" ? "items-start" : "items-end"}`}>
+        <div className={`flex flex-wrap gap-1 ${alignClass}`}>
+          {options.map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => toggle(opt)}
+              className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${
+                draft.includes(opt)
+                  ? "bg-accent/15 border-accent text-accent"
+                  : "bg-secondary text-secondary-foreground border-border hover:bg-muted"
+              }`}
+            >
+              {opt}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => { onSave(draft); setEditing(false); }}>Salvar</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setDraft(value); setEditing(false); }}>Cancelar</Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setEditing(true)}
+      className={`flex flex-wrap gap-1 ${alignClass} hover:bg-muted rounded px-1.5 py-0.5 -mx-1.5 transition-colors`}
+    >
+      {value.length === 0
+        ? <span className="text-muted-foreground text-sm">—</span>
+        : value.map((v) => (
+            <span key={v} className="text-xs px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground border border-border">{v}</span>
+          ))}
+    </button>
+  );
+}
+
 /** Observações: clique para editar em textarea; "Salvar"/"Cancelar" discretos. */
 export function InlineTextarea({ value, onSave }: { value: string | null; onSave: (v: string) => void }) {
   const [editing, setEditing] = useState(false);

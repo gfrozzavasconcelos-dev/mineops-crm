@@ -13,6 +13,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseCSV } from "../src/lib/crm/csv";
+import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "../src/lib/crm/situacao";
 
 // ---------------------------------------------------------------------------
 // CLI args
@@ -140,39 +141,15 @@ function normalizeTexto(raw: string | null | undefined): string | null {
 }
 
 // ---------------------------------------------------------------------------
-// Padronização de Status abordagem (Escopo 5) — SEM fallback para "Não abordado".
-// Status não reconhecido = não atualiza, só avisa.
+// Padronização de Status abordagem — usa a régua oficial centralizada em
+// situacao.ts (normalizarStatusAbordagem/isStatusAbordagemReconhecido), a mesma
+// usada pela interface, pela importação e pelo script de normalização geral.
+// SEM fallback para "Não abordado/iniciado" aqui: status não reconhecido não
+// atualiza o contato, só avisa (comportamento intencional deste script).
 // ---------------------------------------------------------------------------
-const STATUS_ALIASES: Record<string, string[]> = {
-  "Não abordado": ["Não abordado", "Não iniciado"],
-  // "Convite enviado" (convite de conexão do LinkedIn ainda sem resposta) equivale ao
-  // primeiro contato feito — mesmo estágio de "Mensagem enviada" no funil oficial.
-  "Mensagem enviada": ["Mensagem enviada", "Enviado", "Mensagem enviada LinkedIn", "Convite enviado"],
-  "Conexão aceita": ["Conexão aceita", "Aceitou conexão", "Aceitou conexao", "Conexao aceita"],
-  // "Em conversa" indica diálogo já iniciado — mapeado para o estágio inicial dessa
-  // fase ("Respondeu"), a opção mais conservadora dentre os status de conversa ativa.
-  "Respondeu": ["Respondeu", "Respondido", "Respondeu LinkedIn", "Em conversa"],
-  "E-mail enviado": ["E-mail enviado", "Email enviado"],
-  "Apresentação enviada": ["Apresentação enviada", "Apresentacao enviada"],
-  "Follow-up necessário": ["Follow-up necessário", "Follow up", "Follow-up", "Follow-up necessario"],
-  "Reunião agendada": ["Reunião agendada", "Reuniao agendada"],
-  "Reunião realizada": ["Reunião realizada", "Reuniao realizada"],
-  "Oportunidade criada": ["Oportunidade criada"],
-  "Sem interesse": ["Sem interesse", "Sem Interesse", "Não tem interesse", "Nao tem interesse"],
-  "Sem fit": ["Sem fit"],
-  "Perdido": ["Perdido"],
-  "Cliente": ["Cliente"],
-};
-const STATUS_MAP = new Map<string, string>();
-for (const [oficial, variantes] of Object.entries(STATUS_ALIASES)) {
-  for (const v of variantes) STATUS_MAP.set(normalizeKey(v), oficial);
-}
-
 function mapStatus(raw: string): { status: string | null; recognized: boolean } {
-  const key = normalizeKey(raw);
-  if (!key) return { status: null, recognized: false };
-  const mapped = STATUS_MAP.get(key);
-  return mapped ? { status: mapped, recognized: true } : { status: null, recognized: false };
+  if (!raw.trim() || !isStatusAbordagemReconhecido(raw)) return { status: null, recognized: false };
+  return { status: normalizarStatusAbordagem(raw), recognized: true };
 }
 
 // ---------------------------------------------------------------------------

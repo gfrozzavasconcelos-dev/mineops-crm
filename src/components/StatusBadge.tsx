@@ -5,7 +5,7 @@ import type { SituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 
 export function StatusBadge({ value }: { value: string | null | undefined }) {
   if (!value) return <span className="text-xs text-muted-foreground">—</span>;
-  const positive = ["Cliente","Ganho","Ganha","Aprovada","Oportunidade criada","Reunião agendada","Reunião realizada","Respondeu","Conexão aceita","Oportunidade aberta"];
+  const positive = ["Cliente","Ganho","Ganha","Aprovada","Oportunidade criada","Reunião agendada","Reunião realizada","Respondeu","Conexão aceita","Oportunidade aberta","Em conversa","Em negociação"];
   const negative = ["Sem interesse","Sem fit","Perdido","Perdida","Pausada","Descartar","Vencida","Cancelada"];
   const warn = ["Follow-up necessário","Em andamento","Aguardando retorno","Ajuste de proposta solicitado"];
   const cls = positive.includes(value)

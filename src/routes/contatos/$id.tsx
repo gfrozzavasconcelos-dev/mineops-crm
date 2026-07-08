@@ -13,11 +13,11 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
-import { InlineText, InlineSelect, InlineTextarea } from "@/components/InlineEdit";
+import { InlineText, InlineSelect, InlineTextarea, InlineMultiSelect } from "@/components/InlineEdit";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Pencil, Copy } from "lucide-react";
 import { toast } from "sonner";
-import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES } from "@/lib/crm/constants";
+import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
@@ -35,7 +35,7 @@ type Contato = {
   canal_principal: string | null; fonte: string | null;
   data_primeira_abordagem: string | null; data_ultima_interacao: string | null;
   proximo_followup: string | null; responsavel_id: string | null;
-  observacoes: string | null;
+  observacoes: string | null; canais_conversa: string[] | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -307,6 +307,13 @@ function ContatoDetailPage() {
                 value={contato.status}
                 options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
                 onSave={(v) => fieldMut.mutate({ status: v })}
+              />
+            </Field>
+            <Field label="Canais de conversa">
+              <InlineMultiSelect
+                value={contato.canais_conversa ?? []}
+                options={CANAIS_CONVERSA}
+                onSave={(v) => fieldMut.mutate({ canais_conversa: v })}
               />
             </Field>
             <Field label="Prioridade">

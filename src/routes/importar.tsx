@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Download, Copy } from "lucide-react";
 import { toCSV, downloadCSV, parseCSV } from "@/lib/crm/csv";
-import { classificarAreaContatoDetalhado, classificarSenioridadeContato } from "@/lib/crm/classify";
+import { classificarAreaContatoDetalhado, classificarSenioridadeContato, normalizarCanaisConversa } from "@/lib/crm/classify";
+import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "@/lib/crm/situacao";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
@@ -113,7 +114,7 @@ function ImportPage() {
   async function importContatos(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    let ok = 0, fail = 0, fallbackArea = 0, senioridadeInferida = 0;
+    let ok = 0, fail = 0, fallbackArea = 0, senioridadeInferida = 0, statusNaoReconhecido = 0;
     for (const r of rows) {
       const empresaNome = (r["Empresa"] ?? r["empresa"] ?? "").toLowerCase().trim();
       const empresa_id = empresaIdByName[empresaNome];
@@ -126,13 +127,23 @@ function ImportPage() {
       // Preserva a senioridade vinda do CSV se preenchida; só classifica automaticamente quando vazia.
       const senioridade = senioridadeCsv ?? classificarSenioridadeContato({ cargo, areaOriginal });
       if (!senioridadeCsv) senioridadeInferida++;
+      // Status sempre normalizado para os 8 status oficiais (ver situacao.ts) — nunca
+      // grava um valor antigo/desconhecido cru no banco.
+      const statusRaw = r["Status abordagem"] ?? r["Status"] ?? r["status"] ?? "";
+      const status = normalizarStatusAbordagem(statusRaw);
+      if (statusRaw.trim() && !isStatusAbordagemReconhecido(statusRaw)) statusNaoReconhecido++;
+      // Canal só é marcado quando o CSV traz uma coluna explícita para isso — nunca
+      // inferido a partir de LinkedIn/telefone/e-mail cadastrados (ver ESCOPO 10).
+      const canaisConversaRaw = r["Canais de conversa"] ?? r["Canais"] ?? r["canais_conversa"] ?? "";
+      const canais_conversa = normalizarCanaisConversa(canaisConversaRaw);
       const payload = {
         nome: r["Nome"] ?? r["nome"], cargo,
         empresa_id, area,
         senioridade, linkedin: r["LinkedIn"] ?? r["linkedin"] ?? null,
         email: r["Email"] ?? r["email"] ?? null, telefone: r["Telefone"] ?? null,
-        status: r["Status"] ?? "Não abordado", prioridade: r["Prioridade"] ?? "Média",
+        status, prioridade: r["Prioridade"] ?? "Média",
         canal_principal: r["Canal"] ?? null, fonte: r["Fonte"] ?? "LinkedIn",
+        canais_conversa,
       };
       if (!payload.nome) { fail++; continue; }
       const { error } = await supabase.from("contatos").insert(payload as never);
@@ -142,7 +153,8 @@ function ImportPage() {
       ...prev,
       contatos: `${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).`
         + (fallbackArea > 0 ? ` ${fallbackArea} contato(s) sem indício claro de área — classificado(s) como "Operações" (revisar manualmente).` : "")
-        + (senioridadeInferida > 0 ? ` ${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo.` : ""),
+        + (senioridadeInferida > 0 ? ` ${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo.` : "")
+        + (statusNaoReconhecido > 0 ? ` ${statusNaoReconhecido} contato(s) com status desconhecido — classificado(s) como "Não abordado/iniciado" (revisar manualmente).` : ""),
     }));
     qc.invalidateQueries({ queryKey: ["contatos"] });
     toast.success(`${ok} contatos importados`);
@@ -248,9 +260,9 @@ function ImportPage() {
         </Card>
         <ImportCard
           title="Importar contatos"
-          columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status, Prioridade, Canal, Fonte"
-          note="A empresa precisa existir cadastrada (pelo nome)."
-          sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status,Prioridade,Canal,Fonte\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,,Não abordado,Alta,LinkedIn,LinkedIn"
+          columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte"
+          note='A empresa precisa existir cadastrada (pelo nome). Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente (não é inferido a partir do LinkedIn).'
+          sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado/iniciado,Alta,LinkedIn,LinkedIn,LinkedIn"
           sampleName="modelo_contatos.csv"
           onFile={importContatos}
           result={results.contatos}

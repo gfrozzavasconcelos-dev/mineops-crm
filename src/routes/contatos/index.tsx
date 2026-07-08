@@ -21,13 +21,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
-import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/InlineEdit";
+import { InlineText, InlineSelect, InlineBadgeSelect, InlineMultiSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle, X, MessageSquare } from "lucide-react";
 import {
-  AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
+  AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, CANAIS_CONVERSA, FONTES,
 } from "@/lib/crm/constants";
 import { classificarContato, classificarAreaContato, classificarSenioridadeContato } from "@/lib/crm/classify";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
@@ -47,20 +47,18 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
 
 type View =
-  | "todos" | "prioridade-alta" | "nao-abordados" | "abordados" | "conversa-ativa" | "encerrados"
-  | "negociacao" | "reuniao-agendada" | "apresentacao-enviada" | "followup-necessario" | "sem-interesse";
+  | "todos" | "prioridade-alta" | "nao-abordados" | "conectados" | "abordados"
+  | "conversa-ativa" | "negociacao" | "encerrados" | "sem-interesse";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "todos", label: "Geral" },
   { key: "prioridade-alta", label: "Alta prioridade" },
   { key: "nao-abordados", label: "Não abordados" },
+  { key: "conectados", label: "Conectados" },
   { key: "abordados", label: "Abordados" },
   { key: "conversa-ativa", label: "Em conversa ativa" },
+  { key: "negociacao", label: "Em negociação" },
   { key: "encerrados", label: "Encerrados" },
-  { key: "negociacao", label: "Negociação" },
-  { key: "reuniao-agendada", label: "Reunião agendada" },
-  { key: "apresentacao-enviada", label: "Apresentação enviada" },
-  { key: "followup-necessario", label: "Follow-up necessário" },
   { key: "sem-interesse", label: "Sem interesse" },
 ];
 const VIEW_KEYS: string[] = VIEWS.map((v) => v.key);
@@ -73,13 +71,13 @@ type Contato = {
   canal_principal: string | null; data_primeira_abordagem: string | null;
   data_ultima_interacao: string | null; proximo_followup: string | null;
   responsavel_id: string | null; observacoes: string | null;
-  tags: string[] | null; fonte: string | null;
+  tags: string[] | null; fonte: string | null; canais_conversa: string[] | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Contato> = {
-  nome: "", cargo: "", status: "Não abordado", prioridade: "Média", pais: "Brasil", idioma: "Português",
+  nome: "", cargo: "", status: "Não abordado/iniciado", prioridade: "Média", pais: "Brasil", idioma: "Português",
 };
 
 /** Remove vírgulas/parênteses (delimitadores do filtro or() do PostgREST) do texto livre de busca. */
@@ -103,6 +101,7 @@ function ContatosPage() {
   const [fArea, setFArea] = useState("all");
   const [fSen, setFSen] = useState("all");
   const [fResp, setFResp] = useState("all");
+  const [fCanal, setFCanal] = useState("all");
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Contato> | null>(null);
   const [toDelete, setToDelete] = useState<Contato | null>(null);
@@ -125,7 +124,7 @@ function ContatosPage() {
   // Qualquer alteração de filtro/aba volta para a página 1.
   useEffect(() => {
     setPage(1);
-  }, [buscaDebounced, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view, search.status, search.prioridade]);
+  }, [buscaDebounced, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, fCanal, view, search.status, search.prioridade]);
 
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
@@ -159,7 +158,7 @@ function ContatosPage() {
   }, [buscaSan, empresas]);
 
   const queryFiltros = {
-    page, pageSize, buscaSan, empresaIdsDaBusca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, view,
+    page, pageSize, buscaSan, empresaIdsDaBusca, fEmpresa, fStatus, fPrio, fArea, fSen, fResp, fCanal, view,
     urlStatusList, searchPrioridade: search.prioridade ?? null,
   };
 
@@ -184,16 +183,16 @@ function ContatosPage() {
       if (urlStatusList) q = q.in("status", urlStatusList);
       if (search.prioridade) q = q.eq("prioridade", search.prioridade);
 
+      if (fCanal !== "all") q = q.contains("canais_conversa", [fCanal]);
+
       switch (view) {
         case "prioridade-alta": q = q.eq("prioridade", "Alta"); break;
-        case "nao-abordados": q = q.eq("status", "Não abordado"); break;
-        case "abordados": q = q.neq("status", "Não abordado"); break;
+        case "nao-abordados": q = q.eq("status", "Não abordado/iniciado"); break;
+        case "conectados": q = q.eq("status", "Conectado"); break;
+        case "abordados": q = q.neq("status", "Não abordado/iniciado"); break;
         case "conversa-ativa": q = q.in("status", STATUS_CONVERSA_ATIVA); break;
+        case "negociacao": q = q.eq("status", "Em negociação"); break;
         case "encerrados": q = q.in("status", STATUS_ENCERRADO); break;
-        case "negociacao": q = q.eq("status", "Oportunidade criada"); break;
-        case "reuniao-agendada": q = q.eq("status", "Reunião agendada"); break;
-        case "apresentacao-enviada": q = q.eq("status", "Apresentação enviada"); break;
-        case "followup-necessario": q = q.eq("status", "Follow-up necessário"); break;
         case "sem-interesse": q = q.eq("status", "Sem interesse"); break;
       }
 
@@ -413,7 +412,7 @@ function ContatosPage() {
       </Tabs>
 
       <Card className="p-3 mb-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-8 gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-9 gap-2">
           <div className="relative md:col-span-2 lg:col-span-2">
             <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input placeholder="Buscar nome, cargo, empresa…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
@@ -441,6 +440,13 @@ function ContatosPage() {
           <Select value={fResp} onValueChange={setFResp}>
             <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={fCanal} onValueChange={setFCanal}>
+            <SelectTrigger><SelectValue placeholder="Canal" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os canais</SelectItem>
+              {CANAIS_CONVERSA.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
       </Card>
@@ -506,12 +512,20 @@ function ContatosPage() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <InlineBadgeSelect
-                      value={c.status}
-                      options={STATUS_CONTATO}
-                      renderBadge={(v) => <StatusBadge value={v} />}
-                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { status: v } })}
-                    />
+                    <div className="flex flex-col gap-1 items-start">
+                      <InlineBadgeSelect
+                        value={c.status}
+                        options={STATUS_CONTATO}
+                        renderBadge={(v) => <StatusBadge value={v} />}
+                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { status: v } })}
+                      />
+                      <InlineMultiSelect
+                        value={c.canais_conversa ?? []}
+                        options={CANAIS_CONVERSA}
+                        align="start"
+                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { canais_conversa: v } })}
+                      />
+                    </div>
                   </TableCell>
                   <TableCell>
                     <InlineBadgeSelect
@@ -669,7 +683,7 @@ function ContatoDialog({
         <div><Label>Idioma</Label><Input value={value.idioma ?? ""} onChange={(e) => set("idioma", e.target.value)} /></div>
         <div>
           <Label>Status</Label>
-          <Select value={value.status ?? "Não abordado"} onValueChange={(v) => set("status", v)}>
+          <Select value={value.status ?? "Não abordado/iniciado"} onValueChange={(v) => set("status", v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>

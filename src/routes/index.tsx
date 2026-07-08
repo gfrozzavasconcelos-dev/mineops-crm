@@ -4,8 +4,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Building2, Users, MessageCircle, Calendar, FileText, Target,
-  AlertTriangle, Percent, TrendingUp, ChevronRight,
+  Building2, Users, MessageCircle, Target,
+  AlertTriangle, Percent, ChevronRight,
 } from "lucide-react";
 import {
   isAbordado, isConversaAtiva, isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva,
@@ -19,20 +19,24 @@ export const Route = createFileRoute("/")({
 
 type ContatoStat = { id: string; status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null };
 
+// "Mensagens enviadas" conta tudo que já avançou além de "Conectado" — ver ESCOPO 8
+// da régua de status de abordagem (Conectado sozinho ainda não significa mensagem enviada).
+const STATUS_MENSAGEM_OU_ALEM = [
+  "Mensagem enviada", "Em conversa", "Em negociação", "Sem interesse", "Sem fit", "Perdido",
+];
+
 async function fetchStats() {
-  const [empresas, contatos, tarefas, oportunidades] = await Promise.all([
+  const [empresas, contatos, tarefas] = await Promise.all([
     supabase.from("empresas").select("id,status,prioridade"),
     // .select("*") sem range() fica limitado a 1000 linhas pelo PostgREST — a base de
     // contatos já passou disso, então os indicadores precisam da tabela inteira.
     fetchAllRows<ContatoStat>("contatos", "id,status,prioridade,proximo_followup,empresa_id"),
     supabase.from("tarefas").select("id,status,data_vencimento"),
-    supabase.from("oportunidades").select("id,etapa,valor_estimado,empresa_id"),
   ]);
   return {
     empresas: empresas.data ?? [],
     contatos,
     tarefas: tarefas.data ?? [],
-    oportunidades: oportunidades.data ?? [],
   };
 }
 
@@ -111,22 +115,20 @@ function Dashboard() {
     return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
   }
 
-  // "Mensagens enviadas" = total de contatos já abordados (todo status diferente de "Não abordado"
-  // implica que uma mensagem foi enviada em algum momento do funil) — mesma regra de isAbordado()
-  // usada pela aba "Abordados" de /contatos, então o número bate com o filtro ao clicar.
-  const mensagensEnviadas = data.contatos.filter((c) => isAbordado(c.status)).length;
-  const conexoesAceitas = data.contatos.filter((c) => c.status === "Conexão aceita").length;
-  // "Responderam" = contatos em conversa ativa (mesma regra oficial de isConversaAtiva).
+  // "Mensagens enviadas" = tudo que avançou além de "Conectado" (ver STATUS_MENSAGEM_OU_ALEM).
+  const mensagensEnviadas = data.contatos.filter((c) => STATUS_MENSAGEM_OU_ALEM.includes(c.status)).length;
+  const conectados = data.contatos.filter((c) => c.status === "Conectado").length;
+  // "Responderam" = contatos em conversa ativa (Em conversa ou Em negociação — regra oficial de isConversaAtiva).
   const responderam = data.contatos.filter((c) => isConversaAtiva(c.status)).length;
-  const reunioes = data.contatos.filter((c) => c.status === "Reunião agendada" || c.status === "Reunião realizada").length;
-  const apresentacoes = data.contatos.filter((c) => c.status === "Apresentação enviada").length;
-  const oportunidadesAbertas = data.oportunidades.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).length;
+  // "Abordados" = todos exceto "Não abordado/iniciado" — denominador oficial da taxa de resposta.
+  const abordados = data.contatos.filter((c) => isAbordado(c.status)).length;
+  // "Oportunidades abertas" agora é baseado no status do contato ("Em negociação"), não na
+  // tabela oportunidades — ver ESCOPO 8 da régua de status de abordagem.
+  const oportunidadesAbertas = data.contatos.filter((c) => c.status === "Em negociação").length;
   const followupsVencidos = data.contatos.filter((c) => c.proximo_followup && new Date(c.proximo_followup) < new Date()).length
     + data.tarefas.filter((t) => t.status !== "Concluída" && t.status !== "Cancelada" && t.data_vencimento && new Date(t.data_vencimento) < new Date()).length;
 
-  // Taxas usam o mesmo denominador (mensagensEnviadas = total abordado), evitando números ambíguos.
-  const taxaResposta = mensagensEnviadas > 0 ? Math.round((responderam / mensagensEnviadas) * 100) : 0;
-  const taxaReuniao = mensagensEnviadas > 0 ? Math.round((reunioes / mensagensEnviadas) * 100) : 0;
+  const taxaResposta = abordados > 0 ? Math.round((responderam / abordados) * 100) : 0;
 
   const contatosPorEmpresa: Record<string, { status: string }[]> = {};
   data.contatos.forEach((c) => { if (c.empresa_id) (contatosPorEmpresa[c.empresa_id] ??= []).push(c); });
@@ -143,7 +145,7 @@ function Dashboard() {
     if (isEmpresaEmConversaAtiva(contatosDaEmpresa)) empresasComConversa++;
     if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) empresasSemConversa++;
   });
-  const contatosAltaPrioridadeSemAbordagem = data.contatos.filter((c) => c.prioridade === "Alta" && c.status === "Não abordado").length;
+  const contatosAltaPrioridadeSemAbordagem = data.contatos.filter((c) => c.prioridade === "Alta" && !isAbordado(c.status)).length;
 
   return (
     <PageShell>
@@ -155,11 +157,9 @@ function Dashboard() {
       </KpiSection>
 
       <KpiSection title="Abordagem e engajamento">
-        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/contatos" search={{ view: "abordados" }} />
-        <KpiCard icon={Users} label="Conexões aceitas" value={conexoesAceitas} tone="success" to="/contatos" search={{ status: "Conexão aceita" }} />
+        <KpiCard icon={Users} label="Conectados" value={conectados} to="/contatos" search={{ status: "Conectado" }} />
+        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/contatos" search={{ status: STATUS_MENSAGEM_OU_ALEM.join(",") }} />
         <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ view: "conversa-ativa" }} />
-        <KpiCard icon={Calendar} label="Reuniões" value={reunioes} tone="success" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
-        <KpiCard icon={FileText} label="Apresentações enviadas" value={apresentacoes} to="/contatos" search={{ status: "Apresentação enviada" }} />
       </KpiSection>
 
       <KpiSection title="Alertas comerciais">
@@ -167,14 +167,13 @@ function Dashboard() {
         <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" />
         <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} />
         <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} />
-        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} />
+        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado/iniciado" }} />
       </KpiSection>
 
       <KpiSection title="Oportunidades e conversão">
-        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" />
+        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/contatos" search={{ status: "Em negociação" }} />
         <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} />
         <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="em conversa ativa / abordados" to="/contatos" search={{ view: "conversa-ativa" }} />
-        <KpiCard icon={TrendingUp} label="Taxa de reunião" value={`${taxaReuniao}%`} hint="reuniões / abordados" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
       </KpiSection>
 
       <Card>
@@ -200,12 +199,12 @@ function Dashboard() {
           <PriorityActionRow
             icon={Users} label="Alta prioridade sem abordagem" tone="destructive"
             description="Contatos de alta prioridade aguardando a primeira abordagem"
-            value={contatosAltaPrioridadeSemAbordagem} to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }}
+            value={contatosAltaPrioridadeSemAbordagem} to="/contatos" search={{ prioridade: "Alta", status: "Não abordado/iniciado" }}
           />
           <PriorityActionRow
             icon={Target} label="Oportunidades abertas"
-            description="Oportunidades comerciais em andamento no funil"
-            value={oportunidadesAbertas} to="/oportunidades"
+            description="Contatos em negociação ativa"
+            value={oportunidadesAbertas} to="/contatos" search={{ status: "Em negociação" }}
           />
         </CardContent>
       </Card>
