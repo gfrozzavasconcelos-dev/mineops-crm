@@ -109,6 +109,86 @@ export function classificarAreaContato(input: {
   return classificarAreaContatoDetalhado(input).area;
 }
 
+// ---------------------------------------------------------------------------
+// Classificação automática de senioridade — ver SENIORIDADES em constants.ts.
+// Prioridade de checagem (primeira que bater vence, igual à ordem oficial):
+// C-Level > VP > Diretor > Head > Superintendente > Gerente > Coordenador >
+// Especialista > Analista > Supervisor > Técnico > Outro.
+// ---------------------------------------------------------------------------
+
+export type SenioridadeOficial =
+  | "C-Level" | "VP" | "Diretor" | "Head" | "Superintendente" | "Gerente"
+  | "Coordenador" | "Especialista" | "Analista" | "Supervisor" | "Técnico" | "Outro";
+
+// "Managing Director" não entra aqui de propósito: sem contexto adicional não dá para
+// confirmar que é o executivo máximo da empresa, então cai em "Diretor" (via a palavra
+// "director"), uma classificação mais conservadora.
+// "presidente"/"president" ficam fora desta lista de propósito — "Vice President" contém
+// "president" como substring e seria classificado incorretamente como C-Level (ver
+// isPresidenteChefeExecutivo, que trata esse caso separadamente).
+const SENIORIDADE_C_LEVEL = [
+  "ceo","cfo","coo","cio","cto","cco","chro","chief",
+  "founder","co-founder","cofounder","sócio","socio","partner",
+];
+const VICE_PRESIDENTE_REGEX = /vice[\s-]?president(e)?/g;
+/** "Presidente"/"President" contam como C-Level, exceto quando fazem parte de "Vice President" (aí é VP). */
+function isPresidenteChefeExecutivo(texto: string): boolean {
+  return containsAny(texto.replace(VICE_PRESIDENTE_REGEX, ""), ["presidente", "president"]);
+}
+const SENIORIDADE_VP = ["vice president","vice-president","vice presidente","vice-presidente","vicepresidente","vp"];
+const SENIORIDADE_DIRETOR = ["diretor","diretora","director","directora","dirección","direccion","direção","direcao"];
+// "Lead" isolado fica de fora de propósito: títulos como "Technical Lead"/"Team Lead"
+// costumam ser cargo técnico/individual contributor, não liderança de área (Head).
+const SENIORIDADE_HEAD = ["head of","head","líder","lider"];
+const SENIORIDADE_SUPERINTENDENTE = ["superintendente","superintendent"];
+const SENIORIDADE_GERENTE = ["gerente geral","general manager","gerente","manager","gerência","gerencia","jefe"];
+const SENIORIDADE_COORDENADOR = [
+  "coordenador","coordenadora","coordinator","coordinador","coordinadora",
+  "coordenação","coordenacao","coordinación","coordinacion",
+];
+const SENIORIDADE_ESPECIALISTA = ["especialista","specialist","consultor","consultant","expert","advisor","assessor","assesora"];
+const SENIORIDADE_ANALISTA = ["analista","analyst"];
+const SENIORIDADE_SUPERVISOR = ["supervisor","supervisora"];
+const SENIORIDADE_TECNICO = ["técnico","tecnico","técnica","tecnica","technician"];
+
+function classificarSenioridadePorTexto(texto: string): SenioridadeOficial {
+  if (containsAny(texto, SENIORIDADE_C_LEVEL) || isPresidenteChefeExecutivo(texto)) return "C-Level";
+  if (containsAny(texto, SENIORIDADE_VP)) return "VP";
+  if (containsAny(texto, SENIORIDADE_DIRETOR)) return "Diretor";
+  if (containsAny(texto, SENIORIDADE_HEAD)) return "Head";
+  if (containsAny(texto, SENIORIDADE_SUPERINTENDENTE)) return "Superintendente";
+  if (containsAny(texto, SENIORIDADE_GERENTE)) return "Gerente";
+  if (containsAny(texto, SENIORIDADE_COORDENADOR)) return "Coordenador";
+  if (containsAny(texto, SENIORIDADE_ESPECIALISTA)) return "Especialista";
+  if (containsAny(texto, SENIORIDADE_ANALISTA)) return "Analista";
+  if (containsAny(texto, SENIORIDADE_SUPERVISOR)) return "Supervisor";
+  if (containsAny(texto, SENIORIDADE_TECNICO)) return "Técnico";
+  return "Outro";
+}
+
+/**
+ * Classifica a senioridade de um contato dentro das 12 opções oficiais (ver
+ * SENIORIDADES em constants.ts). Nunca retorna um valor fora da lista oficial.
+ * Os campos são avaliados em ordem de prioridade — cargo é a fonte principal;
+ * área/observações/mensagem sugerida só são usados se o cargo não render nenhuma
+ * correspondência clara (evita, por exemplo, que "Business Analytics & Data
+ * Science" na área vire "Analista" quando o cargo já classificou outra coisa).
+ */
+export function classificarSenioridadeContato(input: {
+  cargo?: string | null;
+  areaOriginal?: string | null;
+  observacoes?: string | null;
+  mensagemSugerida?: string | null;
+}): SenioridadeOficial {
+  const campos = [input.cargo, input.areaOriginal, input.observacoes, input.mensagemSugerida];
+  for (const campo of campos) {
+    if (!campo) continue;
+    const resultado = classificarSenioridadePorTexto(campo.toLowerCase());
+    if (resultado !== "Outro") return resultado;
+  }
+  return "Outro";
+}
+
 export function classificarContato(cargo: string, area?: string | null): Prioridade {
   const c = (cargo || "").toLowerCase();
   const a = (area || "").toLowerCase();

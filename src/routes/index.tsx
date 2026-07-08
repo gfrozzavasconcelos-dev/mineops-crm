@@ -5,10 +5,8 @@ import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Building2, Users, MessageCircle, Calendar, FileText, Target,
-  AlertTriangle, Percent, TrendingUp,
+  AlertTriangle, Percent, TrendingUp, ChevronRight,
 } from "lucide-react";
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
-import { STATUS_CONTATO } from "@/lib/crm/constants";
 import {
   isAbordado, isConversaAtiva, isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva,
   isEmpresaSemContatos, isEmpresaSemAbordagem,
@@ -68,6 +66,44 @@ function KpiCard({ icon: Icon, label, value, hint, tone, to, search }: {
   );
 }
 
+/** Cabeçalho discreto de agrupamento de indicadores (só organiza visualmente, sem alterar dados). */
+function KpiSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-4">
+      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">{title}</div>
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">{children}</div>
+    </div>
+  );
+}
+
+/** Linha compacta e clicável da seção "Ações prioritárias" — substitui o gráfico de funil. */
+function PriorityActionRow({ icon: Icon, label, description, value, tone, to, search }: {
+  icon: React.ComponentType<{ className?: string }>; label: string; description: string; value: number;
+  tone?: "default" | "warning" | "destructive";
+  to: string; search?: Record<string, string>;
+}) {
+  const toneClass = tone === "warning" ? "text-warning-foreground" : tone === "destructive" ? "text-destructive" : "text-primary";
+  const iconBgClass = tone === "warning" ? "bg-warning/15" : tone === "destructive" ? "bg-destructive/10" : "bg-accent/10";
+  return (
+    <Link
+      to={to}
+      search={search}
+      className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0 hover:bg-muted/50 -mx-1 px-1 rounded-md transition-colors group"
+      title="Clique para ver detalhes"
+    >
+      <div className={`h-8 w-8 rounded-md flex items-center justify-center shrink-0 ${iconBgClass}`}>
+        <Icon className={`h-4 w-4 ${toneClass}`} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium">{label}</div>
+        <div className="text-xs text-muted-foreground truncate">{description}</div>
+      </div>
+      <div className={`text-xl font-semibold shrink-0 ${toneClass}`}>{value}</div>
+      <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
+    </Link>
+  );
+}
+
 function Dashboard() {
   const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: fetchStats });
 
@@ -109,48 +145,68 @@ function Dashboard() {
   });
   const contatosAltaPrioridadeSemAbordagem = data.contatos.filter((c) => c.prioridade === "Alta" && c.status === "Não abordado").length;
 
-  const funil = STATUS_CONTATO.map((s) => ({
-    status: s,
-    total: data.contatos.filter((c) => c.status === s).length,
-  })).filter((x) => x.total > 0);
-
   return (
     <PageShell>
       <PageHeader title="Dashboard" description="Visão geral da operação comercial do SIMUL8." />
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 mb-6">
+      <KpiSection title="Base comercial">
         <KpiCard icon={Building2} label="Empresas" value={data.empresas.length} to="/empresas" />
         <KpiCard icon={Users} label="Contatos" value={data.contatos.length} to="/contatos" />
+      </KpiSection>
+
+      <KpiSection title="Abordagem e engajamento">
         <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/contatos" search={{ view: "abordados" }} />
         <KpiCard icon={Users} label="Conexões aceitas" value={conexoesAceitas} tone="success" to="/contatos" search={{ status: "Conexão aceita" }} />
         <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ view: "conversa-ativa" }} />
         <KpiCard icon={Calendar} label="Reuniões" value={reunioes} tone="success" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
         <KpiCard icon={FileText} label="Apresentações enviadas" value={apresentacoes} to="/contatos" search={{ status: "Apresentação enviada" }} />
-        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" />
+      </KpiSection>
+
+      <KpiSection title="Alertas comerciais">
         <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} />
         <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" />
         <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} />
-        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} />
         <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} />
         <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} />
+      </KpiSection>
+
+      <KpiSection title="Oportunidades e conversão">
+        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" />
+        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} />
         <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="em conversa ativa / abordados" to="/contatos" search={{ view: "conversa-ativa" }} />
         <KpiCard icon={TrendingUp} label="Taxa de reunião" value={`${taxaReuniao}%`} hint="reuniões / abordados" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
-      </div>
+      </KpiSection>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Funil por status de contato</CardTitle></CardHeader>
-        <CardContent>
-          <div className="h-[320px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={funil} margin={{ top: 8, right: 8, left: 0, bottom: 60 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                <XAxis dataKey="status" angle={-30} textAnchor="end" interval={0} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} height={80} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
-                <Tooltip contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8 }} />
-                <Bar dataKey="total" fill="var(--accent)" radius={[4,4,0,0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Ações prioritárias</CardTitle>
+        </CardHeader>
+        <CardContent className="divide-y">
+          <PriorityActionRow
+            icon={AlertTriangle} label="Follow-ups vencidos" tone="destructive"
+            description="Contatos e tarefas com prazo de follow-up já vencido"
+            value={followupsVencidos} to="/tarefas"
+          />
+          <PriorityActionRow
+            icon={Building2} label="Empresas sem abordagem" tone="warning"
+            description="Nenhum contato foi abordado ainda"
+            value={empresasSemAbordagem} to="/empresas" search={{ view: "sem-abordagem" }}
+          />
+          <PriorityActionRow
+            icon={Building2} label="Empresas sem contatos" tone="warning"
+            description="Nenhum contato cadastrado para a empresa"
+            value={empresasSemContatos} to="/empresas" search={{ view: "sem-contatos" }}
+          />
+          <PriorityActionRow
+            icon={Users} label="Alta prioridade sem abordagem" tone="destructive"
+            description="Contatos de alta prioridade aguardando a primeira abordagem"
+            value={contatosAltaPrioridadeSemAbordagem} to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }}
+          />
+          <PriorityActionRow
+            icon={Target} label="Oportunidades abertas"
+            description="Oportunidades comerciais em andamento no funil"
+            value={oportunidadesAbertas} to="/oportunidades"
+          />
         </CardContent>
       </Card>
     </PageShell>

@@ -29,7 +29,7 @@ import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle, X, MessageSqu
 import {
   AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
 } from "@/lib/crm/constants";
-import { classificarContato, classificarAreaContato } from "@/lib/crm/classify";
+import { classificarContato, classificarAreaContato, classificarSenioridadeContato } from "@/lib/crm/classify";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 
@@ -256,7 +256,9 @@ function ContatosPage() {
       if (!payload.empresa_id) throw new Error("Empresa é obrigatória");
       const area = payload.area?.trim()
         || classificarAreaContato({ cargo: payload.cargo, senioridade: payload.senioridade });
-      const clean = { ...payload, nome: payload.nome.trim(), cargo: payload.cargo.trim(), area };
+      const senioridade = payload.senioridade?.trim()
+        || classificarSenioridadeContato({ cargo: payload.cargo, areaOriginal: area, observacoes: payload.observacoes });
+      const clean = { ...payload, nome: payload.nome.trim(), cargo: payload.cargo.trim(), area, senioridade };
       if (payload.id) {
         const { error } = await supabase.from("contatos").update(clean as never).eq("id", payload.id);
         if (error) throw error;
@@ -493,12 +495,14 @@ function ContatosPage() {
                         onSave={(v) => fieldMut.mutate({ id: c.id, patch: { area: v } })}
                       />
                       <span>·</span>
-                      <InlineSelect
-                        value={c.senioridade ?? ""}
-                        placeholder="Senioridade"
-                        options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
-                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { senioridade: v } })}
-                      />
+                      <span title={c.senioridade ? undefined : "Senioridade sugerida automaticamente a partir do cargo — clique para ajustar"}>
+                        <InlineSelect
+                          value={c.senioridade || classificarSenioridadeContato({ cargo: c.cargo, areaOriginal: c.area, observacoes: c.observacoes })}
+                          placeholder="Senioridade"
+                          options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
+                          onSave={(v) => fieldMut.mutate({ id: c.id, patch: { senioridade: v } })}
+                        />
+                      </span>
                     </div>
                   </TableCell>
                   <TableCell>

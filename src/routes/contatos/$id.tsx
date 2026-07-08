@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Pencil, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES } from "@/lib/crm/constants";
+import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
@@ -246,12 +247,14 @@ function ContatoDetailPage() {
               />
             </Field>
             <Field label="Senioridade">
-              <InlineSelect
-                value={contato.senioridade ?? ""}
-                placeholder="Selecionar"
-                options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
-                onSave={(v) => fieldMut.mutate({ senioridade: v })}
-              />
+              <span title={contato.senioridade ? undefined : "Senioridade sugerida automaticamente a partir do cargo — clique para ajustar"}>
+                <InlineSelect
+                  value={contato.senioridade || classificarSenioridadeContato({ cargo: contato.cargo, areaOriginal: contato.area, observacoes: contato.observacoes })}
+                  placeholder="Selecionar"
+                  options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
+                  onSave={(v) => fieldMut.mutate({ senioridade: v })}
+                />
+              </span>
             </Field>
             <Field label="LinkedIn">
               <InlineText

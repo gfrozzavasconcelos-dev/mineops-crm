@@ -21,10 +21,15 @@ export const AREAS = [
   "Melhoria Contínua/Excelência Operacional",
 ] as const;
 
+/**
+ * Lista oficial de senioridade (padronizada — ver classificarSenioridadeContato em
+ * classify.ts, que classifica automaticamente contatos sem senioridade preenchida).
+ * Substituiu uma lista anterior mais granular; contatos antigos com valores fora
+ * desta lista mantêm o texto salvo no banco (não são migrados automaticamente).
+ */
 export const SENIORIDADES = [
-  "Diretoria","Gerência","Gerência Sênior","Head","Superintendência",
-  "Coordenação","Liderança","Supervisão","Especialista Sênior","Especialista",
-  "Analista","Técnico","Operacional","Outro",
+  "C-Level","VP","Diretor","Head","Superintendente","Gerente",
+  "Coordenador","Especialista","Analista","Supervisor","Técnico","Outro",
 ] as const;
 
 export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const;

@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Download, Copy } from "lucide-react";
 import { toCSV, downloadCSV, parseCSV } from "@/lib/crm/csv";
-import { classificarAreaContatoDetalhado } from "@/lib/crm/classify";
+import { classificarAreaContatoDetalhado, classificarSenioridadeContato } from "@/lib/crm/classify";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
@@ -113,16 +113,19 @@ function ImportPage() {
   async function importContatos(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    let ok = 0, fail = 0, fallbackArea = 0;
+    let ok = 0, fail = 0, fallbackArea = 0, senioridadeInferida = 0;
     for (const r of rows) {
       const empresaNome = (r["Empresa"] ?? r["empresa"] ?? "").toLowerCase().trim();
       const empresa_id = empresaIdByName[empresaNome];
       if (!empresa_id) { fail++; continue; }
       const cargo = r["Cargo"] ?? r["cargo"] ?? "—";
       const areaOriginal = r["Área"] ?? r["Area"] ?? r["area"] ?? null;
-      const senioridade = r["Senioridade"] ?? null;
-      const { area, fallback } = classificarAreaContatoDetalhado({ cargo, areaOriginal, senioridade });
+      const senioridadeCsv = (r["Senioridade"] ?? "").trim() || null;
+      const { area, fallback } = classificarAreaContatoDetalhado({ cargo, areaOriginal, senioridade: senioridadeCsv });
       if (fallback) fallbackArea++;
+      // Preserva a senioridade vinda do CSV se preenchida; só classifica automaticamente quando vazia.
+      const senioridade = senioridadeCsv ?? classificarSenioridadeContato({ cargo, areaOriginal });
+      if (!senioridadeCsv) senioridadeInferida++;
       const payload = {
         nome: r["Nome"] ?? r["nome"], cargo,
         empresa_id, area,
@@ -138,7 +141,8 @@ function ImportPage() {
     setResults((prev) => ({
       ...prev,
       contatos: `${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).`
-        + (fallbackArea > 0 ? ` ${fallbackArea} contato(s) sem indício claro de área — classificado(s) como "Operações" (revisar manualmente).` : ""),
+        + (fallbackArea > 0 ? ` ${fallbackArea} contato(s) sem indício claro de área — classificado(s) como "Operações" (revisar manualmente).` : "")
+        + (senioridadeInferida > 0 ? ` ${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo.` : ""),
     }));
     qc.invalidateQueries({ queryKey: ["contatos"] });
     toast.success(`${ok} contatos importados`);
