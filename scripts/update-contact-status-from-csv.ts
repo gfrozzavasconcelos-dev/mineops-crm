@@ -3,9 +3,12 @@
  * Supabase a partir de um CSV exportado do Notion. Não cria contatos novos,
  * não cria empresas, não apaga dados, não sobrescreve com valores vazios.
  *
+ * Por segurança, roda em modo dry-run por padrão — só grava no Supabase com
+ * a flag --apply explícita.
+ *
  * Uso:
- *   npm run update:contact-status -- imports/notion/status_abordagem_notion.csv --dry-run
  *   npm run update:contact-status -- imports/notion/status_abordagem_notion.csv
+ *   npm run update:contact-status -- imports/notion/status_abordagem_notion.csv --apply
  *
  * Sem argumento de caminho, usa imports/notion/status_abordagem_notion.csv por padrão.
  * Requer VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY no .env (mesma chave
@@ -19,7 +22,8 @@ import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "../src/
 // CLI args
 // ---------------------------------------------------------------------------
 const args = process.argv.slice(2);
-const DRY_RUN = args.includes("--dry-run");
+const APLICAR = args.includes("--apply") || args.includes("--real");
+const DRY_RUN = !APLICAR;
 const csvPath = args.find((a) => !a.startsWith("--")) ?? "imports/notion/status_abordagem_notion.csv";
 
 // ---------------------------------------------------------------------------
@@ -108,6 +112,7 @@ const COL_CANDIDATES = {
   empresa: ["Empresa", "Empresa vinculada", "Empresa atual", "Nome da empresa", "Company"],
   cargo: ["Cargo", "Título", "Title", "Posição", "Position"],
   linkedin: ["LinkedIn", "linkedin_url", "LinkedIn URL", "Link", "URL"],
+  email: ["Email", "E-mail", "email", "e-mail"],
   status: ["Status abordagem", "status_abordagem", "Status", "Status da abordagem"],
 };
 
@@ -140,6 +145,13 @@ function normalizeTexto(raw: string | null | undefined): string | null {
   return v || null;
 }
 
+/** Minúsculas + trim — usado para e-mail (2ª prioridade de correspondência, entre LinkedIn e Nome+Empresa). */
+function normalizeEmail(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const v = raw.trim().toLowerCase();
+  return v || null;
+}
+
 // ---------------------------------------------------------------------------
 // Padronização de Status abordagem — usa a régua oficial centralizada em
 // situacao.ts (normalizarStatusAbordagem/isStatusAbordagemReconhecido), a mesma
@@ -165,13 +177,15 @@ type LinhaCsv = {
   cargoNorm: string | null;
   linkedinRaw: string | null;
   linkedinNorm: string | null;
+  emailRaw: string | null;
+  emailNorm: string | null;
   statusRaw: string;
 };
-type ContatoDb = { id: string; nome: string; status: string; linkedin: string | null; cargo: string | null; empresa_id: string | null };
+type ContatoDb = { id: string; nome: string; status: string; linkedin: string | null; email: string | null; cargo: string | null; empresa_id: string | null };
 type EmpresaDb = { id: string; nome: string };
 
-type MetodoMatch = "linkedin" | "nome+empresa" | "nome+cargo+empresa";
-type Acao = "atualizar" | "sem-alteracao" | "ambiguo" | "nao-encontrado" | "status-nao-reconhecido";
+type MetodoMatch = "linkedin" | "email" | "nome+empresa" | "nome+cargo+empresa";
+type Acao = "atualizar" | "sem-alteracao" | "ambiguo" | "nao-encontrado" | "status-nao-reconhecido" | "dados-insuficientes";
 
 type Resultado = {
   linha: number;
@@ -207,9 +221,10 @@ async function main() {
   const colEmpresa = resolveHeader(headers, COL_CANDIDATES.empresa);
   const colCargo = resolveHeader(headers, COL_CANDIDATES.cargo);
   const colLinkedin = resolveHeader(headers, COL_CANDIDATES.linkedin);
+  const colEmail = resolveHeader(headers, COL_CANDIDATES.email);
   const colStatus = resolveHeader(headers, COL_CANDIDATES.status);
 
-  console.log("Colunas reconhecidas:", { nome: colNome, empresa: colEmpresa, cargo: colCargo, linkedin: colLinkedin, status: colStatus });
+  console.log("Colunas reconhecidas:", { nome: colNome, empresa: colEmpresa, cargo: colCargo, linkedin: colLinkedin, email: colEmail, status: colStatus });
 
   if (!colNome || !colStatus) {
     console.error(`Colunas obrigatórias não encontradas (Nome / Status abordagem). Colunas disponíveis no CSV: ${headers.join(", ")}`);
@@ -226,6 +241,7 @@ async function main() {
     const empresaRaw = colEmpresa ? collapseSpaces(row[colEmpresa] ?? "") || null : null;
     const cargoRaw = colCargo ? collapseSpaces(row[colCargo] ?? "") || null : null;
     const linkedinRaw = colLinkedin ? collapseSpaces(row[colLinkedin] ?? "") || null : null;
+    const emailRaw = colEmail ? collapseSpaces(row[colEmail] ?? "") || null : null;
     return {
       linha: idx + 2,
       nome,
@@ -236,23 +252,30 @@ async function main() {
       cargoNorm: normalizeTexto(cargoRaw),
       linkedinRaw,
       linkedinNorm: normalizeLinkedin(linkedinRaw),
+      emailRaw,
+      emailNorm: normalizeEmail(emailRaw),
       statusRaw: colStatus ? row[colStatus] ?? "" : "",
     };
   });
 
   // --- Carrega contatos e empresas existentes ---------------------------------
   console.log("\nConsultando contatos existentes no Supabase…");
-  const contatosDb = await supaGetAll<ContatoDb>("contatos", "id,nome,status,linkedin,cargo,empresa_id");
+  const contatosDb = await supaGetAll<ContatoDb>("contatos", "id,nome,status,linkedin,email,cargo,empresa_id");
   const empresasDb = await supaGetAll<EmpresaDb>("empresas", "id,nome");
   const empresaNomeById = new Map(empresasDb.map((e) => [e.id, normalizeTexto(e.nome)]));
   console.log(`Contatos no banco: ${contatosDb.length} | Empresas no banco: ${empresasDb.length}`);
 
   const porLinkedin = new Map<string, ContatoDb[]>();
+  const porEmail = new Map<string, ContatoDb[]>();
   const porNomeEmpresa = new Map<string, ContatoDb[]>();
   for (const c of contatosDb) {
     const linkNorm = normalizeLinkedin(c.linkedin);
     if (linkNorm) {
       (porLinkedin.get(linkNorm) ?? porLinkedin.set(linkNorm, []).get(linkNorm)!).push(c);
+    }
+    const emailNorm = normalizeEmail(c.email);
+    if (emailNorm) {
+      (porEmail.get(emailNorm) ?? porEmail.set(emailNorm, []).get(emailNorm)!).push(c);
     }
     const nomeNorm = normalizeTexto(c.nome);
     const empNorm = empresaNomeById.get(c.empresa_id ?? "") ?? null;
@@ -265,11 +288,20 @@ async function main() {
   // --- Matching + decisão por linha (Escopo 3, 5, 8) --------------------------
   const resultados: Resultado[] = [];
   for (const l of linhas) {
-    const { status: statusMapeado, recognized } = mapStatus(l.statusRaw);
     const base = {
       linha: l.linha, nome: l.nome, empresaCsv: l.empresaRaw, linkedin: l.linkedinRaw,
-      statusCsvRaw: l.statusRaw, statusCsvMapeado: statusMapeado,
+      statusCsvRaw: l.statusRaw, statusCsvMapeado: null as string | null,
     };
+
+    // Linha sem dado mínimo para identificar o contato com segurança (sem nome,
+    // sem LinkedIn e sem e-mail) — ignorada antes de qualquer tentativa de match.
+    if (!l.nome && !l.linkedinNorm && !l.emailNorm) {
+      resultados.push({ ...base, metodo: null, contatoId: null, acao: "dados-insuficientes" });
+      continue;
+    }
+
+    const { status: statusMapeado, recognized } = mapStatus(l.statusRaw);
+    base.statusCsvMapeado = statusMapeado;
 
     let candidatos: ContatoDb[] = [];
     let metodo: MetodoMatch | null = null;
@@ -277,6 +309,11 @@ async function main() {
     if (l.linkedinNorm) {
       candidatos = porLinkedin.get(l.linkedinNorm) ?? [];
       if (candidatos.length >= 1) metodo = "linkedin";
+    }
+    // 2ª prioridade: e-mail, só quando LinkedIn não encontrou candidato.
+    if (candidatos.length === 0 && l.emailNorm) {
+      candidatos = porEmail.get(l.emailNorm) ?? [];
+      if (candidatos.length >= 1) metodo = "email";
     }
     if (candidatos.length === 0 && l.nomeNorm && l.empresaNorm) {
       const key = `${l.nomeNorm}|${l.empresaNorm}`;
@@ -318,15 +355,21 @@ async function main() {
   resultados.filter((r) => r.acao === "status-nao-reconhecido").forEach((r) => {
     statusNaoReconhecidos.set(r.statusCsvRaw, (statusNaoReconhecidos.get(r.statusCsvRaw) ?? 0) + 1);
   });
+  const linhasValidas = rows.length - porAcao("dados-insuficientes");
+  const totalEncontrados = porMetodo("linkedin") + porMetodo("email") + porMetodo("nome+empresa") + porMetodo("nome+cargo+empresa");
 
   console.log("\n================ RESUMO DO MATCHING ================");
-  console.log(`Total de linhas lidas:               ${rows.length}`);
-  console.log(`Encontrados por LinkedIn:             ${porMetodo("linkedin")}`);
-  console.log(`Encontrados por Nome + Empresa:        ${porMetodo("nome+empresa")}`);
-  console.log(`Encontrados por Nome + Cargo + Empresa: ${porMetodo("nome+cargo+empresa")}`);
+  console.log(`Total de linhas lidas:                 ${rows.length}`);
+  console.log(`Linhas válidas (com dado p/ identificar): ${linhasValidas}`);
+  console.log(`Ignoradas por dados insuficientes:     ${porAcao("dados-insuficientes")}`);
+  console.log(`Total de contatos encontrados:         ${totalEncontrados}`);
+  console.log(`  - por LinkedIn:                      ${porMetodo("linkedin")}`);
+  console.log(`  - por E-mail:                        ${porMetodo("email")}`);
+  console.log(`  - por Nome + Empresa:                ${porMetodo("nome+empresa")}`);
+  console.log(`  - por Nome + Cargo + Empresa:        ${porMetodo("nome+cargo+empresa")}`);
   console.log(`Não encontrados:                       ${porAcao("nao-encontrado")}`);
   console.log(`Ambíguos (não serão tocados):          ${porAcao("ambiguo")}`);
-  console.log(`Status não reconhecido (não tocados):  ${porAcao("status-nao-reconhecido")}`);
+  console.log(`Status inválidos/não reconhecidos:     ${porAcao("status-nao-reconhecido")}`);
   console.log(`Seriam atualizados:                    ${porAcao("atualizar")}`);
   console.log(`Sem alteração (já estão corretos):     ${porAcao("sem-alteracao")}`);
 
@@ -354,9 +397,12 @@ async function main() {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const logPath = `${logDir}/update-status-${DRY_RUN ? "dryrun" : "real"}-${stamp}.json`;
   writeFileSync(logPath, JSON.stringify({
-    csvPath, dryRun: DRY_RUN, linhasLidas: rows.length,
+    csvPath, dryRun: DRY_RUN, linhasLidas: rows.length, linhasValidas,
     resumo: {
-      porLinkedin: porMetodo("linkedin"), porNomeEmpresa: porMetodo("nome+empresa"), porNomeCargoEmpresa: porMetodo("nome+cargo+empresa"),
+      totalEncontrados,
+      porLinkedin: porMetodo("linkedin"), porEmail: porMetodo("email"),
+      porNomeEmpresa: porMetodo("nome+empresa"), porNomeCargoEmpresa: porMetodo("nome+cargo+empresa"),
+      dadosInsuficientes: porAcao("dados-insuficientes"),
       naoEncontrados: porAcao("nao-encontrado"), ambiguos: porAcao("ambiguo"), statusNaoReconhecido: porAcao("status-nao-reconhecido"),
       atualizar: porAcao("atualizar"), semAlteracao: porAcao("sem-alteracao"),
     },
@@ -366,7 +412,7 @@ async function main() {
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (DRY_RUN) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode sem --dry-run para atualizar de verdade.");
+    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para atualizar de verdade.");
     return;
   }
 

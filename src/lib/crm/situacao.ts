@@ -24,7 +24,8 @@ const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
   ],
   "Mensagem enviada": [
     "Mensagem enviada", "E-mail enviado", "Email enviado", "Convite enviado",
-    "Apresentação enviada", "Follow-up necessário", "Sem resposta",
+    "Apresentação enviada", "Apresentacao enviada", "Follow-up necessário",
+    "Follow-up necessario", "Follow up necessario", "Sem resposta",
   ],
   "Em conversa": ["Em conversa", "Respondeu", "Reunião agendada", "Reunião realizada"],
   "Em negociação": [
