@@ -158,6 +158,58 @@ Nunca faça merge na `main` sem aprovação explícita do usuário.
 
 ---
 
+## 4.1 Permissões padrão para execução de comandos
+
+1. O Claude Code pode executar automaticamente, sem pedir confirmação, comandos seguros e necessários para cumprir a tarefa, incluindo:
+   - leitura de arquivos;
+   - busca no código;
+   - `git status`;
+   - `git diff`;
+   - `npm run build`;
+   - `npm run lint`;
+   - `npx tsc --noEmit`;
+   - testes locais;
+   - comandos de inspeção que não alterem dados;
+   - comandos de diagnóstico sem efeito destrutivo;
+   - comandos de lint ou type-check em arquivos específicos;
+   - comandos de verificação de estrutura do projeto.
+
+2. O Claude Code não deve pedir aprovação para:
+   - rodar build;
+   - rodar lint;
+   - rodar type-check;
+   - verificar `git status`;
+   - verificar `git diff`;
+   - inspecionar arquivos;
+   - buscar referências no código;
+   - validar arquivos alterados;
+   - executar comandos de leitura/diagnóstico sem alteração de dados.
+
+3. O Claude Code deve continuar pedindo confirmação explícita antes de qualquer ação sensível, incluindo:
+   - `git push`;
+   - merge;
+   - reset;
+   - rebase;
+   - delete de arquivos;
+   - alteração de `.env`, `.env.local` ou credenciais;
+   - uso, gravação ou exposição de `service_role key`;
+   - migration no Supabase;
+   - alteração de RLS ou policies;
+   - alteração de autenticação;
+   - insert, update ou delete em dados reais;
+   - comandos destrutivos ou irreversíveis;
+   - alteração em produção;
+   - qualquer ação que possa afetar dados comerciais reais.
+
+4. Regra de comportamento:
+   - Para comandos seguros, prossiga automaticamente.
+   - Para comandos sensíveis, explique o risco e peça confirmação.
+   - Em caso de dúvida, trate como sensível e peça confirmação.
+   - Nunca exponha credenciais no terminal, logs, commits ou respostas.
+   - Nunca commite `.env`, `.env.local`, backups, CSVs reais, JSONs reais com dados comerciais ou logs sensíveis.
+
+---
+
 ## 5. Regras obrigatórias de segurança
 
 Nunca commite arquivos sensíveis.
