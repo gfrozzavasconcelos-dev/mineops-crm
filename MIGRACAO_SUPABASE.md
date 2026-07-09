@@ -13,19 +13,35 @@
 - **Backup**: **não foi criado.**
 - **Restore**: **não foi executado.**
 - **Validação pós-restore**: não aplicável (sem restore).
-- **Interrupção**: uma tentativa de execução foi interrompida por
-  desligamento do computador antes de qualquer arquivo de migração ser
-  criado — a última ação registrada foi uma checagem de disponibilidade de
-  `pg_dump`/`psql`/`pg_restore` (não instalados neste ambiente). Investigação
-  completa da retomada em
-  `docs/supabase-migration/retomada-migracao.md` — classificada como
-  **Situação A: backup não foi criado**. Nenhum dado foi apagado ou
-  duplicado; nenhuma conexão com o destino chegou a ser estabelecida.
-- **Pendências antes de prosseguir**: (1) decidir entre instalar
-  `pg_dump`/`psql` neste ambiente ou usar `npm run backup:supabase` (REST,
-  já funcional) como método de backup; (2) o usuário informar o project ref/
-  URL do destino Pro; (3) definir as variáveis de conexão localmente (nunca
-  em arquivo versionado).
+- **Situação (reconfirmada nesta tarefa)**: **A — backup não foi criado.**
+  Ver `docs/supabase-migration/retomada-migracao.md` para a investigação
+  completa da interrupção anterior. Nenhum dado foi apagado ou duplicado;
+  nenhuma conexão com o destino chegou a ser estabelecida.
+- **Caminho recomendado definido nesta tarefa**: migração completa via
+  `pg_dump`/`psql`/`pg_restore` (schema + dados + índices únicos — mais
+  fiel do que o fallback REST). Scripts PowerShell prontos em
+  `scripts/supabase-migration/` (`backup-current-supabase.ps1`,
+  `restore-to-new-supabase.ps1`, `validate-new-supabase.ps1`), testados
+  nesta tarefa quanto à sintaxe e ao comportamento de falha segura (sem
+  variáveis reais).
+- **Ferramentas `pg_dump`/`psql`/`pg_restore`**: confirmado, novamente, que
+  **não estão instaladas** neste ambiente. Ver
+  `docs/supabase-migration/instalacao-postgres-tools.md` para as opções de
+  instalação (instalador oficial ou `winget`, disponível neste ambiente).
+- **Fallback via `npm run backup:supabase` (REST)**: continua disponível e
+  funcional, mas é **limitado** — não gera dump binário/schema completo, não
+  captura functions/triggers/policies automaticamente. **Não deve ser usado
+  sozinho para um restore completo de schema** no destino; só como
+  complemento ou alternativa temporária enquanto `pg_dump`/`pg_restore` não
+  estiverem disponíveis, com essa limitação clara para quem for executar.
+- **Pendências antes de prosseguir**: (1) instalar `pg_dump`/`psql`/
+  `pg_restore` (recomendado) ou aceitar conscientemente as limitações do
+  fallback REST; (2) o usuário informar o project ref/URL do destino Pro;
+  (3) definir `OLD_DB_URL`/`NEW_DB_URL` localmente, num terminal
+  interativo, nunca em arquivo versionado; (4) **não prosseguir para
+  restore sem `NEW_DB_URL` definido, validado (não aponta para a origem) e
+  confirmado explicitamente pelo usuário no momento da execução do
+  script**.
 
 ## 1. Objetivo da migração
 

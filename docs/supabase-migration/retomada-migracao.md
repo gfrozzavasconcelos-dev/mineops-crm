@@ -96,48 +96,60 @@ a tarefa anterior não chegou a concluir:
      (`VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY`), só não gera um
      dump binário/schema completo (ver limitação documentada em
      `MIGRACAO_SUPABASE.md`, checklist de backup).
-2. Criar `scripts/supabase-migration/` com os scripts seguros (ainda
-   pendente — não recriado automaticamente nesta tarefa; ver Seção 6 para os
-   comandos documentados, não executados).
+2. ~~Criar `scripts/supabase-migration/` com os scripts seguros~~ — **feito
+   numa tarefa subsequente**: `backup-current-supabase.ps1`,
+   `restore-to-new-supabase.ps1`, `validate-new-supabase.ps1` e `README.md`
+   já existem, com sintaxe e comportamento de falha segura testados (sem
+   credenciais reais). Ver `scripts/supabase-migration/README.md`.
 3. Definir `OLD_DB_URL` (connection string do Postgres do projeto
    `fhsjmfpivwlvamuiwqqd`, com senha do banco — não é a `anon key`) no
    ambiente local, sem salvar em nenhum arquivo versionado.
-4. Rodar o backup (via `pg_dump` se disponível, ou via `npm run
-   backup:supabase` como alternativa) e confirmar o resultado em
-   `.local-migration/` antes de prosseguir para qualquer restore.
+4. Rodar `.\scripts\supabase-migration\backup-current-supabase.ps1` (ou,
+   como alternativa limitada, `npm run backup:supabase`) e confirmar o
+   resultado em `.local-migration/` antes de prosseguir para qualquer
+   restore.
 5. Só depois de um backup confirmado (schema + dados, com contagens
-   batendo), seguir para a etapa de restore no destino Pro — com
-   confirmação explícita e verificação de que `NEW_DB_URL` não aponta para
-   `fhsjmfpivwlvamuiwqqd`.
+   batendo), rodar `.\scripts\supabase-migration\restore-to-new-supabase.ps1`
+   — que já pede confirmação explícita (digitar `RESTAURAR`) e já valida que
+   `NEW_DB_URL` não aponta para `fhsjmfpivwlvamuiwqqd` antes de fazer
+   qualquer coisa.
 
-## 6. Comando de retomada (documentado, não executado)
+## 6. Comando de retomada (documentado, não executado — atualizado)
 
-Nenhum comando abaixo foi executado nesta tarefa — só placeholders, para
-quando o usuário definir as variáveis manualmente:
+Nenhum comando abaixo foi executado nesta tarefa. Caminho recomendado, agora
+com os scripts prontos (`scripts/supabase-migration/`):
 
-```bash
-# 1. Confirmar ferramentas disponíveis (rodar localmente, fora deste ambiente
-#    se pg_dump não estiver instalado aqui):
+```powershell
+# 1. Confirmar ferramentas instaladas (ver docs/supabase-migration/instalacao-postgres-tools.md
+#    se ainda nao estiverem — confirmado nesta tarefa: nao estao):
 pg_dump --version
 psql --version
+pg_restore --version
 
-# 2. Definir a origem (connection string do Postgres, não a anon key):
-export OLD_DB_URL="<OLD_DB_URL>"   # projeto fhsjmfpivwlvamuiwqqd
+# 2. Definir a origem (connection string do Postgres, nao a anon key):
+$env:OLD_DB_URL = "<connection string do Postgres de origem>"   # projeto fhsjmfpivwlvamuiwqqd
 
-# 3. Backup (schema + dados), salvando em .local-migration/ (pasta ignorada pelo Git):
-mkdir -p .local-migration
-pg_dump "$OLD_DB_URL" --schema-only --schema=public --no-owner --no-privileges \
-  --file=.local-migration/schema_origem.sql
-pg_dump "$OLD_DB_URL" --data-only --schema=public --no-owner \
-  --file=.local-migration/dados_origem.sql
+# 3. Backup (schema + dados + dump completo), salvo em .local-migration/ (ignorada pelo Git):
+.\scripts\supabase-migration\backup-current-supabase.ps1
 
-# Alternativa sem pg_dump, já disponível no projeto:
+# Alternativa limitada, sem pg_dump, ja disponivel no projeto:
 npm run backup:supabase
 ```
 
 Restore **não** deve ser tentado até que o passo 3 acima gere um backup
-confirmado — ver `docs/supabase-migration/comandos-sugeridos.md` para os
-comandos de restore (também só documentados, não executados).
+confirmado. Quando pronto, o próximo comando (também não executado nesta
+tarefa) é:
+
+```powershell
+$env:NEW_DB_URL = "<connection string do Postgres de destino (Supabase Pro)>"
+.\scripts\supabase-migration\restore-to-new-supabase.ps1
+# pede confirmacao explicita (digitar RESTAURAR) antes de fazer qualquer coisa
+```
+
+Ver `scripts/supabase-migration/README.md` para o passo a passo completo, e
+`docs/supabase-migration/comandos-sugeridos.md` para os comandos `psql`/
+`pg_dump` equivalentes em formato genérico (referência, também não
+executados).
 
 ## 7. Riscos
 
