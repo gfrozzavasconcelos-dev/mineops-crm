@@ -166,7 +166,7 @@ function ContatosPage() {
     urlStatusList, searchPrioridade: search.prioridade ?? null,
   };
 
-  const { data: contatosResult, isLoading } = useQuery({
+  const { data: contatosResult, isLoading, isError } = useQuery({
     queryKey: ["contatos", "page", queryFiltros],
     placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -344,7 +344,13 @@ function ContatosPage() {
     <PageShell>
       <PageHeader
         title="Contatos"
-        description={`${totalCount.toLocaleString("pt-BR")} contatos · ${contatosPage.length} exibidos`}
+        description={
+          isLoading
+            ? "Carregando contatos…"
+            : isError
+              ? "Erro ao carregar contatos — tente atualizar a página."
+              : `${totalCount.toLocaleString("pt-BR")} contatos · ${contatosPage.length} exibidos`
+        }
         actions={
           <>
             <Button variant="outline" onClick={copyList} title="Copia apenas os contatos da página atual">
@@ -483,7 +489,8 @@ function ContatosPage() {
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && totalCount === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
+            {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar contatos — tente atualizar a página.</TableCell></TableRow>}
+            {!isLoading && !isError && totalCount === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
             {contatosPage.map((c) => {
               const vencido = c.proximo_followup && new Date(c.proximo_followup) < new Date();
               return (

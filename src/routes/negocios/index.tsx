@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
 import { formatDateBR, formatMoeda } from "@/lib/crm/format";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
   NEGOCIO_VIEWS, type NegocioView, isNegocioView, matchesNegocioView,
   STATUS_NEGOCIO_PROPOSTA_ENVIADA, STATUS_NEGOCIO_EM_NEGOCIACAO, STATUS_NEGOCIO_EM_ABERTO,
@@ -101,7 +102,7 @@ function NegociosPage() {
     setPage(1);
   }, [search.view, search.empresaId, search.status, search.responsavel, search.tipoVenda]);
 
-  const { data: negocios = [], isLoading } = useQuery({
+  const { data: negocios = [], isLoading, isError } = useQuery({
     queryKey: ["negocios"],
     queryFn: async () => {
       const { data, error } = await supabase.from("negocios").select("*").order("created_at", { ascending: false });
@@ -123,7 +124,12 @@ function NegociosPage() {
   });
   const { data: contatos = [] } = useQuery({
     queryKey: ["contatos-min-empresa"],
-    queryFn: async () => (await supabase.from("contatos").select("id,nome,empresa_id").order("nome")).data as Contato[] ?? [],
+    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
+    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
+    queryFn: async () => {
+      const rows = await fetchAllRows<Contato>("contatos", "id,nome,empresa_id");
+      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    },
   });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
@@ -245,7 +251,13 @@ function NegociosPage() {
     <PageShell>
       <PageHeader
         title="Negócios"
-        description={`${negocios.length} negócios · ${filtered.length} exibidos`}
+        description={
+          isLoading
+            ? "Carregando negócios…"
+            : isError
+              ? "Erro ao carregar negócios — tente atualizar a página."
+              : `${negocios.length} negócios · ${filtered.length} exibidos`
+        }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
             <DialogTrigger asChild>
@@ -335,7 +347,8 @@ function NegociosPage() {
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Nenhum negócio encontrado.</TableCell></TableRow>}
+            {isError && <TableRow><TableCell colSpan={12} className="text-center text-destructive py-8">Erro ao carregar negócios — tente atualizar a página.</TableCell></TableRow>}
+            {!isLoading && !isError && filtered.length === 0 && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Nenhum negócio encontrado.</TableCell></TableRow>}
             {paged.map((n) => {
               const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
               const contatoIds = contatosPorNegocio[n.id] ?? [];

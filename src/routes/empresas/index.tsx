@@ -114,7 +114,7 @@ function EmpresasPage() {
     navigate({ search: (prev) => ({ ...prev, view: v === "geral" ? undefined : v }) });
   };
 
-  const { data: empresas = [], isLoading } = useQuery({
+  const { data: empresas = [], isLoading, isError } = useQuery({
     queryKey: ["empresas"],
     queryFn: async () => {
       const { data, error } = await supabase.from("empresas").select("*").order("nome");
@@ -303,9 +303,13 @@ function EmpresasPage() {
       <PageHeader
         title="Empresas"
         description={
-          view === "geral"
-            ? `${empresas.length} empresas cadastradas · ${filtered.length} exibidas`
-            : `Filtro: ${VIEWS.find((v) => v.key === view)?.label} · ${filtered.length} exibidas`
+          isLoading
+            ? "Carregando empresas…"
+            : isError
+              ? "Erro ao carregar empresas — tente atualizar a página."
+              : view === "geral"
+                ? `${empresas.length} empresas cadastradas · ${filtered.length} exibidas`
+                : `Filtro: ${VIEWS.find((v) => v.key === view)?.label} · ${filtered.length} exibidas`
         }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
@@ -374,7 +378,8 @@ function EmpresasPage() {
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
+            {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar empresas — tente atualizar a página.</TableCell></TableRow>}
+            {!isLoading && !isError && filtered.length === 0 && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Nenhuma empresa encontrada.</TableCell></TableRow>}
             {paged.map((e) => {
               const stats = contatosStats(contatosPorEmpresa[e.id] ?? []);
               return (

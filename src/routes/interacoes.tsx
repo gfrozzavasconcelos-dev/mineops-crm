@@ -21,6 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search } from "lucide-react";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/interacoes")({ component: InteracoesPage });
 
@@ -49,7 +50,7 @@ function InteracoesPage() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const { data: interacoes = [] } = useQuery({
+  const { data: interacoes = [], isLoading, isError } = useQuery({
     queryKey: ["interacoes"],
     queryFn: async () => {
       const { data, error } = await supabase.from("interacoes").select("*").order("data", { ascending: false });
@@ -59,10 +60,11 @@ function InteracoesPage() {
   });
   const { data: contatos = [] } = useQuery({
     queryKey: ["contatos-min"],
+    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
+    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
     queryFn: async () => {
-      const { data, error } = await supabase.from("contatos").select("id,nome,empresa_id").order("nome");
-      if (error) throw error;
-      return data as Contato[];
+      const rows = await fetchAllRows<Contato>("contatos", "id,nome,empresa_id");
+      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     },
   });
   const { data: empresas = [] } = useQuery({
@@ -222,7 +224,9 @@ function InteracoesPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar interações — tente atualizar a página.</TableCell></TableRow>}
+            {!isLoading && !isError && filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
             {paged.map((i) => (
               <TableRow key={i.id}>
                 <TableCell><Checkbox checked={selected.has(i.id)} onCheckedChange={() => toggleOne(i.id)} /></TableCell>

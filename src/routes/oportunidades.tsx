@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { ETAPAS_FUNIL } from "@/lib/crm/constants";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/oportunidades")({ component: OpsPage });
 
@@ -42,7 +43,7 @@ function OpsPage() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverEtapa, setDragOverEtapa] = useState<string | null>(null);
 
-  const { data: ops = [] } = useQuery({
+  const { data: ops = [], isLoading, isError } = useQuery({
     queryKey: ["oportunidades"],
     queryFn: async () => {
       const { data, error } = await supabase.from("oportunidades").select("*").order("data_abertura", { ascending: false });
@@ -56,7 +57,12 @@ function OpsPage() {
   });
   const { data: contatos = [] } = useQuery({
     queryKey: ["contatos-min"],
-    queryFn: async () => (await supabase.from("contatos").select("id,nome").order("nome")).data as Contato[] ?? [],
+    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
+    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
+    queryFn: async () => {
+      const rows = await fetchAllRows<Contato>("contatos", "id,nome");
+      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    },
   });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
@@ -103,7 +109,13 @@ function OpsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="Oportunidades" description={`Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`}
+      <PageHeader title="Oportunidades" description={
+        isLoading
+          ? "Carregando oportunidades…"
+          : isError
+            ? "Erro ao carregar oportunidades — tente atualizar a página."
+            : `Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`
+      }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
             <DialogTrigger asChild>
@@ -120,7 +132,9 @@ function OpsPage() {
         </Select>
       </div>
 
-      <div className="flex gap-3 overflow-x-auto pb-3">
+      {isLoading && <div className="text-center text-muted-foreground py-8">Carregando…</div>}
+      {isError && <div className="text-center text-destructive py-8">Erro ao carregar oportunidades — tente atualizar a página.</div>}
+      {!isLoading && !isError && <div className="flex gap-3 overflow-x-auto pb-3">
         {ETAPAS_FUNIL.map((etapa) => {
           const items = opsFiltradas.filter((o) => o.etapa === etapa);
           const total = items.reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
@@ -178,7 +192,7 @@ function OpsPage() {
             </Card>
           );
         })}
-      </div>
+      </div>}
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
         <AlertDialogContent>

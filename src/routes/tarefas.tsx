@@ -22,6 +22,7 @@ import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { toast } from "sonner";
 import { Plus, Pencil, Check, Trash2 } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/tarefas")({
   component: TarefasPage,
@@ -61,7 +62,7 @@ function TarefasPage() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const { data: tarefas = [] } = useQuery({
+  const { data: tarefas = [], isLoading, isError } = useQuery({
     queryKey: ["tarefas"],
     queryFn: async () => {
       const { data, error } = await supabase.from("tarefas").select("*").order("data_vencimento", { ascending: true, nullsFirst: false });
@@ -71,9 +72,11 @@ function TarefasPage() {
   });
   const { data: contatos = [] } = useQuery({
     queryKey: ["contatos-min"],
+    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
+    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
     queryFn: async () => {
-      const { data } = await supabase.from("contatos").select("id,nome,empresa_id").order("nome");
-      return (data ?? []) as Contato[];
+      const rows = await fetchAllRows<Contato>("contatos", "id,nome,empresa_id");
+      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     },
   });
   const { data: empresas = [] } = useQuery({
@@ -176,7 +179,13 @@ function TarefasPage() {
 
   return (
     <PageShell>
-      <PageHeader title="Tarefas" description={`${tarefas.length} tarefas · ${doDia.length} para hoje`}
+      <PageHeader title="Tarefas" description={
+        isLoading
+          ? "Carregando tarefas…"
+          : isError
+            ? "Erro ao carregar tarefas — tente atualizar a página."
+            : `${tarefas.length} tarefas · ${doDia.length} para hoje`
+      }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
             <DialogTrigger asChild>
@@ -228,7 +237,9 @@ function TarefasPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar tarefas — tente atualizar a página.</TableCell></TableRow>}
+            {!isLoading && !isError && filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
             {paged.map((t) => (
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
                 <TableCell><Checkbox checked={selected.has(t.id)} onCheckedChange={() => toggleOne(t.id)} /></TableCell>

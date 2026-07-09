@@ -11,6 +11,7 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
 import { formatMoeda } from "@/lib/crm/format";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/negocios/$id")({ component: NegocioDetailPage });
 
@@ -47,7 +48,12 @@ function NegocioDetailPage() {
   });
   const { data: contatos = [] } = useQuery({
     queryKey: ["contatos-min-empresa"],
-    queryFn: async () => (await supabase.from("contatos").select("id,nome,empresa_id").order("nome")).data as Contato[] ?? [],
+    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
+    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
+    queryFn: async () => {
+      const rows = await fetchAllRows<Contato>("contatos", "id,nome,empresa_id");
+      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    },
   });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
