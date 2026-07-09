@@ -223,7 +223,7 @@ async function main() {
     const empresaNome = empresaRaw ? resolveEmpresaAlias(empresaRaw) : null;
     if (!empresaNome) semEmpresaCount++;
 
-    let linkedin: string | null = colLinkedin ? row[colLinkedin]?.trim() || null : null;
+    const linkedin: string | null = colLinkedin ? row[colLinkedin]?.trim() || null : null;
     if (linkedin) {
       const looksLikeLinkedin = /linkedin\.com/i.test(linkedin) || isValidUrl(linkedin);
       if (!looksLikeLinkedin) {

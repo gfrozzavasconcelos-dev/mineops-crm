@@ -68,7 +68,10 @@ function OpsPage() {
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
   });
   const { data: contatos = [] } = useQuery({
-    queryKey: ["contatos-min"],
+    // Chave própria (distinta de "contatos-dropdown-com-empresa") porque este select
+    // só busca id+nome — usar a mesma chave de telas que buscam id+nome+empresa_id
+    // faria o cache de uma sobrescrever a da outra com um formato incompatível.
+    queryKey: ["contatos-dropdown-simples"],
     // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
     // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
     queryFn: async () => {

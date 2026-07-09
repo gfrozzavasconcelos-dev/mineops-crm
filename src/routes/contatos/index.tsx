@@ -8,9 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
@@ -25,13 +23,14 @@ import { InlineText, InlineSelect, InlineBadgeSelect, InlineMultiSelect } from "
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, Copy, Wand2, AlertTriangle, X, MessageSquare } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, Copy, AlertTriangle, X, MessageSquare } from "lucide-react";
 import {
-  AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, CANAIS_CONVERSA, FONTES,
+  AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS_CONVERSA,
 } from "@/lib/crm/constants";
-import { classificarContato, classificarAreaContato, classificarSenioridadeContato } from "@/lib/crm/classify";
+import { classificarAreaContato, classificarSenioridadeContato } from "@/lib/crm/classify";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
+import { ContatoDialog } from "./ContatoDialog";
 
 export const Route = createFileRoute("/contatos/")({
   component: ContatosPage,
@@ -67,7 +66,7 @@ const VIEWS: { key: View; label: string }[] = [
 ];
 const VIEW_KEYS: string[] = VIEWS.map((v) => v.key);
 
-type Contato = {
+export type Contato = {
   id: string; nome: string; empresa_id: string | null; cargo: string;
   area: string | null; senioridade: string | null; linkedin: string | null;
   email: string | null; telefone: string | null; pais: string | null;
@@ -77,8 +76,8 @@ type Contato = {
   responsavel_id: string | null; observacoes: string | null;
   tags: string[] | null; fonte: string | null; canais_conversa: string[] | null;
 };
-type Empresa = { id: string; nome: string };
-type Responsavel = { id: string; nome: string; ativo?: boolean };
+export type Empresa = { id: string; nome: string };
+export type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Contato> = {
   nome: "", cargo: "", status: "Não abordado", prioridade: "Média", pais: "Brasil", idioma: "Português",
@@ -211,7 +210,10 @@ function ContatosPage() {
     },
   });
 
-  const contatosPage = contatosResult?.rows ?? [];
+  // useMemo em vez de "?? []" direto — sem isso, cada render cria um array novo
+  // (mesmo com os mesmos dados), invalidando o useMemo de pagedIds abaixo a cada
+  // renderização em vez de só quando contatosResult realmente muda.
+  const contatosPage = useMemo(() => contatosResult?.rows ?? [], [contatosResult]);
   const totalCount = contatosResult?.count ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
@@ -633,108 +635,5 @@ function ContatosPage() {
         </AlertDialogContent>
       </AlertDialog>
     </PageShell>
-  );
-}
-
-function ContatoDialog({
-  value, onChange, empresas, responsaveis, onSubmit, saving,
-}: {
-  value: Partial<Contato> | null;
-  onChange: (v: Partial<Contato> | null) => void;
-  empresas: Empresa[];
-  responsaveis: Responsavel[];
-  onSubmit: () => void;
-  saving: boolean;
-}) {
-  if (!value) return null;
-  const set = (k: keyof Contato, v: unknown) => onChange({ ...value, [k]: v });
-  const sugerir = () => {
-    const p = classificarContato(value.cargo ?? "", value.area ?? "");
-    onChange({ ...value, prioridade: p });
-    toast.info(`Prioridade sugerida: ${p}`);
-  };
-  return (
-    <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-      <DialogHeader><DialogTitle>{value.id ? "Editar contato" : "Novo contato"}</DialogTitle></DialogHeader>
-      <div className="grid grid-cols-2 gap-3">
-        <div><Label>Nome *</Label><Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
-        <div>
-          <Label>Empresa *</Label>
-          <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div><Label>Cargo *</Label><Input value={value.cargo ?? ""} onChange={(e) => set("cargo", e.target.value)} /></div>
-        <div>
-          <Label>Área</Label>
-          <Select value={value.area ?? ""} onValueChange={(v) => set("area", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{AREAS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Senioridade</Label>
-          <Select value={value.senioridade ?? ""} onValueChange={(v) => set("senioridade", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{SENIORIDADES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div className="flex items-end gap-2">
-          <div className="flex-1">
-            <Label>Prioridade</Label>
-            <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{PRIORIDADE_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-          <Button type="button" variant="outline" size="sm" onClick={sugerir}><Wand2 className="h-4 w-4 mr-1" />Sugerir</Button>
-        </div>
-        <div><Label>LinkedIn</Label><Input value={value.linkedin ?? ""} onChange={(e) => set("linkedin", e.target.value)} /></div>
-        <div><Label>E-mail</Label><Input value={value.email ?? ""} onChange={(e) => set("email", e.target.value)} /></div>
-        <div><Label>Telefone</Label><Input value={value.telefone ?? ""} onChange={(e) => set("telefone", e.target.value)} /></div>
-        <div><Label>País</Label><Input value={value.pais ?? ""} onChange={(e) => set("pais", e.target.value)} /></div>
-        <div><Label>Idioma</Label><Input value={value.idioma ?? ""} onChange={(e) => set("idioma", e.target.value)} /></div>
-        <div>
-          <Label>Status</Label>
-          <Select value={value.status ?? "Não abordado"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Canal principal</Label>
-          <Select value={value.canal_principal ?? ""} onValueChange={(v) => set("canal_principal", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Fonte</Label>
-          <Select value={value.fonte ?? ""} onValueChange={(v) => set("fonte", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{FONTES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div><Label>1ª abordagem</Label><Input type="date" value={value.data_primeira_abordagem ?? ""} onChange={(e) => set("data_primeira_abordagem", e.target.value || null)} /></div>
-        <div><Label>Última interação</Label><Input type="date" value={value.data_ultima_interacao ?? ""} onChange={(e) => set("data_ultima_interacao", e.target.value || null)} /></div>
-        <div><Label>Próximo follow-up</Label><Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
-        <div>
-          <Label>Responsável comercial</Label>
-          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Sem responsável</SelectItem>
-              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="col-span-2"><Label>Tags (vírgula)</Label><Input value={(value.tags ?? []).join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))} /></div>
-        <div className="col-span-2"><Label>Observações</Label><Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
-      </div>
-      <DialogFooter>
-        <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
-      </DialogFooter>
-    </DialogContent>
   );
 }

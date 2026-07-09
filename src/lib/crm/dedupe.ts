@@ -1,0 +1,178 @@
+/**
+ * Deduplicação para a importação via UI de Contatos e Empresas em /importar
+ * (auditoria F-04). Mesma prioridade de correspondência já usada em
+ * scripts/import-contatos.ts e scripts/update-contact-status-from-csv.ts:
+ * LinkedIn > e-mail > Nome + Empresa (só quando inequívoco). Puramente análise —
+ * nenhuma função aqui grava no Supabase; o resultado decide o que é seguro
+ * importar antes de qualquer escrita real.
+ */
+
+export function normalizeLinkedinUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let v = raw.trim();
+  if (!v) return null;
+  try { v = decodeURIComponent(v); } catch { /* mantém como está se não for percent-encoding válido */ }
+  v = v.toLowerCase();
+  v = v.replace(/^https?:\/\//, "");
+  v = v.replace(/^[a-z0-9-]+\.linkedin\.com/, "linkedin.com");
+  v = v.split("?")[0].split("#")[0];
+  v = v.replace(/\/+$/, "");
+  return v || null;
+}
+
+export function normalizeEmailChave(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const v = raw.trim().toLowerCase();
+  return v || null;
+}
+
+export function normalizeNomeChave(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const v = raw.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  return v || null;
+}
+
+// ---------------------------------------------------------------------------
+// Contatos
+// ---------------------------------------------------------------------------
+
+export type ContatoExistenteMin = { id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null };
+
+export type LinhaContatoParaAnalise = {
+  linha: number;
+  nome: string;
+  linkedin: string | null;
+  email: string | null;
+  empresaId: string | null;
+};
+
+export type AcaoContato = "novo" | "existente" | "ambiguo" | "invalido";
+
+export type ResultadoAnaliseContato = {
+  linha: number;
+  nome: string;
+  acao: AcaoContato;
+  motivo?: string;
+  contatoExistenteId?: string;
+  metodo?: "linkedin" | "email" | "nome+empresa";
+};
+
+/**
+ * Classifica cada linha de contato a importar como novo / já existente / ambíguo /
+ * inválido, comparando contra os contatos já cadastrados. Nunca decide sozinho o
+ * que fazer com "existente"/"ambíguo" — isso é responsabilidade de quem chama
+ * (a importação real só deve gravar as linhas marcadas como "novo").
+ */
+export function analisarContatosParaImportar(
+  linhas: LinhaContatoParaAnalise[],
+  existentes: ContatoExistenteMin[],
+): ResultadoAnaliseContato[] {
+  const porLinkedin = new Map<string, ContatoExistenteMin[]>();
+  const porEmail = new Map<string, ContatoExistenteMin[]>();
+  const porNomeEmpresa = new Map<string, ContatoExistenteMin[]>();
+  for (const c of existentes) {
+    const lk = normalizeLinkedinUrl(c.linkedin);
+    if (lk) (porLinkedin.get(lk) ?? porLinkedin.set(lk, []).get(lk)!).push(c);
+    const em = normalizeEmailChave(c.email);
+    if (em) (porEmail.get(em) ?? porEmail.set(em, []).get(em)!).push(c);
+    const nm = normalizeNomeChave(c.nome);
+    if (nm && c.empresa_id) {
+      const key = `${nm}|${c.empresa_id}`;
+      (porNomeEmpresa.get(key) ?? porNomeEmpresa.set(key, []).get(key)!).push(c);
+    }
+  }
+
+  // Duplicidade DENTRO do próprio arquivo (duas linhas do mesmo CSV com o mesmo
+  // LinkedIn/e-mail) também é detectada — a segunda ocorrência aponta pra primeira.
+  const linkedinVistoNoLote = new Map<string, number>();
+  const emailVistoNoLote = new Map<string, number>();
+
+  const resultados: ResultadoAnaliseContato[] = [];
+  for (const l of linhas) {
+    if (!l.nome || l.nome.trim().length < 2) {
+      resultados.push({ linha: l.linha, nome: l.nome, acao: "invalido", motivo: "Nome vazio ou inválido" });
+      continue;
+    }
+
+    const lk = normalizeLinkedinUrl(l.linkedin);
+    const em = normalizeEmailChave(l.email);
+
+    if (lk && linkedinVistoNoLote.has(lk)) {
+      resultados.push({ linha: l.linha, nome: l.nome, acao: "ambiguo", motivo: `Mesmo LinkedIn da linha ${linkedinVistoNoLote.get(lk)} deste arquivo` });
+      continue;
+    }
+    if (em && emailVistoNoLote.has(em)) {
+      resultados.push({ linha: l.linha, nome: l.nome, acao: "ambiguo", motivo: `Mesmo e-mail da linha ${emailVistoNoLote.get(em)} deste arquivo` });
+      continue;
+    }
+
+    let candidatos: ContatoExistenteMin[] = [];
+    let metodo: ResultadoAnaliseContato["metodo"];
+    if (lk) { candidatos = porLinkedin.get(lk) ?? []; if (candidatos.length > 0) metodo = "linkedin"; }
+    if (candidatos.length === 0 && em) { candidatos = porEmail.get(em) ?? []; if (candidatos.length > 0) metodo = "email"; }
+    if (candidatos.length === 0 && l.empresaId) {
+      const nm = normalizeNomeChave(l.nome);
+      if (nm) {
+        const key = `${nm}|${l.empresaId}`;
+        candidatos = porNomeEmpresa.get(key) ?? [];
+        if (candidatos.length > 0) metodo = "nome+empresa";
+      }
+    }
+
+    if (candidatos.length > 1) {
+      resultados.push({ linha: l.linha, nome: l.nome, acao: "ambiguo", motivo: `${candidatos.length} contatos já cadastrados correspondem (${metodo})` });
+      continue;
+    }
+    if (candidatos.length === 1) {
+      resultados.push({ linha: l.linha, nome: l.nome, acao: "existente", contatoExistenteId: candidatos[0].id, metodo });
+      continue;
+    }
+
+    if (lk) linkedinVistoNoLote.set(lk, l.linha);
+    if (em) emailVistoNoLote.set(em, l.linha);
+    resultados.push({ linha: l.linha, nome: l.nome, acao: "novo" });
+  }
+  return resultados;
+}
+
+// ---------------------------------------------------------------------------
+// Empresas
+// ---------------------------------------------------------------------------
+
+export type EmpresaExistenteMin = { id: string; nome: string };
+export type AcaoEmpresa = "nova" | "existente" | "invalida" | "ambigua";
+export type ResultadoAnaliseEmpresa = { linha: number; nome: string; acao: AcaoEmpresa; empresaExistenteId?: string };
+
+/** Classifica cada linha de empresa a importar como nova / já existente / inválida, por nome normalizado. */
+export function analisarEmpresasParaImportar(
+  linhas: { linha: number; nome: string }[],
+  existentes: EmpresaExistenteMin[],
+): ResultadoAnaliseEmpresa[] {
+  const porNome = new Map<string, EmpresaExistenteMin>();
+  for (const e of existentes) {
+    const chave = normalizeNomeChave(e.nome);
+    if (chave) porNome.set(chave, e);
+  }
+
+  const vistasNoLote = new Map<string, number>();
+  const resultados: ResultadoAnaliseEmpresa[] = [];
+  for (const { linha, nome } of linhas) {
+    if (!nome || nome.trim().length < 2) {
+      resultados.push({ linha, nome, acao: "invalida" });
+      continue;
+    }
+    const chave = normalizeNomeChave(nome);
+    if (chave && vistasNoLote.has(chave)) {
+      resultados.push({ linha, nome, acao: "ambigua" });
+      continue;
+    }
+    const existente = chave ? porNome.get(chave) : undefined;
+    if (existente) {
+      resultados.push({ linha, nome, acao: "existente", empresaExistenteId: existente.id });
+      continue;
+    }
+    if (chave) vistasNoLote.set(chave, linha);
+    resultados.push({ linha, nome, acao: "nova" });
+  }
+  return resultados;
+}

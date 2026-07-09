@@ -48,7 +48,9 @@ function NegocioDetailPage() {
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
   });
   const { data: contatos = [] } = useQuery({
-    queryKey: ["contatos-min-empresa"],
+    // Mesma chave usada em Tarefas/Interações/lista de negócios — mesmo select
+    // (id+nome+empresa_id), cache reaproveitado com segurança entre essas telas.
+    queryKey: ["contatos-dropdown-com-empresa"],
     // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
     // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
     queryFn: async () => {

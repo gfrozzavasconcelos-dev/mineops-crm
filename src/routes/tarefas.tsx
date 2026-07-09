@@ -71,7 +71,10 @@ function TarefasPage() {
     },
   });
   const { data: contatos = [] } = useQuery({
-    queryKey: ["contatos-min"],
+    // Chave compartilhada de propósito com Interações/Negócios — mesmo select
+    // (id+nome+empresa_id), então o cache pode ser reaproveitado entre essas telas
+    // com segurança. Nunca usar esta chave para um select com colunas diferentes.
+    queryKey: ["contatos-dropdown-com-empresa"],
     // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
     // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
     queryFn: async () => {

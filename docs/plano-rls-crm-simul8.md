@@ -44,7 +44,29 @@ RLS aberta para funcionar.
 ## 3. Tabelas afetadas
 
 Todas as 10 tabelas do schema, sem exceção — nenhuma tem policy diferenciada por
-operação ou por papel hoje.
+operação ou por papel hoje: `empresas`, `contatos`, `interacoes`, `tarefas`,
+`oportunidades`, `negocios`, `negocios_contatos`, `modelos_mensagem`,
+`config_listas`, `responsaveis`.
+
+### 3.1 Tabelas por fase
+
+Nas Fases 1-3 (autenticação básica) as 10 tabelas avançam sempre em bloco — nenhuma
+delas tem hoje um "dono" por linha que justifique tratamento diferente antes de
+exigir só `auth.uid() IS NOT NULL`. A granularidade por tabela só entra na Fase 4
+(papéis), e é aí que a regra deve variar:
+
+| Fase | Tabelas | Regra proposta |
+|---|---|---|
+| 3 (autenticado) | Todas as 10, em bloco | `auth.uid() IS NOT NULL` em todas as operações, sem distinção de tabela ainda |
+| 4 (por papel) | `config_listas`, `responsaveis` | Só Administrador escreve; demais perfis só leem |
+| 4 (por papel) | `empresas`, `contatos`, `interacoes`, `tarefas`, `negocios`, `negocios_contatos`, `oportunidades` | Administrador e Comercial criam/editam; Diretor edita só campos estratégicos (observações), não os operacionais; Visualizador só lê |
+| 4 (por papel) | `modelos_mensagem` | Administrador e Comercial criam/editam; demais perfis só leem |
+| 5 (limpeza) | Todas as 10 | Revisão final, sem mudança de escopo por tabela |
+
+Essa divisão da Fase 4 é uma proposta inicial para orientar o desenho técnico — o
+detalhe fino de quem edita o quê em cada tabela é uma decisão de produto que deve
+ser revisada com o usuário quando a Fase 4 for de fato priorizada, não uma regra
+fechada hoje.
 
 ## 4. Recomendação de política
 
@@ -181,10 +203,33 @@ avisados, com o rollback acima pronto para copiar/colar imediatamente se algo fa
 - [ ] Backup fresco (`npm run backup:supabase`) tirado imediatamente antes de
       aplicar qualquer fase 3+.
 
-## 12. Resumo da recomendação
+## 13. Decisão necessária do usuário antes de aplicar qualquer policy
+
+Nada neste documento foi aplicado ao banco real — é só planejamento. Antes de
+qualquer fase além da 0 ser executada, o usuário (EC Projetos) precisa decidir
+explicitamente, uma decisão por vez, quando for a hora:
+
+1. **Priorizar a Fase 1 (Supabase Auth) no roadmap** — isso hoje não está
+   agendado; é a decisão que desbloqueia todo o resto do plano. Sem essa decisão,
+   este documento permanece só como referência futura.
+2. **Confirmar os 4 perfis e suas permissões exatas** (Administrador, Diretor,
+   Comercial, Visualizador) antes da Fase 2 — a Seção 3.1 é uma proposta, não uma
+   regra aprovada.
+3. **Autorizar explicitamente a Fase 3** (exigir `auth.uid() IS NOT NULL`) só
+   depois de confirmar que 100% dos usuários reais do CRM já fazem login —
+   aplicar antes da hora quebra o app inteiro para qualquer sessão anônima
+   remanescente.
+4. **Autorizar explicitamente a Fase 4** (granularidade por papel), tabela por
+   tabela, depois de validar a Fase 3 em uso real por um período.
+
+Nenhuma dessas decisões foi tomada nesta tarefa. Este documento não cria, não
+agenda e não aplica nenhuma migration de RLS — é insumo para essas decisões
+futuras, a serem tomadas pelo usuário quando fizer sentido para o negócio.
+
+## 14. Resumo da recomendação
 
 Não alterar RLS agora. O próximo passo tecnicamente correto é a Fase 1
 (autenticação) — sem ela, qualquer avanço em RLS quebra o CRM. Essa é uma decisão
 de produto/prioridade (quando investir em autenticação), não uma correção técnica
-isolada, por isso está listada como "item que exige decisão do usuário" no
-relatório de correções desta tarefa.
+isolada, por isso está listada como "item que exige decisão do usuário" (Seção 13)
+no relatório de correções desta tarefa (`docs/correcoes-pendentes-crm-simul8.md`).

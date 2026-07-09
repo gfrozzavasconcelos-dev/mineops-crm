@@ -8,10 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
@@ -29,6 +26,7 @@ import {
   NEGOCIO_VIEWS, type NegocioView, isNegocioView, matchesNegocioView,
   STATUS_NEGOCIO_PROPOSTA_ENVIADA, STATUS_NEGOCIO_EM_NEGOCIACAO, STATUS_NEGOCIO_EM_ABERTO,
 } from "@/lib/crm/negocios";
+import { NegocioDialog } from "./NegocioDialog";
 
 type NegociosSearch = {
   view?: NegocioView; empresaId?: string; status?: string; responsavel?: string;
@@ -52,7 +50,7 @@ export const Route = createFileRoute("/negocios/")({
 
 const PAGE_SIZE = 20;
 
-type Negocio = {
+export type Negocio = {
   id: string; nome: string; empresa_id: string | null; responsavel_id: string | null;
   status: string; produto: string; tipo_venda: string | null;
   quantidade_licencas: number | null; tipo_licenca: string | null;
@@ -63,10 +61,10 @@ type Negocio = {
   proximo_followup: string | null; probabilidade: number | null;
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
 };
-type NegocioForm = Partial<Negocio> & { contatoIds?: string[] };
-type Empresa = { id: string; nome: string };
-type Contato = { id: string; nome: string; empresa_id: string | null };
-type Responsavel = { id: string; nome: string };
+export type NegocioForm = Partial<Negocio> & { contatoIds?: string[] };
+export type Empresa = { id: string; nome: string };
+export type Contato = { id: string; nome: string; empresa_id: string | null };
+export type Responsavel = { id: string; nome: string };
 type NegocioContato = { negocio_id: string; contato_id: string };
 
 const EMPTY: NegocioForm = {
@@ -123,7 +121,9 @@ function NegociosPage() {
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
   });
   const { data: contatos = [] } = useQuery({
-    queryKey: ["contatos-min-empresa"],
+    // Mesma chave usada em Tarefas/Interações/negócio individual — mesmo select
+    // (id+nome+empresa_id), cache reaproveitado com segurança entre essas telas.
+    queryKey: ["contatos-dropdown-com-empresa"],
     // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
     // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
     queryFn: async () => {
@@ -155,7 +155,7 @@ function NegociosPage() {
       setEditing({ ...EMPTY, empresa_id: search.empresaId });
       setOpenDlg(true);
     }
-  }, [search.criarNovo]);
+  }, [search.criarNovo, search.empresaId]);
 
   // Filtros manuais (busca, empresa, responsável, status, tipo de venda) — combinam com
   // a `view` dos cards, mas não fazem parte dela (Escopo 10/11).
@@ -438,130 +438,5 @@ function Indicator({ label, value, hint, tone, view, currentView }: {
     >
       {card}
     </Link>
-  );
-}
-
-function NegocioDialog({
-  value, onChange, empresas, contatos, responsaveis, onSubmit, saving,
-}: {
-  value: NegocioForm | null;
-  onChange: (v: NegocioForm | null) => void;
-  empresas: Empresa[];
-  contatos: Contato[];
-  responsaveis: Responsavel[];
-  onSubmit: () => void;
-  saving: boolean;
-}) {
-  if (!value) return null;
-  const set = (k: keyof NegocioForm, v: unknown) => onChange({ ...value, [k]: v });
-  const contatosDaEmpresa = value.empresa_id ? contatos.filter((c) => c.empresa_id === value.empresa_id) : contatos;
-  const contatoIds = value.contatoIds ?? [];
-  const toggleContato = (id: string) => {
-    const next = contatoIds.includes(id) ? contatoIds.filter((c) => c !== id) : [...contatoIds, id];
-    set("contatoIds", next);
-  };
-
-  return (
-    <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-      <DialogHeader><DialogTitle>{value.id ? "Editar negócio" : "Novo negócio"}</DialogTitle></DialogHeader>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2"><Label>Nome do negócio *</Label><Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
-        <div>
-          <Label>Empresa</Label>
-          <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Status</Label>
-          <Select value={value.status ?? "Proposta em preparação"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div className="col-span-2">
-          <Label>Contatos envolvidos</Label>
-          <div className="border rounded-md p-2 max-h-32 overflow-y-auto space-y-1">
-            {contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato disponível.</div>}
-            {contatosDaEmpresa.map((c) => (
-              <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox checked={contatoIds.includes(c.id)} onCheckedChange={() => toggleContato(c.id)} />
-                {c.nome}
-              </label>
-            ))}
-          </div>
-        </div>
-        <div>
-          <Label>Tipo de venda</Label>
-          <Select value={value.tipo_venda ?? ""} onValueChange={(v) => set("tipo_venda", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{TIPO_VENDA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div><Label>Tipo de licença/plano</Label><Input value={value.tipo_licenca ?? ""} onChange={(e) => set("tipo_licenca", e.target.value)} /></div>
-        <div><Label>Quantidade de licenças</Label><Input type="number" min={0} value={value.quantidade_licencas ?? ""} onChange={(e) => set("quantidade_licencas", e.target.value ? Number(e.target.value) : null)} /></div>
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <Label>Período contratado</Label>
-            <Select value={value.periodo_contratado ?? ""} onValueChange={(v) => set("periodo_contratado", v)}>
-              <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-              <SelectContent>{PERIODO_CONTRATADO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-          <div className="w-28">
-            <Label>Duração (meses)</Label>
-            <Input type="number" min={0} value={value.duracao_meses ?? ""} onChange={(e) => set("duracao_meses", e.target.value ? Number(e.target.value) : null)} />
-          </div>
-        </div>
-        <div><Label>Valor por licença</Label><Input type="number" min={0} value={value.valor_licenca ?? ""} onChange={(e) => set("valor_licenca", e.target.value ? Number(e.target.value) : null)} /></div>
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <Label>Valor total da proposta</Label>
-            <Input type="number" min={0} value={value.valor_total ?? ""} onChange={(e) => set("valor_total", e.target.value ? Number(e.target.value) : null)} />
-          </div>
-          <div className="w-24">
-            <Label>Moeda</Label>
-            <Select value={value.moeda ?? "BRL"} onValueChange={(v) => set("moeda", v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{MOEDAS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-        </div>
-        <div><Label>Probabilidade de fechamento (%)</Label><Input type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
-        <div>
-          <Label>Responsável comercial</Label>
-          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Sem responsável</SelectItem>
-              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div><Label>Data de envio da proposta</Label><Input type="date" value={value.data_envio_proposta ?? ""} onChange={(e) => set("data_envio_proposta", e.target.value || null)} /></div>
-        <div><Label>Previsão de fechamento</Label><Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
-        <div><Label>Próximo follow-up</Label><Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
-        <div><Label>Link da proposta</Label><Input value={value.link_proposta ?? ""} onChange={(e) => set("link_proposta", e.target.value)} placeholder="https://…" /></div>
-        <div className="col-span-2 flex flex-wrap gap-4">
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <Checkbox checked={!!value.inclui_suporte} onCheckedChange={(c) => set("inclui_suporte", !!c)} /> Inclui suporte
-          </label>
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <Checkbox checked={!!value.inclui_treinamento} onCheckedChange={(c) => set("inclui_treinamento", !!c)} /> Inclui treinamento
-          </label>
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <Checkbox checked={!!value.inclui_consultoria} onCheckedChange={(c) => set("inclui_consultoria", !!c)} /> Inclui consultoria/modelagem
-          </label>
-        </div>
-        {value.status === "Perdida" && (
-          <div className="col-span-2"><Label>Motivo da perda</Label><Input value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} /></div>
-        )}
-        <div className="col-span-2"><Label>Observações</Label><Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
-      </div>
-      <DialogFooter>
-        <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
-      </DialogFooter>
-    </DialogContent>
   );
 }

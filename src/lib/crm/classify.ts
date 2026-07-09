@@ -1,7 +1,10 @@
 import type { CanalConversa } from "./constants";
 
-const LIDERANCA = ["diretor","gerente","gerência","head","superintend","coordenador","líder","lider","chefe","supervisor"];
-const AREAS_ALTA = ["opera","mina","planta","manuten","engenharia","projeto","capex","planejamento","melhoria","performance","confiabilidade","automa","logíst","logist","supply","serviços técnicos","servicos tecnicos"];
+// "Liderança"/"área operacional relevante" não têm mais listas de palavras-chave
+// próprias aqui — classificarContato() reaproveita classificarSenioridadeContato()/
+// classificarAreaContatoDetalhado() (ver função abaixo) para não manter duas réguas
+// de classificação divergentes (ver auditoria F-07). DESCARTAR/TECNICO continuam
+// locais porque não têm equivalente nos classificadores de área/senioridade.
 const DESCARTAR = ["rh","recursos humanos","jurídic","juridic","financeir","contab","comunica","marketing","esg","hse","meio ambiente","assistente","estagi","trainee","administrativ"];
 const TECNICO = ["operador","técnico","tecnico"];
 
@@ -143,7 +146,9 @@ const SENIORIDADE_DIRETOR = ["diretor","diretora","director","directora","direcc
 // costumam ser cargo técnico/individual contributor, não liderança de área (Head).
 const SENIORIDADE_HEAD = ["head of","head","líder","lider"];
 const SENIORIDADE_SUPERINTENDENTE = ["superintendente","superintendent"];
-const SENIORIDADE_GERENTE = ["gerente geral","general manager","gerente","manager","gerência","gerencia","jefe"];
+// "Chefe" (ex.: "Chefe de departamento", listado no CLAUDE.md como equivalente a
+// Diretor/Gerente) mapeia para o bucket "Gerente" — não tem categoria própria.
+const SENIORIDADE_GERENTE = ["gerente geral","general manager","gerente","manager","gerência","gerencia","jefe","chefe"];
 const SENIORIDADE_COORDENADOR = [
   "coordenador","coordenadora","coordinator","coordinador","coordinadora",
   "coordenação","coordenacao","coordinación","coordinacion",
@@ -191,20 +196,41 @@ export function classificarSenioridadeContato(input: {
   return "Outro";
 }
 
+/**
+ * Sugestão de prioridade para o botão "Sugerir prioridade" do formulário de contato.
+ * Reaproveita os mesmos classificadores oficiais de senioridade e área usados na
+ * importação de CSV e em toda a régua de classificação do CRM, em vez de manter uma
+ * segunda lista independente de palavras-chave de liderança/área — evita que esta
+ * sugestão divirja da classificação automática usada em outros lugares (auditoria F-07).
+ */
 export function classificarContato(cargo: string, area?: string | null): Prioridade {
   const c = (cargo || "").toLowerCase();
   const a = (area || "").toLowerCase();
   const texto = `${c} ${a}`;
 
   if (DESCARTAR.some((k) => texto.includes(k))) return "Descartar";
-
-  const isLideranca = LIDERANCA.some((k) => c.includes(k));
-  const isAreaAlta = AREAS_ALTA.some((k) => texto.includes(k));
-
-  if (isLideranca && isAreaAlta) return "Alta";
-  if (c.includes("especialista sênior") && isAreaAlta) return "Alta";
-  if (isAreaAlta && !TECNICO.some((k) => c.includes(k))) return "Média";
   if (TECNICO.some((k) => c.includes(k))) return "Baixa";
+
+  const senioridade = classificarSenioridadeContato({ cargo, areaOriginal: area ?? null });
+  // "Especialista" (sem qualificador) fica de fora de propósito — só "Especialista
+  // sênior" conta como liderança (ver isEspecialistaSenior abaixo), conforme CLAUDE.md.
+  const isLideranca = (
+    ["C-Level", "VP", "Diretor", "Head", "Superintendente", "Gerente", "Coordenador", "Supervisor"] as SenioridadeOficial[]
+  ).includes(senioridade);
+  // classificarAreaContato sempre retorna uma área válida, mesmo sem nenhum indício no
+  // texto (fallback "Operações") — "fallback: true" é o único jeito de distinguir uma
+  // área operacional de fato confirmada de um "chute" genérico antes de dar prioridade alta/média.
+  const { fallback } = classificarAreaContatoDetalhado({ cargo, areaOriginal: area ?? null, senioridade });
+  const isAreaRelevante = !fallback;
+
+  // "Especialista sênior" é Alta; "Especialista" sem o qualificador é Média (ver
+  // CLAUDE.md seção 8) — classificarSenioridadeContato não distingue os dois, então
+  // o texto do cargo ainda precisa ser checado aqui para essa nuance específica.
+  const isEspecialistaSenior = senioridade === "Especialista" && /s[eê]nior/.test(c);
+
+  if (isLideranca && isAreaRelevante) return "Alta";
+  if (isEspecialistaSenior && isAreaRelevante) return "Alta";
+  if (isAreaRelevante) return "Média";
   return "Média";
 }
 

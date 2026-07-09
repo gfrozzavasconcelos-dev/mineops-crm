@@ -7,9 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -38,6 +36,7 @@ import {
 } from "@/lib/crm/situacao";
 import { getSituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { EmpresaDialog } from "./EmpresaDialog";
 
 export const Route = createFileRoute("/empresas/")({
   component: EmpresasPage,
@@ -48,14 +47,14 @@ export const Route = createFileRoute("/empresas/")({
 
 const PAGE_SIZE = 20;
 
-type Empresa = {
+export type Empresa = {
   id: string; nome: string; pais: string | null; estado: string | null;
   segmento: string | null; commodity: string | null; tipo_operacao: string | null;
   porte: string | null; website: string | null; linkedin: string | null;
   status: string; prioridade: string; observacoes: string | null;
   responsavel_id: string | null; created_at: string; updated_at: string;
 };
-type Responsavel = { id: string; nome: string; ativo?: boolean };
+export type Responsavel = { id: string; nome: string; ativo?: boolean };
 type ContatoMin = { id: string; empresa_id: string | null; status: string };
 type OportunidadeMin = { id: string; empresa_id: string | null; etapa: string };
 type NegocioMin = { id: string; empresa_id: string | null; status: string; valor_total: number | null };
@@ -106,7 +105,7 @@ function EmpresasPage() {
   useEffect(() => {
     if (isView(search.view) && search.view !== view) setView(search.view);
     if (search.view === undefined && view !== "geral") setView("geral");
-  }, [search.view]);
+  }, [search.view, view]);
 
   const changeView = (v: View) => {
     setView(v);
@@ -513,86 +512,5 @@ function EmpresasPage() {
         </AlertDialogContent>
       </AlertDialog>
     </PageShell>
-  );
-}
-
-function EmpresaDialog({
-  value, onChange, responsaveis, onSubmit, saving,
-}: {
-  value: Partial<Empresa> | null;
-  onChange: (v: Partial<Empresa> | null) => void;
-  responsaveis: Responsavel[];
-  onSubmit: () => void;
-  saving: boolean;
-}) {
-  if (!value) return null;
-  const set = (k: keyof Empresa, v: unknown) => onChange({ ...value, [k]: v });
-  return (
-    <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-      <DialogHeader><DialogTitle>{value.id ? "Editar empresa" : "Nova empresa"}</DialogTitle></DialogHeader>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2">
-          <Label>Nome *</Label>
-          <Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} />
-        </div>
-        <div><Label>País</Label><Input value={value.pais ?? ""} onChange={(e) => set("pais", e.target.value)} /></div>
-        <div><Label>Estado/UF</Label><Input value={value.estado ?? ""} onChange={(e) => set("estado", e.target.value)} /></div>
-        <div>
-          <Label>Segmento</Label>
-          <Select value={value.segmento ?? ""} onValueChange={(v) => set("segmento", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{SEGMENTOS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Commodity</Label>
-          <Select value={value.commodity ?? ""} onValueChange={(v) => set("commodity", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{COMMODITIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div><Label>Tipo de operação</Label><Input value={value.tipo_operacao ?? ""} onChange={(e) => set("tipo_operacao", e.target.value)} /></div>
-        <div>
-          <Label>Porte</Label>
-          <Select value={value.porte ?? ""} onValueChange={(v) => set("porte", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{["Pequena","Média","Grande","Multinacional"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div><Label>Website</Label><Input value={value.website ?? ""} onChange={(e) => set("website", e.target.value)} /></div>
-        <div><Label>LinkedIn</Label><Input value={value.linkedin ?? ""} onChange={(e) => set("linkedin", e.target.value)} /></div>
-        <div>
-          <Label>Status</Label>
-          <Select value={value.status ?? "Não iniciada"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Prioridade</Label>
-          <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Responsável comercial</Label>
-          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Sem responsável</SelectItem>
-              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="col-span-2">
-          <Label>Observações</Label>
-          <Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} />
-        </div>
-      </div>
-      <DialogFooter>
-        <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
-      </DialogFooter>
-    </DialogContent>
   );
 }

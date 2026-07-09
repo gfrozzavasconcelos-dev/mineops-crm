@@ -14,12 +14,39 @@ import { classificarAreaContatoDetalhado, classificarSenioridadeContato, normali
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "@/lib/crm/situacao";
 import { normalizarEtapaOportunidade } from "@/lib/crm/oportunidades";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import {
+  analisarContatosParaImportar, analisarEmpresasParaImportar,
+  type ResultadoAnaliseContato, type ResultadoAnaliseEmpresa,
+} from "@/lib/crm/dedupe";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
+
+type LinhaContatoPreparada = {
+  linha: number;
+  nome: string;
+  linkedin: string | null;
+  email: string | null;
+  empresaId: string | null;
+  payload: Record<string, unknown> | null;
+  motivoInvalido?: string;
+};
+type PreviewContatos = {
+  linhas: LinhaContatoPreparada[];
+  resultados: ResultadoAnaliseContato[];
+};
+type PreviewEmpresas = {
+  linhas: { linha: number; nome: string; payload: Record<string, unknown> }[];
+  resultados: ResultadoAnaliseEmpresa[];
+};
 
 function ImportPage() {
   const qc = useQueryClient();
   const [results, setResults] = useState<Record<string, string>>({});
+  // Preview/dry-run antes de gravar (auditoria F-04) — nenhuma linha é importada até
+  // o usuário revisar o resumo (novos/existentes/ambíguos/inválidos) e confirmar.
+  const [previewContatos, setPreviewContatos] = useState<PreviewContatos | null>(null);
+  const [previewEmpresas, setPreviewEmpresas] = useState<PreviewEmpresas | null>(null);
+  const [importando, setImportando] = useState(false);
 
   // Todas as 5 consultas abaixo usam fetchAllRows (paginado em lotes de 1000) em vez
   // de select("*") direto — sem isso, tabelas com mais de 1000 linhas (como contatos,
@@ -173,78 +200,143 @@ function ImportPage() {
     toast.success("Lista copiada agrupada por empresa");
   }
 
-  async function importContatos(file: File) {
+  /**
+   * Etapa 1 (análise/preview, auditoria F-04): monta o payload de cada linha e
+   * classifica contra os contatos já cadastrados (LinkedIn > e-mail > Nome+Empresa)
+   * sem gravar nada no Supabase. O resumo (novos/existentes/ambíguos/inválidos)
+   * fica em previewContatos até o usuário confirmar.
+   */
+  async function analisarContatos(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    let ok = 0, fail = 0, fallbackArea = 0, senioridadeInferida = 0, statusNaoReconhecido = 0;
-    for (const r of rows) {
+    let fallbackArea = 0, senioridadeInferida = 0, statusNaoReconhecido = 0;
+    const linhas: LinhaContatoPreparada[] = rows.map((r, idx) => {
+      const linha = idx + 2;
+      const nome = (r["Nome"] ?? r["nome"] ?? "").trim();
       const empresaNome = (r["Empresa"] ?? r["empresa"] ?? "").toLowerCase().trim();
-      const empresa_id = empresaIdByName[empresaNome];
-      if (!empresa_id) { fail++; continue; }
+      const empresaId = empresaNome ? empresaIdByName[empresaNome] ?? null : null;
+      const linkedin = r["LinkedIn"] ?? r["linkedin"] ?? null;
+      const email = r["Email"] ?? r["email"] ?? null;
+      if (!nome) return { linha, nome, linkedin, email, empresaId, payload: null, motivoInvalido: "Nome vazio" };
+      if (!empresaId) return { linha, nome, linkedin, email, empresaId, payload: null, motivoInvalido: `Empresa "${r["Empresa"] ?? r["empresa"] ?? "—"}" não encontrada` };
+
       const cargo = r["Cargo"] ?? r["cargo"] ?? "—";
       const areaOriginal = r["Área"] ?? r["Area"] ?? r["area"] ?? null;
       const senioridadeCsv = (r["Senioridade"] ?? "").trim() || null;
       const { area, fallback } = classificarAreaContatoDetalhado({ cargo, areaOriginal, senioridade: senioridadeCsv });
       if (fallback) fallbackArea++;
-      // Preserva a senioridade vinda do CSV se preenchida; só classifica automaticamente quando vazia.
       const senioridade = senioridadeCsv ?? classificarSenioridadeContato({ cargo, areaOriginal });
       if (!senioridadeCsv) senioridadeInferida++;
-      // Status sempre normalizado para os 8 status oficiais (ver situacao.ts) — nunca
-      // grava um valor antigo/desconhecido cru no banco.
       const statusRaw = r["Status abordagem"] ?? r["Status"] ?? r["status"] ?? "";
       const status = normalizarStatusAbordagem(statusRaw);
       if (statusRaw.trim() && !isStatusAbordagemReconhecido(statusRaw)) statusNaoReconhecido++;
-      // Canal só é marcado quando o CSV traz uma coluna explícita para isso — nunca
-      // inferido a partir de LinkedIn/telefone/e-mail cadastrados (ver ESCOPO 10).
       const canaisConversaRaw = r["Canais de conversa"] ?? r["Canais"] ?? r["canais_conversa"] ?? "";
       const canais_conversa = normalizarCanaisConversa(canaisConversaRaw);
       const payload = {
-        nome: r["Nome"] ?? r["nome"], cargo,
-        empresa_id, area,
-        senioridade, linkedin: r["LinkedIn"] ?? r["linkedin"] ?? null,
-        email: r["Email"] ?? r["email"] ?? null, telefone: r["Telefone"] ?? null,
+        nome, cargo, empresa_id: empresaId, area, senioridade,
+        linkedin, email, telefone: r["Telefone"] ?? null,
         status, prioridade: r["Prioridade"] ?? "Média",
         canal_principal: r["Canal"] ?? null, fonte: r["Fonte"] ?? "LinkedIn",
         canais_conversa,
       };
-      if (!payload.nome) { fail++; continue; }
-      const { error } = await supabase.from("contatos").insert(payload as never);
-      if (error) fail++; else ok++;
-    }
+      return { linha, nome, linkedin, email, empresaId, payload };
+    });
+
+    const resultados = analisarContatosParaImportar(
+      linhas.filter((l) => l.payload).map((l) => ({ linha: l.linha, nome: l.nome, linkedin: l.linkedin, email: l.email, empresaId: l.empresaId })),
+      contatos as Array<{ id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null }>,
+    );
+    // Linhas inválidas antes mesmo do dedup (nome vazio, empresa não encontrada) entram no resumo também.
+    const invalidas: ResultadoAnaliseContato[] = linhas
+      .filter((l) => !l.payload)
+      .map((l) => ({ linha: l.linha, nome: l.nome, acao: "invalido", motivo: l.motivoInvalido }));
+
+    setPreviewContatos({ linhas, resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha) });
     setResults((prev) => ({
       ...prev,
-      contatos: `${ok} importados, ${fail} falharam (empresa não encontrada ou duplicado).`
-        + (fallbackArea > 0 ? ` ${fallbackArea} contato(s) sem indício claro de área — classificado(s) como "Operações" (revisar manualmente).` : "")
-        + (senioridadeInferida > 0 ? ` ${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo.` : "")
-        + (statusNaoReconhecido > 0 ? ` ${statusNaoReconhecido} contato(s) com status desconhecido — classificado(s) como "Não abordado" (revisar manualmente).` : ""),
+      contatosAvisos: (fallbackArea > 0 ? `${fallbackArea} contato(s) sem indício claro de área — cairiam em "Operações" (revisar manualmente). ` : "")
+        + (senioridadeInferida > 0 ? `${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo. ` : "")
+        + (statusNaoReconhecido > 0 ? `${statusNaoReconhecido} contato(s) com status desconhecido — cairiam em "Não abordado" (revisar manualmente).` : ""),
     }));
+  }
+
+  /** Etapa 2: grava só as linhas marcadas como "novo" no preview — existentes/ambíguos/inválidos nunca são gravados. */
+  async function confirmarImportarContatos() {
+    if (!previewContatos) return;
+    setImportando(true);
+    const novos = previewContatos.resultados.filter((r) => r.acao === "novo");
+    const porLinha = new Map(previewContatos.linhas.map((l) => [l.linha, l]));
+    let ok = 0, fail = 0;
+    for (const r of novos) {
+      const linha = porLinha.get(r.linha);
+      if (!linha?.payload) continue;
+      const { error } = await supabase.from("contatos").insert(linha.payload as never);
+      if (error) fail++; else ok++;
+    }
+    setImportando(false);
+    setResults((prev) => ({
+      ...prev,
+      contatos: `${ok} importados, ${fail} falharam ao gravar, `
+        + `${previewContatos.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados), `
+        + `${previewContatos.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados), `
+        + `${previewContatos.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
+    }));
+    setPreviewContatos(null);
     qc.invalidateQueries({ queryKey: ["contatos"] });
     toast.success(`${ok} contatos importados`);
   }
 
-  async function importEmpresas(file: File) {
+  /** Etapa 1 (análise/preview): classifica cada linha por nome normalizado, sem gravar nada. */
+  async function analisarEmpresas(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    let ok = 0, fail = 0;
-    for (const r of rows) {
-      const nome = r["Nome"] ?? r["nome"];
-      if (!nome?.trim()) { fail++; continue; }
-      const payload = {
-        nome: nome.trim(),
-        pais: r["País"] ?? r["Pais"] ?? r["pais"] ?? null,
-        estado: r["UF"] ?? r["Estado"] ?? r["estado"] ?? null,
-        segmento: r["Segmento"] ?? null,
-        commodity: r["Commodity"] ?? null,
-        porte: r["Porte"] ?? null,
-        status: r["Status"] ?? "Não iniciada",
-        prioridade: r["Prioridade"] ?? "Média",
-        website: r["Website"] ?? null,
-        linkedin: r["LinkedIn"] ?? r["linkedin"] ?? null,
+    const linhas = rows.map((r, idx) => {
+      const nome = (r["Nome"] ?? r["nome"] ?? "").trim();
+      return {
+        linha: idx + 2,
+        nome,
+        payload: {
+          nome,
+          pais: r["País"] ?? r["Pais"] ?? r["pais"] ?? null,
+          estado: r["UF"] ?? r["Estado"] ?? r["estado"] ?? null,
+          segmento: r["Segmento"] ?? null,
+          commodity: r["Commodity"] ?? null,
+          porte: r["Porte"] ?? null,
+          status: r["Status"] ?? "Não iniciada",
+          prioridade: r["Prioridade"] ?? "Média",
+          website: r["Website"] ?? null,
+          linkedin: r["LinkedIn"] ?? r["linkedin"] ?? null,
+        },
       };
-      const { error } = await supabase.from("empresas").insert(payload as never);
+    });
+    const resultados = analisarEmpresasParaImportar(
+      linhas.map((l) => ({ linha: l.linha, nome: l.nome })),
+      empresas as Array<{ id: string; nome: string }>,
+    );
+    setPreviewEmpresas({ linhas, resultados });
+  }
+
+  /** Etapa 2: grava só as linhas marcadas como "nova" — existentes/ambíguas/inválidas nunca são gravadas. */
+  async function confirmarImportarEmpresas() {
+    if (!previewEmpresas) return;
+    setImportando(true);
+    const novas = previewEmpresas.resultados.filter((r) => r.acao === "nova");
+    const porLinha = new Map(previewEmpresas.linhas.map((l) => [l.linha, l]));
+    let ok = 0, fail = 0;
+    for (const r of novas) {
+      const linha = porLinha.get(r.linha);
+      if (!linha) continue;
+      const { error } = await supabase.from("empresas").insert(linha.payload as never);
       if (error) fail++; else ok++;
     }
-    setResults((prev) => ({ ...prev, empresas: `${ok} importadas, ${fail} falharam (nome ausente ou duplicado).` }));
+    setImportando(false);
+    setResults((prev) => ({
+      ...prev,
+      empresas: `${ok} importadas, ${fail} falharam ao gravar, `
+        + `${previewEmpresas.resultados.filter((r) => r.acao === "existente").length} já existiam (ignoradas), `
+        + `${previewEmpresas.resultados.filter((r) => r.acao === "invalida" || r.acao === "ambigua").length} inválidas/ambíguas (ignoradas).`,
+    }));
+    setPreviewEmpresas(null);
     qc.invalidateQueries({ queryKey: ["empresas"] });
     toast.success(`${ok} empresas importadas`);
   }
@@ -324,26 +416,62 @@ function ImportPage() {
             <Button variant="outline" className="w-full justify-start" onClick={copyPorEmpresa}><Copy className="h-4 w-4 mr-2" /> Copiar contatos agrupados por empresa</Button>
           </CardContent>
         </Card>
-        <ImportCard
-          title="Importar contatos"
-          columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte"
-          note='A empresa precisa existir cadastrada (pelo nome). Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente (não é inferido a partir do LinkedIn).'
-          sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn"
-          sampleName="modelo_contatos.csv"
-          onFile={importContatos}
-          result={results.contatos}
-        />
+        <div className="space-y-3">
+          <ImportCard
+            title="Importar contatos"
+            columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte"
+            note='A empresa precisa existir cadastrada (pelo nome). Ao selecionar o arquivo, um resumo aparece para revisão — nada é gravado até confirmar. Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente.'
+            sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn"
+            sampleName="modelo_contatos.csv"
+            onFile={analisarContatos}
+            result={results.contatos}
+          />
+          {previewContatos && (
+            <PreviewImportacao
+              titulo="Prévia da importação de contatos"
+              itens={[
+                { label: "Novos (serão importados)", qtd: previewContatos.resultados.filter((r) => r.acao === "novo").length, tone: "success" },
+                { label: "Já existentes (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "existente").length },
+                { label: "Ambíguos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "ambiguo").length, tone: "warning" },
+                { label: "Inválidos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "invalido").length, tone: "warning" },
+              ]}
+              amostraProblemas={previewContatos.resultados.filter((r) => r.acao === "ambiguo" || r.acao === "invalido").slice(0, 8).map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`)}
+              avisoExtra={results.contatosAvisos}
+              podeConfirmar={previewContatos.resultados.some((r) => r.acao === "novo")}
+              importando={importando}
+              onConfirmar={confirmarImportarContatos}
+              onCancelar={() => setPreviewContatos(null)}
+            />
+          )}
+        </div>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <ImportCard
-          title="Importar empresas"
-          columns="Nome, País, UF, Segmento, Commodity, Porte, Status, Prioridade, Website, LinkedIn"
-          note="Nomes duplicados são rejeitados."
-          sample="Nome,País,UF,Segmento,Commodity,Porte,Status,Prioridade,Website,LinkedIn\nExemplo Mineração,Brasil,MG,Mineração,Minério de ferro,Grande,Não iniciada,Alta,https://exemplo.com,https://linkedin.com/company/exemplo"
-          sampleName="modelo_empresas.csv"
-          onFile={importEmpresas}
-          result={results.empresas}
-        />
+        <div className="space-y-3">
+          <ImportCard
+            title="Importar empresas"
+            columns="Nome, País, UF, Segmento, Commodity, Porte, Status, Prioridade, Website, LinkedIn"
+            note="Nomes já cadastrados (mesmo nome normalizado) são ignorados, não duplicados. Ao selecionar o arquivo, um resumo aparece para revisão antes de gravar."
+            sample="Nome,País,UF,Segmento,Commodity,Porte,Status,Prioridade,Website,LinkedIn\nExemplo Mineração,Brasil,MG,Mineração,Minério de ferro,Grande,Não iniciada,Alta,https://exemplo.com,https://linkedin.com/company/exemplo"
+            sampleName="modelo_empresas.csv"
+            onFile={analisarEmpresas}
+            result={results.empresas}
+          />
+          {previewEmpresas && (
+            <PreviewImportacao
+              titulo="Prévia da importação de empresas"
+              itens={[
+                { label: "Novas (serão importadas)", qtd: previewEmpresas.resultados.filter((r) => r.acao === "nova").length, tone: "success" },
+                { label: "Já existentes (ignoradas)", qtd: previewEmpresas.resultados.filter((r) => r.acao === "existente").length },
+                { label: "Inválidas/ambíguas (ignoradas)", qtd: previewEmpresas.resultados.filter((r) => r.acao === "invalida" || r.acao === "ambigua").length, tone: "warning" },
+              ]}
+              amostraProblemas={previewEmpresas.resultados.filter((r) => r.acao === "invalida" || r.acao === "ambigua").slice(0, 8).map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.acao}`)}
+              podeConfirmar={previewEmpresas.resultados.some((r) => r.acao === "nova")}
+              importando={importando}
+              onConfirmar={confirmarImportarEmpresas}
+              onCancelar={() => setPreviewEmpresas(null)}
+            />
+          )}
+        </div>
         <ImportCard
           title="Importar tarefas"
           columns="Título, Tipo, Empresa, Contato, Vencimento, Prioridade, Status, Observações"
@@ -394,6 +522,53 @@ function ImportCard({
           <Button variant="outline" size="sm" onClick={() => downloadCSV(sampleName, sample)}>
             <Download className="h-4 w-4 mr-2" />Baixar modelo CSV
           </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Resumo de dry-run antes de importar contatos/empresas (auditoria F-04) — nada é
+ * gravado até o usuário clicar em "Confirmar importação". Linhas ambíguas/inválidas
+ * nunca são importadas automaticamente, mesmo depois da confirmação.
+ */
+function PreviewImportacao({
+  titulo, itens, amostraProblemas, avisoExtra, podeConfirmar, importando, onConfirmar, onCancelar,
+}: {
+  titulo: string;
+  itens: { label: string; qtd: number; tone?: "success" | "warning" }[];
+  amostraProblemas: string[];
+  avisoExtra?: string;
+  podeConfirmar: boolean;
+  importando: boolean;
+  onConfirmar: () => void;
+  onCancelar: () => void;
+}) {
+  return (
+    <Card className="border-accent/40">
+      <CardHeader className="pb-2"><CardTitle className="text-sm">{titulo}</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid grid-cols-2 gap-2 text-sm">
+          {itens.map((it) => (
+            <div key={it.label} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-muted/50">
+              <span className="text-muted-foreground text-xs">{it.label}</span>
+              <span className={`font-semibold ${it.tone === "success" ? "text-success" : it.tone === "warning" ? "text-warning-foreground" : ""}`}>{it.qtd}</span>
+            </div>
+          ))}
+        </div>
+        {avisoExtra && <div className="text-xs text-muted-foreground">{avisoExtra}</div>}
+        {amostraProblemas.length > 0 && (
+          <div className="text-xs text-muted-foreground space-y-0.5">
+            <div className="font-medium">Amostra de linhas não importadas automaticamente:</div>
+            {amostraProblemas.map((p, i) => <div key={i}>• {p}</div>)}
+          </div>
+        )}
+        <div className="flex gap-2 pt-1">
+          <Button size="sm" onClick={onConfirmar} disabled={!podeConfirmar || importando}>
+            {importando ? "Importando…" : "Confirmar importação"}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={onCancelar} disabled={importando}>Cancelar</Button>
         </div>
       </CardContent>
     </Card>
