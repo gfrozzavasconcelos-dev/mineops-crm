@@ -11,10 +11,8 @@ Confirmado por leitura de código (`src/integrations/supabase/client.ts`,
 
 | Variável | Onde é lida | Sensível? | Pode ir no frontend? |
 |---|---|---|---|
-| `VITE_SUPABASE_URL` | Cliente (build-time, Vite) | Não (é a URL pública da API) | Sim |
-| `SUPABASE_URL` | Servidor (SSR, `process.env`) | Não | — (server) |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Cliente (build-time, Vite) | Baixa (chave pública/anon, protegida por RLS) | Sim |
-| `SUPABASE_PUBLISHABLE_KEY` | Servidor (SSR, `process.env`) | Baixa | — (server) |
+| `SUPABASE_URL` **ou** `VITE_SUPABASE_URL` | Cliente e servidor — o app tenta as duas formas, nessa ordem de preferência (ver Seção 1.1) | Não (é a URL pública da API) | Sim |
+| `SUPABASE_PUBLISHABLE_KEY` **ou** `VITE_SUPABASE_PUBLISHABLE_KEY` | Cliente e servidor — mesma lógica de fallback | Baixa (chave pública/anon, protegida por RLS) | Sim |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Só** `client.server.ts` (nunca importado por rotas/frontend) | **Alta — bypassa RLS** | **Nunca** |
 | `VITE_SUPABASE_PROJECT_ID` / `SUPABASE_PROJECT_ID` | Não lida diretamente pelo código do app hoje (presente por convenção do Lovable Cloud) | Baixa | Indiferente |
 
@@ -26,6 +24,21 @@ não ganha (confirmado em `client.server.ts`).
 Não existe `VITE_SUPABASE_ANON_KEY` neste projeto — o nome usado é
 `VITE_SUPABASE_PUBLISHABLE_KEY` (convenção mais nova do Supabase, chaves
 `sb_publishable_...`/`sb_secret_...` em vez de JWT).
+
+### 1.1 Por que existem duas nomenclaturas, e qual o app aceita
+
+O Lovable Preview mostrou o erro `Missing Supabase environment variable(s):
+SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY` mesmo com o Supabase novo conectado —
+porque, dependendo do ambiente, o Lovable Cloud injeta essas variáveis **sem**
+o prefixo `VITE_` (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`), enquanto rodar
+localmente com `npm run dev`/`.env.local` usa a convenção `VITE_<NOME>` do
+Vite. `client.ts` só aceitava a segunda forma.
+
+Corrigido: `readSupabaseEnvVar()` em `client.ts` agora tenta, nesta ordem,
+`import.meta.env.VITE_<NOME>` → `import.meta.env.<NOME>` →
+`process.env.<NOME>` → `process.env.VITE_<NOME>`, e só reporta erro se
+nenhuma das quatro existir. Basta configurar **uma** das duas formas no
+Lovable — não precisa das duas.
 
 ## 2. Situação encontrada nesta tarefa
 
@@ -60,19 +73,29 @@ Não existe `VITE_SUPABASE_ANON_KEY` neste projeto — o nome usado é
 
 ## 4. Como configurar no Lovable
 
-1. Abrir o painel do Lovable Cloud do projeto.
-2. Na integração Supabase, reconectar/selecionar explicitamente o projeto
-   **mineops-crm** (não editar isso via arquivo local — a conexão do Lovable
-   Cloud é a fonte de verdade para Preview/Publish, um `.env.local` neste
-   checkout não chega até lá).
-3. Confirmar que as variáveis que o Lovable injeta correspondem à lista da
-   Seção 1 (mesmos nomes: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
-   etc.) — se o Lovable usar nomes diferentes, `client.ts` não vai encontrar
-   as variáveis e a aplicação vai falhar visivelmente ao iniciar (mensagem de
-   erro clara "Missing Supabase environment variable(s)", não uma falha
-   silenciosa).
-4. Depois de reconectar, abrir o Preview e checar o console (Seção 3, passo 2)
-   para confirmar o host antes de considerar resolvido.
+Variáveis a configurar no painel do Lovable Cloud (Project → Settings →
+Environment Variables, ou na tela de conexão do Supabase), para o projeto
+**mineops-crm** (host `fhsjmfpivwlvamuiwqqd.supabase.co`):
+
+1. **Obrigatório** — configurar `SUPABASE_URL` com a URL do projeto
+   `mineops-crm` (`https://fhsjmfpivwlvamuiwqqd.supabase.co`).
+2. **Obrigatório** — configurar `SUPABASE_PUBLISHABLE_KEY` com a chave
+   publicável/anônima desse mesmo projeto (pegar no painel do Supabase,
+   Project Settings → API — nunca a `service_role`).
+3. **Opcional** — configurar também `VITE_SUPABASE_URL` (mesmo valor do item
+   1). Só é necessário se o ambiente específico (ex.: alguma etapa de build)
+   não repassar `SUPABASE_URL` para `import.meta.env`/`process.env` — com a
+   correção desta tarefa, `client.ts` já tenta as duas formas, então isso é
+   redundância de segurança, não obrigação.
+4. **Opcional** — configurar também `VITE_SUPABASE_PUBLISHABLE_KEY` (mesmo
+   valor do item 2), pela mesma razão do item 3.
+5. **Nunca** configurar `SUPABASE_SERVICE_ROLE_KEY` (nem com nem sem prefixo
+   `VITE_`) em nenhuma variável visível ao Lovable Preview/Publish do
+   frontend — essa chave bypassa RLS e só deve existir em ambiente
+   estritamente server-side, fora do alcance deste projeto Lovable/Vite.
+6. Depois de configurar, abrir o Preview e checar o console (Seção 3, passo 2)
+   para confirmar o host antes de considerar resolvido — deve aparecer
+   `[Supabase] Host conectado: fhsjmfpivwlvamuiwqqd.supabase.co`.
 
 ## 5. Regra permanente
 

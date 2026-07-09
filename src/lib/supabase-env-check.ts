@@ -14,15 +14,19 @@ export function logSupabaseConnectionOnce(): void {
   if (logged || typeof window === "undefined") return;
   logged = true;
 
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  // Aceita as duas nomenclaturas suportadas por src/integrations/supabase/client.ts
+  // (VITE_SUPABASE_URL e SUPABASE_URL) — o Lovable Cloud injeta uma ou outra
+  // dependendo do ambiente (Preview/Publish), ver docs/configuracao-ambiente-lovable.md.
+  const viteEnv = import.meta.env as Record<string, string | undefined>;
+  const url = viteEnv.VITE_SUPABASE_URL || viteEnv.SUPABASE_URL;
   if (!url) {
-    console.warn("[Supabase] VITE_SUPABASE_URL não definida — o app não deveria ter carregado.");
+    console.warn("[Supabase] Nem VITE_SUPABASE_URL nem SUPABASE_URL definidas — o app não deveria ter carregado.");
     return;
   }
 
   try {
     console.info(`[Supabase] Host conectado: ${new URL(url).hostname}`);
   } catch {
-    console.warn("[Supabase] VITE_SUPABASE_URL definida, mas não é uma URL válida.");
+    console.warn("[Supabase] Variável de URL definida, mas não é uma URL válida.");
   }
 }
