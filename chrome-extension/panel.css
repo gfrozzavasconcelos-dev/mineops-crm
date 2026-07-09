@@ -1,0 +1,199 @@
+/* Namespace sob #mineops-crm-widget para nunca colidir com o CSS do LinkedIn. */
+
+#mineops-crm-widget {
+  all: initial;
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 999999;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+#mineops-crm-widget * {
+  box-sizing: border-box;
+}
+
+#mineops-crm-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 20px;
+  background: #0b3d91;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(11, 61, 145, 0.35);
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+#mineops-crm-toggle:hover {
+  background: #0a3480;
+}
+
+#mineops-crm-toggle:active {
+  transform: scale(0.97);
+}
+
+#mineops-crm-panel {
+  position: absolute;
+  bottom: 52px;
+  right: 0;
+  width: 320px;
+  max-height: 70vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #e2e5ea;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.16);
+  color: #1f2937;
+}
+
+#mineops-crm-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid #eef0f3;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0b3d91;
+}
+
+#mineops-crm-close {
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  color: #6b7280;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+#mineops-crm-close:hover {
+  color: #1f2937;
+}
+
+#mineops-crm-panel-body {
+  padding: 12px 14px 16px;
+  font-size: 12.5px;
+}
+
+.mineops-crm-feedback {
+  font-size: 12px;
+  color: #374151;
+  background: #f3f4f6;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 10px;
+}
+
+.mineops-crm-loading {
+  font-size: 12.5px;
+  color: #6b7280;
+  padding: 8px 0;
+}
+
+.mineops-crm-titulo {
+  font-weight: 700;
+  font-size: 13px;
+  margin-bottom: 8px;
+  color: #111827;
+}
+
+.mineops-crm-campo {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px dashed #f0f1f3;
+}
+
+.mineops-crm-campo span {
+  color: #6b7280;
+  flex-shrink: 0;
+}
+
+.mineops-crm-campo strong {
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.mineops-crm-acoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mineops-crm-btn-primario,
+.mineops-crm-btn-secundario {
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  width: 100%;
+}
+
+.mineops-crm-btn-primario {
+  background: #0b3d91;
+  color: #ffffff;
+}
+
+.mineops-crm-btn-primario:hover:not(:disabled) {
+  background: #0a3480;
+}
+
+.mineops-crm-btn-secundario {
+  background: #ffffff;
+  color: #0b3d91;
+  border-color: #c7d2e6;
+  margin-top: 10px;
+}
+
+.mineops-crm-btn-secundario:hover:not(:disabled) {
+  background: #f3f6fc;
+}
+
+.mineops-crm-btn-primario:disabled,
+.mineops-crm-btn-secundario:disabled,
+.mineops-crm-status-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mineops-crm-status-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 4px;
+}
+
+.mineops-crm-status-btn {
+  border: 1px solid #d9dee6;
+  background: #f8f9fb;
+  color: #374151;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mineops-crm-status-btn:hover:not(:disabled) {
+  background: #eef1f6;
+}
+
+.mineops-crm-status-btn.ativo {
+  background: #0b3d91;
+  border-color: #0b3d91;
+  color: #ffffff;
+}
