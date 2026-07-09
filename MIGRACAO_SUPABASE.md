@@ -25,7 +25,7 @@ uma etapa futura, separada, que exige autorização explícita.
 ## 2. Supabase atual (origem) — sem expor chaves
 
 Hoje o projeto tem **duas gerações** de Supabase em uso simultâneo, o que já
-é, em si, um risco a resolver antes de migrar para o Pro (ver Seção 12,
+é, em si, um risco a resolver antes de migrar para o Pro (ver Seção 7,
 "Riscos principais", item 1):
 
 | Ambiente | Projeto apontado | Como foi confirmado |
@@ -42,6 +42,42 @@ migração para o Pro for de fato executada.** Antes de iniciar a migração rea
 é obrigatório confirmar isso (checklist pré-migração, item 1).
 
 Nenhuma URL ou chave real está reproduzida neste documento.
+
+### 2.1 Confirmação da origem real do Supabase
+
+Mapeamento de **todo** project ref/host do Supabase encontrado no
+repositório (busca por texto, sem nunca imprimir chave/anon key — só o
+identificador do projeto, que não é segredo, aparece em toda requisição de
+rede). Só existem **2 project refs** hoje no código e nos dois arquivos de
+ambiente locais — nenhum terceiro ref foi encontrado:
+
+| Project ref (parcial, não é segredo) | Aparece em | Papel |
+|---|---|---|
+| `fhsjmfpivwlvamuiwqqd` (projeto `mineops-crm`) | `.env.local` (4 ocorrências, confirmadas só por contagem); `supabase/config.toml` (`project_id`); `chrome-extension/manifest.json` (`host_permissions`); `chrome-extension/background.js` (`DEFAULT_SUPABASE_URL`); `chrome-extension/options.js` (`DEFAULT_SUPABASE_URL`, achado nesta revisão — não estava listado antes); `chrome-extension/options.html` (placeholder do campo); `docs/plano-migracao-supabase.md`, `docs/configuracao-ambiente-lovable.md`, `docs/supabase-schema-inferido.md` (documentação) | **Parece ser o Supabase "local"** — o que `npm run dev` e os scripts locais realmente usam hoje, e o que a extensão Chrome tem como padrão |
+| `kiokoitfuruyzlmshkza` (projeto antigo, pré-`mineops-crm`) | `.env` (4 ocorrências, confirmadas só por contagem); `scripts/import-to-new-supabase.ts` (`OLD_PROJECT_REF`, guarda de segurança — não é um erro, é proposital); `docs/plano-migracao-supabase.md`, `docs/supabase-schema-inferido.md` (documentação, já marcada como obsoleta) | **Parece ser o projeto que `.env` (não versionado) já referenciou** numa tarefa anterior — não confirmado se ainda é o que o Lovable usa hoje |
+
+**O que precisa ser confirmado manualmente no Lovable** (não é possível a
+partir deste ambiente — sem sessão autenticada no Lovable, sem MCP/API
+disponível):
+
+1. Abrir o projeto no painel do Lovable (lovable.dev).
+2. Ir em Configurações do projeto → variáveis de ambiente (Environment
+   Variables) ou na tela de integração com Supabase.
+3. Verificar o valor de `VITE_SUPABASE_URL` (ou `SUPABASE_URL`) — **sem
+   copiar esse valor para este repositório ou para qualquer commit**.
+4. Verificar se existe `VITE_SUPABASE_ANON_KEY`/`VITE_SUPABASE_PUBLISHABLE_KEY` configurada — de novo, sem copiar o valor para fora do
+   painel do Lovable.
+5. Comparar o **project ref** (a parte antes de `.supabase.co` na URL) com os
+   dois refs desta tabela e com os projetos listados no painel do Supabase
+   (app.supabase.com) — só o ref precisa ser comparado, não a chave.
+6. Confirmar, olhando o Table Editor de cada projeto candidato no Supabase,
+   qual dos dois (`mineops-crm` ou o projeto antigo) tem os dados comerciais
+   mais recentes (contagem de contatos, data do registro mais recente em
+   `contatos.updated_at`) — esse é o critério prático para saber qual é a
+   origem real hoje.
+
+Enquanto isso não for confirmado, **nenhuma migração real deve começar** —
+migrar a partir do projeto errado geraria uma cópia desatualizada no Pro.
 
 ## 3. Novo Supabase Pro (destino) — sem expor chaves
 
@@ -88,7 +124,7 @@ Usado em exatamente 3 arquivos, todos em `src/integrations/supabase/`
 - **`client.server.ts`** — cliente administrativo (service_role), **só para
   uso server-side**, nunca importado por arquivos de rota/frontend
   (confirmado por busca no código). Bypassa RLS — cuidado redobrado na
-  migração (Seção 13).
+  migração (Seção 9).
 - **`auth-middleware.ts`** — middleware de autenticação Supabase (TanStack
   Start), **não usado hoje** — não há tela de login nem fluxo de sessão
   ativo no app (confirmado em tarefas de auditoria anteriores).
@@ -149,19 +185,25 @@ project atual, que precisarão de atualização manual na migração (não são
 lidas de `.env` — é uma extensão de navegador, sem acesso a arquivos do
 projeto):
 
-- `chrome-extension/manifest.json` → `host_permissions` inclui o host do
+- `chrome-extension/manifest.json:10` → `host_permissions` inclui o host do
   Supabase atual explicitamente (Manifest V3 só permite fetch para hosts
   declarados aqui — **sem atualizar isso, a extensão não conseguirá falar com
   o Supabase novo**).
-- `chrome-extension/background.js` → `DEFAULT_SUPABASE_URL` hardcoded como
+- `chrome-extension/background.js:11` → `DEFAULT_SUPABASE_URL` hardcoded como
   valor padrão (a chave em si vem de `chrome.storage.local`, configurada pelo
   usuário em `options.html` — essa parte não precisa mudar no código, só cada
   usuário reconfigurar a chave manualmente após a migração).
-- `chrome-extension/options.html`/`options.js` e `README.md` também citam o
-  host atual como texto/placeholder (só documentação/UX, sem efeito
-  funcional).
+- `chrome-extension/options.js:5` → **achado nesta revisão**, não listado
+  antes: tem sua **própria** constante `DEFAULT_SUPABASE_URL`, independente
+  da de `background.js` (usada só para pré-preencher o campo de URL no
+  formulário de opções). Mesma URL hardcoded, arquivo diferente — precisa ser
+  atualizado junto com `background.js`, senão os dois ficam dessincronizados.
+- `chrome-extension/options.html:95` → placeholder do campo de URL (texto de
+  exemplo no input, sem efeito funcional).
+- `chrome-extension/README.md` também cita o host atual como texto de
+  documentação (sem efeito funcional).
 
-Ver Seção 14 para os cuidados específicos da extensão na migração.
+Ver Seção 16 para os cuidados específicos da extensão na migração.
 
 ## 5. Arquivos que precisarão ser revisados na troca de Supabase
 
@@ -171,6 +213,8 @@ Ver Seção 14 para os cuidados específicos da extensão na migração.
   commit.
 - `chrome-extension/manifest.json` — `host_permissions` (novo host).
 - `chrome-extension/background.js` — `DEFAULT_SUPABASE_URL`.
+- `chrome-extension/options.js` — `DEFAULT_SUPABASE_URL` (constante própria,
+  separada da de `background.js` — achado nesta revisão).
 - `chrome-extension/options.html` — placeholder do campo de URL.
 - `supabase/config.toml` — `project_id` (para o CLI local apontar para o
   projeto certo).
@@ -233,10 +277,13 @@ Levantado a partir de `supabase/migrations/*.sql` (fonte mais confiável) e
    (`docs/configuracao-ambiente-lovable.md`) que `.env` (não versionado)
    ainda referenciava o projeto antigo em alguma tarefa anterior; antes de
    migrar, confirmar que ninguém está testando contra a origem errada.
-4. **Extensão Chrome com host hardcoded** — sem atualizar
-   `chrome-extension/manifest.json`, a extensão simplesmente não vai
-   conseguir fazer nenhuma requisição ao Supabase novo (Manifest V3 bloqueia
-   silenciosamente por `host_permissions`, retornando erro de rede).
+4. **Extensão Chrome com host hardcoded em 2 arquivos JS distintos** — sem
+   atualizar `chrome-extension/manifest.json`, a extensão simplesmente não
+   vai conseguir fazer nenhuma requisição ao Supabase novo (Manifest V3
+   bloqueia silenciosamente por `host_permissions`, retornando erro de rede).
+   Além disso, `background.js` e `options.js` têm cada um sua **própria**
+   constante `DEFAULT_SUPABASE_URL` — atualizar só uma delas deixa as duas
+   telas (painel e opções) mostrando URLs padrão diferentes.
 5. **Coluna gerada `nome_normalizado`** — `empresas.nome_normalizado` é
    `GENERATED ALWAYS AS (...) STORED`; um `INSERT`/import que tente escrever
    nessa coluna diretamente falha (já foi um bug real na migração anterior,
@@ -276,6 +323,56 @@ resumo do que é relevante para a decisão de migrar para o Pro:
   desde o primeiro dia no projeto novo.
 - Nenhuma refatoração de query foi feita nesta tarefa — só documentado, como
   pedido.
+
+### 8.1 Pontos de performance para revisar após migração
+
+Lista objetiva de onde olhar primeiro, depois que o Pro estiver ativo e
+validado — nenhum destes itens foi alterado nesta tarefa:
+
+- **Páginas que fazem muitas queries por carregamento**: Dashboard (3
+  queries independentes, uma delas — contatos — pagina a tabela inteira),
+  Empresas (query própria + `contatos`/`oportunidades`/`negocios` agregados
+  por empresa), Negócios (`negocios` + `negocios_contatos` + `empresas` +
+  `contatos` + `responsaveis`, 5 queries).
+- **Dashboard**: recalcula todos os KPIs no navegador a partir de
+  `contatos`/`empresas`/`tarefas` buscados por inteiro — candidato natural a
+  uma function/RPC de agregação no Postgres, se o Pro plan não for
+  suficiente por si só.
+- **Contatos**: já usa paginação server-side e `keepPreviousData` (correção
+  anterior) — ponto de atenção é só o volume de índices sendo de fato usados
+  pelos filtros mais comuns (`status`, `prioridade`, `empresa_id`).
+- **Empresas**: busca `contatos` inteira para calcular situação por empresa
+  (conversa ativa, sem abordagem etc.) — mesma causa raiz do Dashboard.
+- **Negócios**: maior número de joins manuais no cliente (Map/Record) entre
+  as 5 tabelas citadas acima — revisar se algum desses joins pode virar
+  `select` aninhado do PostgREST em vez de resolvido no frontend.
+- **Filtros**: nenhum filtro atual faz `LIKE '%...%'` sem índice — mas vale
+  reconfirmar isso no plano de execução (`EXPLAIN`) já no projeto Pro, com
+  dados reais migrados.
+- **Paginação**: só `/contatos` pagina server-side hoje; as outras telas
+  carregam a tabela inteira (aceitável para tabelas pequenas como `tarefas`,
+  `oportunidades`, `negocios` hoje — reavaliar se crescerem).
+- **Contagens**: todo KPI de contagem (Dashboard, cards de Empresas) é
+  calculado em JavaScript sobre linhas já baixadas — nenhum `count: "exact"`
+  agregado por status é usado hoje.
+- **Possíveis índices necessários**: já cobertos os principais filtros (ver
+  `docs/diagnostico-performance-arquitetura-crm.md` Seção 6) — confirmar após
+  a migração que as migrations de índice foram de fato aplicadas no projeto
+  Pro (aplicar todas do zero resolve isso automaticamente).
+- **Views/materialized views no futuro**: um candidato natural seria uma
+  view (ou function) agregando `contatos` por `empresa_id` + `status` para
+  alimentar Dashboard/Empresas sem baixar a tabela inteira — não criado nesta
+  tarefa, é uma ideia para avaliação futura.
+- **Risco de RLS aberta**: além do risco de segurança em si (Seção 7, item
+  2), policies totalmente abertas (`USING (true)`) não se beneficiam de
+  otimizações que o Postgres poderia fazer com uma condição mais seletiva —
+  irrelevante para performance hoje (tabelas pequenas), mas vale reavaliar se
+  o volume crescer muito.
+- **Múltiplas chamadas simultâneas**: `src/lib/crm/fetchAll.ts` já paraleliza
+  a paginação de uma mesma tabela (correção anterior) — o próximo gargalo,
+  se houver, é o número de tabelas diferentes buscadas ao mesmo tempo por
+  página (ex.: Negócios com 5 queries simultâneas) somado ao limite de
+  conexões do plano — o Pro plan deve aliviar isso diretamente.
 
 ## 9. Cuidados com RLS e autenticação
 
@@ -325,7 +422,7 @@ resumo do que é relevante para a decisão de migrar para o Pro:
       `host_permissions`, `background.js` `DEFAULT_SUPABASE_URL`).
 - [ ] 15. Planejar janela de troca (horário de menor uso comercial, avisar
       time comercial).
-- [ ] 16. Definir plano de rollback (ver Seção 13) e confirmar que está
+- [ ] 16. Definir plano de rollback (ver Seção 15) e confirmar que está
       testável antes de iniciar.
 
 ## 11. Checklist de backup
@@ -434,27 +531,37 @@ resumo do que é relevante para a decisão de migrar para o Pro:
   extensão for usada — essa pendência é independente da migração, mas fácil
   de esquecer se as duas ficarem juntas na mesma janela de trabalho.
 
-## 17. Passos recomendados para a próxima etapa
+## 17. Próxima etapa recomendada
 
-1. Confirmar com o usuário: qual é exatamente o projeto Supabase de destino
-   (ref/URL), e confirmar acesso administrativo a ele.
-2. Confirmar, de uma vez por todas, qual Supabase está em produção hoje no
-   Lovable (resolvendo a ambiguidade da Seção 2) — não migrar "no escuro".
-3. Rodar a checklist de backup (Seção 11) contra a origem confirmada.
-4. Aplicar as 6 migrations no destino, do zero, em uma janela de teste (não
-   produção ainda).
-5. Rodar a checklist de restauração (Seção 12) nesse ambiente de teste.
-6. Rodar a checklist de validação técnica e funcional completas (Seções 13 e
-   14) contra o ambiente de teste, com dados restaurados.
-7. Só depois de validado, planejar a janela de corte real (troca de
-   variáveis em produção), com o plano de rollback (Seção 15) pronto.
-8. Depois do corte, atualizar a extensão Chrome (Seção 16) e reconfigurar
-   cada instalação.
-9. Considerar, como tarefa separada e futura (não parte desta migração),
-   revisar as otimizações de performance já documentadas em
-   `docs/diagnostico-performance-arquitetura-crm.md` — o Pro plan melhora
-   capacidade, mas não substitui as correções de arquitetura de query já
-   identificadas.
+O que será feito no próximo prompt, **depois da confirmação manual do
+usuário** (Seção 2.1) — nesta ordem:
+
+1. **Confirmar origem real** — usuário verifica no painel do Lovable qual
+   Supabase está conectado hoje (Seção 2.1) e informa qual dos dois refs
+   mapeados é o certo (ou se é um terceiro, ainda não visto no código).
+2. **Exportar o banco de origem** — rodar o backup (`npm run backup:supabase`
+   e, se possível, um `pg_dump` administrativo) contra o projeto confirmado
+   no passo 1. Só acontece com autorização explícita para essa tarefa
+   específica (ver `docs/supabase-migration/checklist-pre-migracao.md`).
+3. **Restaurar no destino Pro** — aplicar as 6 migrations do zero e importar
+   os dados exportados, num projeto Pro já confirmado e com acesso
+   administrativo garantido.
+4. **Testar localmente com variáveis temporárias** — apontar um `.env.local`
+   local para o projeto Pro (nunca commitado) e validar antes de tocar em
+   produção/Lovable.
+5. **Validar módulos** — rodar a checklist funcional completa
+   (`docs/supabase-migration/checklist-validacao-pos-migracao.md`) contra o
+   ambiente de teste local.
+6. **Preparar a troca no Lovable** — só depois de tudo validado localmente,
+   planejar a janela de corte real das variáveis em produção.
+7. **Atualizar a extensão Chrome** — `manifest.json`, `background.js`,
+   `options.js` (Seção 16), e cada usuário reconfigura a chave manualmente.
+8. **Manter o rollback pronto** — plano detalhado em
+   `docs/supabase-migration/plano-rollback.md`, testável a qualquer momento
+   durante a janela de corte.
+
+Nenhum desses 8 passos deve ser executado automaticamente sem uma instrução
+explícita e específica para cada um — ver Seção 18.
 
 ## 18. Não executar automaticamente
 
