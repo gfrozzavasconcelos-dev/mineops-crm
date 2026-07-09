@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { PageShell } from "@/components/PageShell";
+import { PageShell, QueryState } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -58,7 +58,7 @@ function ContatoDetailPage() {
   const [openEdit, setOpenEdit] = useState(false);
   const [edit, setEdit] = useState<Partial<Contato> | null>(null);
 
-  const { data: contato, isLoading } = useQuery({
+  const { data: contato, isLoading, isError, error: contatoError } = useQuery({
     queryKey: ["contato", id],
     queryFn: async () => {
       const { data, error } = await supabase.from("contatos").select("*").eq("id", id).single();
@@ -66,6 +66,7 @@ function ContatoDetailPage() {
       return data as Contato;
     },
   });
+  if (isError && import.meta.env.DEV) console.error("[Contato] falha ao carregar:", contatoError);
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
@@ -150,8 +151,16 @@ function ContatoDetailPage() {
     });
   }, [contato]);
 
-  if (isLoading || !contato) {
-    return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
+  if (isLoading || isError || !contato) {
+    return (
+      <PageShell>
+        <QueryState
+          isLoading={isLoading} isError={isError} isEmpty={!isLoading && !isError && !contato}
+          errorLabel="Erro ao carregar este contato — verifique sua conexão e atualize a página."
+          emptyLabel="Contato não encontrado."
+        />
+      </PageShell>
+    );
   }
 
   const vencido = contato.proximo_followup && new Date(contato.proximo_followup) < new Date();

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { PageShell } from "@/components/PageShell";
+import { PageShell, QueryState } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -34,7 +34,7 @@ function NegocioDetailPage() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
 
-  const { data: negocio, isLoading } = useQuery({
+  const { data: negocio, isLoading, isError, error: negocioError } = useQuery({
     queryKey: ["negocio", id],
     queryFn: async () => {
       const { data, error } = await supabase.from("negocios").select("*").eq("id", id).single();
@@ -42,6 +42,7 @@ function NegocioDetailPage() {
       return data as Negocio;
     },
   });
+  if (isError && import.meta.env.DEV) console.error("[Negócio] falha ao carregar:", negocioError);
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
@@ -100,8 +101,16 @@ function NegocioDetailPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading || !negocio) {
-    return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
+  if (isLoading || isError || !negocio) {
+    return (
+      <PageShell>
+        <QueryState
+          isLoading={isLoading} isError={isError} isEmpty={!isLoading && !isError && !negocio}
+          errorLabel="Erro ao carregar este negócio — verifique sua conexão e atualize a página."
+          emptyLabel="Negócio não encontrado."
+        />
+      </PageShell>
+    );
   }
 
   const contatosDaEmpresa = negocio.empresa_id ? contatos.filter((c) => c.empresa_id === negocio.empresa_id) : contatos;

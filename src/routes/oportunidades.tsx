@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { ETAPAS_FUNIL } from "@/lib/crm/constants";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { normalizarEtapaOportunidade, isEtapaOficial } from "@/lib/crm/oportunidades";
 
 export const Route = createFileRoute("/oportunidades")({ component: OpsPage });
 
@@ -27,6 +28,8 @@ type Op = {
   data_abertura: string; data_prevista_fechamento: string | null;
   proxima_acao: string | null; observacoes: string | null;
   responsavel_id: string | null;
+  /** true quando a etapa vinda do banco não era oficial e foi normalizada só para exibição (não gravado). */
+  etapaFoiNormalizada?: boolean;
 };
 type Empresa = { id: string; nome: string };
 type Contato = { id: string; nome: string };
@@ -48,9 +51,18 @@ function OpsPage() {
     queryFn: async () => {
       const { data, error } = await supabase.from("oportunidades").select("*").order("data_abertura", { ascending: false });
       if (error) throw error;
-      return data as Op[];
+      // Normaliza a etapa na leitura (nunca grava no banco aqui) — protege o Kanban
+      // contra qualquer valor fora de ETAPAS_FUNIL (dado antigo, edição manual direta
+      // no banco, etc.), garantindo que nenhuma oportunidade fique invisível.
+      return (data as Op[]).map((o) => (
+        isEtapaOficial(o.etapa) ? o : { ...o, etapa: normalizarEtapaOportunidade(o.etapa), etapaFoiNormalizada: true }
+      ));
     },
   });
+  const totalEtapasNormalizadas = useMemo(
+    () => ops.filter((o) => o.etapaFoiNormalizada).length,
+    [ops],
+  );
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min2"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
@@ -131,6 +143,14 @@ function OpsPage() {
           <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
         </Select>
       </div>
+
+      {totalEtapasNormalizadas > 0 && (
+        <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40 mb-3">
+          {totalEtapasNormalizadas} oportunidade(s) tinha(m) uma etapa fora da lista oficial (ex.: "Lead identificado") —
+          exibida(s) temporariamente em "Interesse confirmado" apenas nesta tela. Abra e salve cada uma para gravar a
+          etapa correta no banco.
+        </div>
+      )}
 
       {isLoading && <div className="text-center text-muted-foreground py-8">Carregando…</div>}
       {isError && <div className="text-center text-destructive py-8">Erro ao carregar oportunidades — tente atualizar a página.</div>}

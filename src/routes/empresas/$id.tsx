@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { PageShell } from "@/components/PageShell";
+import { PageShell, QueryState } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -54,7 +54,7 @@ function EmpresaDetailPage() {
   const [openEdit, setOpenEdit] = useState(false);
   const [edit, setEdit] = useState<Partial<Empresa> | null>(null);
 
-  const { data: empresa, isLoading } = useQuery({
+  const { data: empresa, isLoading, isError, error: empresaError } = useQuery({
     queryKey: ["empresa", id],
     queryFn: async () => {
       const { data, error } = await supabase.from("empresas").select("*").eq("id", id).single();
@@ -62,6 +62,7 @@ function EmpresaDetailPage() {
       return data as Empresa;
     },
   });
+  if (isError && import.meta.env.DEV) console.error("[Empresa] falha ao carregar:", empresaError);
   const { data: contatos = [] } = useQuery({
     queryKey: ["contatos-por-empresa", id],
     queryFn: async () => {
@@ -136,8 +137,16 @@ function EmpresaDetailPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading || !empresa) {
-    return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
+  if (isLoading || isError || !empresa) {
+    return (
+      <PageShell>
+        <QueryState
+          isLoading={isLoading} isError={isError} isEmpty={!isLoading && !isError && !empresa}
+          errorLabel="Erro ao carregar esta empresa — verifique sua conexão e atualize a página."
+          emptyLabel="Empresa não encontrada."
+        />
+      </PageShell>
+    );
   }
 
   return (

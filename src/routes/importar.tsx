@@ -12,6 +12,8 @@ import { Download, Copy } from "lucide-react";
 import { toCSV, downloadCSV, parseCSV } from "@/lib/crm/csv";
 import { classificarAreaContatoDetalhado, classificarSenioridadeContato, normalizarCanaisConversa } from "@/lib/crm/classify";
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "@/lib/crm/situacao";
+import { normalizarEtapaOportunidade } from "@/lib/crm/oportunidades";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
@@ -19,25 +21,54 @@ function ImportPage() {
   const qc = useQueryClient();
   const [results, setResults] = useState<Record<string, string>>({});
 
-  const { data: empresas = [] } = useQuery({
+  // Todas as 5 consultas abaixo usam fetchAllRows (paginado em lotes de 1000) em vez
+  // de select("*") direto — sem isso, tabelas com mais de 1000 linhas (como contatos,
+  // com quase 2900 registros) ficam truncadas pelo limite padrão do PostgREST, e a
+  // exportação/importação por nome (empMap/contMap) perde registros silenciosamente.
+  const {
+    data: empresas = [], isLoading: empresasLoading, isError: empresasError,
+  } = useQuery({
     queryKey: ["empresas"],
-    queryFn: async () => (await supabase.from("empresas").select("*").order("nome")).data ?? [],
+    queryFn: async () => {
+      const rows = await fetchAllRows<Record<string, unknown>>("empresas", "*");
+      return rows.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+    },
   });
-  const { data: contatos = [] } = useQuery({
+  const {
+    data: contatos = [], isLoading: contatosLoading, isError: contatosError,
+  } = useQuery({
     queryKey: ["contatos"],
-    queryFn: async () => (await supabase.from("contatos").select("*").order("nome")).data ?? [],
+    queryFn: async () => {
+      const rows = await fetchAllRows<Record<string, unknown>>("contatos", "*");
+      return rows.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+    },
   });
-  const { data: interacoes = [] } = useQuery({
+  const {
+    data: interacoes = [], isLoading: interacoesLoading, isError: interacoesError,
+  } = useQuery({
     queryKey: ["interacoes"],
-    queryFn: async () => (await supabase.from("interacoes").select("*").order("data", { ascending: false })).data ?? [],
+    queryFn: async () => {
+      const rows = await fetchAllRows<Record<string, unknown>>("interacoes", "*");
+      return rows.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    },
   });
-  const { data: tarefas = [] } = useQuery({
+  const {
+    data: tarefas = [], isLoading: tarefasLoading, isError: tarefasError,
+  } = useQuery({
     queryKey: ["tarefas"],
-    queryFn: async () => (await supabase.from("tarefas").select("*").order("data_vencimento", { ascending: true, nullsFirst: false })).data ?? [],
+    queryFn: async () => {
+      const rows = await fetchAllRows<Record<string, unknown>>("tarefas", "*");
+      return rows.sort((a, b) => String(a.data_vencimento ?? "9999").localeCompare(String(b.data_vencimento ?? "9999")));
+    },
   });
-  const { data: oportunidades = [] } = useQuery({
+  const {
+    data: oportunidades = [], isLoading: oportunidadesLoading, isError: oportunidadesError,
+  } = useQuery({
     queryKey: ["oportunidades"],
-    queryFn: async () => (await supabase.from("oportunidades").select("*").order("data_abertura", { ascending: false })).data ?? [],
+    queryFn: async () => {
+      const rows = await fetchAllRows<Record<string, unknown>>("oportunidades", "*");
+      return rows.sort((a, b) => String(b.data_abertura).localeCompare(String(a.data_abertura)));
+    },
   });
 
   const empMap = useMemo(
@@ -57,46 +88,77 @@ function ImportPage() {
     [contatos],
   );
 
+  /**
+   * Guarda comum de exportação: nunca gera um CSV parcial/vazio se a consulta ainda
+   * está carregando ou falhou — nesses casos avisa com toast.error e não finge
+   * sucesso. Ao exportar de verdade, informa o total exportado (Escopo 1 da
+   * auditoria: usuário precisa saber quantos registros saíram no arquivo).
+   */
+  function tentarExportar(opts: {
+    entidade: string; loading: boolean; error: boolean; rows: unknown[];
+    linhas: () => Record<string, unknown>[]; nomeArquivo: string;
+  }) {
+    if (opts.loading) { toast.error(`Ainda carregando ${opts.entidade} — aguarde a página terminar de carregar e tente de novo.`); return; }
+    if (opts.error) { toast.error(`Erro ao carregar ${opts.entidade} — não é possível exportar agora. Atualize a página e tente de novo.`); return; }
+    downloadCSV(opts.nomeArquivo, toCSV(opts.linhas()));
+    toast.success(`${opts.rows.length} ${opts.entidade} exportado(s).`);
+  }
+
   function exportEmpresas() {
-    const rows = (empresas as Record<string, unknown>[]).map((e) => ({
-      Nome: e.nome, País: e.pais, UF: e.estado, Segmento: e.segmento, Commodity: e.commodity,
-      Porte: e.porte, Status: e.status, Prioridade: e.prioridade, Website: e.website, LinkedIn: e.linkedin,
-    }));
-    downloadCSV(`empresas_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
+    tentarExportar({
+      entidade: "empresas", loading: empresasLoading, error: empresasError, rows: empresas,
+      nomeArquivo: `empresas_${new Date().toISOString().slice(0,10)}.csv`,
+      linhas: () => (empresas as Record<string, unknown>[]).map((e) => ({
+        Nome: e.nome, País: e.pais, UF: e.estado, Segmento: e.segmento, Commodity: e.commodity,
+        Porte: e.porte, Status: e.status, Prioridade: e.prioridade, Website: e.website, LinkedIn: e.linkedin,
+      })),
+    });
   }
   function exportContatos() {
-    const rows = (contatos as Record<string, unknown>[]).map((c) => ({
-      Nome: c.nome, Empresa: empMap[c.empresa_id as string] ?? "", Cargo: c.cargo, Área: c.area,
-      Senioridade: c.senioridade, LinkedIn: c.linkedin, Email: c.email, Telefone: c.telefone,
-      Status: c.status, Prioridade: c.prioridade, Canal: c.canal_principal, Fonte: c.fonte,
-      "Próx. follow-up": c.proximo_followup,
-    }));
-    downloadCSV(`contatos_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
+    tentarExportar({
+      entidade: "contatos", loading: contatosLoading, error: contatosError, rows: contatos,
+      nomeArquivo: `contatos_${new Date().toISOString().slice(0,10)}.csv`,
+      linhas: () => (contatos as Record<string, unknown>[]).map((c) => ({
+        Nome: c.nome, Empresa: empMap[c.empresa_id as string] ?? "", Cargo: c.cargo, Área: c.area,
+        Senioridade: c.senioridade, LinkedIn: c.linkedin, Email: c.email, Telefone: c.telefone,
+        Status: c.status, Prioridade: c.prioridade, Canal: c.canal_principal, Fonte: c.fonte,
+        "Próx. follow-up": c.proximo_followup,
+      })),
+    });
   }
   function exportInteracoes() {
-    const rows = (interacoes as Record<string, unknown>[]).map((i) => ({
-      Data: i.data, Contato: contMap[i.contato_id as string] ?? "", Empresa: empMap[i.empresa_id as string] ?? "",
-      Canal: i.canal, Tipo: i.tipo, Resumo: i.resumo, Resultado: i.resultado,
-      "Próxima ação": i.proxima_acao, "Próx. follow-up": i.proximo_followup,
-    }));
-    downloadCSV(`interacoes_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
+    tentarExportar({
+      entidade: "interações", loading: interacoesLoading, error: interacoesError, rows: interacoes,
+      nomeArquivo: `interacoes_${new Date().toISOString().slice(0,10)}.csv`,
+      linhas: () => (interacoes as Record<string, unknown>[]).map((i) => ({
+        Data: i.data, Contato: contMap[i.contato_id as string] ?? "", Empresa: empMap[i.empresa_id as string] ?? "",
+        Canal: i.canal, Tipo: i.tipo, Resumo: i.resumo, Resultado: i.resultado,
+        "Próxima ação": i.proxima_acao, "Próx. follow-up": i.proximo_followup,
+      })),
+    });
   }
   function exportTarefas() {
-    const rows = (tarefas as Record<string, unknown>[]).map((t) => ({
-      Título: t.titulo, Tipo: t.tipo, Contato: contMap[t.contato_id as string] ?? "",
-      Empresa: empMap[t.empresa_id as string] ?? "", Vencimento: t.data_vencimento,
-      Prioridade: t.prioridade, Status: t.status, Observações: t.observacoes,
-    }));
-    downloadCSV(`tarefas_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
+    tentarExportar({
+      entidade: "tarefas", loading: tarefasLoading, error: tarefasError, rows: tarefas,
+      nomeArquivo: `tarefas_${new Date().toISOString().slice(0,10)}.csv`,
+      linhas: () => (tarefas as Record<string, unknown>[]).map((t) => ({
+        Título: t.titulo, Tipo: t.tipo, Contato: contMap[t.contato_id as string] ?? "",
+        Empresa: empMap[t.empresa_id as string] ?? "", Vencimento: t.data_vencimento,
+        Prioridade: t.prioridade, Status: t.status, Observações: t.observacoes,
+      })),
+    });
   }
   function exportOportunidades() {
-    const rows = (oportunidades as Record<string, unknown>[]).map((o) => ({
-      Nome: o.nome, Empresa: empMap[o.empresa_id as string] ?? "", Contato: contMap[o.contato_id as string] ?? "",
-      Etapa: o.etapa, "Valor estimado": o.valor_estimado, "Probabilidade %": o.probabilidade,
-      Abertura: o.data_abertura, "Previsão fechamento": o.data_prevista_fechamento,
-      "Próxima ação": o.proxima_acao, Observações: o.observacoes,
-    }));
-    downloadCSV(`oportunidades_${new Date().toISOString().slice(0,10)}.csv`, toCSV(rows));
+    tentarExportar({
+      entidade: "oportunidades", loading: oportunidadesLoading, error: oportunidadesError, rows: oportunidades,
+      nomeArquivo: `oportunidades_${new Date().toISOString().slice(0,10)}.csv`,
+      linhas: () => (oportunidades as Record<string, unknown>[]).map((o) => ({
+        Nome: o.nome, Empresa: empMap[o.empresa_id as string] ?? "", Contato: contMap[o.contato_id as string] ?? "",
+        Etapa: o.etapa, "Valor estimado": o.valor_estimado, "Probabilidade %": o.probabilidade,
+        Abertura: o.data_abertura, "Previsão fechamento": o.data_prevista_fechamento,
+        "Próxima ação": o.proxima_acao, Observações: o.observacoes,
+      })),
+    });
   }
 
   function copyPorEmpresa() {
@@ -227,7 +289,11 @@ function ImportPage() {
         nome: nome.trim(),
         empresa_id: empresaNome ? empresaIdByName[empresaNome] ?? null : null,
         contato_id: contatoNome ? contatoIdByName[contatoNome] ?? null : null,
-        etapa: r["Etapa"] ?? "Lead identificado",
+        // Normaliza sempre — cobre tanto a ausência da coluna "Etapa" quanto valores
+        // antigos/fora da lista oficial (ex.: "Lead identificado", "Abordagem
+        // iniciada"), garantindo que a oportunidade importada nunca fique invisível
+        // no Kanban de /oportunidades (ver src/lib/crm/oportunidades.ts).
+        etapa: normalizarEtapaOportunidade(r["Etapa"]),
         valor_estimado: r["Valor estimado"] ? Number(r["Valor estimado"]) : null,
         probabilidade: r["Probabilidade %"] ? Number(r["Probabilidade %"]) : null,
         data_abertura: r["Abertura"] ?? new Date().toISOString().slice(0, 10),
@@ -291,7 +357,7 @@ function ImportPage() {
           title="Importar oportunidades"
           columns="Nome, Empresa, Contato, Etapa, Valor estimado, Probabilidade %, Abertura, Previsão fechamento, Próxima ação, Observações"
           note="Empresa e Contato são vinculados pelo nome, se existirem cadastrados."
-          sample="Nome,Empresa,Contato,Etapa,Valor estimado,Probabilidade %,Abertura,Previsão fechamento,Próxima ação,Observações\nProjeto SIMUL8 Vale,Vale,Exemplo Silva,Lead identificado,150000,20,2026-08-01,,,"
+          sample="Nome,Empresa,Contato,Etapa,Valor estimado,Probabilidade %,Abertura,Previsão fechamento,Próxima ação,Observações\nProjeto SIMUL8 Vale,Vale,Exemplo Silva,Interesse confirmado,150000,20,2026-08-01,,,"
           sampleName="modelo_oportunidades.csv"
           onFile={importOportunidades}
           result={results.oportunidades}

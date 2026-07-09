@@ -86,6 +86,7 @@ export const ETAPAS_FUNIL = [
   "Apresentação realizada","Proposta solicitada","Proposta enviada",
   "Negociação","Ganho","Perdido",
 ] as const;
+export type Etapa = (typeof ETAPAS_FUNIL)[number];
 
 export const TIPO_MODELO = [
   "Convite LinkedIn","Segunda mensagem LinkedIn","E-mail de apresentação",

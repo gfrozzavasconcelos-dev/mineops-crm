@@ -17,3 +17,24 @@ export function PageHeader({
 export function PageShell({ children }: { children: ReactNode }) {
   return <div className="p-6 max-w-[1600px] mx-auto">{children}</div>;
 }
+
+/**
+ * Estado de carregamento/erro/não-encontrado para páginas individuais (Dashboard,
+ * Contato, Empresa, Negócio). Retorna o bloco a exibir no lugar do conteúdo
+ * principal, ou `null` quando já é seguro renderizar os dados reais — nunca deixa
+ * a tela presa em "Carregando…" para sempre se a consulta falhar, e nunca mostra
+ * erro real como se fosse "não encontrado".
+ */
+export function QueryState({
+  isLoading, isError, isEmpty, loadingLabel = "Carregando…",
+  errorLabel = "Erro ao carregar dados — verifique sua conexão e atualize a página.",
+  emptyLabel = "Registro não encontrado.",
+}: {
+  isLoading: boolean; isError: boolean; isEmpty: boolean;
+  loadingLabel?: string; errorLabel?: string; emptyLabel?: string;
+}) {
+  if (isLoading) return <div className="text-muted-foreground">{loadingLabel}</div>;
+  if (isError) return <div className="text-destructive">{errorLabel}</div>;
+  if (isEmpty) return <div className="text-muted-foreground">{emptyLabel}</div>;
+  return null;
+}

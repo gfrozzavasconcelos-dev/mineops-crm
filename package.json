@@ -13,6 +13,7 @@
     "import:contatos": "tsx scripts/import-contatos.ts",
     "update:contact-status": "tsx scripts/update-contact-status-from-csv.ts",
     "normalize:status": "tsx scripts/normalize-status-abordagem.ts",
+    "normalize:etapa": "tsx scripts/normalize-etapa-oportunidades.ts",
     "backup:supabase": "tsx scripts/backup-supabase-data.ts",
     "migrate:new-supabase": "tsx scripts/import-to-new-supabase.ts"
   },
