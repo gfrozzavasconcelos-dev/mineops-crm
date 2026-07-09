@@ -35,6 +35,16 @@ imports/notion/logs/
 # Backups locais de exportação do Supabase (dados comerciais reais) — nunca commitar
 backups/
 
+# Pasta de trabalho local da migração para o novo Supabase Pro (dumps, logs
+# técnicos, arquivos de comparação) — nunca commitar. Ignorar a pasta inteira
+# já cobre qualquer .sql/.dump/.backup/.log criado dentro dela; *.dump/*.backup
+# também ficam ignorados fora dela por segurança. Não ignoramos "*.sql" global
+# de propósito — isso apagaria do controle de versão as migrations reais em
+# supabase/migrations/.
+.local-migration/
+*.dump
+*.backup
+
 # Metadados locais da CLI do Supabase — pooler-url contém credencial de conexão direta
 supabase/.temp/
 

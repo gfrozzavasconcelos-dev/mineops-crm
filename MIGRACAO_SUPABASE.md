@@ -5,6 +5,28 @@
 > tocado. Ver Seção 15 ("Não executar automaticamente") para o que só deve
 > acontecer com autorização manual explícita.
 
+## Status atual da execução
+
+- **Origem confirmada**: `fhsjmfpivwlvamuiwqqd` (`mineops-crm`,
+  `https://fhsjmfpivwlvamuiwqqd.supabase.co`).
+- **Destino**: ainda não informado/confirmado nesta etapa.
+- **Backup**: **não foi criado.**
+- **Restore**: **não foi executado.**
+- **Validação pós-restore**: não aplicável (sem restore).
+- **Interrupção**: uma tentativa de execução foi interrompida por
+  desligamento do computador antes de qualquer arquivo de migração ser
+  criado — a última ação registrada foi uma checagem de disponibilidade de
+  `pg_dump`/`psql`/`pg_restore` (não instalados neste ambiente). Investigação
+  completa da retomada em
+  `docs/supabase-migration/retomada-migracao.md` — classificada como
+  **Situação A: backup não foi criado**. Nenhum dado foi apagado ou
+  duplicado; nenhuma conexão com o destino chegou a ser estabelecida.
+- **Pendências antes de prosseguir**: (1) decidir entre instalar
+  `pg_dump`/`psql` neste ambiente ou usar `npm run backup:supabase` (REST,
+  já funcional) como método de backup; (2) o usuário informar o project ref/
+  URL do destino Pro; (3) definir as variáveis de conexão localmente (nunca
+  em arquivo versionado).
+
 ## 1. Objetivo da migração
 
 Migrar o banco de dados do CRM para um novo projeto Supabase da empresa, com
