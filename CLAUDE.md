@@ -313,8 +313,8 @@ Campos desejáveis:
 Status da abordagem:
 
 - Não abordado
+- Convite enviado
 - Mensagem enviada
-- Conexão aceita
 - Respondeu
 - E-mail enviado
 - Apresentação enviada
@@ -326,6 +326,16 @@ Status da abordagem:
 - Sem fit
 - Perdido
 - Cliente
+
+"Convite enviado" e "Mensagem enviada" contam como contato abordado, mas não
+contam como conversa ativa. Conversa ativa é apenas: Respondeu, E-mail enviado,
+Apresentação enviada, Follow-up necessário, Reunião agendada, Reunião realizada,
+Oportunidade criada. Os demais status (Não abordado, Convite enviado, Mensagem
+enviada, Sem interesse, Sem fit, Perdido, Cliente) não são conversa ativa.
+
+Os status antigos "Conexão aceita" e "Conectado" foram descontinuados como
+status finais. Quando aparecerem em dados antigos ou em importações (CSV,
+Notion), devem ser normalizados automaticamente para "Convite enviado".
 
 Prioridade do contato:
 

@@ -115,16 +115,18 @@
 
 ## 3. O que exige decisão do usuário
 
-1. **Atualizar o `CLAUDE.md`** para refletir o vocabulário atual de status de
-   contato (remover "Conexão aceita", incluir "Convite enviado"). Recomendado,
-   mas precisa de autorização explícita antes de eu editar o arquivo de
-   instrução do projeto.
+1. ~~Atualizar o `CLAUDE.md`~~ — **feito nesta tarefa**: Seção 7 já reflete
+   "Convite enviado" como status oficial, remove "Conexão aceita" da lista de
+   status finais, e documenta que "Conexão aceita"/"Conectado" devem ser
+   normalizados para "Convite enviado" quando aparecerem em dados antigos.
 2. **Priorizar a Fase 1 do plano de RLS (Supabase Auth)** — sem isso, todo o
    avanço de RLS continua bloqueado. Ver `docs/plano-rls-crm-simul8.md`,
    Seção 13, para a lista completa de decisões em sequência.
-3. **Revogar o Personal Access Token do Supabase** usado na migração para o
-   projeto `mineops-crm`, se ainda não tiver sido revogado — foi recomendado
-   ao final daquela tarefa e não há confirmação de que a rotação já ocorreu.
+3. **Ação manual pendente — Personal Access Token do Supabase**: não foi
+   possível confirmar pelo ambiente se o token usado na migração para o
+   projeto `mineops-crm` já foi revogado. Fica registrado como ação manual:
+   "Confirmar/revogar Personal Access Token usado na migração em
+   Supabase > Account > Access Tokens."
 4. **Refatoração mais profunda de `contatos/index.tsx`, `empresas/index.tsx` e
    `negocios/index.tsx`** (F-08, parte pendente) — decisão de quando investir
    tempo nisso, já que não há risco de bug hoje, só manutenibilidade.
@@ -187,17 +189,15 @@
   `npm run lint` — recomendável, em algum momento, uma tarefa dedicada só para
   normalizar terminadores de linha do repositório (fora de qualquer lógica de
   negócio) e então revisar o lint com esse ruído fora do caminho.
-- `CLAUDE.md` desalinhado com o vocabulário real de status pode confundir
-  qualquer sessão futura (humana ou de IA) que use o arquivo como referência
-  sem saber da migração de status já aplicada.
+- ~~`CLAUDE.md` desalinhado com o vocabulário real de status~~ — corrigido
+  nesta tarefa.
 
 ## 7. Próxima recomendação
 
-1. Decidir sobre a atualização do `CLAUDE.md` (Seção 7 da lista "O que exige
-   decisão do usuário" acima) — é rápido e evita confusão em tarefas futuras.
-2. Confirmar a revogação do Personal Access Token do Supabase, se ainda
-   pendente.
-3. Quando houver prioridade de produto para autenticação, retomar o plano de
+1. Confirmar/revogar o Personal Access Token do Supabase usado na migração
+   (Supabase > Account > Access Tokens) — ação manual, fora do alcance deste
+   ambiente.
+2. Quando houver prioridade de produto para autenticação, retomar o plano de
    RLS a partir da Fase 1 (`docs/plano-rls-crm-simul8.md`).
-4. Deixar a refatoração mais profunda dos 3 arquivos de rota grandes para uma
+3. Deixar a refatoração mais profunda dos 3 arquivos de rota grandes para uma
    tarefa dedicada, sem pressa — não há bug hoje, só tamanho de arquivo.
