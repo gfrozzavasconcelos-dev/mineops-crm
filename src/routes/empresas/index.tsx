@@ -129,9 +129,15 @@ function EmpresasPage() {
       return data as Responsavel[];
     },
   });
+  // Mesma chave e mesmo select do Dashboard (src/routes/index.tsx) de propósito:
+  // as duas telas precisam de "todos os contatos com status" para agregações
+  // client-side, então compartilham uma única busca em cache em vez de cada
+  // uma paginar a tabela inteira de novo (ver docs/diagnostico-performance-
+  // arquitetura-crm.md, achado #4). Colunas extra (prioridade, proximo_followup)
+  // não usadas aqui não têm custo relevante e mantêm as duas telas em sincronia.
   const { data: contatosStatus = [] } = useQuery({
-    queryKey: ["contatos-situacao"],
-    queryFn: () => fetchAllRows<ContatoMin>("contatos", "id,empresa_id,status"),
+    queryKey: ["dashboard", "contatos"],
+    queryFn: () => fetchAllRows<ContatoMin>("contatos", "id,status,prioridade,proximo_followup,empresa_id"),
   });
   const { data: oportunidadesMin = [] } = useQuery({
     queryKey: ["oportunidades-min"],

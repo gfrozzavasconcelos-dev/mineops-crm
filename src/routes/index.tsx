@@ -35,9 +35,15 @@ const STATUS_MENSAGEM_OU_ALEM = [
  * "empresas" — cada card sabe exatamente de qual consulta depende e mostra "Erro"
  * só nesse card, nunca "0" (ver QueryState/KpiCard abaixo e Escopo 4 da auditoria).
  */
+// Chaves em array ["dashboard", "<entidade>"] (em vez de uma string só
+// "dashboard-<entidade>") de propósito: assim, qc.invalidateQueries({ queryKey:
+// ["dashboard"] }), já chamado em 13 pontos do app após mutações, invalida as
+// 3 de uma vez por prefixo — antes disso, a chave era uma string diferente
+// ("dashboard-empresas" etc.) e nenhuma dessas invalidações nunca funcionava
+// (ver docs/diagnostico-performance-arquitetura-crm.md, achado #6).
 function useDashboardData() {
   const empresasQ = useQuery({
-    queryKey: ["dashboard-empresas"],
+    queryKey: ["dashboard", "empresas"],
     queryFn: async () => {
       const { data, error } = await supabase.from("empresas").select("id,status,prioridade");
       if (error) throw error;
@@ -45,14 +51,14 @@ function useDashboardData() {
     },
   });
   const contatosQ = useQuery({
-    queryKey: ["dashboard-contatos"],
+    queryKey: ["dashboard", "contatos"],
     // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria truncado
     // no limite padrão do PostgREST (a base de contatos já passou de 1000 linhas).
     // fetchAllRows já lança erro internamente se algum lote falhar.
     queryFn: () => fetchAllRows<ContatoStat>("contatos", "id,status,prioridade,proximo_followup,empresa_id"),
   });
   const tarefasQ = useQuery({
-    queryKey: ["dashboard-tarefas"],
+    queryKey: ["dashboard", "tarefas"],
     queryFn: async () => {
       const { data, error } = await supabase.from("tarefas").select("id,status,data_vencimento");
       if (error) throw error;

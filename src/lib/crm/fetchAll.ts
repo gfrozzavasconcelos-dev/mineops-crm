@@ -9,18 +9,35 @@ type TableName = keyof Database["public"]["Tables"];
  * de indicadores (ex.: contatos, para estatísticas agregadas por empresa) —
  * a listagem paginada de /contatos continua usando .range() com filtros
  * server-side e não deve chamar esta função.
+ *
+ * A 1ª página já pede o total (`count: "exact"`) e as páginas restantes são
+ * disparadas em paralelo (Promise.all), não uma de cada vez — mesmo volume de
+ * dados buscado, mas o tempo de espera passa a ser o da página mais lenta, não
+ * a soma de todas (ver docs/diagnostico-performance-arquitetura-crm.md,
+ * achado #3/#4: esta função é chamada por Dashboard, Empresas, Oportunidades,
+ * Tarefas, Interações, Negócios e Importar/Exportar).
  */
 export async function fetchAllRows<T>(table: TableName, select: string): Promise<T[]> {
   const pageSize = 1000;
-  let offset = 0;
-  const all: T[] = [];
-  for (;;) {
-    const { data, error } = await supabase.from(table).select(select).range(offset, offset + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as T[];
-    all.push(...page);
-    if (page.length < pageSize) break;
-    offset += pageSize;
+  const first = await supabase.from(table).select(select, { count: "exact" }).range(0, pageSize - 1);
+  if (first.error) throw first.error;
+  const firstPage = (first.data ?? []) as T[];
+  const total = first.count ?? firstPage.length;
+
+  if (firstPage.length < pageSize || total <= pageSize) return firstPage;
+
+  const remainingPages = Math.ceil((total - pageSize) / pageSize);
+  const rest = await Promise.all(
+    Array.from({ length: remainingPages }, (_, i) => {
+      const offset = pageSize * (i + 1);
+      return supabase.from(table).select(select).range(offset, offset + pageSize - 1);
+    }),
+  );
+
+  const all = [...firstPage];
+  for (const page of rest) {
+    if (page.error) throw page.error;
+    all.push(...((page.data ?? []) as T[]));
   }
   return all;
 }

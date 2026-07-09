@@ -71,7 +71,9 @@ function InteracoesPage() {
     },
   });
   const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min2"],
+    // Chave compartilhada com Contatos/Negócios — mesmo select (id+nome). Era
+    // "empresas-min2" (chave duplicada, mesmo formato) até esta correção.
+    queryKey: ["empresas-min"],
     queryFn: async () => {
       const { data, error } = await supabase.from("empresas").select("id,nome").order("nome");
       if (error) throw error;
