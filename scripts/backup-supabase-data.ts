@@ -33,12 +33,27 @@ function loadDotEnv(): Record<string, string> {
   return out;
 }
 const fileEnv = loadDotEnv();
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || fileEnv.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
+// OLD_SUPABASE_URL/OLD_SUPABASE_KEY (variável de ambiente pura, sem precisar de
+// .env) têm prioridade — convenção da migração para o Supabase da empresa (EC
+// Data). VITE_SUPABASE_URL/VITE_SUPABASE_PUBLISHABLE_KEY continuam funcionando
+// como antes, para não quebrar o uso local já estabelecido deste script.
+const SUPABASE_URL = process.env.OLD_SUPABASE_URL || process.env.VITE_SUPABASE_URL || fileEnv.VITE_SUPABASE_URL;
+const SUPABASE_KEY = process.env.OLD_SUPABASE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis de ambiente VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique o .env). Nenhum valor será impresso.");
+  console.error("Faltam variáveis de ambiente OLD_SUPABASE_URL / OLD_SUPABASE_KEY (ou VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY). Nenhum valor será impresso.");
   process.exit(1);
+}
+
+// Confirma que estamos exportando do projeto de origem certo desta migração
+// (mineops-crm) — não bloqueia (backup é só leitura), mas avisa alto se a URL
+// resolvida não bater, para não gerar um backup do projeto errado por engano.
+const ORIGEM_ESPERADA_NESTA_MIGRACAO = "fhsjmfpivwlvamuiwqqd";
+if (!SUPABASE_URL.includes(ORIGEM_ESPERADA_NESTA_MIGRACAO)) {
+  console.warn(
+    `AVISO: a URL resolvida não contém o project ref de origem esperado desta migração (${ORIGEM_ESPERADA_NESTA_MIGRACAO} / mineops-crm). ` +
+    "Confirme que OLD_SUPABASE_URL está correta antes de confiar neste backup.",
+  );
 }
 
 const restHeaders = {

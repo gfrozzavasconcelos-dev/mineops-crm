@@ -45,6 +45,10 @@ backups/
 *.dump
 *.backup
 
+# CSVs reais (import/export de contatos, empresas etc.) — nunca commitar.
+# Nenhum .csv está versionado hoje (confirmado antes de adicionar esta regra).
+*.csv
+
 # Metadados locais da CLI do Supabase — pooler-url contém credencial de conexão direta
 supabase/.temp/
 

@@ -1,20 +1,37 @@
 /**
- * Importa o backup emergencial (gerado por scripts/backup-supabase-data.ts) para o
- * NOVO projeto Supabase (mineops-crm). É uma cópia estrutural 1:1: cada linha é
- * inserida com o mesmo `id` que tinha no banco antigo, então todos os relacionamentos
- * (empresa_id, responsavel_id, contato_id, negocio_id) continuam válidos sem precisar
- * de nenhum remapeamento — o destino está vazio (schema recém-criado pelas migrations),
- * então não há necessidade do matching por LinkedIn/e-mail usado nos scripts de CSV.
+ * Importa um backup (gerado por scripts/backup-supabase-data.ts) para um projeto
+ * Supabase de DESTINO. Usado originalmente para migrar do Supabase antigo para o
+ * mineops-crm; reaproveitado agora para migrar do mineops-crm (origem atual) para o
+ * Supabase da empresa, projeto "EC Data" (aqgesrlhzudwgozrmwpo). É uma cópia
+ * estrutural 1:1: cada linha é inserida com o mesmo `id` que tinha na origem, então
+ * todos os relacionamentos (empresa_id, responsavel_id, contato_id, negocio_id)
+ * continuam válidos sem precisar de nenhum remapeamento — assume que o destino já
+ * tem o schema aplicado (as 6 migrations em supabase/migrations/) e está vazio ou
+ * só com dados já importados numa tentativa anterior (o on_conflict=id abaixo lida
+ * com isso sem duplicar).
+ *
+ * Pré-requisito manual, fora deste script: aplicar as migrations de
+ * supabase/migrations/ no projeto de destino (SQL Editor do Supabase ou CLI) antes
+ * de rodar a importação — este script só grava dados via REST, não cria tabelas,
+ * RLS, functions ou triggers.
  *
  * Segurança:
  * - Dry-run é o padrão; só grava de verdade com --apply.
- * - Lê a conexão de .env.local (prioridade) com fallback para .env, e ABORTA se a URL
- *   resolvida for a do Supabase antigo — nunca escreve no projeto errado por engano.
+ * - Lê a conexão de NEW_SUPABASE_URL/NEW_SUPABASE_KEY (prioridade) — variáveis de
+ *   ambiente puras, sem precisar de arquivo — com fallback para
+ *   VITE_SUPABASE_URL/VITE_SUPABASE_PUBLISHABLE_KEY em .env.local/.env (mesma
+ *   convenção de sempre, para não quebrar uso já estabelecido).
+ * - ABORTA se a URL resolvida for a de qualquer projeto de ORIGEM conhecido
+ *   (Supabase pessoal original ou o mineops-crm, origem desta migração) — nunca
+ *   escreve por cima de uma origem por engano.
+ * - Avisa (sem abortar) se a URL resolvida não contém o project ref do destino
+ *   esperado desta migração (EC Data) — permite reaproveitar o script para um
+ *   destino diferente no futuro, mas alerta se parecer um engano.
  * - Usa apenas a chave anônima/publishable (mesma usada pelo app), nunca service role.
  * - Insere com on_conflict=id + resolution=ignore-duplicates: rodar de novo não duplica
  *   nada, apenas ignora linhas cujo id já existe no destino.
  * - Nunca lê nem cita imports/notion (CSV do Notion) — fonte aqui é só o backup do
- *   Supabase antigo.
+ *   Supabase de origem, gerado por scripts/backup-supabase-data.ts.
  *
  * Uso:
  *   npm run migrate:new-supabase                          (dry-run, usa o backup mais recente)
@@ -34,10 +51,17 @@ const backupArgIdx = args.indexOf("--backup");
 const backupOverride = backupArgIdx >= 0 ? args[backupArgIdx + 1] : null;
 
 // ---------------------------------------------------------------------------
-// Env — .env.local tem prioridade sobre .env (mesma convenção do Vite). Nunca
-// imprime valores. Aborta se resolver para o projeto antigo por engano.
+// Env — NEW_SUPABASE_URL/NEW_SUPABASE_KEY (variável de ambiente pura) tem
+// prioridade; fallback para .env.local (prioridade sobre .env, convenção do
+// Vite). Nunca imprime valores. Aborta se resolver para qualquer origem
+// conhecida por engano.
 // ---------------------------------------------------------------------------
-const OLD_PROJECT_REF = "kiokoitfuruyzlmshkza";
+// Projetos de ORIGEM conhecidos — nunca escrever neles: o Supabase pessoal
+// original, e o mineops-crm (origem desta migração para o EC Data).
+const PROJECT_REFS_DE_ORIGEM = ["kiokoitfuruyzlmshkza", "fhsjmfpivwlvamuiwqqd"];
+// Destino esperado desta migração (EC Data) — só gera aviso, não bloqueia,
+// para o script continuar reaproveitável numa migração futura.
+const DESTINO_ESPERADO_NESTA_MIGRACAO = "aqgesrlhzudwgozrmwpo";
 
 function loadDotEnvFile(path: string): Record<string, string> {
   if (!existsSync(path)) return {};
@@ -49,19 +73,26 @@ function loadDotEnvFile(path: string): Record<string, string> {
   return out;
 }
 const env = { ...loadDotEnvFile(".env"), ...loadDotEnvFile(".env.local") };
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || env.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const SUPABASE_URL = process.env.NEW_SUPABASE_URL || process.env.VITE_SUPABASE_URL || env.VITE_SUPABASE_URL;
+const SUPABASE_KEY = process.env.NEW_SUPABASE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique .env.local).");
+  console.error("Faltam NEW_SUPABASE_URL / NEW_SUPABASE_KEY (ou VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY em .env.local).");
   process.exit(1);
 }
-if (SUPABASE_URL.includes(OLD_PROJECT_REF)) {
+const refDeOrigemEncontrado = PROJECT_REFS_DE_ORIGEM.find((ref) => SUPABASE_URL.includes(ref));
+if (refDeOrigemEncontrado) {
   console.error(
-    `ABORTADO: a conexão resolvida aponta para o Supabase ANTIGO (${OLD_PROJECT_REF}). ` +
-    `Crie/edite .env.local com a URL do novo projeto (mineops-crm) antes de rodar este script.`,
+    `ABORTADO: a conexão resolvida aponta para um projeto de ORIGEM (${refDeOrigemEncontrado}), não o destino. ` +
+    "Defina NEW_SUPABASE_URL para o projeto de destino (EC Data) antes de rodar este script.",
   );
   process.exit(1);
+}
+if (!SUPABASE_URL.includes(DESTINO_ESPERADO_NESTA_MIGRACAO)) {
+  console.warn(
+    `AVISO: a URL resolvida não contém o project ref de destino esperado desta migração (${DESTINO_ESPERADO_NESTA_MIGRACAO} / EC Data). ` +
+    "Confirme NEW_SUPABASE_URL antes de rodar com --apply.",
+  );
 }
 
 const restHeaders = {

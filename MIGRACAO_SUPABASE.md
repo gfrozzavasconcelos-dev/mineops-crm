@@ -9,39 +9,43 @@
 
 - **Origem confirmada**: `fhsjmfpivwlvamuiwqqd` (`mineops-crm`,
   `https://fhsjmfpivwlvamuiwqqd.supabase.co`).
-- **Destino**: ainda não informado/confirmado nesta etapa.
-- **Backup**: **não foi criado.**
-- **Restore**: **não foi executado.**
-- **Validação pós-restore**: não aplicável (sem restore).
-- **Situação (reconfirmada nesta tarefa)**: **A — backup não foi criado.**
-  Ver `docs/supabase-migration/retomada-migracao.md` para a investigação
-  completa da interrupção anterior. Nenhum dado foi apagado ou duplicado;
-  nenhuma conexão com o destino chegou a ser estabelecida.
-- **Caminho recomendado definido nesta tarefa**: migração completa via
-  `pg_dump`/`psql`/`pg_restore` (schema + dados + índices únicos — mais
-  fiel do que o fallback REST). Scripts PowerShell prontos em
-  `scripts/supabase-migration/` (`backup-current-supabase.ps1`,
-  `restore-to-new-supabase.ps1`, `validate-new-supabase.ps1`), testados
-  nesta tarefa quanto à sintaxe e ao comportamento de falha segura (sem
-  variáveis reais).
-- **Ferramentas `pg_dump`/`psql`/`pg_restore`**: confirmado, novamente, que
-  **não estão instaladas** neste ambiente. Ver
-  `docs/supabase-migration/instalacao-postgres-tools.md` para as opções de
-  instalação (instalador oficial ou `winget`, disponível neste ambiente).
-- **Fallback via `npm run backup:supabase` (REST)**: continua disponível e
-  funcional, mas é **limitado** — não gera dump binário/schema completo, não
-  captura functions/triggers/policies automaticamente. **Não deve ser usado
-  sozinho para um restore completo de schema** no destino; só como
-  complemento ou alternativa temporária enquanto `pg_dump`/`pg_restore` não
-  estiverem disponíveis, com essa limitação clara para quem for executar.
-- **Pendências antes de prosseguir**: (1) instalar `pg_dump`/`psql`/
-  `pg_restore` (recomendado) ou aceitar conscientemente as limitações do
-  fallback REST; (2) o usuário informar o project ref/URL do destino Pro;
-  (3) definir `OLD_DB_URL`/`NEW_DB_URL` localmente, num terminal
-  interativo, nunca em arquivo versionado; (4) **não prosseguir para
-  restore sem `NEW_DB_URL` definido, validado (não aponta para a origem) e
-  confirmado explicitamente pelo usuário no momento da execução do
-  script**.
+- **Destino confirmado**: `aqgesrlhzudwgozrmwpo` (`EC Data`,
+  `https://aqgesrlhzudwgozrmwpo.supabase.co`), organização "EC Projetoss",
+  plano Pro, região `sa-east-1` (São Paulo).
+- **Método**: `pg_dump`/`psql`/`pg_restore` foi tentado e abandonado — o
+  Windows não reconheceu as ferramentas no PATH. Método adotado: **fluxo
+  REST já existente no projeto** (`npm run backup:supabase` +
+  `npm run migrate:new-supabase`), ajustado para aceitar
+  `OLD_SUPABASE_URL`/`OLD_SUPABASE_KEY`/`NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY`
+  como variáveis de ambiente puras. Ver `docs/supabase-migration/README.md`
+  para o mapeamento completo do fluxo e a ordem de execução.
+- **Backup real**: **não foi executado** (contra origem/destino corretos) —
+  `OLD_SUPABASE_KEY`/`NEW_SUPABASE_KEY` não foram fornecidos nesta tarefa.
+- **Importação**: **não foi executada** — mesma razão acima.
+- **Validação origem vs. destino**: documentada como template em
+  `docs/supabase-migration/resultado-validacao-ec-data.md`, ainda sem
+  resultado real (bloqueada pela falta de credenciais).
+- **Teste local**: guia completo pronto em
+  `docs/supabase-migration/teste-local-ec-data.md`, ainda não executado
+  (depende da importação real acontecer primeiro).
+- **⚠️ Incidente durante esta tarefa (leia antes de rodar os scripts)**: um
+  teste do comportamento de "variável ausente" acabou executando um backup
+  real (só leitura) contra o projeto **antigo**, porque
+  `backup-supabase-data.ts` tem um fallback histórico para `.env`, que
+  continha credenciais reais de outro projeto. Nenhum dado foi alterado
+  (a operação é só leitura); o resultado foi apagado depois de confirmado
+  com o usuário. Ver aviso completo em `docs/supabase-migration/README.md`.
+- **Pré-requisito ainda não confirmado**: se as 6 migrations
+  (`supabase/migrations/*.sql`) já foram aplicadas no EC Data. Sem elas, a
+  importação falha tabela por tabela (schema não existe) — aplicar via SQL
+  Editor do Supabase ou CLI é um passo manual, fora do escopo desta tarefa
+  (não executamos migrations em nenhum projeto).
+- **Pendências antes de prosseguir**: (1) confirmar/aplicar o schema no EC
+  Data; (2) o usuário definir `OLD_SUPABASE_URL`/`OLD_SUPABASE_KEY` e
+  `NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY` localmente, num terminal
+  interativo, nunca em arquivo versionado; (3) conferir o aviso de project
+  ref impresso pelos scripts antes de deixar continuar; (4) **não rodar
+  `--apply` sem antes revisar o resultado do dry-run**.
 
 ## 1. Objetivo da migração
 

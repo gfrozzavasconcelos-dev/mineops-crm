@@ -4,16 +4,40 @@
 > `.env.local` (nunca para `.env` versionado) e preencher manualmente com os
 > valores reais do projeto de teste — nunca commitar o resultado.
 
-## Variáveis necessárias para teste local
+## Variáveis necessárias para teste local do CRM (`.env.local`)
 
 ```env
-VITE_SUPABASE_URL=<NEW_SUPABASE_URL>
-VITE_SUPABASE_PUBLISHABLE_KEY=<NEW_SUPABASE_ANON_KEY>
+VITE_SUPABASE_URL=https://aqgesrlhzudwgozrmwpo.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=<publishable/anon key do EC Data>
 ```
 
 (`client.ts` também aceita `SUPABASE_URL`/`SUPABASE_PUBLISHABLE_KEY`, sem o
 prefixo `VITE_`, como fallback — ver `docs/configuracao-ambiente-lovable.md`.
 Para uso local basta a forma com `VITE_`.)
+
+## Variáveis necessárias para rodar os scripts de migração (só no terminal)
+
+Usadas por `scripts/backup-supabase-data.ts` e
+`scripts/import-to-new-supabase.ts` — nunca em arquivo, só exportadas na
+sessão do terminal:
+
+```powershell
+# Origem (mineops-crm) — para rodar npm run backup:supabase
+$env:OLD_SUPABASE_URL = "https://fhsjmfpivwlvamuiwqqd.supabase.co"
+$env:OLD_SUPABASE_KEY = "<chave da origem — publicável/anon, local>"
+
+# Destino (EC Data) — para rodar npm run migrate:new-supabase
+$env:NEW_SUPABASE_URL = "https://aqgesrlhzudwgozrmwpo.supabase.co"
+$env:NEW_SUPABASE_KEY = "<chave do destino — publicável/anon, local>"
+```
+
+Os dois scripts também aceitam `VITE_SUPABASE_URL`/
+`VITE_SUPABASE_PUBLISHABLE_KEY` (via variável de ambiente ou `.env`/
+`.env.local`) como fallback — **atenção**: se `OLD_SUPABASE_URL`/
+`NEW_SUPABASE_URL` não estiverem definidas, os scripts caem nesse fallback
+silenciosamente, que pode apontar para um projeto diferente do esperado se
+`.env`/`.env.local` já tiverem credenciais de outra migração salvas.
+**Sempre conferir o aviso de project ref impresso no início da execução.**
 
 ## Aviso
 
