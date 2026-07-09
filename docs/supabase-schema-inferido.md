@@ -1,5 +1,15 @@
 # Schema Supabase inferido pelo código — MineOps CRM
 
+> **⚠️ Documento obsoleto.** Este levantamento foi feito contra o Supabase
+> **antigo** (`kiokoitfuruyzlmshkza`), antes da migração para o projeto novo
+> **mineops-crm** (`fhsjmfpivwlvamuiwqqd.supabase.co`) — ver
+> `docs/plano-migracao-supabase.md`. As lacunas descritas aqui (tabelas
+> `negocios`/`negocios_contatos` ausentes, coluna `canais_conversa` ausente,
+> falta de acesso administrativo) **já foram resolvidas** na migração; o
+> projeto antigo não deve mais ser usado ou reconectado. Mantido só como
+> registro histórico de schema — para o estado atual, ver
+> `docs/plano-migracao-supabase.md` e `docs/configuracao-ambiente-lovable.md`.
+
 > Gerado sem acesso administrativo ao Supabase (dashboard/CLI indisponíveis neste
 > ambiente). Este documento reconstrói o schema a partir de três fontes cruzadas:
 > `src/integrations/supabase/types.ts` (tipos gerados anteriormente), as chamadas
