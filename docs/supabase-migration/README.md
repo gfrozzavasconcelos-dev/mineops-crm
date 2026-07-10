@@ -9,11 +9,19 @@
 **Origem**: `mineops-crm` (`fhsjmfpivwlvamuiwqqd`,
 `https://fhsjmfpivwlvamuiwqqd.supabase.co`) — confirmada.
 
-**Destino**: `EC Data` (`aqgesrlhzudwgozrmwpo`,
-`https://aqgesrlhzudwgozrmwpo.supabase.co`), organização "EC Projetoss",
-plano Pro, região `sa-east-1` (São Paulo) — confirmado.
+**Destino**: `CRM EC Projetos` (`biwzcyeziuggvnsvyyks`,
+`https://biwzcyeziuggvnsvyyks.supabase.co`), região `eu-west-1`
+(Ireland/West EU) — projeto **novo e exclusivo do CRM**, não compartilhado
+com outros sistemas da empresa.
 
-Nenhum dos dois tem chave real reproduzida em nenhum arquivo desta pasta —
+> Uma tentativa anterior mirava "EC Data" (`aqgesrlhzudwgozrmwpo`) —
+> auditoria confirmou que nada chegou a ser executado lá (ver
+> `auditoria-ec-data.md`). Este destino foi trocado por decisão do usuário
+> para um projeto exclusivo do CRM. `import-to-new-supabase.ts` agora
+> aborta a execução se a URL resolvida for "EC Data" ou "ECProjetos"
+> (`oitouzbrwsewsorrjnv`), além de qualquer projeto de origem conhecido.
+
+Nenhum projeto tem chave real reproduzida em nenhum arquivo desta pasta —
 só o project ref e a URL pública (não são segredo, aparecem em qualquer
 requisição de rede).
 
@@ -27,13 +35,13 @@ no projeto**, via API REST do Supabase:
 | Script | Comando | Função |
 |---|---|---|
 | `scripts/backup-supabase-data.ts` | `npm run backup:supabase` | Exporta todas as tabelas (CSV + JSON) para `backups/supabase-current/<timestamp>/`. Ajustado nesta tarefa para aceitar `OLD_SUPABASE_URL`/`OLD_SUPABASE_KEY` (variável de ambiente pura), com fallback para `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY`. |
-| `scripts/import-to-new-supabase.ts` | `npm run migrate:new-supabase` | Importa o backup mais recente no destino, preservando `id`s (`on_conflict=id`, nunca duplica). Ajustado nesta tarefa para aceitar `NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY`, e para abortar se a URL resolvida for a de qualquer origem conhecida (`kiokoitfuruyzlmshkza` ou `fhsjmfpivwlvamuiwqqd`). Dry-run por padrão; `--apply` grava de verdade. |
+| `scripts/import-to-new-supabase.ts` | `npm run migrate:new-supabase` | Importa o backup mais recente no destino, preservando `id`s (`on_conflict=id`, nunca duplica). Aceita `NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY`, e aborta se a URL resolvida for a de qualquer origem conhecida (`kiokoitfuruyzlmshkza` ou `fhsjmfpivwlvamuiwqqd`) **ou** de um projeto compartilhado da empresa proibido como destino (`aqgesrlhzudwgozrmwpo` "EC Data", `oitouzbrwsewsorrjnv` "ECProjetos"). Dry-run por padrão; `--apply` grava de verdade. |
 
 Limitação conhecida: estes dois scripts só cobrem **dados**, via REST — não
 criam schema, RLS, functions ou triggers. **As 6 migrations em
-`supabase/migrations/*.sql` precisam ser aplicadas no EC Data antes de
-qualquer importação** (SQL Editor do Supabase ou CLI — não executado por
-esta tarefa).
+`supabase/migrations/*.sql` precisam ser aplicadas no destino antes de
+qualquer importação** — nesta migração, aplicadas via `supabase db push`
+(CLI, com access token pessoal + senha do banco, fornecidos só localmente).
 
 ## ⚠️ Risco real já observado: fallback silencioso para `.env`
 
@@ -56,14 +64,16 @@ aviso indicar um projeto inesperado, interromper (Ctrl+C) imediatamente.
    no terminal local — ver `env-template.md`.
 2. Rodar `npm run backup:supabase` — conferir o aviso de project ref antes
    de deixar continuar.
-3. Confirmar, no painel do EC Data, que as 6 migrations já foram aplicadas
-   (schema + RLS + functions + triggers) — passo manual, fora destes scripts.
-4. Definir `NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY` (destino, EC Data).
+3. Confirmar, no painel do CRM EC Projetos, que as 6 migrations já foram
+   aplicadas (schema + RLS + functions + triggers) — feito nesta migração
+   via `supabase db push` (CLI).
+4. Definir `NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY` (destino, CRM EC Projetos).
 5. Rodar `npm run migrate:new-supabase` (dry-run) e revisar o resumo.
 6. Só depois de revisar o dry-run: rodar `npm run migrate:new-supabase -- --apply`.
-7. Validar (`resultado-validacao-ec-data.md`).
-8. Testar localmente (`teste-local-ec-data.md`) antes de qualquer troca no
-   Lovable.
+7. Validar (`resultado-validacao-crm-ec-projetos.md`).
+8. Testar localmente (`teste-local-crm-ec-projetos.md`) antes de qualquer
+   troca no Lovable — **pendente**: bloqueio de API REST no destino (ver
+   documento de validação) precisa ser resolvido primeiro.
 9. Manter o plano de rollback pronto (`plano-rollback.md`) durante toda a
    janela de corte.
 10. Atualizar a extensão Chrome só depois do corte confirmado.
@@ -111,5 +121,8 @@ manualmente — ver o passo a passo em `MIGRACAO_SUPABASE.md`, Seção 2.1.
 - `env-template.md` — variáveis necessárias para teste local, sem valores reais.
 - `instalacao-postgres-tools.md` — como instalar `pg_dump`/`psql`/`pg_restore`, se o caminho REST não for suficiente no futuro.
 - `retomada-migracao.md` — investigação de uma interrupção anterior (situação A: nada tinha sido executado ainda).
-- `resultado-validacao-ec-data.md` — checklist de validação origem (mineops-crm) vs. destino (EC Data); ainda pendente de execução real.
-- `teste-local-ec-data.md` — como testar o CRM localmente contra o EC Data, sem tocar no Lovable.
+- `auditoria-ec-data.md` — auditoria forense que confirmou que o EC Data não foi tocado pela tentativa de migração anterior.
+- `resultado-validacao-ec-data.md` — checklist de validação para o destino EC Data (abandonado); mantido por histórico.
+- `teste-local-ec-data.md` — guia de teste local para o EC Data (abandonado); mantido por histórico.
+- `resultado-validacao-crm-ec-projetos.md` — **resultado real** da validação origem (mineops-crm) vs. destino (CRM EC Projetos) desta migração, incluindo o bloqueio de API REST encontrado.
+- `teste-local-crm-ec-projetos.md` — guia de teste local contra o CRM EC Projetos (destino atual), sem tocar no Lovable.

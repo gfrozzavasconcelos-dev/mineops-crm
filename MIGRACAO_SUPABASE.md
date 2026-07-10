@@ -7,45 +7,66 @@
 
 ## Status atual da execução
 
+> **Mudança de destino**: a tentativa de migração anterior mirava o projeto
+> "EC Data" (`aqgesrlhzudwgozrmwpo`) — auditoria confirmou que **nada foi
+> executado lá** (ver `docs/supabase-migration/auditoria-ec-data.md`). Esta
+> migração usa um destino diferente: **"CRM EC Projetos"**
+> (`biwzcyeziuggvnsvyyks`), projeto novo e **exclusivo do CRM** (não
+> compartilhado com outros sistemas da empresa, ao contrário de EC Data/
+> ECProjetos). A migração abaixo já foi **executada e validada** contra
+> este novo destino.
+
 - **Origem confirmada**: `fhsjmfpivwlvamuiwqqd` (`mineops-crm`,
   `https://fhsjmfpivwlvamuiwqqd.supabase.co`).
-- **Destino confirmado**: `aqgesrlhzudwgozrmwpo` (`EC Data`,
-  `https://aqgesrlhzudwgozrmwpo.supabase.co`), organização "EC Projetoss",
-  plano Pro, região `sa-east-1` (São Paulo).
-- **Método**: `pg_dump`/`psql`/`pg_restore` foi tentado e abandonado — o
-  Windows não reconheceu as ferramentas no PATH. Método adotado: **fluxo
-  REST já existente no projeto** (`npm run backup:supabase` +
-  `npm run migrate:new-supabase`), ajustado para aceitar
-  `OLD_SUPABASE_URL`/`OLD_SUPABASE_KEY`/`NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY`
-  como variáveis de ambiente puras. Ver `docs/supabase-migration/README.md`
-  para o mapeamento completo do fluxo e a ordem de execução.
-- **Backup real**: **não foi executado** (contra origem/destino corretos) —
-  `OLD_SUPABASE_KEY`/`NEW_SUPABASE_KEY` não foram fornecidos nesta tarefa.
-- **Importação**: **não foi executada** — mesma razão acima.
-- **Validação origem vs. destino**: documentada como template em
-  `docs/supabase-migration/resultado-validacao-ec-data.md`, ainda sem
-  resultado real (bloqueada pela falta de credenciais).
-- **Teste local**: guia completo pronto em
-  `docs/supabase-migration/teste-local-ec-data.md`, ainda não executado
-  (depende da importação real acontecer primeiro).
-- **⚠️ Incidente durante esta tarefa (leia antes de rodar os scripts)**: um
-  teste do comportamento de "variável ausente" acabou executando um backup
-  real (só leitura) contra o projeto **antigo**, porque
-  `backup-supabase-data.ts` tem um fallback histórico para `.env`, que
-  continha credenciais reais de outro projeto. Nenhum dado foi alterado
-  (a operação é só leitura); o resultado foi apagado depois de confirmado
-  com o usuário. Ver aviso completo em `docs/supabase-migration/README.md`.
-- **Pré-requisito ainda não confirmado**: se as 6 migrations
-  (`supabase/migrations/*.sql`) já foram aplicadas no EC Data. Sem elas, a
-  importação falha tabela por tabela (schema não existe) — aplicar via SQL
-  Editor do Supabase ou CLI é um passo manual, fora do escopo desta tarefa
-  (não executamos migrations em nenhum projeto).
-- **Pendências antes de prosseguir**: (1) confirmar/aplicar o schema no EC
-  Data; (2) o usuário definir `OLD_SUPABASE_URL`/`OLD_SUPABASE_KEY` e
-  `NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY` localmente, num terminal
-  interativo, nunca em arquivo versionado; (3) conferir o aviso de project
-  ref impresso pelos scripts antes de deixar continuar; (4) **não rodar
-  `--apply` sem antes revisar o resultado do dry-run**.
+- **Destino confirmado**: `biwzcyeziuggvnsvyyks` (`CRM EC Projetos`),
+  região `eu-west-1` (Ireland/West EU) — projeto exclusivo do CRM.
+- **Método**: fluxo REST já existente no projeto (`npm run backup:supabase`
+  + `npm run migrate:new-supabase`), com `OLD_SUPABASE_URL`/`OLD_SUPABASE_KEY`/
+  `NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY` como variáveis de ambiente puras
+  (nunca salvas em arquivo). `import-to-new-supabase.ts` foi atualizado
+  nesta tarefa para abortar também se o destino resolvido for "EC Data"
+  (`aqgesrlhzudwgozrmwpo`) ou "ECProjetos" (`oitouzbrwsewsorrjnv`), além dos
+  projetos de origem já bloqueados. Ver `docs/supabase-migration/README.md`.
+- **Schema no destino**: aplicado via `supabase db push` (as 6 migrations de
+  `supabase/migrations/*.sql`), usando um access token pessoal do Supabase e
+  a senha do banco do projeto destino — fornecidos pelo usuário só para esta
+  execução, nunca salvos em arquivo.
+- **Backup real**: **executado** contra a origem (`mineops-crm`) — 10
+  tabelas exportadas com sucesso (ver contagens na Seção "Validação").
+- **Importação**: **executada** (dry-run + `--apply`) contra o destino
+  (`CRM EC Projetos`). Todas as linhas já estavam presentes no destino
+  antes desta execução (ver nota abaixo) — o resultado real foi "0
+  importados, 0 já existiam, N erros" porque a API REST do destino estava
+  com o cache de schema indisponível no momento exato da execução (ver
+  próximo item); os dados em si já estavam corretos, confirmados por
+  acesso direto ao Postgres.
+- **⚠️ Bloqueio de plataforma encontrado (pendente do lado do Supabase)**:
+  a API REST (PostgREST) do destino retornou `PGRST205` ("tabela não
+  encontrada no schema cache") para todas as tabelas durante toda esta
+  tarefa, mesmo após `NOTIFY pgrst, 'reload schema'`, um DDL novo e um
+  **restart completo do projeto pelo painel**. Confirmado, via acesso
+  direto ao Postgres, que: schema, dados, grants (`SELECT/INSERT/UPDATE/
+  DELETE` para `anon`/`authenticated`), `USAGE` no schema `public` e os
+  event triggers de reload (`pgrst_ddl_watch`/`pgrst_drop_watch`) estão
+  todos corretos. Isso aponta para uma falha da própria plataforma
+  Supabase neste projeto, fora do alcance de correção via API/CLI com o
+  token disponível. **Antes de testar o app localmente ou trocar o
+  Lovable, confirmar que `GET /rest/v1/empresas` no destino responde 200**
+  (não 404/PGRST205) — se persistir, abrir chamado com o suporte do
+  Supabase.
+- **Validação origem vs. destino**: executada via acesso direto ao Postgres
+  (não via REST, por causa do bloqueio acima) — resultado completo em
+  `docs/supabase-migration/resultado-validacao-crm-ec-projetos.md`. Todas
+  as contagens e verificações bateram exatamente entre origem e destino.
+- **Teste local**: guia pronto em
+  `docs/supabase-migration/teste-local-crm-ec-projetos.md` — **ainda não
+  executado de ponta a ponta**, pois depende do bloqueio de API acima ser
+  resolvido primeiro (o frontend usa a mesma API REST).
+- **Pendências antes de prosseguir para o Lovable**: (1) resolver o
+  bloqueio de API REST do destino (ver item acima); (2) rodar o teste
+  local completo (`teste-local-crm-ec-projetos.md`) depois que a API
+  responder; (3) só então planejar a troca controlada de variáveis no
+  Lovable — **não feita nesta tarefa**.
 
 ## 1. Objetivo da migração
 

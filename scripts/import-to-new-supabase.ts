@@ -1,14 +1,16 @@
 /**
  * Importa um backup (gerado por scripts/backup-supabase-data.ts) para um projeto
  * Supabase de DESTINO. Usado originalmente para migrar do Supabase antigo para o
- * mineops-crm; reaproveitado agora para migrar do mineops-crm (origem atual) para o
- * Supabase da empresa, projeto "EC Data" (aqgesrlhzudwgozrmwpo). É uma cópia
- * estrutural 1:1: cada linha é inserida com o mesmo `id` que tinha na origem, então
- * todos os relacionamentos (empresa_id, responsavel_id, contato_id, negocio_id)
- * continuam válidos sem precisar de nenhum remapeamento — assume que o destino já
- * tem o schema aplicado (as 6 migrations em supabase/migrations/) e está vazio ou
- * só com dados já importados numa tentativa anterior (o on_conflict=id abaixo lida
- * com isso sem duplicar).
+ * mineops-crm, depois reaproveitado para uma tentativa de migração para o "EC Data"
+ * (aqgesrlhzudwgozrmwpo — projeto compartilhado da empresa, não usado como destino
+ * final) e agora usado para migrar do mineops-crm (origem atual) para o projeto
+ * Supabase **exclusivo do CRM**, "CRM EC Projetos" (biwzcyeziuggvnsvyyks). É uma
+ * cópia estrutural 1:1: cada linha é inserida com o mesmo `id` que tinha na origem,
+ * então todos os relacionamentos (empresa_id, responsavel_id, contato_id,
+ * negocio_id) continuam válidos sem precisar de nenhum remapeamento — assume que o
+ * destino já tem o schema aplicado (as 6 migrations em supabase/migrations/) e está
+ * vazio ou só com dados já importados numa tentativa anterior (o on_conflict=id
+ * abaixo lida com isso sem duplicar).
  *
  * Pré-requisito manual, fora deste script: aplicar as migrations de
  * supabase/migrations/ no projeto de destino (SQL Editor do Supabase ou CLI) antes
@@ -24,9 +26,12 @@
  * - ABORTA se a URL resolvida for a de qualquer projeto de ORIGEM conhecido
  *   (Supabase pessoal original ou o mineops-crm, origem desta migração) — nunca
  *   escreve por cima de uma origem por engano.
+ * - ABORTA também se a URL resolvida for "EC Data" (aqgesrlhzudwgozrmwpo) ou
+ *   "ECProjetos" (oitouzbrwsewsorrjnv) — projetos compartilhados da empresa que
+ *   podem ter outros dados/sistemas e nunca devem receber a importação do CRM.
  * - Avisa (sem abortar) se a URL resolvida não contém o project ref do destino
- *   esperado desta migração (EC Data) — permite reaproveitar o script para um
- *   destino diferente no futuro, mas alerta se parecer um engano.
+ *   esperado desta migração (CRM EC Projetos) — permite reaproveitar o script para
+ *   um destino diferente no futuro, mas alerta se parecer um engano.
  * - Usa apenas a chave anônima/publishable (mesma usada pelo app), nunca service role.
  * - Insere com on_conflict=id + resolution=ignore-duplicates: rodar de novo não duplica
  *   nada, apenas ignora linhas cujo id já existe no destino.
@@ -57,11 +62,18 @@ const backupOverride = backupArgIdx >= 0 ? args[backupArgIdx + 1] : null;
 // conhecida por engano.
 // ---------------------------------------------------------------------------
 // Projetos de ORIGEM conhecidos — nunca escrever neles: o Supabase pessoal
-// original, e o mineops-crm (origem desta migração para o EC Data).
+// original, e o mineops-crm (origem desta migração para o CRM EC Projetos).
 const PROJECT_REFS_DE_ORIGEM = ["kiokoitfuruyzlmshkza", "fhsjmfpivwlvamuiwqqd"];
-// Destino esperado desta migração (EC Data) — só gera aviso, não bloqueia,
-// para o script continuar reaproveitável numa migração futura.
-const DESTINO_ESPERADO_NESTA_MIGRACAO = "aqgesrlhzudwgozrmwpo";
+// Projetos compartilhados da empresa que NUNCA devem ser destino desta migração —
+// podem ter outros dados/sistemas que não são do CRM. Aborta igual a uma origem.
+const PROJECT_REFS_PROIBIDOS_COMO_DESTINO = {
+  aqgesrlhzudwgozrmwpo: "EC Data",
+  oitouzbrwsewsorrjnv: "ECProjetos",
+};
+// Destino esperado desta migração (CRM EC Projetos — projeto exclusivo do CRM) —
+// só gera aviso, não bloqueia, para o script continuar reaproveitável numa
+// migração futura.
+const DESTINO_ESPERADO_NESTA_MIGRACAO = "biwzcyeziuggvnsvyyks";
 
 function loadDotEnvFile(path: string): Record<string, string> {
   if (!existsSync(path)) return {};
@@ -84,7 +96,17 @@ const refDeOrigemEncontrado = PROJECT_REFS_DE_ORIGEM.find((ref) => SUPABASE_URL.
 if (refDeOrigemEncontrado) {
   console.error(
     `ABORTADO: a conexão resolvida aponta para um projeto de ORIGEM (${refDeOrigemEncontrado}), não o destino. ` +
-    "Defina NEW_SUPABASE_URL para o projeto de destino (EC Data) antes de rodar este script.",
+    "Defina NEW_SUPABASE_URL para o projeto de destino (CRM EC Projetos) antes de rodar este script.",
+  );
+  process.exit(1);
+}
+const refProibidoEncontrado = Object.entries(PROJECT_REFS_PROIBIDOS_COMO_DESTINO).find(([ref]) => SUPABASE_URL.includes(ref));
+if (refProibidoEncontrado) {
+  const [ref, nomeProjeto] = refProibidoEncontrado;
+  console.error(
+    `ABORTADO: a conexão resolvida aponta para "${nomeProjeto}" (${ref}), um projeto compartilhado da empresa que ` +
+    "nunca deve ser destino desta migração (pode ter outros dados/sistemas). " +
+    "Defina NEW_SUPABASE_URL para o projeto exclusivo do CRM (CRM EC Projetos / biwzcyeziuggvnsvyyks).",
   );
   process.exit(1);
 }
@@ -232,7 +254,7 @@ async function inserirLote(tabela: string, rows: Row[]): Promise<{ inseridos: nu
 
 async function main() {
   console.log(`${DRY_RUN ? "[DRY-RUN] " : ""}Importando backup de: ${backupDir}`);
-  console.log(`Destino: ${SUPABASE_URL}\n`);
+  console.log(`Destino: CRM EC Projetos (biwzcyeziuggvnsvyyks) — ${SUPABASE_URL}\n`);
 
   const resultados: ResultadoTabela[] = [];
 
