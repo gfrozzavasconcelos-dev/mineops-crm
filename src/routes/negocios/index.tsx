@@ -17,8 +17,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
+import { EmptyState } from "@/components/EmptyState";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, X, Handshake } from "lucide-react";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
 import { formatDateBR, formatMoeda } from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
@@ -293,7 +294,7 @@ function NegociosPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 mb-3">
         <Indicator label="Propostas enviadas" value={stats.enviadas.count} hint={formatMoeda(stats.enviadas.valor)} view="propostas-enviadas" currentView={view} />
         <Indicator label="Em negociação" value={stats.emNegociacao.count} hint={formatMoeda(stats.emNegociacao.valor)} view="em-negociacao" currentView={view} />
         <Indicator label="Ganhos" value={stats.ganhos.count} hint={formatMoeda(stats.ganhos.valor)} tone="success" view="ganhos" currentView={view} />
@@ -302,7 +303,7 @@ function NegociosPage() {
         <Indicator label="Valor ponderado" value={formatMoeda(stats.valorPonderado)} view="valor-ponderado" currentView={view} />
       </div>
 
-      <Card className="p-3 mb-4">
+      <Card className="p-2.5 mb-3">
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2">
           <div className="relative lg:col-span-1">
             <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -348,7 +349,20 @@ function NegociosPage() {
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
             {isError && <TableRow><TableCell colSpan={12} className="text-center text-destructive py-8">Erro ao carregar negócios — tente atualizar a página.</TableCell></TableRow>}
-            {!isLoading && !isError && filtered.length === 0 && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Nenhum negócio encontrado.</TableCell></TableRow>}
+            {!isLoading && !isError && filtered.length === 0 && (
+              <TableRow><TableCell colSpan={12}>
+                <EmptyState
+                  icon={Handshake}
+                  title="Nenhum negócio encontrado."
+                  description="Crie um negócio quando houver proposta, negociação ou oportunidade comercial concreta."
+                  action={
+                    <Button size="sm" onClick={() => { setEditing({ ...EMPTY }); setOpenDlg(true); }}>
+                      <Plus className="h-4 w-4 mr-1" /> Novo negócio
+                    </Button>
+                  }
+                />
+              </TableCell></TableRow>
+            )}
             {paged.map((n) => {
               const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
               const contatoIds = contatosPorNegocio[n.id] ?? [];
@@ -421,9 +435,9 @@ function Indicator({ label, value, hint, tone, view, currentView }: {
   const ativo = !!view && view === currentView;
   const card = (
     <Card className={view ? `transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full ${ativo ? "border-accent ring-1 ring-accent/40" : ""}` : "h-full"}>
-      <CardContent className="p-4">
+      <CardContent className="p-3">
         <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className={`text-xl font-semibold mt-1 ${toneClass}`}>{value}</div>
+        <div className={`text-lg font-semibold mt-0.5 ${toneClass}`}>{value}</div>
         {hint && <div className="text-xs text-muted-foreground mt-0.5">{hint}</div>}
       </CardContent>
     </Card>

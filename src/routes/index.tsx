@@ -81,16 +81,16 @@ function KpiCard({ icon: Icon, label, value, hint, tone, to, search, error }: {
     : tone === "destructive" ? "text-destructive" : "text-primary";
   const card = (
     <Card className={to ? "transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full" : "h-full"}>
-      <CardContent className="p-4">
+      <CardContent className="p-3">
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-            <div className={`text-2xl font-semibold mt-1 ${toneClass}`} title={error ? "Não foi possível carregar este dado — tente atualizar a página." : undefined}>
+            <div className={`text-xl font-semibold mt-0.5 ${toneClass}`} title={error ? "Não foi possível carregar este dado — tente atualizar a página." : undefined}>
               {error ? "Erro" : value}
             </div>
-            {hint && !error && <div className="text-xs text-muted-foreground mt-1">{hint}</div>}
+            {hint && !error && <div className="text-xs text-muted-foreground mt-0.5">{hint}</div>}
           </div>
-          <Icon className={`h-5 w-5 ${toneClass}`} />
+          <Icon className={`h-4 w-4 ${toneClass}`} />
         </div>
       </CardContent>
     </Card>
@@ -106,9 +106,9 @@ function KpiCard({ icon: Icon, label, value, hint, tone, to, search, error }: {
 /** Cabeçalho discreto de agrupamento de indicadores (só organiza visualmente, sem alterar dados). */
 function KpiSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mb-4">
-      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">{title}</div>
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">{children}</div>
+    <div className="mb-3">
+      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">{title}</div>
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2">{children}</div>
     </div>
   );
 }
@@ -125,11 +125,11 @@ function AtividadesHojeCard({ hoje, vencidas, total, error }: { hoje: number; ve
     <Link
       to="/contatos"
       search={{ view: "atividades-hoje" }}
-      className="block mb-4"
+      className="block mb-3"
       title="Clique para ver as atividades comerciais de hoje"
     >
       <Card className="border-accent/40 bg-accent/5 transition-colors hover:border-accent hover:shadow-sm cursor-pointer">
-        <CardContent className="p-4 flex items-center gap-4">
+        <CardContent className="p-3 flex items-center gap-4">
           <div className="h-11 w-11 rounded-md bg-accent/15 flex items-center justify-center shrink-0">
             <ListChecks className="h-5 w-5 text-accent" />
           </div>
@@ -173,7 +173,7 @@ function PriorityActionRow({ icon: Icon, label, description, value, tone, to, se
     <Link
       to={to}
       search={search}
-      className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0 hover:bg-muted/50 -mx-1 px-1 rounded-md transition-colors group"
+      className="flex items-center gap-3 py-2 first:pt-0 last:pb-0 hover:bg-muted/50 -mx-1 px-1 rounded-md transition-colors group"
       title="Clique para ver detalhes"
     >
       <div className={`h-8 w-8 rounded-md flex items-center justify-center shrink-0 ${iconBgClass}`}>
@@ -261,7 +261,7 @@ function Dashboard() {
       />
 
       {(empresasFalhou || contatosFalhou || tarefasFalhou) && (
-        <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30 mb-4">
+        <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30 mb-3">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Não foi possível carregar {[
             empresasFalhou && "empresas",
@@ -272,32 +272,7 @@ function Dashboard() {
         </div>
       )}
 
-      <KpiSection title="Base comercial">
-        <KpiCard icon={Building2} label="Empresas" value={empresas.length} to="/empresas" error={empresasFalhou} />
-        <KpiCard icon={Users} label="Contatos" value={contatos.length} to="/contatos" error={contatosFalhou} />
-      </KpiSection>
-
-      <KpiSection title="Abordagem e engajamento">
-        <KpiCard icon={Users} label="Convites enviados" value={convitesEnviados} to="/contatos" search={{ status: "Convite enviado" }} error={contatosFalhou} />
-        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/contatos" search={{ status: STATUS_MENSAGEM_OU_ALEM.join(",") }} error={contatosFalhou} />
-        <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ view: "conversa-ativa" }} error={contatosFalhou} />
-      </KpiSection>
-
-      <KpiSection title="Alertas comerciais">
-        <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} error={empresasAgrupadasFalhou} />
-        <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" error={followupsFalhou} />
-        <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} error={empresasAgrupadasFalhou} />
-        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} error={empresasAgrupadasFalhou} />
-        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} error={contatosFalhou} />
-      </KpiSection>
-
-      <KpiSection title="Oportunidades e conversão">
-        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/contatos" search={{ status: "Oportunidade criada" }} error={contatosFalhou} />
-        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} error={empresasAgrupadasFalhou} />
-        <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="em conversa ativa / abordados" to="/contatos" search={{ view: "conversa-ativa" }} error={contatosFalhou} />
-      </KpiSection>
-
-      <Card>
+      <Card className="mb-3">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Ações prioritárias</CardTitle>
         </CardHeader>
@@ -310,7 +285,7 @@ function Dashboard() {
           <PriorityActionRow
             icon={AlertTriangle} label="Follow-ups vencidos" tone="destructive"
             description="Contatos e tarefas com prazo de follow-up já vencido"
-            value={followupsVencidos} to="/tarefas" error={followupsFalhou}
+            value={followupsVencidos} to="/tarefas" search={{ view: "atrasadas" }} error={followupsFalhou}
           />
           <PriorityActionRow
             icon={Building2} label="Empresas sem abordagem" tone="warning"
@@ -334,6 +309,31 @@ function Dashboard() {
           />
         </CardContent>
       </Card>
+
+      <KpiSection title="Base comercial">
+        <KpiCard icon={Building2} label="Empresas" value={empresas.length} to="/empresas" error={empresasFalhou} />
+        <KpiCard icon={Users} label="Contatos" value={contatos.length} to="/contatos" error={contatosFalhou} />
+      </KpiSection>
+
+      <KpiSection title="Abordagem e engajamento">
+        <KpiCard icon={Users} label="Convites enviados" value={convitesEnviados} to="/contatos" search={{ status: "Convite enviado" }} error={contatosFalhou} />
+        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/contatos" search={{ status: STATUS_MENSAGEM_OU_ALEM.join(",") }} error={contatosFalhou} />
+        <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ view: "conversa-ativa" }} error={contatosFalhou} />
+      </KpiSection>
+
+      <KpiSection title="Alertas comerciais">
+        <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} error={empresasAgrupadasFalhou} />
+        <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" search={{ view: "atrasadas" }} error={followupsFalhou} />
+        <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} error={empresasAgrupadasFalhou} />
+        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} error={empresasAgrupadasFalhou} />
+        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} error={contatosFalhou} />
+      </KpiSection>
+
+      <KpiSection title="Oportunidades e conversão">
+        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/contatos" search={{ status: "Oportunidade criada" }} error={contatosFalhou} />
+        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} error={empresasAgrupadasFalhou} />
+        <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="em conversa ativa / abordados" to="/contatos" search={{ view: "conversa-ativa" }} error={contatosFalhou} />
+      </KpiSection>
     </PageShell>
   );
 }

@@ -17,10 +17,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
+import { EmptyState } from "@/components/EmptyState";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, MessageSquareText } from "lucide-react";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
+import { formatDateBR } from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/interacoes")({ component: InteracoesPage });
@@ -179,7 +181,13 @@ function InteracoesPage() {
 
   return (
     <PageShell>
-      <PageHeader title="Interações" description="Histórico de conversas, reuniões e follow-ups."
+      <PageHeader title="Interações" description={
+        isLoading
+          ? "Carregando interações…"
+          : isError
+            ? "Erro ao carregar interações — tente atualizar a página."
+            : `${interacoes.length} interações · ${filtered.length} exibidas`
+      }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
             <DialogTrigger asChild>
@@ -188,7 +196,7 @@ function InteracoesPage() {
             <InteracaoDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
-      <Card className="p-3 mb-4">
+      <Card className="p-2.5 mb-3">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
           <div className="relative md:col-span-2">
             <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -223,15 +231,28 @@ function InteracoesPage() {
               <TableHead>Canal / Tipo</TableHead>
               <TableHead>Resumo</TableHead>
               <TableHead>Resultado</TableHead>
-              <TableHead>Responsável</TableHead>
               <TableHead>Próx. follow-up</TableHead>
+              <TableHead>Responsável</TableHead>
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
             {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar interações — tente atualizar a página.</TableCell></TableRow>}
-            {!isLoading && !isError && filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhuma interação registrada.</TableCell></TableRow>}
+            {!isLoading && !isError && filtered.length === 0 && (
+              <TableRow><TableCell colSpan={10}>
+                <EmptyState
+                  icon={MessageSquareText}
+                  title="Nenhuma interação registrada."
+                  description="Registre conversas, reuniões, respostas e follow-ups para manter o histórico comercial."
+                  action={
+                    <Button size="sm" onClick={() => { setEditing({ ...EMPTY }); setOpenDlg(true); }}>
+                      <Plus className="h-4 w-4 mr-1" /> Nova interação
+                    </Button>
+                  }
+                />
+              </TableCell></TableRow>
+            )}
             {paged.map((i) => (
               <TableRow key={i.id}>
                 <TableCell><Checkbox checked={selected.has(i.id)} onCheckedChange={() => toggleOne(i.id)} /></TableCell>
@@ -243,10 +264,10 @@ function InteracoesPage() {
                     : "—"}
                 </TableCell>
                 <TableCell className="text-sm">{i.canal} · {i.tipo}</TableCell>
-                <TableCell className="text-sm max-w-md truncate">{i.resumo ?? "—"}</TableCell>
+                <TableCell className="text-sm max-w-xs truncate" title={i.resumo ?? undefined}>{i.resumo ?? "—"}</TableCell>
                 <TableCell className="text-sm">{i.resultado ?? "—"}</TableCell>
+                <TableCell className="text-sm">{formatDateBR(i.proximo_followup)}</TableCell>
                 <TableCell className="text-sm">{respMap[i.responsavel_id ?? ""] ?? "—"}</TableCell>
-                <TableCell className="text-sm">{i.proximo_followup ?? "—"}</TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
                     <Button size="icon" variant="ghost" onClick={() => { setEditing(i); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>

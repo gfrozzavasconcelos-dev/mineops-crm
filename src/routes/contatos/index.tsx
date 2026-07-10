@@ -22,8 +22,9 @@ import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineBadgeSelect, InlineMultiSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
+import { ActivityBadge } from "@/components/ActivityBadge";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, Copy, AlertTriangle, X, MessageSquare } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, Copy, AlertTriangle, X, MessageSquare, ExternalLink } from "lucide-react";
 import {
   AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS_CONVERSA,
 } from "@/lib/crm/constants";
@@ -32,7 +33,8 @@ import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import {
   STATUS_SEM_ATIVIDADE, hojeISO, aplicarRegraFollowupPorStatus, getTipoAtividadeContato,
-  getDescricaoAtividadeContato, diasDeAtraso, getProximoContatoParaAbordagem, isFollowupVencido,
+  getDescricaoAtividadeContato, diasDeAtraso, getProximoContatoParaAbordagem,
+  isFollowupVencido, isFollowupHoje,
 } from "@/lib/crm/atividades";
 import { ContatoDialog } from "./ContatoDialog";
 
@@ -374,7 +376,7 @@ function ContatosPage() {
   });
 
   const isAtividadesView = view === "atividades-hoje";
-  const colSpanTabela = isAtividadesView ? 12 : 10;
+  const colSpanTabela = isAtividadesView ? 11 : 9;
 
   function copyList() {
     const rows = contatosPage.map((c) => {
@@ -413,7 +415,7 @@ function ContatosPage() {
       />
 
       {(search.status || search.prioridade) && (
-        <div className="flex items-center justify-between gap-2 mb-4 px-3 py-2 rounded-md border bg-accent/10 text-sm">
+        <div className="flex items-center justify-between gap-2 mb-3 px-3 py-2 rounded-md border bg-accent/10 text-sm">
           <span>
             Filtro do Dashboard:{" "}
             {[
@@ -428,7 +430,7 @@ function ContatosPage() {
       )}
 
       {(fEmpresa !== "all" || view !== "todos") && (
-        <div className="flex items-center justify-between gap-2 mb-4 px-3 py-2 rounded-md border bg-accent/10 text-sm">
+        <div className="flex items-center justify-between gap-2 mb-3 px-3 py-2 rounded-md border bg-accent/10 text-sm">
           <span>
             {[
               fEmpresa !== "all" ? `Filtrando empresa: ${empresaMap[fEmpresa] ?? "—"}` : null,
@@ -450,7 +452,7 @@ function ContatosPage() {
       )}
 
       {(semEmpresaCount > 0 || followupVencidoCount > 0) && (
-        <div className="flex flex-wrap gap-2 mb-4">
+        <div className="flex flex-wrap gap-2 mb-3">
           {semEmpresaCount > 0 && (
             <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40">
               <AlertTriangle className="h-4 w-4" /> {semEmpresaCount} contato(s) sem empresa vinculada
@@ -464,13 +466,13 @@ function ContatosPage() {
         </div>
       )}
 
-      <Tabs value={view} onValueChange={(v) => setView(v as View)} className="mb-4">
+      <Tabs value={view} onValueChange={(v) => setView(v as View)} className="mb-3">
         <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
           {VIEWS.map((v) => <TabsTrigger key={v.key} value={v.key}>{v.label}</TabsTrigger>)}
         </TabsList>
       </Tabs>
 
-      <Card className="p-3 mb-4">
+      <Card className="p-2.5 mb-3">
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-9 gap-2">
           <div className="relative md:col-span-2 lg:col-span-2">
             <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -529,10 +531,9 @@ function ContatosPage() {
               {isAtividadesView && <TableHead>Atividade</TableHead>}
               <TableHead>Prioridade</TableHead>
               <TableHead>Responsável</TableHead>
-              <TableHead>1ª abordagem</TableHead>
               <TableHead>Próx. follow-up</TableHead>
               {isAtividadesView && <TableHead>Atraso</TableHead>}
-              <TableHead className="w-24"></TableHead>
+              <TableHead className="w-32"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -540,7 +541,8 @@ function ContatosPage() {
             {isError && <TableRow><TableCell colSpan={colSpanTabela} className="text-center text-destructive py-8">Erro ao carregar contatos — tente atualizar a página.</TableCell></TableRow>}
             {!isLoading && !isError && totalCount === 0 && <TableRow><TableCell colSpan={colSpanTabela} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
             {contatosPage.map((c) => {
-              const vencido = c.proximo_followup && new Date(c.proximo_followup) < new Date();
+              const vencido = isFollowupVencido(c);
+              const hojeAtividade = isFollowupHoje(c);
               return (
                 <TableRow key={c.id}>
                   <TableCell><Checkbox checked={selected.has(c.id)} onCheckedChange={() => toggleOne(c.id)} /></TableCell>
@@ -616,29 +618,32 @@ function ContatosPage() {
                     />
                   </TableCell>
                   <TableCell className="text-sm">
-                    <InlineText
-                      type="date"
-                      value={c.data_primeira_abordagem}
-                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { data_primeira_abordagem: v || null } })}
-                    />
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    <InlineText
-                      type="date"
-                      value={c.proximo_followup}
-                      valueClassName={vencido ? "text-destructive font-medium" : ""}
-                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { proximo_followup: v || null } })}
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <InlineText
+                        type="date"
+                        value={c.proximo_followup}
+                        valueClassName={vencido ? "text-destructive font-medium" : ""}
+                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { proximo_followup: v || null } })}
+                      />
+                      {!isAtividadesView && <ActivityBadge vencido={vencido} hoje={hojeAtividade} />}
+                    </div>
                   </TableCell>
                   {isAtividadesView && (
                     <TableCell className="text-sm">
-                      {c.proximo_followup && isFollowupVencido(c)
-                        ? <span className="text-destructive font-medium">{diasDeAtraso(c.proximo_followup)}d</span>
-                        : <span className="text-muted-foreground">Hoje</span>}
+                      <ActivityBadge
+                        vencido={vencido}
+                        hoje={hojeAtividade}
+                        dias={vencido && c.proximo_followup ? diasDeAtraso(c.proximo_followup) : undefined}
+                      />
                     </TableCell>
                   )}
                   <TableCell>
                     <div className="flex gap-1 justify-end">
+                      {c.linkedin && (
+                        <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn">
+                          <a href={c.linkedin} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /></a>
+                        </Button>
+                      )}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button size="icon" variant="ghost" title="Copiar mensagem sugerida"><MessageSquare className="h-4 w-4" /></Button>

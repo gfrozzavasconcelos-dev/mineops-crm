@@ -7,27 +7,31 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
+import { EmptyState } from "@/components/EmptyState";
+import { ActivityBadge } from "@/components/ActivityBadge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
+import { formatDateBR } from "@/lib/crm/format";
 import { toast } from "sonner";
-import { Plus, Pencil, Check, Trash2 } from "lucide-react";
+import { Plus, Pencil, Check, Trash2, CheckCircle2 } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 export const Route = createFileRoute("/tarefas")({
   component: TarefasPage,
-  validateSearch: (search: Record<string, unknown>): { status?: string } => ({
-    status: typeof search.status === "string" ? search.status : undefined,
+  validateSearch: (search: Record<string, unknown>): { view?: string } => ({
+    view: typeof search.view === "string" ? search.view : undefined,
   }),
 });
 
@@ -45,17 +49,43 @@ type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Tarefa> = { titulo: "", tipo: "Fazer follow-up", prioridade: "Média", status: "Aberta" };
 
+type TarefaView = "todas" | "hoje-atrasadas" | "atrasadas" | "hoje" | "futuras" | "concluidas";
+const VIEWS: { key: TarefaView; label: string }[] = [
+  { key: "hoje-atrasadas", label: "Hoje e atrasadas" },
+  { key: "atrasadas", label: "Atrasadas" },
+  { key: "hoje", label: "Hoje" },
+  { key: "futuras", label: "Futuras" },
+  { key: "concluidas", label: "Concluídas" },
+  { key: "todas", label: "Todas" },
+];
+const VIEW_KEYS: string[] = VIEWS.map((v) => v.key);
+
+function hojeISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Dias corridos entre o vencimento e hoje — positivo quando já venceu. */
+function diasDeAtraso(dataVencimento: string): number {
+  const [y1, m1, d1] = dataVencimento.slice(0, 10).split("-").map(Number);
+  const [y2, m2, d2] = hojeISO().split("-").map(Number);
+  const ms = Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1);
+  return Math.round(ms / 86400000);
+}
+
 function TarefasPage() {
   const qc = useQueryClient();
   const search = Route.useSearch();
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Tarefa> | null>(null);
   const [toDelete, setToDelete] = useState<Tarefa | null>(null);
-  const [fStatus, setFStatus] = useState(search.status ?? "all");
+  const [view, setView] = useState<TarefaView>(() => (search.view && VIEW_KEYS.includes(search.view) ? (search.view as TarefaView) : "hoje-atrasadas"));
 
   useEffect(() => {
-    if (search.status) setFStatus(search.status);
-  }, [search.status]);
+    const next: TarefaView = search.view && VIEW_KEYS.includes(search.view) ? (search.view as TarefaView) : "hoje-atrasadas";
+    setView((prev) => (prev === next ? prev : next));
+  }, [search.view]);
+
   const [fEmpresa, setFEmpresa] = useState("all");
   const [fPrioridade, setFPrioridade] = useState("all");
   const [fResp, setFResp] = useState("all");
@@ -103,21 +133,39 @@ function TarefasPage() {
   const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const rMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
-  const withVenc = tarefas.map((t) => {
-    if (t.status === "Concluída" || t.status === "Cancelada") return t;
-    if (t.data_vencimento && new Date(t.data_vencimento) < new Date(new Date().toDateString())) {
-      return { ...t, _vencida: true };
-    }
-    return t;
-  }) as (Tarefa & { _vencida?: boolean })[];
+  const hoje = hojeISO();
+  const withFlags = useMemo(() => tarefas.map((t) => {
+    const concluida = t.status === "Concluída" || t.status === "Cancelada";
+    const vencida = !concluida && !!t.data_vencimento && t.data_vencimento.slice(0, 10) < hoje;
+    const ehHoje = !concluida && t.data_vencimento?.slice(0, 10) === hoje;
+    const futura = !concluida && !!t.data_vencimento && t.data_vencimento.slice(0, 10) > hoje;
+    return { ...t, _vencida: vencida, _hoje: ehHoje, _futura: futura, _concluida: t.status === "Concluída" };
+  }), [tarefas, hoje]);
 
-  const filtered = withVenc.filter((t) => {
-    if (fStatus === "Vencida" ? !t._vencida : fStatus !== "all" && t.status !== fStatus) return false;
+  const metricas = useMemo(() => ({
+    total: tarefas.length,
+    hoje: withFlags.filter((t) => t._hoje).length,
+    atrasadas: withFlags.filter((t) => t._vencida).length,
+    concluidas: withFlags.filter((t) => t._concluida).length,
+  }), [tarefas, withFlags]);
+
+  const porView = useMemo(() => withFlags.filter((t) => {
+    switch (view) {
+      case "hoje-atrasadas": return t._hoje || t._vencida;
+      case "atrasadas": return t._vencida;
+      case "hoje": return t._hoje;
+      case "futuras": return t._futura;
+      case "concluidas": return t._concluida;
+      default: return true;
+    }
+  }), [withFlags, view]);
+
+  const filtered = useMemo(() => porView.filter((t) => {
     if (fEmpresa !== "all" && t.empresa_id !== fEmpresa) return false;
     if (fPrioridade !== "all" && t.prioridade !== fPrioridade) return false;
     if (fResp !== "all" && t.responsavel_id !== fResp) return false;
     return true;
-  });
+  }), [porView, fEmpresa, fPrioridade, fResp]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -136,8 +184,7 @@ function TarefasPage() {
     return next;
   });
 
-  const hoje = new Date().toISOString().slice(0, 10);
-  const doDia = withVenc.filter((t) => t.data_vencimento === hoje && t.status !== "Concluída" && t.status !== "Cancelada");
+  useEffect(() => setPage(1), [view, fEmpresa, fPrioridade, fResp]);
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Tarefa>) => {
@@ -162,7 +209,7 @@ function TarefasPage() {
       }).eq("id", t.id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["tarefas"] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["tarefas"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("tarefas").delete().eq("id", id); if (error) throw error; },
@@ -189,7 +236,7 @@ function TarefasPage() {
           ? "Carregando tarefas…"
           : isError
             ? "Erro ao carregar tarefas — tente atualizar a página."
-            : `${tarefas.length} tarefas · ${doDia.length} para hoje`
+            : undefined
       }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
@@ -199,24 +246,38 @@ function TarefasPage() {
             <TarefaDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mb-4">
-        <Select value={fStatus} onValueChange={setFStatus}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas</SelectItem><SelectItem value="Vencida">Vencidas</SelectItem>{STATUS_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={fEmpresa} onValueChange={setFEmpresa}>
-          <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={fPrioridade} onValueChange={setFPrioridade}>
-          <SelectTrigger><SelectValue placeholder="Prioridade" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas prioridades</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={fResp} onValueChange={setFResp}>
-          <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
-        </Select>
-      </div>
+
+      {!isLoading && !isError && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
+          <MetricChip label="Total" value={metricas.total} />
+          <MetricChip label="Para hoje" value={metricas.hoje} tone="accent" />
+          <MetricChip label="Atrasadas" value={metricas.atrasadas} tone={metricas.atrasadas > 0 ? "destructive" : "default"} />
+          <MetricChip label="Concluídas" value={metricas.concluidas} tone="success" />
+        </div>
+      )}
+
+      <Tabs value={view} onValueChange={(v) => setView(v as TarefaView)} className="mb-3">
+        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+          {VIEWS.map((v) => <TabsTrigger key={v.key} value={v.key}>{v.label}</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
+
+      <Card className="p-2.5 mb-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          <Select value={fEmpresa} onValueChange={setFEmpresa}>
+            <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={fPrioridade} onValueChange={setFPrioridade}>
+            <SelectTrigger><SelectValue placeholder="Prioridade" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todas prioridades</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={fResp} onValueChange={setFResp}>
+            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+      </Card>
 
       <BulkActionBar
         count={selected.size}
@@ -235,8 +296,8 @@ function TarefasPage() {
               <TableHead>Tipo</TableHead>
               <TableHead>Contato / Empresa</TableHead>
               <TableHead>Vencimento</TableHead>
-              <TableHead>Prioridade</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Prioridade</TableHead>
               <TableHead>Responsável</TableHead>
               <TableHead className="w-24"></TableHead>
             </TableRow>
@@ -244,17 +305,25 @@ function TarefasPage() {
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
             {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar tarefas — tente atualizar a página.</TableCell></TableRow>}
-            {!isLoading && !isError && filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
+            {!isLoading && !isError && filtered.length === 0 && (
+              <TableRow><TableCell colSpan={10}>
+                <EmptyState
+                  icon={CheckCircle2}
+                  title={view === "concluidas" ? "Nenhuma tarefa concluída ainda." : "Nenhuma tarefa pendente."}
+                  description={view === "concluidas" ? undefined : "Você está em dia com as atividades comerciais."}
+                />
+              </TableCell></TableRow>
+            )}
             {paged.map((t) => (
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
                 <TableCell><Checkbox checked={selected.has(t.id)} onCheckedChange={() => toggleOne(t.id)} /></TableCell>
                 <TableCell>
-                  <Button size="icon" variant="ghost" onClick={() => toggleMut.mutate(t)}>
+                  <Button size="icon" variant="ghost" onClick={() => toggleMut.mutate(t)} title={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}>
                     <Check className={`h-4 w-4 ${t.status === "Concluída" ? "text-success" : "text-muted-foreground"}`} />
                   </Button>
                 </TableCell>
                 <TableCell className={t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"}>{t.titulo}</TableCell>
-                <TableCell className="text-sm">{t.tipo ?? "—"}</TableCell>
+                <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                 <TableCell className="text-sm">
                   <div>{cMap[t.contato_id ?? ""] ?? "—"}</div>
                   <div className="text-xs text-muted-foreground">
@@ -263,9 +332,12 @@ function TarefasPage() {
                       : ""}
                   </div>
                 </TableCell>
-                <TableCell className={`text-sm ${t._vencida ? "text-destructive font-medium" : ""}`}>{t.data_vencimento ?? "—"}</TableCell>
+                <TableCell className="text-sm">
+                  <div className={t._vencida ? "text-destructive font-medium" : ""}>{formatDateBR(t.data_vencimento)}</div>
+                  <ActivityBadge vencido={t._vencida} hoje={t._hoje} dias={t._vencida && t.data_vencimento ? diasDeAtraso(t.data_vencimento) : undefined} />
+                </TableCell>
+                <TableCell><StatusBadge value={t.status} /></TableCell>
                 <TableCell><PriorityBadge value={t.prioridade} /></TableCell>
-                <TableCell><StatusBadge value={t._vencida ? "Vencida" : t.status} /></TableCell>
                 <TableCell className="text-sm">{rMap[t.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
@@ -293,6 +365,18 @@ function TarefasPage() {
         </AlertDialogContent>
       </AlertDialog>
     </PageShell>
+  );
+}
+
+function MetricChip({ label, value, tone }: { label: string; value: number; tone?: "accent" | "destructive" | "success" | "default" }) {
+  const toneClass = tone === "accent" ? "text-accent" : tone === "destructive" ? "text-destructive" : tone === "success" ? "text-success" : "text-primary";
+  return (
+    <Card className="h-full">
+      <CardContent className="p-3">
+        <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+        <div className={`text-xl font-semibold mt-0.5 ${toneClass}`}>{value}</div>
+      </CardContent>
+    </Card>
   );
 }
 

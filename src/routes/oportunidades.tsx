@@ -131,7 +131,7 @@ function OpsPage() {
           ? "Carregando oportunidades…"
           : isError
             ? "Erro ao carregar oportunidades — tente atualizar a página."
-            : `Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`
+            : `${opsFiltradas.length} oportunidades · Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`
       }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
@@ -142,12 +142,12 @@ function OpsPage() {
           </Dialog>
         } />
 
-      <div className="mb-3 w-64">
+      <Card className="p-2.5 mb-3 w-full md:w-64">
         <Select value={fResp} onValueChange={setFResp}>
           <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
           <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
         </Select>
-      </div>
+      </Card>
 
       {totalEtapasNormalizadas > 0 && (
         <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40 mb-3">
@@ -159,7 +159,7 @@ function OpsPage() {
 
       {isLoading && <div className="text-center text-muted-foreground py-8">Carregando…</div>}
       {isError && <div className="text-center text-destructive py-8">Erro ao carregar oportunidades — tente atualizar a página.</div>}
-      {!isLoading && !isError && <div className="flex gap-3 overflow-x-auto pb-3">
+      {!isLoading && !isError && <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
         {ETAPAS_FUNIL.map((etapa) => {
           const items = opsFiltradas.filter((o) => o.etapa === etapa);
           const total = items.reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
@@ -168,7 +168,7 @@ function OpsPage() {
           return (
             <Card
               key={etapa}
-              className={`min-w-[260px] w-[260px] shrink-0 ${tone} ${isDragOver ? "ring-2 ring-accent" : ""}`}
+              className={`min-w-[240px] w-[240px] shrink-0 ${tone} ${isDragOver ? "ring-2 ring-accent" : ""}`}
               onDragOver={(e) => { e.preventDefault(); setDragOverEtapa(etapa); }}
               onDragLeave={() => setDragOverEtapa((cur) => (cur === etapa ? null : cur))}
               onDrop={(e) => {
@@ -178,14 +178,14 @@ function OpsPage() {
                 setDragOverEtapa(null);
               }}
             >
-              <CardHeader className="pb-2">
+              <CardHeader className="pb-2 px-3 pt-3">
                 <CardTitle className="text-xs uppercase tracking-wide text-muted-foreground flex justify-between">
                   <span>{etapa}</span>
                   <span>{items.length}</span>
                 </CardTitle>
                 <div className="text-xs text-muted-foreground">{fmt(total)}</div>
               </CardHeader>
-              <CardContent className="space-y-2 max-h-[520px] overflow-y-auto">
+              <CardContent className="space-y-1.5 max-h-[520px] overflow-y-auto overflow-x-hidden px-2 pb-2">
                 {items.map((o) => (
                   <div
                     key={o.id}
@@ -202,17 +202,20 @@ function OpsPage() {
                     </div>
                     <div className="text-xs mt-1">{o.valor_estimado ? fmt(Number(o.valor_estimado)) : "—"} · {o.probabilidade ?? 0}%</div>
                     <div className="text-xs text-muted-foreground">{rMap[o.responsavel_id ?? ""] ?? "Sem responsável"}</div>
+                    {o.proxima_acao && (
+                      <div className="text-xs text-accent mt-1 truncate" title={o.proxima_acao}>→ {o.proxima_acao}</div>
+                    )}
                     <div className="flex gap-1 mt-2">
                       <Select value={o.etapa} onValueChange={(v) => moveMut.mutate({ id: o.id, etapa: v })}>
-                        <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectTrigger className="h-7 text-xs min-w-0 flex-1"><SelectValue className="truncate" /></SelectTrigger>
                         <SelectContent>{ETAPAS_FUNIL.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                       </Select>
-                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setEditing(o); setOpenDlg(true); }}><Pencil className="h-3 w-3" /></Button>
-                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setToDelete(o)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { setEditing(o); setOpenDlg(true); }}><Pencil className="h-3 w-3" /></Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setToDelete(o)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
                     </div>
                   </div>
                 ))}
-                {items.length === 0 && <div className="text-xs text-muted-foreground text-center py-4">Vazio</div>}
+                {items.length === 0 && <div className="text-xs text-muted-foreground/70 text-center py-3">Sem oportunidades</div>}
               </CardContent>
             </Card>
           );
