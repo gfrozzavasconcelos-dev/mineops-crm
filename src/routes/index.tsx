@@ -5,13 +5,14 @@ import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Building2, Users, MessageCircle, Target,
-  AlertTriangle, Percent, ChevronRight,
+  AlertTriangle, Percent, ChevronRight, ListChecks,
 } from "lucide-react";
 import {
   isAbordado, isConversaAtiva, isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva,
   isEmpresaSemContatos, isEmpresaSemAbordagem,
 } from "@/lib/crm/situacao";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { getResumoAtividadesDashboard, type ContatoParaAtividade } from "@/lib/crm/atividades";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
@@ -112,6 +113,52 @@ function KpiSection({ title, children }: { title: string; children: React.ReactN
   );
 }
 
+/**
+ * Card em destaque da rotina comercial diária — total de follow-ups/atividades com
+ * proximo_followup hoje ou vencido (exclui contatos encerrados/Cliente, ver
+ * getResumoAtividadesDashboard em atividades.ts). Leva para a mesma view usada pela
+ * lista (/contatos?view=atividades-hoje), garantindo que a contagem aqui e na lista
+ * batem sempre (mesma régua central).
+ */
+function AtividadesHojeCard({ hoje, vencidas, total, error }: { hoje: number; vencidas: number; total: number; error?: boolean }) {
+  return (
+    <Link
+      to="/contatos"
+      search={{ view: "atividades-hoje" }}
+      className="block mb-4"
+      title="Clique para ver as atividades comerciais de hoje"
+    >
+      <Card className="border-accent/40 bg-accent/5 transition-colors hover:border-accent hover:shadow-sm cursor-pointer">
+        <CardContent className="p-4 flex items-center gap-4">
+          <div className="h-11 w-11 rounded-md bg-accent/15 flex items-center justify-center shrink-0">
+            <ListChecks className="h-5 w-5 text-accent" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-semibold">Atividades de hoje</div>
+            <div className="text-xs text-muted-foreground">Follow-ups e ações comerciais para executar</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {!error && vencidas > 0 && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-destructive/10 text-destructive border border-destructive/30">
+                {vencidas} vencida{vencidas === 1 ? "" : "s"}
+              </span>
+            )}
+            {!error && hoje > 0 && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-accent/15 text-accent border border-accent/30">
+                {hoje} hoje
+              </span>
+            )}
+            <div className={`text-2xl font-semibold ${error ? "text-destructive" : "text-primary"}`}>
+              {error ? "Erro" : total}
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          </div>
+        </CardContent>
+      </Card>
+    </Link>
+  );
+}
+
 /** Linha compacta e clicável da seção "Ações prioritárias" — substitui o gráfico de funil. */
 function PriorityActionRow({ icon: Icon, label, description, value, tone, to, search, error }: {
   icon: React.ComponentType<{ className?: string }>; label: string; description: string; value: number;
@@ -200,10 +247,18 @@ function Dashboard() {
     if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) empresasSemConversa++;
   });
   const contatosAltaPrioridadeSemAbordagem = contatos.filter((c) => c.prioridade === "Alta" && !isAbordado(c.status)).length;
+  const resumoAtividades = getResumoAtividadesDashboard(contatos as ContatoParaAtividade[]);
 
   return (
     <PageShell>
       <PageHeader title="Dashboard" description="Visão geral da operação comercial do SIMUL8." />
+
+      <AtividadesHojeCard
+        hoje={resumoAtividades.hoje}
+        vencidas={resumoAtividades.vencidas}
+        total={resumoAtividades.total}
+        error={contatosFalhou}
+      />
 
       {(empresasFalhou || contatosFalhou || tarefasFalhou) && (
         <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30 mb-4">
@@ -247,6 +302,11 @@ function Dashboard() {
           <CardTitle className="text-base">Ações prioritárias</CardTitle>
         </CardHeader>
         <CardContent className="divide-y">
+          <PriorityActionRow
+            icon={ListChecks} label="Atividades de hoje" tone={resumoAtividades.vencidas > 0 ? "destructive" : "warning"}
+            description="Follow-ups e ações comerciais para executar hoje ou vencidas"
+            value={resumoAtividades.total} to="/contatos" search={{ view: "atividades-hoje" }} error={contatosFalhou}
+          />
           <PriorityActionRow
             icon={AlertTriangle} label="Follow-ups vencidos" tone="destructive"
             description="Contatos e tarefas com prazo de follow-up já vencido"

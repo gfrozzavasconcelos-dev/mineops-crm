@@ -30,6 +30,10 @@ import {
 import { classificarAreaContato, classificarSenioridadeContato } from "@/lib/crm/classify";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
+import {
+  STATUS_SEM_ATIVIDADE, hojeISO, aplicarRegraFollowupPorStatus, getTipoAtividadeContato,
+  getDescricaoAtividadeContato, diasDeAtraso, getProximoContatoParaAbordagem, isFollowupVencido,
+} from "@/lib/crm/atividades";
 import { ContatoDialog } from "./ContatoDialog";
 
 export const Route = createFileRoute("/contatos/")({
@@ -46,12 +50,13 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
 
 type View =
-  | "todos" | "prioridade-alta" | "nao-abordados" | "convite-enviado" | "abordados"
+  | "todos" | "atividades-hoje" | "prioridade-alta" | "nao-abordados" | "convite-enviado" | "abordados"
   | "conversa-ativa" | "oportunidade-criada" | "reuniao-agendada" | "apresentacao-enviada"
   | "followup-necessario" | "encerrados" | "sem-interesse";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "todos", label: "Geral" },
+  { key: "atividades-hoje", label: "Atividades de hoje" },
   { key: "prioridade-alta", label: "Alta prioridade" },
   { key: "nao-abordados", label: "Não abordados" },
   { key: "convite-enviado", label: "Convite enviado" },
@@ -189,6 +194,14 @@ function ContatosPage() {
       if (fCanal !== "all") q = q.contains("canais_conversa", [fCanal]);
 
       switch (view) {
+        // Mesma régua de getAtividadesHojeEVencidas() (atividades.ts): proximo_followup
+        // preenchido e <= hoje, excluindo status sem atividade prevista (Sem interesse,
+        // Sem fit, Perdido, Cliente) — garante que a contagem do card do Dashboard bata
+        // exatamente com o total desta lista (mesmo filtro, calculado do mesmo jeito).
+        case "atividades-hoje":
+          q = q.not("proximo_followup", "is", null).lte("proximo_followup", hojeISO())
+            .not("status", "in", `(${STATUS_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`);
+          break;
         case "prioridade-alta": q = q.eq("prioridade", "Alta"); break;
         case "nao-abordados": q = q.eq("status", "Não abordado"); break;
         case "convite-enviado": q = q.eq("status", "Convite enviado"); break;
@@ -204,7 +217,10 @@ function ContatosPage() {
 
       const from = (page - 1) * pageSize;
       const to = from + pageSize - 1;
-      const { data, error, count } = await q.order("nome").order("id").range(from, to);
+      // Em "Atividades de hoje", mostra os follow-ups mais atrasados primeiro.
+      if (view === "atividades-hoje") q = q.order("proximo_followup").order("nome");
+      else q = q.order("nome").order("id");
+      const { data, error, count } = await q.range(from, to);
       if (error) throw error;
       return { rows: data as Contato[], count: count ?? 0 };
     },
@@ -221,6 +237,31 @@ function ContatosPage() {
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
   }, [totalPages, page]);
+
+  // "Próximo contato sugerido" (item 7): só busca contatos "Não abordado" das empresas
+  // que aparecem na página atual de "Atividades de hoje" — nunca a base inteira.
+  const empresaIdsPagina = useMemo(
+    () => Array.from(new Set(contatosPage.map((c) => c.empresa_id).filter((id): id is string => !!id))),
+    [contatosPage],
+  );
+  const { data: naoAbordadosPorEmpresa = {} } = useQuery({
+    queryKey: ["contatos-nao-abordados-por-empresa", empresaIdsPagina],
+    enabled: view === "atividades-hoje" && empresaIdsPagina.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("contatos")
+        .select("id,nome,empresa_id,status,prioridade,senioridade,area,linkedin,cargo")
+        .eq("status", "Não abordado")
+        .in("empresa_id", empresaIdsPagina);
+      if (error) throw error;
+      const porEmpresa: Record<string, typeof data> = {};
+      for (const c of data ?? []) {
+        const key = c.empresa_id as string;
+        (porEmpresa[key] ??= []).push(c);
+      }
+      return porEmpresa;
+    },
+  });
 
   const { data: semEmpresaCount = 0 } = useQuery({
     queryKey: ["contatos-sem-empresa-count"],
@@ -331,6 +372,9 @@ function ContatosPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const isAtividadesView = view === "atividades-hoje";
+  const colSpanTabela = isAtividadesView ? 12 : 10;
 
   function copyList() {
     const rows = contatosPage.map((c) => {
@@ -482,17 +526,19 @@ function ContatosPage() {
               <TableHead>Empresa</TableHead>
               <TableHead>Cargo / Área</TableHead>
               <TableHead>Status</TableHead>
+              {isAtividadesView && <TableHead>Atividade</TableHead>}
               <TableHead>Prioridade</TableHead>
               <TableHead>Responsável</TableHead>
               <TableHead>1ª abordagem</TableHead>
               <TableHead>Próx. follow-up</TableHead>
+              {isAtividadesView && <TableHead>Atraso</TableHead>}
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar contatos — tente atualizar a página.</TableCell></TableRow>}
-            {!isLoading && !isError && totalCount === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={colSpanTabela} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {isError && <TableRow><TableCell colSpan={colSpanTabela} className="text-center text-destructive py-8">Erro ao carregar contatos — tente atualizar a página.</TableCell></TableRow>}
+            {!isLoading && !isError && totalCount === 0 && <TableRow><TableCell colSpan={colSpanTabela} className="text-center text-muted-foreground py-8">Nenhum contato encontrado.</TableCell></TableRow>}
             {contatosPage.map((c) => {
               const vencido = c.proximo_followup && new Date(c.proximo_followup) < new Date();
               return (
@@ -533,7 +579,7 @@ function ContatosPage() {
                         value={c.status}
                         options={STATUS_CONTATO}
                         renderBadge={(v) => <StatusBadge value={v} />}
-                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { status: v } })}
+                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: aplicarRegraFollowupPorStatus(c, v) })}
                       />
                       <InlineMultiSelect
                         value={c.canais_conversa ?? []}
@@ -543,6 +589,17 @@ function ContatosPage() {
                       />
                     </div>
                   </TableCell>
+                  {isAtividadesView && (
+                    <TableCell className="text-sm max-w-[220px]">
+                      <div>{getDescricaoAtividadeContato(c)}</div>
+                      {getTipoAtividadeContato(c) === "encerrar_sem_resposta" && (() => {
+                        const proximo = getProximoContatoParaAbordagem(naoAbordadosPorEmpresa[c.empresa_id ?? ""] ?? []);
+                        return proximo ? (
+                          <div className="text-xs text-muted-foreground mt-0.5">Próximo contato sugerido: {proximo.nome}</div>
+                        ) : null;
+                      })()}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <InlineBadgeSelect
                       value={c.prioridade}
@@ -573,6 +630,13 @@ function ContatosPage() {
                       onSave={(v) => fieldMut.mutate({ id: c.id, patch: { proximo_followup: v || null } })}
                     />
                   </TableCell>
+                  {isAtividadesView && (
+                    <TableCell className="text-sm">
+                      {c.proximo_followup && isFollowupVencido(c)
+                        ? <span className="text-destructive font-medium">{diasDeAtraso(c.proximo_followup)}d</span>
+                        : <span className="text-muted-foreground">Hoje</span>}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <div className="flex gap-1 justify-end">
                       <DropdownMenu>

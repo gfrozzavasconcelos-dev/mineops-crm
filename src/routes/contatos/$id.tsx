@@ -22,6 +22,7 @@ import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
+import { aplicarRegraFollowupPorStatus } from "@/lib/crm/atividades";
 
 export const Route = createFileRoute("/contatos/$id")({
   component: ContatoDetailPage,
@@ -114,9 +115,16 @@ function ContatoDetailPage() {
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Contato>) => {
+      // Se o status mudou, a régua de follow-up (Convite enviado → +2 dias, Mensagem
+      // enviada → +7 dias) prevalece sobre o que estiver digitado no campo de
+      // follow-up deste formulário — ver aplicarRegraFollowupPorStatus (atividades.ts).
+      const statusMudou = payload.status !== undefined && payload.status !== contato?.status;
+      const regra = statusMudou && payload.status ? aplicarRegraFollowupPorStatus(contato ?? {}, payload.status) : null;
       const { error } = await supabase.from("contatos").update({
         status: payload.status, prioridade: payload.prioridade,
-        responsavel_id: payload.responsavel_id, proximo_followup: payload.proximo_followup || null,
+        responsavel_id: payload.responsavel_id,
+        proximo_followup: regra?.proximo_followup ?? (payload.proximo_followup || null),
+        data_primeira_abordagem: regra?.data_primeira_abordagem ?? contato?.data_primeira_abordagem,
         observacoes: payload.observacoes,
       } as never).eq("id", id);
       if (error) throw error;
@@ -315,7 +323,7 @@ function ContatoDetailPage() {
               <InlineSelect
                 value={contato.status}
                 options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
-                onSave={(v) => fieldMut.mutate({ status: v })}
+                onSave={(v) => fieldMut.mutate(aplicarRegraFollowupPorStatus(contato, v))}
               />
             </Field>
             <Field label="Canais de conversa">
