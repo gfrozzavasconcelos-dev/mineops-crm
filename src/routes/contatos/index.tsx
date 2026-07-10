@@ -646,7 +646,10 @@ function ContatosPage() {
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem
                             onClick={() => {
-                              const msg = gerarMensagensSugeridasContato({ nome: c.nome, area: c.area, idioma: c.idioma, pais: c.pais });
+                              const msg = gerarMensagensSugeridasContato({
+                                nome: c.nome, idioma: c.idioma, pais: c.pais,
+                                empresa: c.empresa_id ? empresaMap[c.empresa_id] : null, observacoes: c.observacoes, cargo: c.cargo,
+                              });
                               navigator.clipboard.writeText(msg.mensagemConexao);
                               toast.success("Mensagem de conexão copiada");
                             }}
@@ -655,7 +658,10 @@ function ContatosPage() {
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => {
-                              const msg = gerarMensagensSugeridasContato({ nome: c.nome, area: c.area, idioma: c.idioma, pais: c.pais });
+                              const msg = gerarMensagensSugeridasContato({
+                                nome: c.nome, idioma: c.idioma, pais: c.pais,
+                                empresa: c.empresa_id ? empresaMap[c.empresa_id] : null, observacoes: c.observacoes, cargo: c.cargo,
+                              });
                               navigator.clipboard.writeText(msg.mensagemPrimeiroContato);
                               toast.success("Mensagem de primeiro contato copiada");
                             }}

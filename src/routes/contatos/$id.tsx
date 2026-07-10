@@ -155,9 +155,11 @@ function ContatoDetailPage() {
   const mensagens = useMemo(() => {
     if (!contato) return null;
     return gerarMensagensSugeridasContato({
-      nome: contato.nome, area: contato.area, idioma: contato.idioma, pais: contato.pais,
+      nome: contato.nome, idioma: contato.idioma, pais: contato.pais,
+      empresa: contato.empresa_id ? empresaMap[contato.empresa_id] : null,
+      observacoes: contato.observacoes, cargo: contato.cargo,
     });
-  }, [contato]);
+  }, [contato, empresaMap]);
 
   if (isLoading || isError || !contato) {
     return (

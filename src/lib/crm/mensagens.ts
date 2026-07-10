@@ -1,5 +1,3 @@
-import type { AreaOficial } from "@/lib/crm/classify";
-
 export type Idioma = "Português" | "Espanhol" | "Inglês";
 
 export type MensagensSugeridas = {
@@ -46,53 +44,37 @@ function matchIdioma(textoBruto: string): Idioma | null {
 }
 
 /**
- * Resolve o idioma da abordagem: usa o campo "idioma" do contato quando reconhecido,
- * senão infere pelo país, senão usa Português como padrão (ver ESCOPO 4 da tarefa).
+ * Detecta o idioma de abordagem de um contato, nesta ordem de prioridade:
+ * 1. Campo "idioma" do contato, se preenchido e reconhecido.
+ * 2. País do contato (Brasil → Português; hispano-americanos → Espanhol;
+ *    EUA/Canadá/Reino Unido/Austrália → Inglês).
+ * 3. Indícios de idioma em empresa, observações, mensagem sugerida (import/
+ *    classificação) ou cargo — nesta ordem, primeiro indício que bater vence.
+ * 4. Fallback final: Português.
  */
-export function resolverIdioma(idiomaCampo?: string | null, pais?: string | null): Idioma {
-  const porIdioma = idiomaCampo ? matchIdioma(idiomaCampo) : null;
+export function detectarIdiomaContato(contato: {
+  idioma?: string | null;
+  pais?: string | null;
+  empresa?: string | null;
+  observacoes?: string | null;
+  mensagemSugerida?: string | null;
+  cargo?: string | null;
+}): Idioma {
+  const porIdioma = contato.idioma ? matchIdioma(contato.idioma) : null;
   if (porIdioma) return porIdioma;
-  const porPais = pais ? matchIdioma(pais) : null;
+
+  const porPais = contato.pais ? matchIdioma(contato.pais) : null;
   if (porPais) return porPais;
+
+  const porFallback =
+    (contato.empresa && matchIdioma(contato.empresa))
+    || (contato.observacoes && matchIdioma(contato.observacoes))
+    || (contato.mensagemSugerida && matchIdioma(contato.mensagemSugerida))
+    || (contato.cargo && matchIdioma(contato.cargo))
+    || null;
+  if (porFallback) return porFallback;
+
   return "Português";
-}
-
-const AREA_CONTEXTO: Record<Idioma, Record<AreaOficial, string>> = {
-  Português: {
-    "Operações": "operações",
-    "Planejamento": "planejamento operacional",
-    "Engenharia": "engenharia",
-    "Projetos": "projetos e CAPEX",
-    "TI/Inovação": "tecnologia, dados e inovação",
-    "Melhoria Contínua/Excelência Operacional": "melhoria contínua e excelência operacional",
-  },
-  Espanhol: {
-    "Operações": "operaciones",
-    "Planejamento": "planificación operacional",
-    "Engenharia": "ingeniería",
-    "Projetos": "proyectos y CAPEX",
-    "TI/Inovação": "tecnología, datos e innovación",
-    "Melhoria Contínua/Excelência Operacional": "mejora continua y excelencia operacional",
-  },
-  Inglês: {
-    "Operações": "operations",
-    "Planejamento": "operational planning",
-    "Engenharia": "engineering",
-    "Projetos": "projects and CAPEX",
-    "TI/Inovação": "technology, data and innovation",
-    "Melhoria Contínua/Excelência Operacional": "continuous improvement and operational excellence",
-  },
-};
-
-const AREA_VAZIA: Record<Idioma, string> = {
-  Português: "operações",
-  Espanhol: "operaciones",
-  Inglês: "operations",
-};
-
-function contextoArea(idioma: Idioma, area?: string | null): string {
-  if (area && area in AREA_CONTEXTO[idioma]) return AREA_CONTEXTO[idioma][area as AreaOficial];
-  return AREA_VAZIA[idioma];
 }
 
 function primeiroNome(nome?: string | null): string {
@@ -111,10 +93,10 @@ const SAUDACAO_SEM_NOME: Record<Idioma, string> = {
   Inglês: "Hi,",
 };
 
-const CONEXAO_CORPO: Record<Idioma, (area: string) => string> = {
-  Português: (area) => `Vi sua atuação em gestão de ${area} e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?`,
-  Espanhol: (area) => `Vi tu trayectoria en gestión de ${area}. Represento a EC Projetos, partner oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?`,
-  Inglês: (area) => `I saw your work in ${area} management and wanted to connect. I represent EC Projetos, SIMUL8’s official partner in Latin America. SIMUL8, a Minitab simulation software, helps identify bottlenecks, test scenarios and support better decisions. Can we connect?`,
+const CONEXAO_CORPO: Record<Idioma, string> = {
+  Português: "Vi sua atuação no setor de mineração e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+  Espanhol: "Vi tu trayectoria en el sector minero y me gustaría presentarme. Represento a EC Projetos, partner oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
+  Inglês: "I saw your work in mining sector and wanted to connect. I represent EC Projetos, SIMUL8’s official partner in Latin America. SIMUL8, a Minitab simulation software, helps identify bottlenecks, test scenarios and support better decisions. Can we connect?",
 };
 
 const MENSAGEM_PRIMEIRO_CONTATO: Record<Idioma, string> = {
@@ -125,23 +107,25 @@ const MENSAGEM_PRIMEIRO_CONTATO: Record<Idioma, string> = {
 
 /**
  * Gera as mensagens sugeridas (pedido de conexão e primeiro contato pós-aceite)
- * para um contato, adaptando nome, área e idioma. Função centralizada — reutilizar
- * em qualquer tela que precise oferecer mensagens prontas para LinkedIn.
+ * para um contato, adaptando nome e idioma. Função centralizada — reutilizar em
+ * qualquer tela que precise oferecer mensagens prontas para LinkedIn.
  */
 export function gerarMensagensSugeridasContato(contato: {
   nome?: string | null;
-  area?: string | null;
   idioma?: string | null;
   pais?: string | null;
+  empresa?: string | null;
+  observacoes?: string | null;
+  mensagemSugerida?: string | null;
+  cargo?: string | null;
 }): MensagensSugeridas {
-  const idioma = resolverIdioma(contato.idioma, contato.pais);
+  const idioma = detectarIdiomaContato(contato);
   const nome = primeiroNome(contato.nome);
-  const area = contextoArea(idioma, contato.area);
   const saudacao = nome ? SAUDACAO_COM_NOME[idioma](nome) : SAUDACAO_SEM_NOME[idioma];
 
   return {
     idioma,
-    mensagemConexao: `${saudacao} ${CONEXAO_CORPO[idioma](area)}`,
+    mensagemConexao: `${saudacao} ${CONEXAO_CORPO[idioma]}`,
     mensagemPrimeiroContato: MENSAGEM_PRIMEIRO_CONTATO[idioma],
   };
 }
