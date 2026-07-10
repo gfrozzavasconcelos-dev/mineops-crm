@@ -26,7 +26,7 @@ import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/Inline
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
 import {
   SEGMENTOS, COMMODITIES, STATUS_EMPRESA, PRIORIDADE_EMPRESA,
 } from "@/lib/crm/constants";
@@ -85,6 +85,13 @@ const VIEW_KEYS = new Set<string>(VIEWS.map((v) => v.key));
 function isView(v: string | undefined): v is View {
   return !!v && VIEW_KEYS.has(v);
 }
+
+/** Título/subtítulo contextual das views vindas de cards do Dashboard (Parte 7 do pedido) — texto exato, não o genérico "Filtro: X". */
+const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>> = {
+  "sem-abordagem": { title: "Empresas sem abordagem", subtitle: "Empresas com contatos cadastrados, mas nenhum contato abordado." },
+  "sem-contatos": { title: "Empresas sem contatos", subtitle: "Empresas cadastradas sem funcionários associados." },
+  "conversa-ativa": { title: "Empresas em conversa ativa", subtitle: "Empresas com pelo menos um contato em conversa comercial ativa." },
+};
 
 function EmpresasPage() {
   const qc = useQueryClient();
@@ -306,23 +313,32 @@ function EmpresasPage() {
   return (
     <PageShell>
       <PageHeader
-        title="Empresas"
+        title={VIEW_CONTEXTUAL[view]?.title ?? "Empresas"}
         description={
           isLoading
             ? "Carregando empresas…"
             : isError
               ? "Erro ao carregar empresas — tente atualizar a página."
-              : view === "geral"
-                ? `${empresas.length} empresas cadastradas · ${filtered.length} exibidas`
-                : `Filtro: ${VIEWS.find((v) => v.key === view)?.label} · ${filtered.length} exibidas`
+              : VIEW_CONTEXTUAL[view]
+                ? `${VIEW_CONTEXTUAL[view]!.subtitle} · ${filtered.length} exibidas`
+                : view === "geral"
+                  ? `${empresas.length} empresas cadastradas · ${filtered.length} exibidas`
+                  : `Filtro: ${VIEWS.find((v) => v.key === view)?.label} · ${filtered.length} exibidas`
         }
         actions={
-          <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
-            <DialogTrigger asChild>
-              <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" /> Nova empresa</Button>
-            </DialogTrigger>
-            <EmpresaDialog value={editing} onChange={setEditing} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
-          </Dialog>
+          <>
+            {view !== "geral" && (
+              <Button variant="outline" onClick={() => changeView("geral")}>
+                <X className="h-4 w-4 mr-1" /> Limpar filtro
+              </Button>
+            )}
+            <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
+              <DialogTrigger asChild>
+                <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" /> Nova empresa</Button>
+              </DialogTrigger>
+              <EmpresaDialog value={editing} onChange={setEditing} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            </Dialog>
+          </>
         }
       />
 

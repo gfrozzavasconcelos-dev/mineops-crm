@@ -65,7 +65,7 @@ export function apenasData(v: string): string {
   return v.slice(0, 10);
 }
 
-function somarDias(dataISO: string, dias: number): string {
+export function somarDias(dataISO: string, dias: number): string {
   const [y, m, d] = dataISO.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
   dt.setDate(dt.getDate() + dias);
@@ -99,7 +99,21 @@ export function calcularProximoFollowupPorStatus(status: string, dataBase: strin
 }
 
 /** Status que fazem parte da cadência automática de cobrança (têm proximo_followup calculado por calcularProximoFollowupPorStatus). */
-const STATUS_COM_CADENCIA_AUTOMATICA = ["Convite enviado", "Mensagem enviada", "Segunda mensagem enviada"];
+export const STATUS_COM_CADENCIA_AUTOMATICA = ["Convite enviado", "Mensagem enviada", "Segunda mensagem enviada"];
+
+/**
+ * Rótulo do botão de reagendamento manual quando uma etapa da cadência automática
+ * está atrasada e ainda não avançou (ex.: convite não aceito, mensagem sem resposta).
+ * Mantém o status atual — só empurra proximo_followup para frente, tirando o contato
+ * de "Atividades atrasadas" sem fingir que ele avançou de etapa (Parte 4 do pedido).
+ * null quando o status não pertence à cadência automática (não faz sentido reagendar).
+ */
+export function getRotuloReagendarCadencia(status: string): string | null {
+  if (status === "Convite enviado") return "Ainda não aceitou — reagendar +2 dias";
+  if (status === "Mensagem enviada") return "Ainda sem resposta — reagendar +7 dias";
+  if (status === "Segunda mensagem enviada") return "Ainda sem resposta — reagendar +7 dias";
+  return null;
+}
 
 export type PatchRegraFollowup = {
   status: string;
@@ -217,47 +231,83 @@ export function getAtividadesVencidas<T extends ContatoParaAtividade>(contatos: 
   return contatos.filter((c) => !isContatoSemAtividade(c.status) && isFollowupVencido(c));
 }
 
-/** União de hoje + vencidas — mesma régua usada no card "Atividades de hoje" e na view /contatos?view=atividades-hoje. */
-export function getAtividadesHojeEVencidas<T extends ContatoParaAtividade>(contatos: T[]): T[] {
-  return contatos.filter((c) => !isContatoSemAtividade(c.status) && (isFollowupHoje(c) || isFollowupVencido(c)));
-}
-
-export type ResumoAtividadesDashboard = {
-  total: number;
-  hoje: number;
-  vencidas: number;
-};
-
-/** Tarefa mínima aceita por getResumoAtividadesDashboard — mesmas colunas já usadas na tela de Tarefas. */
+/** Tarefa mínima aceita por este módulo — mesmas colunas já usadas na tela de Tarefas. */
 export type TarefaParaAtividade = {
   status: string;
   data_vencimento: string | null;
 };
 
-function isTarefaSemAtividade(status: string): boolean {
+export function isTarefaSemAtividade(status: string): boolean {
   return status === "Concluída" || status === "Cancelada";
 }
 
+// ---------------------------------------------------------------------------
+// Regra única de "hoje" vs. "atrasada" vs. "futura", compartilhada por Dashboard
+// e /atividades para QUALQUER natureza de atividade (abordagem de contato, tarefa
+// comercial, oportunidade/negócio) — nunca reintroduzir uma função que misture
+// hoje + atrasada num total só (a antiga getAtividadesHojeEVencidas/
+// getResumoAtividadesDashboard foram removidas por isso; ver Parte 1 do pedido).
+// "Hoje" é SOMENTE data_prevista === hoje. "Atrasada" é SOMENTE data_prevista <
+// hoje. Uma atividade nunca aparece nas duas ao mesmo tempo.
+// ---------------------------------------------------------------------------
+
+export type NaturezaAtividade = "abordagem" | "tarefa" | "oportunidade";
+
+export type AtividadeComData = { dataPrevista: string | null };
+
+export function isAtividadeHoje(a: AtividadeComData): boolean {
+  return !!a.dataPrevista && apenasData(a.dataPrevista) === hojeISO();
+}
+
+export function isAtividadeAtrasada(a: AtividadeComData): boolean {
+  return !!a.dataPrevista && apenasData(a.dataPrevista) < hojeISO();
+}
+
+export function isAtividadeFutura(a: AtividadeComData): boolean {
+  return !!a.dataPrevista && apenasData(a.dataPrevista) > hojeISO();
+}
+
+/** Só as atividades (de qualquer natureza) com data_prevista === hoje. Nunca inclui atrasadas. */
+export function getAtividadesHoje<T extends AtividadeComData>(atividades: T[]): T[] {
+  return atividades.filter(isAtividadeHoje);
+}
+
+/** Só as atividades (de qualquer natureza) com data_prevista < hoje. Nunca inclui as de hoje. */
+export function getAtividadesAtrasadas<T extends AtividadeComData>(atividades: T[]): T[] {
+  return atividades.filter(isAtividadeAtrasada);
+}
+
+export type ResumoAtividades = {
+  totalHoje: number;
+  totalAtrasadas: number;
+  totalFuturas: number;
+  totalPendentes: number;
+  totalAbordagens: number;
+  totalTarefas: number;
+  totalOportunidades: number;
+};
+
 /**
- * Resumo usado pelo card "Atividades de hoje"/"Atividades vencidas" do Dashboard.
- * Combina a cadência de contatos com as tarefas comerciais (hoje/vencidas, não
- * concluídas/canceladas) — a mesma régua usada pela página /atividades, para que
- * a contagem do Dashboard sempre bata com a lista aberta ao clicar.
+ * Resumo usado pelo Dashboard e pelo cabeçalho de /atividades. Recebe a lista já
+ * filtrada para o que está PENDENTE (contato não encerrado, tarefa não concluída/
+ * cancelada, oportunidade/negócio não fechado) — este módulo só separa por data e
+ * por natureza, nunca decide o que é "pendente" (isso já veio filtrado do chamador).
+ * Oportunidades/negócios sem data_prevista (sem próximo passo definido) contam em
+ * totalPendentes/totalOportunidades mas não em totalHoje/totalAtrasadas/totalFuturas
+ * — nunca são forçados para uma dessas janelas (Parte 6 do pedido).
  */
-export function getResumoAtividadesDashboard<T extends ContatoParaAtividade>(
-  contatos: T[],
-  tarefas: TarefaParaAtividade[] = [],
-): ResumoAtividadesDashboard {
-  const contatosHoje = getAtividadesDoDia(contatos).length;
-  const contatosVencidas = getAtividadesVencidas(contatos).length;
-
-  const tarefasAtivas = tarefas.filter((t) => !isTarefaSemAtividade(t.status) && !!t.data_vencimento);
-  const tarefasHoje = tarefasAtivas.filter((t) => apenasData(t.data_vencimento!) === hojeISO()).length;
-  const tarefasVencidas = tarefasAtivas.filter((t) => apenasData(t.data_vencimento!) < hojeISO()).length;
-
-  const hoje = contatosHoje + tarefasHoje;
-  const vencidas = contatosVencidas + tarefasVencidas;
-  return { total: hoje + vencidas, hoje, vencidas };
+export function getResumoAtividades(
+  atividades: Array<AtividadeComData & { natureza: NaturezaAtividade }>,
+): ResumoAtividades {
+  return {
+    totalHoje: atividades.filter(isAtividadeHoje).length,
+    totalAtrasadas: atividades.filter(isAtividadeAtrasada).length,
+    totalFuturas: atividades.filter(isAtividadeFutura).length,
+    totalPendentes: atividades.length,
+    totalAbordagens: atividades.filter((a) => a.natureza === "abordagem").length,
+    totalTarefas: atividades.filter((a) => a.natureza === "tarefa").length,
+    totalOportunidades: atividades.filter((a) => a.natureza === "oportunidade").length,
+  };
 }
 
 // Ordem de prioridade — índice menor = mais prioritário. Valor ausente/fora da lista vai para o final.

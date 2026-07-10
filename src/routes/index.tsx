@@ -12,7 +12,11 @@ import {
   isEmpresaSemContatos, isEmpresaSemAbordagem,
 } from "@/lib/crm/situacao";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
-import { getResumoAtividadesDashboard, type ContatoParaAtividade } from "@/lib/crm/atividades";
+import {
+  getResumoAtividades, getTipoAtividadeContato, isTarefaSemAtividade, STATUS_SEM_ATIVIDADE,
+  type ContatoParaAtividade, type NaturezaAtividade,
+} from "@/lib/crm/atividades";
+import { STATUS_NEGOCIO_EM_ABERTO } from "@/lib/crm/negocios";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
@@ -21,6 +25,9 @@ export const Route = createFileRoute("/")({
 type EmpresaStat = { id: string; status: string; prioridade: string };
 type ContatoStat = { id: string; status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null };
 type TarefaStat = { id: string; status: string; data_vencimento: string | null };
+type OportunidadeStat = { id: string; etapa: string; data_prevista_fechamento: string | null };
+type NegocioStat = { id: string; status: string; proximo_followup: string | null };
+const ETAPAS_OPORTUNIDADE_ABERTAS = (e: string) => e !== "Ganho" && e !== "Perdido";
 
 // "Mensagens enviadas" conta tudo que já avançou além de "Convite enviado" — um convite/
 // conexão de LinkedIn aceito ainda não significa que uma mensagem foi enviada.
@@ -66,7 +73,23 @@ function useDashboardData() {
       return data as TarefaStat[];
     },
   });
-  return { empresasQ, contatosQ, tarefasQ };
+  const oportunidadesQ = useQuery({
+    queryKey: ["dashboard", "oportunidades"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("oportunidades").select("id,etapa,data_prevista_fechamento");
+      if (error) throw error;
+      return data as OportunidadeStat[];
+    },
+  });
+  const negociosQ = useQuery({
+    queryKey: ["dashboard", "negocios"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("negocios").select("id,status,proximo_followup");
+      if (error) throw error;
+      return data as NegocioStat[];
+    },
+  });
+  return { empresasQ, contatosQ, tarefasQ, oportunidadesQ, negociosQ };
 }
 
 function KpiCard({ icon: Icon, label, value, hint, tone, to, search, error }: {
@@ -114,41 +137,33 @@ function KpiSection({ title, children }: { title: string; children: React.ReactN
 }
 
 /**
- * Card em destaque da rotina comercial diária — total de atividades comerciais
- * (cadência de contatos + tarefas) com prazo hoje ou vencido, ver
- * getResumoAtividadesDashboard em atividades.ts. Leva para a central de
- * atividades (/atividades), garantindo que a contagem aqui e na lista batem
- * sempre (mesma régua central).
+ * Cards em destaque da rotina comercial diária — "Atividades de hoje" e
+ * "Atividades atrasadas" são contadores SEPARADOS (nunca uma soma dos dois),
+ * cada um levando à view correspondente em /atividades (?view=hoje /
+ * ?view=atrasadas), para que a contagem aqui sempre bata com a lista aberta
+ * ao clicar (ver getResumoAtividades em atividades.ts).
  */
-function AtividadesHojeCard({ hoje, vencidas, total, error }: { hoje: number; vencidas: number; total: number; error?: boolean }) {
+function CardAtividadesJanela({ titulo, descricao, valor, tone, to, search, error }: {
+  titulo: string; descricao: string; valor: number; tone: "accent" | "destructive";
+  to: string; search: Record<string, string>; error?: boolean;
+}) {
+  const toneClass = tone === "destructive" ? "text-destructive" : "text-accent";
+  const bgClass = tone === "destructive" ? "border-destructive/30 bg-destructive/5" : "border-accent/40 bg-accent/5";
+  const iconBgClass = tone === "destructive" ? "bg-destructive/10" : "bg-accent/15";
   return (
-    <Link
-      to="/atividades"
-      className="block mb-3"
-      title="Clique para ver as atividades comerciais de hoje"
-    >
-      <Card className="border-accent/40 bg-accent/5 transition-colors hover:border-accent hover:shadow-sm cursor-pointer">
+    <Link to={to} search={search} className="block" title={`Clique para ver ${titulo.toLowerCase()}`}>
+      <Card className={`transition-colors hover:shadow-sm cursor-pointer h-full ${bgClass}`}>
         <CardContent className="p-3 flex items-center gap-4">
-          <div className="h-11 w-11 rounded-md bg-accent/15 flex items-center justify-center shrink-0">
-            <ListChecks className="h-5 w-5 text-accent" />
+          <div className={`h-11 w-11 rounded-md flex items-center justify-center shrink-0 ${iconBgClass}`}>
+            <ListChecks className={`h-5 w-5 ${toneClass}`} />
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-semibold">Atividades de hoje</div>
-            <div className="text-xs text-muted-foreground">Ações comerciais para executar hoje ou vencidas</div>
+            <div className="text-sm font-semibold">{titulo}</div>
+            <div className="text-xs text-muted-foreground">{descricao}</div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {!error && vencidas > 0 && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-destructive/10 text-destructive border border-destructive/30">
-                {vencidas} vencida{vencidas === 1 ? "" : "s"}
-              </span>
-            )}
-            {!error && hoje > 0 && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-accent/15 text-accent border border-accent/30">
-                {hoje} hoje
-              </span>
-            )}
-            <div className={`text-2xl font-semibold ${error ? "text-destructive" : "text-primary"}`}>
-              {error ? "Erro" : total}
+            <div className={`text-2xl font-semibold ${error ? "text-destructive" : toneClass}`}>
+              {error ? "Erro" : valor}
             </div>
             <ChevronRight className="h-4 w-4 text-muted-foreground" />
           </div>
@@ -189,12 +204,14 @@ function PriorityActionRow({ icon: Icon, label, description, value, tone, to, se
 }
 
 function Dashboard() {
-  const { empresasQ, contatosQ, tarefasQ } = useDashboardData();
-  const anyLoading = empresasQ.isLoading || contatosQ.isLoading || tarefasQ.isLoading;
+  const { empresasQ, contatosQ, tarefasQ, oportunidadesQ, negociosQ } = useDashboardData();
+  const anyLoading = empresasQ.isLoading || contatosQ.isLoading || tarefasQ.isLoading || oportunidadesQ.isLoading || negociosQ.isLoading;
 
   if (empresasQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar empresas:", empresasQ.error);
   if (contatosQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar contatos:", contatosQ.error);
   if (tarefasQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar tarefas:", tarefasQ.error);
+  if (oportunidadesQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar oportunidades:", oportunidadesQ.error);
+  if (negociosQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar negócios:", negociosQ.error);
 
   if (anyLoading) {
     return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
@@ -206,12 +223,17 @@ function Dashboard() {
   const empresas = empresasQ.data ?? [];
   const contatos = contatosQ.data ?? [];
   const tarefas = tarefasQ.data ?? [];
+  const oportunidades = oportunidadesQ.data ?? [];
+  const negocios = negociosQ.data ?? [];
   const empresasFalhou = empresasQ.isError;
   const contatosFalhou = contatosQ.isError;
   const tarefasFalhou = tarefasQ.isError;
+  const oportunidadesFalhou = oportunidadesQ.isError;
+  const negociosFalhou = negociosQ.isError;
   // Cards que combinam contatos agrupados por empresa dependem das duas consultas.
   const empresasAgrupadasFalhou = empresasFalhou || contatosFalhou;
-  const atividadesVencidasFalhou = contatosFalhou || tarefasFalhou;
+  const atividadesFalhou = contatosFalhou || tarefasFalhou || oportunidadesFalhou || negociosFalhou;
+  const oportunidadesAbertasFalhou = oportunidadesFalhou || negociosFalhou;
 
   // "Mensagens enviadas" = tudo que avançou além de "Convite enviado" (ver STATUS_MENSAGEM_OU_ALEM).
   const mensagensEnviadas = contatos.filter((c) => STATUS_MENSAGEM_OU_ALEM.includes(c.status)).length;
@@ -222,9 +244,11 @@ function Dashboard() {
   const responderam = contatos.filter((c) => isConversaAtiva(c.status)).length;
   // "Abordados" = todos exceto "Não abordado" — denominador oficial da taxa de resposta.
   const abordados = contatos.filter((c) => isAbordado(c.status)).length;
-  // "Oportunidades abertas" = contatos com status "Oportunidade criada" (não a tabela
-  // oportunidades — ver situacao.ts, não misturar as duas entidades).
-  const oportunidadesAbertas = contatos.filter((c) => c.status === "Oportunidade criada").length;
+  // "Oportunidades abertas" = tabela oportunidades (etapa aberta) + tabela negocios (status
+  // em aberto) — antes contava contatos com status "Oportunidade criada", o que não batia
+  // com a lista real de oportunidades/negócios abertos (Parte 7 do pedido, rota /oportunidades?view=abertas).
+  const oportunidadesAbertas = oportunidades.filter((o) => ETAPAS_OPORTUNIDADE_ABERTAS(o.etapa)).length
+    + negocios.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status)).length;
 
   const taxaResposta = abordados > 0 ? Math.round((responderam / abordados) * 100) : 0;
 
@@ -244,26 +268,46 @@ function Dashboard() {
     if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) empresasSemConversa++;
   });
   const contatosAltaPrioridadeSemAbordagem = contatos.filter((c) => c.prioridade === "Alta" && !isAbordado(c.status)).length;
-  const resumoAtividades = getResumoAtividadesDashboard(contatos as ContatoParaAtividade[], tarefas);
+
+  // Resumo hoje/atrasadas combinando as 3 naturezas — mesma régua central usada por
+  // /atividades, para que a contagem do Dashboard sempre bata com a lista aberta ao
+  // clicar. Nunca soma hoje + atrasadas num total só (ver getResumoAtividades).
+  const resumoAtividades = getResumoAtividades([
+    ...(contatos as ContatoParaAtividade[])
+      .filter((c) => getTipoAtividadeContato(c) !== null)
+      .map((c) => ({ dataPrevista: c.proximo_followup ?? null, natureza: "abordagem" as NaturezaAtividade })),
+    ...tarefas.filter((t) => !isTarefaSemAtividade(t.status))
+      .map((t) => ({ dataPrevista: t.data_vencimento, natureza: "tarefa" as NaturezaAtividade })),
+    ...oportunidades.filter((o) => ETAPAS_OPORTUNIDADE_ABERTAS(o.etapa))
+      .map((o) => ({ dataPrevista: o.data_prevista_fechamento, natureza: "oportunidade" as NaturezaAtividade })),
+    ...negocios.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status))
+      .map((n) => ({ dataPrevista: n.proximo_followup, natureza: "oportunidade" as NaturezaAtividade })),
+  ]);
 
   return (
     <PageShell>
       <PageHeader title="Dashboard" description="Visão geral da operação comercial do SIMUL8." />
 
-      <AtividadesHojeCard
-        hoje={resumoAtividades.hoje}
-        vencidas={resumoAtividades.vencidas}
-        total={resumoAtividades.total}
-        error={contatosFalhou}
-      />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+        <CardAtividadesJanela
+          titulo="Atividades de hoje" descricao="Ações comerciais previstas para hoje." tone="accent"
+          valor={resumoAtividades.totalHoje} to="/atividades" search={{ view: "hoje" }} error={atividadesFalhou}
+        />
+        <CardAtividadesJanela
+          titulo="Atividades atrasadas" descricao="Tarefas, mensagens e ações comerciais com prazo anterior a hoje." tone="destructive"
+          valor={resumoAtividades.totalAtrasadas} to="/atividades" search={{ view: "atrasadas" }} error={atividadesFalhou}
+        />
+      </div>
 
-      {(empresasFalhou || contatosFalhou || tarefasFalhou) && (
+      {(empresasFalhou || contatosFalhou || tarefasFalhou || oportunidadesFalhou || negociosFalhou) && (
         <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30 mb-3">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Não foi possível carregar {[
             empresasFalhou && "empresas",
             contatosFalhou && "contatos",
             tarefasFalhou && "tarefas",
+            oportunidadesFalhou && "oportunidades",
+            negociosFalhou && "negócios",
           ].filter(Boolean).join(", ")} agora — os cards afetados mostram "Erro" em vez de um número.
           O restante do Dashboard continua correto. Tente atualizar a página.
         </div>
@@ -275,14 +319,14 @@ function Dashboard() {
         </CardHeader>
         <CardContent className="divide-y">
           <PriorityActionRow
-            icon={ListChecks} label="Atividades de hoje" tone={resumoAtividades.vencidas > 0 ? "destructive" : "warning"}
-            description="Ações comerciais para executar hoje ou vencidas"
-            value={resumoAtividades.total} to="/atividades" error={atividadesVencidasFalhou}
+            icon={ListChecks} label="Atividades de hoje" tone="default"
+            description="Ações comerciais previstas para hoje"
+            value={resumoAtividades.totalHoje} to="/atividades" search={{ view: "hoje" }} error={atividadesFalhou}
           />
           <PriorityActionRow
-            icon={AlertTriangle} label="Atividades vencidas" tone="destructive"
-            description="Tarefas, mensagens e ações comerciais com prazo vencido"
-            value={resumoAtividades.vencidas} to="/atividades" search={{ filtro: "vencidas" }} error={atividadesVencidasFalhou}
+            icon={AlertTriangle} label="Atividades atrasadas" tone="destructive"
+            description="Tarefas, mensagens e ações comerciais com prazo anterior a hoje"
+            value={resumoAtividades.totalAtrasadas} to="/atividades" search={{ view: "atrasadas" }} error={atividadesFalhou}
           />
           <PriorityActionRow
             icon={Building2} label="Empresas sem abordagem" tone="warning"
@@ -296,13 +340,13 @@ function Dashboard() {
           />
           <PriorityActionRow
             icon={Users} label="Alta prioridade sem abordagem" tone="destructive"
-            description="Contatos de alta prioridade aguardando a primeira abordagem"
-            value={contatosAltaPrioridadeSemAbordagem} to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} error={contatosFalhou}
+            description="Funcionários prioritários aguardando a primeira abordagem"
+            value={contatosAltaPrioridadeSemAbordagem} to="/contatos" search={{ view: "alta-prioridade-sem-abordagem" }} error={contatosFalhou}
           />
           <PriorityActionRow
-            icon={Target} label="Oportunidades abertas"
-            description="Contatos com status Oportunidade criada"
-            value={oportunidadesAbertas} to="/contatos" search={{ status: "Oportunidade criada" }} error={contatosFalhou}
+            icon={Target} label="Oportunidades abertas" tone="default"
+            description="Oportunidades comerciais em andamento"
+            value={oportunidadesAbertas} to="/oportunidades" search={{ view: "abertas" }} error={oportunidadesAbertasFalhou}
           />
         </CardContent>
       </Card>
@@ -320,14 +364,14 @@ function Dashboard() {
 
       <KpiSection title="Alertas comerciais">
         <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} error={empresasAgrupadasFalhou} />
-        <KpiCard icon={AlertTriangle} label="Atividades vencidas" value={resumoAtividades.vencidas} tone="destructive" to="/atividades" search={{ filtro: "vencidas" }} error={atividadesVencidasFalhou} />
+        <KpiCard icon={AlertTriangle} label="Atividades atrasadas" value={resumoAtividades.totalAtrasadas} tone="destructive" to="/atividades" search={{ view: "atrasadas" }} error={atividadesFalhou} />
         <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} error={empresasAgrupadasFalhou} />
         <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} error={empresasAgrupadasFalhou} />
-        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} error={contatosFalhou} />
+        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ view: "alta-prioridade-sem-abordagem" }} error={contatosFalhou} />
       </KpiSection>
 
       <KpiSection title="Oportunidades e conversão">
-        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/contatos" search={{ status: "Oportunidade criada" }} error={contatosFalhou} />
+        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" search={{ view: "abertas" }} error={oportunidadesAbertasFalhou} />
         <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} error={empresasAgrupadasFalhou} />
         <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="em conversa ativa / abordados" to="/contatos" search={{ view: "conversa-ativa" }} error={contatosFalhou} />
       </KpiSection>

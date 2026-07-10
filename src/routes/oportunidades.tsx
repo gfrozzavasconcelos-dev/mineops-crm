@@ -15,12 +15,19 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Pencil, Trash2, X } from "lucide-react";
 import { ETAPAS_FUNIL } from "@/lib/crm/constants";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { normalizarEtapaOportunidade, isEtapaOficial } from "@/lib/crm/oportunidades";
 
-export const Route = createFileRoute("/oportunidades")({ component: OpsPage });
+const ETAPAS_FINAIS = ["Ganho", "Perdido"];
+
+export const Route = createFileRoute("/oportunidades")({
+  component: OpsPage,
+  validateSearch: (search: Record<string, unknown>): { view?: string } => ({
+    view: typeof search.view === "string" ? search.view : undefined,
+  }),
+});
 
 type Op = {
   id: string; nome: string; empresa_id: string | null; contato_id: string | null;
@@ -39,6 +46,9 @@ const EMPTY: Partial<Op> = { nome: "", etapa: "Interesse confirmado", probabilid
 
 function OpsPage() {
   const qc = useQueryClient();
+  const navigate = Route.useNavigate();
+  const search = Route.useSearch();
+  const viewAbertas = search.view === "abertas";
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Op> | null>(null);
   const [toDelete, setToDelete] = useState<Op | null>(null);
@@ -88,10 +98,15 @@ function OpsPage() {
   const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const rMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
-  const opsFiltradas = useMemo(
-    () => (fResp === "all" ? ops : ops.filter((o) => o.responsavel_id === fResp)),
-    [ops, fResp],
-  );
+  const opsFiltradas = useMemo(() => {
+    let base = fResp === "all" ? ops : ops.filter((o) => o.responsavel_id === fResp);
+    // "Oportunidades abertas" (vindo do card do Dashboard) exclui os desfechos finais —
+    // ver Parte 7 do pedido, rota /oportunidades?view=abertas.
+    if (viewAbertas) base = base.filter((o) => !ETAPAS_FINAIS.includes(o.etapa));
+    return base;
+  }, [ops, fResp, viewAbertas]);
+
+  const etapasExibidas = viewAbertas ? ETAPAS_FUNIL.filter((e) => !ETAPAS_FINAIS.includes(e)) : ETAPAS_FUNIL;
 
   const totalPipeline = opsFiltradas.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
   const ganho = opsFiltradas.filter((o) => o.etapa === "Ganho").reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
@@ -126,20 +141,29 @@ function OpsPage() {
 
   return (
     <PageShell>
-      <PageHeader title="Oportunidades" description={
+      <PageHeader title={viewAbertas ? "Oportunidades abertas" : "Oportunidades"} description={
         isLoading
           ? "Carregando oportunidades…"
           : isError
             ? "Erro ao carregar oportunidades — tente atualizar a página."
-            : `${opsFiltradas.length} oportunidades · Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`
+            : viewAbertas
+              ? `Oportunidades comerciais em andamento · ${opsFiltradas.length} exibidas`
+              : `${opsFiltradas.length} oportunidades · Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`
       }
         actions={
-          <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
-            <DialogTrigger asChild>
-              <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>
-            </DialogTrigger>
-            <OpDialog value={editing} onChange={setEditing} empresas={empresas} contatos={contatos} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
-          </Dialog>
+          <>
+            {viewAbertas && (
+              <Button variant="outline" onClick={() => navigate({ search: {} })}>
+                <X className="h-4 w-4 mr-1" /> Limpar filtro
+              </Button>
+            )}
+            <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
+              <DialogTrigger asChild>
+                <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>
+              </DialogTrigger>
+              <OpDialog value={editing} onChange={setEditing} empresas={empresas} contatos={contatos} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            </Dialog>
+          </>
         } />
 
       <Card className="p-2.5 mb-3 w-full md:w-64">
@@ -160,7 +184,7 @@ function OpsPage() {
       {isLoading && <div className="text-center text-muted-foreground py-8">Carregando…</div>}
       {isError && <div className="text-center text-destructive py-8">Erro ao carregar oportunidades — tente atualizar a página.</div>}
       {!isLoading && !isError && <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
-        {ETAPAS_FUNIL.map((etapa) => {
+        {etapasExibidas.map((etapa) => {
           const items = opsFiltradas.filter((o) => o.etapa === etapa);
           const total = items.reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
           const tone = etapa === "Ganho" ? "border-success/40" : etapa === "Perdido" ? "border-destructive/40" : "";

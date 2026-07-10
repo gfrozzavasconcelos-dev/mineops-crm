@@ -52,7 +52,7 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
 
 type View =
-  | "todos" | "atividades-hoje" | "prioridade-alta" | "nao-abordados" | "convite-enviado" | "abordados"
+  | "todos" | "atividades-hoje" | "prioridade-alta" | "alta-prioridade-sem-abordagem" | "nao-abordados" | "convite-enviado" | "abordados"
   | "conversa-ativa" | "oportunidade-criada" | "reuniao-agendada" | "apresentacao-enviada"
   | "followup-necessario" | "encerrados" | "sem-interesse";
 
@@ -60,6 +60,7 @@ const VIEWS: { key: View; label: string }[] = [
   { key: "todos", label: "Geral" },
   { key: "atividades-hoje", label: "Atividades de hoje" },
   { key: "prioridade-alta", label: "Alta prioridade" },
+  { key: "alta-prioridade-sem-abordagem", label: "Alta prioridade sem abordagem" },
   { key: "nao-abordados", label: "Não abordados" },
   { key: "convite-enviado", label: "Convite enviado" },
   { key: "abordados", label: "Abordados" },
@@ -196,15 +197,15 @@ function ContatosPage() {
       if (fCanal !== "all") q = q.contains("canais_conversa", [fCanal]);
 
       switch (view) {
-        // Mesma régua de getAtividadesHojeEVencidas() (atividades.ts): proximo_followup
-        // preenchido e <= hoje, excluindo status sem atividade prevista (Sem interesse,
-        // Sem fit, Perdido, Cliente) — garante que a contagem do card do Dashboard bata
-        // exatamente com o total desta lista (mesmo filtro, calculado do mesmo jeito).
+        // View legada (hoje + atrasada combinadas) — mantida só como atalho secundário
+        // dentro de Contatos. A régua oficial para separar hoje/atrasada mora em
+        // /atividades (isAtividadeHoje/isAtividadeAtrasada, atividades.ts).
         case "atividades-hoje":
           q = q.not("proximo_followup", "is", null).lte("proximo_followup", hojeISO())
             .not("status", "in", `(${STATUS_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`);
           break;
         case "prioridade-alta": q = q.eq("prioridade", "Alta"); break;
+        case "alta-prioridade-sem-abordagem": q = q.eq("prioridade", "Alta").eq("status", "Não abordado"); break;
         case "nao-abordados": q = q.eq("status", "Não abordado"); break;
         case "convite-enviado": q = q.eq("status", "Convite enviado"); break;
         case "abordados": q = q.neq("status", "Não abordado"); break;
@@ -395,13 +396,15 @@ function ContatosPage() {
   return (
     <PageShell>
       <PageHeader
-        title="Contatos"
+        title={view === "alta-prioridade-sem-abordagem" ? "Contatos de alta prioridade sem abordagem" : "Contatos"}
         description={
           isLoading
             ? "Carregando contatos…"
             : isError
               ? "Erro ao carregar contatos — tente atualizar a página."
-              : `${totalCount.toLocaleString("pt-BR")} contatos · ${contatosPage.length} exibidos`
+              : view === "alta-prioridade-sem-abordagem"
+                ? "Funcionários prioritários que ainda não receberam primeira abordagem."
+                : `${totalCount.toLocaleString("pt-BR")} contatos · ${contatosPage.length} exibidos`
         }
         actions={
           <>
@@ -464,7 +467,7 @@ function ContatosPage() {
           )}
           {atividadeVencidaCount > 0 && (
             <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30">
-              <AlertTriangle className="h-4 w-4" /> {atividadeVencidaCount} contato(s) com atividade vencida
+              <AlertTriangle className="h-4 w-4" /> {atividadeVencidaCount} contato(s) com atividade atrasada
             </div>
           )}
         </div>
