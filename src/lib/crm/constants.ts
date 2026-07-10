@@ -41,9 +41,15 @@ export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const
  * "Convite enviado" substitui o extinto "Conectado". "Mensagem enviada" só deve
  * ser usado quando uma mensagem de fato foi enviada — não confundir com convite/
  * conexão do LinkedIn, que é "Convite enviado".
+ *
+ * "Segunda mensagem enviada" foi adicionado para completar a cadência oficial de
+ * 4 etapas (Convite enviado → Mensagem enviada → Segunda mensagem enviada → Última
+ * verificação — ver src/lib/crm/atividades.ts). `status` é uma coluna TEXT sem
+ * CHECK constraint no banco (ver supabase/migrations), então adicionar este valor
+ * aqui não exige nenhuma migration.
  */
 export const STATUS_CONTATO = [
-  "Não abordado","Convite enviado","Mensagem enviada","Respondeu","E-mail enviado",
+  "Não abordado","Convite enviado","Mensagem enviada","Segunda mensagem enviada","Respondeu","E-mail enviado",
   "Apresentação enviada","Follow-up necessário","Reunião agendada","Reunião realizada",
   "Oportunidade criada","Sem interesse","Sem fit","Perdido","Cliente",
 ] as const;

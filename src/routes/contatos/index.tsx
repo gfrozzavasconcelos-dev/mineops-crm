@@ -273,14 +273,18 @@ function ContatosPage() {
       return count ?? 0;
     },
   });
-  const { data: followupVencidoCount = 0 } = useQuery({
-    queryKey: ["contatos-followup-vencido-count"],
+  const { data: atividadeVencidaCount = 0 } = useQuery({
+    queryKey: ["contatos-atividade-vencida-count"],
     queryFn: async () => {
+      // Mesma régua de getAtividadesVencidas() (atividades.ts): proximo_followup
+      // no passado, excluindo status sem atividade prevista (Sem interesse, Sem
+      // fit, Perdido, Cliente) — bate com a aba "Vencidas" da central de atividades.
       const { count, error } = await supabase
         .from("contatos")
         .select("id", { count: "exact", head: true })
         .not("proximo_followup", "is", null)
-        .lt("proximo_followup", new Date().toISOString());
+        .lt("proximo_followup", hojeISO())
+        .not("status", "in", `(${STATUS_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`);
       if (error) throw error;
       return count ?? 0;
     },
@@ -321,7 +325,7 @@ function ContatosPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-followup-vencido-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Contato salvo");
       setOpenDlg(false); setEditing(null);
@@ -337,7 +341,7 @@ function ContatosPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-followup-vencido-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Salvo");
     },
@@ -352,7 +356,7 @@ function ContatosPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-followup-vencido-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Contato removido");
     },
@@ -367,7 +371,7 @@ function ContatosPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-followup-vencido-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Contatos removidos");
       setSelected(new Set());
@@ -451,16 +455,16 @@ function ContatosPage() {
         </div>
       )}
 
-      {(semEmpresaCount > 0 || followupVencidoCount > 0) && (
+      {(semEmpresaCount > 0 || atividadeVencidaCount > 0) && (
         <div className="flex flex-wrap gap-2 mb-3">
           {semEmpresaCount > 0 && (
             <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40">
               <AlertTriangle className="h-4 w-4" /> {semEmpresaCount} contato(s) sem empresa vinculada
             </div>
           )}
-          {followupVencidoCount > 0 && (
+          {atividadeVencidaCount > 0 && (
             <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30">
-              <AlertTriangle className="h-4 w-4" /> {followupVencidoCount} contato(s) com follow-up vencido
+              <AlertTriangle className="h-4 w-4" /> {atividadeVencidaCount} contato(s) com atividade vencida
             </div>
           )}
         </div>
@@ -594,7 +598,7 @@ function ContatosPage() {
                   {isAtividadesView && (
                     <TableCell className="text-sm max-w-[220px]">
                       <div>{getDescricaoAtividadeContato(c)}</div>
-                      {getTipoAtividadeContato(c) === "encerrar_sem_resposta" && (() => {
+                      {getTipoAtividadeContato(c) === "ultima_verificacao" && isFollowupVencido(c) && (() => {
                         const proximo = getProximoContatoParaAbordagem(naoAbordadosPorEmpresa[c.empresa_id ?? ""] ?? []);
                         return proximo ? (
                           <div className="text-xs text-muted-foreground mt-0.5">Próximo contato sugerido: {proximo.nome}</div>

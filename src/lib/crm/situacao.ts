@@ -10,7 +10,7 @@
 // ---------------------------------------------------------------------------
 
 export const STATUS_ABORDAGEM_OFICIAIS = [
-  "Não abordado", "Convite enviado", "Mensagem enviada", "Respondeu", "E-mail enviado",
+  "Não abordado", "Convite enviado", "Mensagem enviada", "Segunda mensagem enviada", "Respondeu", "E-mail enviado",
   "Apresentação enviada", "Follow-up necessário", "Reunião agendada", "Reunião realizada",
   "Oportunidade criada", "Sem interesse", "Sem fit", "Perdido", "Cliente",
 ] as const;
@@ -31,6 +31,7 @@ const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
     "Convite aceito", "Conectado aguardando mensagem", "Convites enviados",
   ],
   "Mensagem enviada": ["Mensagem enviada", "Enviado", "Mensagem enviada LinkedIn", "Mensagens enviadas"],
+  "Segunda mensagem enviada": ["Segunda mensagem enviada", "2a mensagem enviada", "Segunda mensagem", "Follow-up de mensagem enviado"],
   // "Em conversa" é resíduo do modelo simplificado anterior — mapeado para
   // "Respondeu" (estágio inicial de conversa ativa) para não deixar contato órfão.
   "Respondeu": ["Respondeu", "Respondido", "Respondeu LinkedIn", "Em conversa"],

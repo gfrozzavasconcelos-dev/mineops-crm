@@ -1,17 +1,31 @@
 // ---------------------------------------------------------------------------
-// Fonte única de verdade para a rotina diária de atividades comerciais
-// (follow-ups a fazer hoje/vencidos) — usada por Dashboard, Contatos e Empresa.
-// Não duplicar estas regras em outro lugar.
+// Fonte única de verdade para a central de "Atividades comerciais" — a rotina
+// diária de ações a executar (cadência de abordagem, follow-ups, tarefas,
+// reuniões, propostas). Usada por Dashboard, Contatos, Empresa, Tarefas e pela
+// página /atividades. Não duplicar estas regras em outro lugar.
 //
-// Decisão de escopo: o fluxo comercial pedido descreve "Conexão aceita" como uma
-// etapa própria entre "Convite enviado" e "Mensagem enviada". A régua oficial de
-// status do CRM (constants.ts/situacao.ts) descontinuou "Conexão aceita" como
-// status final — ele é normalizado para "Convite enviado" (normalizarStatusAbordagem).
-// Por decisão do usuário, este módulo NÃO reintroduz "Conexão aceita": o status
-// "Convite enviado" cobre convite enviado + conexão aceita como um único estágio,
-// com atividade "Verificar aceite da conexão e enviar primeira mensagem". Ao
-// enviar a mensagem de fato, o usuário muda o status direto para "Mensagem
-// enviada" (que já dispara a régua de follow-up de 7 dias).
+// Cadência oficial de abordagem (4 etapas, cada uma com prazo próprio):
+//   Convite enviado          → +2 dias  → próxima atividade: Enviar primeira mensagem
+//   Mensagem enviada         → +7 dias  → próxima atividade: Enviar segunda mensagem
+//   Segunda mensagem enviada → +7 dias  → próxima atividade: Última verificação
+//   Última verificação (vencida, sem resposta) → recomenda mover para "Perdido"
+//
+// Decisão de escopo (documentada por pedido explícito do usuário nesta tarefa):
+// "Conexão aceita" continua NÃO reintroduzido como status — "Convite enviado"
+// cobre convite + conexão aceita como um único estágio ("Verificar aceite da
+// conexão e enviar primeira mensagem").
+//
+// Decisão de nomenclatura para "Lost/Fechado/Sem resposta" (contato sem retorno
+// após a última verificação): o CRM já tem o status "Perdido" na régua oficial de
+// Contatos (STATUS_CONTATO/STATUS_ABORDAGEM_OFICIAIS), distinto de "Perdida" em
+// Negócios. Não existe "Lost" nem "Fechado Perdido" na régua atual, e criar
+// "Sem resposta" duplicaria um conceito que "Perdido" já cobre para contato. Por
+// isso a recomendação usa "Perdido" — sem criar um status novo (evita duplicar
+// valores existentes, ver Escopo 5/10 do pedido original).
+//
+// "Segunda mensagem enviada": adicionado à régua oficial (STATUS_CONTATO em
+// constants.ts, STATUS_ABORDAGEM_OFICIAIS em situacao.ts) sem migration — a
+// coluna `contatos.status` é TEXT livre, sem CHECK constraint.
 // ---------------------------------------------------------------------------
 
 import { isContatoEmConversaAtiva, STATUS_ENCERRADO } from "./situacao";
@@ -47,7 +61,7 @@ export function hojeISO(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function apenasData(v: string): string {
+export function apenasData(v: string): string {
   return v.slice(0, 10);
 }
 
@@ -58,9 +72,9 @@ function somarDias(dataISO: string, dias: number): string {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
-/** Dias corridos entre o follow-up e hoje — positivo quando já venceu (atrasado há N dias). */
-export function diasDeAtraso(proximoFollowup: string): number {
-  const [y1, m1, d1] = apenasData(proximoFollowup).split("-").map(Number);
+/** Dias corridos entre uma data prevista e hoje — positivo quando já venceu (atrasado há N dias). */
+export function diasDeAtraso(dataPrevista: string): number {
+  const [y1, m1, d1] = apenasData(dataPrevista).split("-").map(Number);
   const [y2, m2, d2] = hojeISO().split("-").map(Number);
   const ms = Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1);
   return Math.round(ms / 86400000);
@@ -80,31 +94,45 @@ export function isFollowupVencido(contato: { proximo_followup?: string | null })
 export function calcularProximoFollowupPorStatus(status: string, dataBase: string = hojeISO()): string | null {
   if (status === "Convite enviado") return somarDias(dataBase, 2);
   if (status === "Mensagem enviada") return somarDias(dataBase, 7);
+  if (status === "Segunda mensagem enviada") return somarDias(dataBase, 7);
   return null;
 }
 
+/** Status que fazem parte da cadência automática de cobrança (têm proximo_followup calculado por calcularProximoFollowupPorStatus). */
+const STATUS_COM_CADENCIA_AUTOMATICA = ["Convite enviado", "Mensagem enviada", "Segunda mensagem enviada"];
+
 export type PatchRegraFollowup = {
   status: string;
-  proximo_followup?: string;
+  proximo_followup?: string | null;
   data_primeira_abordagem?: string;
 };
 
 /**
- * Monta o patch a salvar quando o status de um contato muda: aplica a régua de
- * follow-up (Convite enviado → hoje + 2 dias, Mensagem enviada → hoje + 7 dias) e
- * preenche data_primeira_abordagem na primeira vez que o contato deixa de ser
- * "Não abordado". Para os demais status, proximo_followup não é alterado (fica
- * como já estava, podendo ser ajustado manualmente).
+ * Monta o patch a salvar quando o status de um contato muda: aplica a cadência
+ * automática (Convite enviado → +2 dias, Mensagem enviada → +7 dias, Segunda
+ * mensagem enviada → +7 dias) e preenche data_primeira_abordagem na primeira vez
+ * que o contato deixa de ser "Não abordado".
+ *
+ * Se o novo status SAI da cadência automática (ex.: contato respondeu, virou
+ * Reunião agendada, ou foi encerrado) e o status ANTERIOR estava na cadência,
+ * limpa proximo_followup em vez de deixar a data herdada da etapa anterior —
+ * a partir daí o follow-up passa a ser manual/por tarefa (Escopo 6 do pedido).
+ * Nos demais casos (troca entre dois status fora da cadência), o campo não é
+ * tocado, preservando qualquer data definida manualmente pelo usuário.
  */
 export function aplicarRegraFollowupPorStatus(
-  contato: { data_primeira_abordagem?: string | null },
+  contato: { status?: string; data_primeira_abordagem?: string | null },
   novoStatus: string,
 ): PatchRegraFollowup {
   const hoje = hojeISO();
   const patch: PatchRegraFollowup = { status: novoStatus };
 
   const novoFollowup = calcularProximoFollowupPorStatus(novoStatus, hoje);
-  if (novoFollowup) patch.proximo_followup = novoFollowup;
+  if (novoFollowup) {
+    patch.proximo_followup = novoFollowup;
+  } else if (contato.status && STATUS_COM_CADENCIA_AUTOMATICA.includes(contato.status)) {
+    patch.proximo_followup = null;
+  }
 
   if (novoStatus !== "Não abordado" && !contato.data_primeira_abordagem) {
     patch.data_primeira_abordagem = hoje;
@@ -114,31 +142,43 @@ export function aplicarRegraFollowupPorStatus(
 }
 
 export type TipoAtividade =
-  | "verificar_aceite_conexao"
-  | "verificar_resposta"
+  | "enviar_convite"
+  | "enviar_primeira_mensagem"
+  | "enviar_segunda_mensagem"
+  | "ultima_verificacao"
   | "dar_continuidade_conversa"
   | "reagendar_followup"
-  | "encerrar_sem_resposta";
+  | "tarefa_comercial"
+  | "reuniao"
+  | "proposta_negociacao"
+  | "outros";
 
-const DESCRICAO_ATIVIDADE: Record<TipoAtividade, string> = {
-  verificar_aceite_conexao: "Verificar aceite da conexão e enviar primeira mensagem",
-  verificar_resposta: "Verificar se respondeu",
+/** Rótulo curto por categoria — usado como "tipo de atividade" e como label das abas de filtro. */
+export const DESCRICAO_ATIVIDADE: Record<TipoAtividade, string> = {
+  enviar_convite: "Enviar convite",
+  enviar_primeira_mensagem: "Enviar primeira mensagem",
+  enviar_segunda_mensagem: "Enviar segunda mensagem",
+  ultima_verificacao: "Última verificação",
   dar_continuidade_conversa: "Dar continuidade à conversa",
   reagendar_followup: "Reagendar follow-up",
-  encerrar_sem_resposta: "Encerrar sem resposta e abordar próximo contato",
+  tarefa_comercial: "Tarefa comercial",
+  reuniao: "Reunião",
+  proposta_negociacao: "Proposta / Negociação",
+  outros: "Outros",
 };
 
 /**
- * Tipo de atividade recomendada para o contato, com base no status atual e em se o
- * follow-up já venceu. null quando não há atividade prevista (contato "Não
- * abordado" sem follow-up definido, ou já encerrado/Cliente).
+ * Categoria de atividade do contato, com base SOMENTE no status atual (a data —
+ * hoje/vencida — é uma propriedade ortogonal, calculada à parte por
+ * isFollowupHoje/isFollowupVencido). null quando não há atividade prevista
+ * (contato já encerrado/Cliente).
  */
 export function getTipoAtividadeContato(contato: ContatoParaAtividade): TipoAtividade | null {
   if (isContatoSemAtividade(contato.status)) return null;
-  if (contato.status === "Convite enviado") return "verificar_aceite_conexao";
-  if (contato.status === "Mensagem enviada") {
-    return isFollowupVencido(contato) ? "encerrar_sem_resposta" : "verificar_resposta";
-  }
+  if (contato.status === "Não abordado") return "enviar_convite";
+  if (contato.status === "Convite enviado") return "enviar_primeira_mensagem";
+  if (contato.status === "Mensagem enviada") return "enviar_segunda_mensagem";
+  if (contato.status === "Segunda mensagem enviada") return "ultima_verificacao";
   if (contato.status === "Follow-up necessário") return "reagendar_followup";
   if (isContatoEmConversaAtiva(contato)) return "dar_continuidade_conversa";
   return null;
@@ -150,24 +190,29 @@ export function getDescricaoAtividadeContato(contato: ContatoParaAtividade): str
 }
 
 /**
- * Ação comercial recomendada para a página individual do contato — cobre o ciclo
- * inteiro (inclusive "Não abordado" e status encerrados/Cliente), ao contrário de
- * getDescricaoAtividadeContato(), que só cobre contatos já abordados e ainda ativos
- * (usada na régua de "Atividades de hoje", onde "Não abordado" não entra de propósito).
+ * Ação comercial recomendada para a página individual do contato e para a central
+ * de atividades — cobre o ciclo inteiro (inclusive "Não abordado" e status
+ * encerrados/Cliente), com o texto mais detalhado de cada etapa da cadência.
  */
 export function getProximaAcaoContato(contato: ContatoParaAtividade): string {
   if (contato.status === "Não abordado") return "Enviar convite de conexão.";
   if (contato.status === "Cliente") return "Contato já é cliente — sem ação de prospecção pendente.";
   if (isContatoSemAtividade(contato.status)) return "Contato encerrado — sem ação pendente.";
-  return getDescricaoAtividadeContato(contato);
+  if (contato.status === "Convite enviado") return "Verificar aceite da conexão e enviar primeira mensagem.";
+  if (contato.status === "Segunda mensagem enviada") {
+    return isFollowupVencido(contato)
+      ? 'Verificar se respondeu à segunda mensagem. Sem retorno? Considere mover para "Perdido".'
+      : "Aguardar o prazo para a última verificação.";
+  }
+  return `${getDescricaoAtividadeContato(contato)}.`;
 }
 
-/** Contatos com follow-up previsto para hoje (exclui status sem atividade, ex.: Cliente). */
+/** Contatos com atividade prevista para hoje (exclui status sem atividade, ex.: Cliente). */
 export function getAtividadesDoDia<T extends ContatoParaAtividade>(contatos: T[]): T[] {
   return contatos.filter((c) => !isContatoSemAtividade(c.status) && isFollowupHoje(c));
 }
 
-/** Contatos com follow-up vencido (exclui status sem atividade). */
+/** Contatos com atividade vencida (exclui status sem atividade). */
 export function getAtividadesVencidas<T extends ContatoParaAtividade>(contatos: T[]): T[] {
   return contatos.filter((c) => !isContatoSemAtividade(c.status) && isFollowupVencido(c));
 }
@@ -183,17 +228,35 @@ export type ResumoAtividadesDashboard = {
   vencidas: number;
 };
 
+/** Tarefa mínima aceita por getResumoAtividadesDashboard — mesmas colunas já usadas na tela de Tarefas. */
+export type TarefaParaAtividade = {
+  status: string;
+  data_vencimento: string | null;
+};
+
+function isTarefaSemAtividade(status: string): boolean {
+  return status === "Concluída" || status === "Cancelada";
+}
+
 /**
- * Resumo usado pelo card "Atividades de hoje" do Dashboard. Recebe `empresas` para
- * manter a mesma assinatura usada pelos demais indicadores agregados do Dashboard
- * (ex.: getIndicadoresEmpresa) — não usado no cálculo atual (só depende de contatos).
+ * Resumo usado pelo card "Atividades de hoje"/"Atividades vencidas" do Dashboard.
+ * Combina a cadência de contatos com as tarefas comerciais (hoje/vencidas, não
+ * concluídas/canceladas) — a mesma régua usada pela página /atividades, para que
+ * a contagem do Dashboard sempre bata com a lista aberta ao clicar.
  */
 export function getResumoAtividadesDashboard<T extends ContatoParaAtividade>(
   contatos: T[],
-  _empresas: { id: string }[] = [],
+  tarefas: TarefaParaAtividade[] = [],
 ): ResumoAtividadesDashboard {
-  const hoje = getAtividadesDoDia(contatos).length;
-  const vencidas = getAtividadesVencidas(contatos).length;
+  const contatosHoje = getAtividadesDoDia(contatos).length;
+  const contatosVencidas = getAtividadesVencidas(contatos).length;
+
+  const tarefasAtivas = tarefas.filter((t) => !isTarefaSemAtividade(t.status) && !!t.data_vencimento);
+  const tarefasHoje = tarefasAtivas.filter((t) => apenasData(t.data_vencimento!) === hojeISO()).length;
+  const tarefasVencidas = tarefasAtivas.filter((t) => apenasData(t.data_vencimento!) < hojeISO()).length;
+
+  const hoje = contatosHoje + tarefasHoje;
+  const vencidas = contatosVencidas + tarefasVencidas;
   return { total: hoje + vencidas, hoje, vencidas };
 }
 

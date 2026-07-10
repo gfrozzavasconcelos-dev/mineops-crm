@@ -114,17 +114,16 @@ function KpiSection({ title, children }: { title: string; children: React.ReactN
 }
 
 /**
- * Card em destaque da rotina comercial diária — total de follow-ups/atividades com
- * proximo_followup hoje ou vencido (exclui contatos encerrados/Cliente, ver
- * getResumoAtividadesDashboard em atividades.ts). Leva para a mesma view usada pela
- * lista (/contatos?view=atividades-hoje), garantindo que a contagem aqui e na lista
- * batem sempre (mesma régua central).
+ * Card em destaque da rotina comercial diária — total de atividades comerciais
+ * (cadência de contatos + tarefas) com prazo hoje ou vencido, ver
+ * getResumoAtividadesDashboard em atividades.ts. Leva para a central de
+ * atividades (/atividades), garantindo que a contagem aqui e na lista batem
+ * sempre (mesma régua central).
  */
 function AtividadesHojeCard({ hoje, vencidas, total, error }: { hoje: number; vencidas: number; total: number; error?: boolean }) {
   return (
     <Link
-      to="/contatos"
-      search={{ view: "atividades-hoje" }}
+      to="/atividades"
       className="block mb-3"
       title="Clique para ver as atividades comerciais de hoje"
     >
@@ -135,7 +134,7 @@ function AtividadesHojeCard({ hoje, vencidas, total, error }: { hoje: number; ve
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-sm font-semibold">Atividades de hoje</div>
-            <div className="text-xs text-muted-foreground">Follow-ups e ações comerciais para executar</div>
+            <div className="text-xs text-muted-foreground">Ações comerciais para executar hoje ou vencidas</div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {!error && vencidas > 0 && (
@@ -212,7 +211,7 @@ function Dashboard() {
   const tarefasFalhou = tarefasQ.isError;
   // Cards que combinam contatos agrupados por empresa dependem das duas consultas.
   const empresasAgrupadasFalhou = empresasFalhou || contatosFalhou;
-  const followupsFalhou = contatosFalhou || tarefasFalhou;
+  const atividadesVencidasFalhou = contatosFalhou || tarefasFalhou;
 
   // "Mensagens enviadas" = tudo que avançou além de "Convite enviado" (ver STATUS_MENSAGEM_OU_ALEM).
   const mensagensEnviadas = contatos.filter((c) => STATUS_MENSAGEM_OU_ALEM.includes(c.status)).length;
@@ -226,8 +225,6 @@ function Dashboard() {
   // "Oportunidades abertas" = contatos com status "Oportunidade criada" (não a tabela
   // oportunidades — ver situacao.ts, não misturar as duas entidades).
   const oportunidadesAbertas = contatos.filter((c) => c.status === "Oportunidade criada").length;
-  const followupsVencidos = contatos.filter((c) => c.proximo_followup && new Date(c.proximo_followup) < new Date()).length
-    + tarefas.filter((t) => t.status !== "Concluída" && t.status !== "Cancelada" && t.data_vencimento && new Date(t.data_vencimento) < new Date()).length;
 
   const taxaResposta = abordados > 0 ? Math.round((responderam / abordados) * 100) : 0;
 
@@ -247,7 +244,7 @@ function Dashboard() {
     if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) empresasSemConversa++;
   });
   const contatosAltaPrioridadeSemAbordagem = contatos.filter((c) => c.prioridade === "Alta" && !isAbordado(c.status)).length;
-  const resumoAtividades = getResumoAtividadesDashboard(contatos as ContatoParaAtividade[]);
+  const resumoAtividades = getResumoAtividadesDashboard(contatos as ContatoParaAtividade[], tarefas);
 
   return (
     <PageShell>
@@ -279,13 +276,13 @@ function Dashboard() {
         <CardContent className="divide-y">
           <PriorityActionRow
             icon={ListChecks} label="Atividades de hoje" tone={resumoAtividades.vencidas > 0 ? "destructive" : "warning"}
-            description="Follow-ups e ações comerciais para executar hoje ou vencidas"
-            value={resumoAtividades.total} to="/contatos" search={{ view: "atividades-hoje" }} error={contatosFalhou}
+            description="Ações comerciais para executar hoje ou vencidas"
+            value={resumoAtividades.total} to="/atividades" error={atividadesVencidasFalhou}
           />
           <PriorityActionRow
-            icon={AlertTriangle} label="Follow-ups vencidos" tone="destructive"
-            description="Contatos e tarefas com prazo de follow-up já vencido"
-            value={followupsVencidos} to="/tarefas" search={{ view: "atrasadas" }} error={followupsFalhou}
+            icon={AlertTriangle} label="Atividades vencidas" tone="destructive"
+            description="Tarefas, mensagens e ações comerciais com prazo vencido"
+            value={resumoAtividades.vencidas} to="/atividades" search={{ filtro: "vencidas" }} error={atividadesVencidasFalhou}
           />
           <PriorityActionRow
             icon={Building2} label="Empresas sem abordagem" tone="warning"
@@ -323,7 +320,7 @@ function Dashboard() {
 
       <KpiSection title="Alertas comerciais">
         <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} error={empresasAgrupadasFalhou} />
-        <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" search={{ view: "atrasadas" }} error={followupsFalhou} />
+        <KpiCard icon={AlertTriangle} label="Atividades vencidas" value={resumoAtividades.vencidas} tone="destructive" to="/atividades" search={{ filtro: "vencidas" }} error={atividadesVencidasFalhou} />
         <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} error={empresasAgrupadasFalhou} />
         <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} error={empresasAgrupadasFalhou} />
         <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} error={contatosFalhou} />
