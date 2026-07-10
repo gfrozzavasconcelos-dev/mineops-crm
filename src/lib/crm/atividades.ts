@@ -66,12 +66,12 @@ export function diasDeAtraso(proximoFollowup: string): number {
   return Math.round(ms / 86400000);
 }
 
-export function isFollowupHoje(contato: ContatoParaAtividade): boolean {
+export function isFollowupHoje(contato: { proximo_followup?: string | null }): boolean {
   if (!contato.proximo_followup) return false;
   return apenasData(contato.proximo_followup) === hojeISO();
 }
 
-export function isFollowupVencido(contato: ContatoParaAtividade): boolean {
+export function isFollowupVencido(contato: { proximo_followup?: string | null }): boolean {
   if (!contato.proximo_followup) return false;
   return apenasData(contato.proximo_followup) < hojeISO();
 }
@@ -147,6 +147,19 @@ export function getTipoAtividadeContato(contato: ContatoParaAtividade): TipoAtiv
 export function getDescricaoAtividadeContato(contato: ContatoParaAtividade): string {
   const tipo = getTipoAtividadeContato(contato);
   return tipo ? DESCRICAO_ATIVIDADE[tipo] : "Sem atividade prevista";
+}
+
+/**
+ * Ação comercial recomendada para a página individual do contato — cobre o ciclo
+ * inteiro (inclusive "Não abordado" e status encerrados/Cliente), ao contrário de
+ * getDescricaoAtividadeContato(), que só cobre contatos já abordados e ainda ativos
+ * (usada na régua de "Atividades de hoje", onde "Não abordado" não entra de propósito).
+ */
+export function getProximaAcaoContato(contato: ContatoParaAtividade): string {
+  if (contato.status === "Não abordado") return "Enviar convite de conexão.";
+  if (contato.status === "Cliente") return "Contato já é cliente — sem ação de prospecção pendente.";
+  if (isContatoSemAtividade(contato.status)) return "Contato encerrado — sem ação pendente.";
+  return getDescricaoAtividadeContato(contato);
 }
 
 /** Contatos com follow-up previsto para hoje (exclui status sem atividade, ex.: Cliente). */

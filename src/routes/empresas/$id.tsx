@@ -12,7 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBadge";
-import { ArrowLeft, Pencil, Plus } from "lucide-react";
+import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
+import { ArrowLeft, ArrowRight, Pencil, Plus, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
@@ -20,6 +21,7 @@ import {
 } from "@/lib/crm/situacao";
 import { formatDateBR, formatMoeda } from "@/lib/crm/format";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
+import { getProximoContatoParaAbordagem, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 
 export const Route = createFileRoute("/empresas/$id")({
   component: EmpresaDetailPage,
@@ -119,6 +121,15 @@ function EmpresaDetailPage() {
     .map((c) => c.proximo_followup)
     .filter((d): d is string => !!d)
     .sort()[0] ?? null;
+  const followupVencido = proximoFollowup ? isFollowupVencido({ proximo_followup: proximoFollowup }) : false;
+  const followupAtraso = followupVencido && proximoFollowup ? diasDeAtraso(proximoFollowup) : null;
+
+  // "Contato atual" = alguém já em conversa ativa, ou (se ninguém em conversa) quem está com
+  // convite enviado aguardando aceite — o primeiro de cada lista, sem ranqueamento sofisticado.
+  const contatoConviteEnviado = contatos.find((c) => c.status === "Convite enviado") ?? null;
+  const contatoAtualRelacionado = emConversa[0] ?? contatoConviteEnviado ?? null;
+  const proximoContatoSugerido = useMemo(() => getProximoContatoParaAbordagem(naoAbordados), [naoAbordados]);
+  const contatoParaAbrir = contatoAtualRelacionado ?? proximoContatoSugerido;
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Empresa>) => {
@@ -151,65 +162,79 @@ function EmpresaDetailPage() {
 
   return (
     <PageShell>
-      <div className="flex items-center gap-2 mb-1">
-        <Button variant="ghost" size="icon" asChild><Link to="/empresas"><ArrowLeft className="h-4 w-4" /></Link></Button>
-        <h1 className="text-xl font-semibold">{empresa.nome}</h1>
-        <StatusBadge value={empresa.status} />
-        <PriorityBadge value={empresa.prioridade} />
-        <SituacaoBadge value={situacao} />
-        <Dialog open={openEdit} onOpenChange={(o) => { setOpenEdit(o); if (o) setEdit(empresa); }}>
-          <DialogTrigger asChild>
-            <Button variant="ghost" size="icon" className="ml-auto"><Pencil className="h-4 w-4" /></Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader><DialogTitle>Editar situação comercial</DialogTitle></DialogHeader>
-            {edit && (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>Status</Label>
-                  <Select value={edit.status ?? ""} onValueChange={(v) => setEdit({ ...edit, status: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>{STATUS_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                  </Select>
+      <div className="mb-4">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="ghost" size="icon" asChild><Link to="/empresas"><ArrowLeft className="h-4 w-4" /></Link></Button>
+          <h1 className="text-xl font-semibold">{empresa.nome}</h1>
+          <StatusBadge value={empresa.status} />
+          <PriorityBadge value={empresa.prioridade} />
+          <SituacaoBadge value={situacao} />
+          <Dialog open={openEdit} onOpenChange={(o) => { setOpenEdit(o); if (o) setEdit(empresa); }}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" size="icon" className="ml-auto"><Pencil className="h-4 w-4" /></Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader><DialogTitle>Editar situação comercial</DialogTitle></DialogHeader>
+              {edit && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Status</Label>
+                    <Select value={edit.status ?? ""} onValueChange={(v) => setEdit({ ...edit, status: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>{STATUS_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Prioridade</Label>
+                    <Select value={edit.prioridade ?? ""} onValueChange={(v) => setEdit({ ...edit, prioridade: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                  <div className="col-span-2">
+                    <Label>Responsável comercial</Label>
+                    <Select value={edit.responsavel_id ?? "none"} onValueChange={(v) => setEdit({ ...edit, responsavel_id: v === "none" ? null : v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Sem responsável</SelectItem>
+                        {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="col-span-2">
+                    <Label>Observações</Label>
+                    <Textarea rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
+                  </div>
                 </div>
-                <div>
-                  <Label>Prioridade</Label>
-                  <Select value={edit.prioridade ?? ""} onValueChange={(v) => setEdit({ ...edit, prioridade: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                  </Select>
-                </div>
-                <div className="col-span-2">
-                  <Label>Responsável comercial</Label>
-                  <Select value={edit.responsavel_id ?? "none"} onValueChange={(v) => setEdit({ ...edit, responsavel_id: v === "none" ? null : v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Sem responsável</SelectItem>
-                      {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="col-span-2">
-                  <Label>Observações</Label>
-                  <Textarea rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
-                </div>
-              </div>
-            )}
-            <DialogFooter>
-              <Button onClick={() => edit && saveMut.mutate(edit)} disabled={saveMut.isPending}>
-                {saveMut.isPending ? "Salvando…" : "Salvar"}
+              )}
+              <DialogFooter>
+                <Button onClick={() => edit && saveMut.mutate(edit)} disabled={saveMut.isPending}>
+                  {saveMut.isPending ? "Salvando…" : "Salvar"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2">
+          <span className="text-sm text-muted-foreground">
+            {[empresa.segmento, empresa.commodity, empresa.tipo_operacao, [empresa.pais, empresa.estado].filter(Boolean).join("/"), respMap[empresa.responsavel_id ?? ""]].filter(Boolean).join(" · ")}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {empresa.linkedin && (
+              <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                <a href={empresa.linkedin} target="_blank" rel="noreferrer"><ExternalLink className="h-3 w-3 mr-1" /> LinkedIn</a>
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-      <div className="text-sm text-muted-foreground mb-4">
-        {[empresa.segmento, empresa.commodity, empresa.tipo_operacao, [empresa.pais, empresa.estado].filter(Boolean).join("/"), respMap[empresa.responsavel_id ?? ""]].filter(Boolean).join(" · ")}
-        {empresa.linkedin && <> · <a href={empresa.linkedin} target="_blank" rel="noreferrer" className="text-accent hover:underline">LinkedIn</a></>}
-        {empresa.website && <> · <a href={empresa.website} target="_blank" rel="noreferrer" className="text-accent hover:underline">Website</a></>}
+            )}
+            {empresa.website && (
+              <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                <a href={empresa.website} target="_blank" rel="noreferrer"><ExternalLink className="h-3 w-3 mr-1" /> Website</a>
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
         <Indicator label="Contatos" value={stats.total} search={{ empresaId: id, view: "todos" }} />
         <Indicator label="Abordados" value={stats.abordados} search={{ empresaId: id, view: "abordados" }} />
         <Indicator label="Não abordados" value={stats.naoAbordados} search={{ empresaId: id, view: "nao-abordados" }} />
@@ -217,20 +242,26 @@ function EmpresaDetailPage() {
         <Indicator label="Encerrados" value={stats.encerrados} tone={stats.encerrados > 0 ? "destructive" : "default"} search={{ empresaId: id, view: "encerrados" }} />
       </div>
 
-      <Card className="mb-4">
-        <CardContent className="p-4 flex flex-wrap items-center gap-4">
-          <div className="text-sm">
-            <span className="text-muted-foreground">Próxima ação recomendada: </span>
-            <span className="font-medium">{proximaAcao}</span>
-          </div>
-          {proximoFollowup && (
-            <div className="text-sm">
-              <span className="text-muted-foreground">Próximo follow-up: </span>
-              <span className="font-medium">{formatDateBR(proximoFollowup)}</span>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <ProximaAcaoCard
+        acao={proximaAcao}
+        itens={[
+          ...(contatoAtualRelacionado ? [{
+            label: "Contato atual",
+            value: <Link to="/contatos/$id" params={{ id: contatoAtualRelacionado.id }} className="hover:underline hover:text-accent">{contatoAtualRelacionado.nome}</Link>,
+          }] : []),
+          ...(proximoContatoSugerido ? [{
+            label: "Próximo contato sugerido",
+            value: <Link to="/contatos/$id" params={{ id: proximoContatoSugerido.id }} className="hover:underline hover:text-accent">{proximoContatoSugerido.nome}</Link>,
+          }] : []),
+          ...(proximoFollowup ? [{ label: "Próximo follow-up", value: formatDateBR(proximoFollowup), tone: followupVencido ? "destructive" as const : undefined }] : []),
+          ...(followupAtraso !== null ? [{ label: "Atraso", value: `${followupAtraso} dia${followupAtraso === 1 ? "" : "s"}`, tone: "destructive" as const }] : []),
+        ]}
+        acoesRapidas={contatoParaAbrir ? (
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/contatos/$id" params={{ id: contatoParaAbrir.id }}>Abrir contato <ArrowRight className="h-3.5 w-3.5 ml-1" /></Link>
+          </Button>
+        ) : undefined}
+      />
 
       <ContatoSection titulo="Contatos em conversa ativa" contatos={emConversa} respMap={respMap} tone="success" vazio="Nenhum contato em conversa ativa." />
       <ContatoSection titulo="Contatos já abordados" contatos={jaAbordados} respMap={respMap} vazio="Nenhum contato abordado sem resposta ativa." />
@@ -242,7 +273,7 @@ function EmpresaDetailPage() {
           <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
             <span>Negócios / Propostas</span>
             <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground font-normal">{negocios.length}</span>
+              <span className="text-xs text-muted-foreground font-normal">{negocios.length}</span>
               <Button variant="outline" size="sm" asChild>
                 <Link to="/negocios" search={{ criarNovo: "sim", empresaId: id }}>
                   <Plus className="h-3.5 w-3.5 mr-1" /> Novo negócio
@@ -253,7 +284,7 @@ function EmpresaDetailPage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {negocios.length === 0 && (
-            <div className="text-sm text-muted-foreground">Nenhum negócio/proposta vinculada.</div>
+            <div className="text-xs text-muted-foreground">Nenhum negócio/proposta vinculada.</div>
           )}
           {negocios.length > 0 && (
             <div className="text-sm flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 border-b">
@@ -298,7 +329,7 @@ function EmpresaDetailPage() {
 
       {empresa.observacoes && (
         <Card>
-          <CardHeader><CardTitle className="text-base">Observações da empresa</CardTitle></CardHeader>
+          <CardHeader className="pb-2"><CardTitle className="text-base">Observações da empresa</CardTitle></CardHeader>
           <CardContent className="text-sm whitespace-pre-wrap">{empresa.observacoes}</CardContent>
         </Card>
       )}
@@ -313,9 +344,9 @@ function Indicator({ label, value, tone, search }: {
   const toneClass = tone === "success" ? "text-success" : tone === "destructive" ? "text-destructive" : "text-primary";
   const card = (
     <Card className={search ? "transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full" : "h-full"}>
-      <CardContent className="p-4">
-        <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className={`text-2xl font-semibold mt-1 ${toneClass}`}>{value}</div>
+      <CardContent className="p-3">
+        <div className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</div>
+        <div className={`text-xl font-semibold mt-0.5 ${toneClass}`}>{value}</div>
       </CardContent>
     </Card>
   );
@@ -341,42 +372,41 @@ function ContatoSection({ titulo, contatos, respMap, vazio, tone }: {
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center justify-between">
           <span>{titulo}</span>
-          <span className="text-sm text-muted-foreground font-normal">{contatos.length}</span>
+          <span className="text-xs text-muted-foreground font-normal">{contatos.length}</span>
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2">
-        {contatos.length === 0 && <div className="text-sm text-muted-foreground">{vazio}</div>}
+      <CardContent className="space-y-1.5">
+        {contatos.length === 0 && <div className="text-xs text-muted-foreground">{vazio}</div>}
         {visiveis.map((c) => {
-          const meta = [
-            c.data_primeira_abordagem && `1ª abordagem: ${formatDateBR(c.data_primeira_abordagem)}`,
-            c.data_ultima_interacao && `Última interação: ${formatDateBR(c.data_ultima_interacao)}`,
-            c.proximo_followup && `Follow-up: ${formatDateBR(c.proximo_followup)}`,
-            `Responsável: ${respMap[c.responsavel_id ?? ""] ?? "—"}`,
-          ].filter(Boolean) as string[];
+          const vencido = c.proximo_followup ? isFollowupVencido({ proximo_followup: c.proximo_followup }) : false;
           return (
-            <div key={c.id} className="border rounded-md p-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <Link to="/contatos/$id" params={{ id: c.id }} className="font-medium hover:underline hover:text-accent">{c.nome}</Link>
-                  <div className="text-xs text-muted-foreground truncate">{[c.cargo, c.area, c.senioridade].filter(Boolean).join(" · ")}</div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
+            <div key={c.id} className="border rounded-md px-2.5 py-2 flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Link to="/contatos/$id" params={{ id: c.id }} className="font-medium text-sm hover:underline hover:text-accent">{c.nome}</Link>
                   <StatusBadge value={c.status} />
                   <PriorityBadge value={c.prioridade} />
                 </div>
-              </div>
-              <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 mt-1.5">
-                {c.linkedin && <a href={c.linkedin} target="_blank" rel="noreferrer" className="text-accent hover:underline">LinkedIn</a>}
-                {c.linkedin && meta.length > 0 && <span>·</span>}
-                {meta.map((m, i) => (
-                  <span key={i} className="flex items-center gap-1.5">
-                    {m}{i < meta.length - 1 && <span>·</span>}
+                <div className="text-xs text-muted-foreground truncate mt-0.5">{[c.cargo, c.area, c.senioridade].filter(Boolean).join(" · ") || "—"}</div>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  {c.linkedin && (
+                    <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">
+                      <a href={c.linkedin} target="_blank" rel="noreferrer" className="hover:underline">LinkedIn</a>
+                    </span>
+                  )}
+                  {c.proximo_followup && (
+                    <span className={`text-xs px-1.5 py-0.5 rounded ${vencido ? "bg-destructive/10 text-destructive" : "bg-secondary text-secondary-foreground"}`}>
+                      Follow-up: {formatDateBR(c.proximo_followup)}
+                    </span>
+                  )}
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">
+                    Resp.: {respMap[c.responsavel_id ?? ""] ?? "—"}
                   </span>
-                ))}
+                </div>
               </div>
-              {c.observacoes && (
-                <div className="text-xs text-muted-foreground mt-1 line-clamp-2">{c.observacoes}</div>
-              )}
+              <Button size="sm" variant="ghost" asChild className="shrink-0 h-7 text-xs">
+                <Link to="/contatos/$id" params={{ id: c.id }}>Abrir <ArrowRight className="h-3 w-3 ml-1" /></Link>
+              </Button>
             </div>
           );
         })}

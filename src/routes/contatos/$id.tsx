@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, QueryState } from "@/components/PageShell";
@@ -14,15 +14,16 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineTextarea, InlineMultiSelect } from "@/components/InlineEdit";
+import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Pencil, Copy } from "lucide-react";
+import { ArrowLeft, Pencil, Copy, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
-import { aplicarRegraFollowupPorStatus } from "@/lib/crm/atividades";
+import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 
 export const Route = createFileRoute("/contatos/$id")({
   component: ContatoDetailPage,
@@ -51,6 +52,11 @@ function formatMoeda(valor: number | null, moeda: string): string {
   } catch {
     return `${moeda} ${Number(valor).toLocaleString("pt-BR")}`;
   }
+}
+
+function copiarTexto(texto: string, label: string) {
+  navigator.clipboard.writeText(texto);
+  toast.success(`${label} copiada`);
 }
 
 function ContatoDetailPage() {
@@ -173,244 +179,318 @@ function ContatoDetailPage() {
     );
   }
 
-  const vencido = contato.proximo_followup && new Date(contato.proximo_followup) < new Date();
+  const vencido = isFollowupVencido(contato);
+  const atraso = contato.proximo_followup && vencido ? diasDeAtraso(contato.proximo_followup) : null;
+  const proximaAcao = getProximaAcaoContato(contato);
+  const acaoRapidaMensagem = contato.status === "Não abordado"
+    ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
+    : contato.status === "Convite enviado"
+    ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
+    : null;
 
   return (
     <PageShell>
-      <div className="flex items-center gap-2 mb-1 flex-wrap">
-        <Button variant="ghost" size="icon" asChild><Link to="/contatos"><ArrowLeft className="h-4 w-4" /></Link></Button>
-        <h1 className="text-xl font-semibold">{contato.nome}</h1>
-        <StatusBadge value={contato.status} />
-        <PriorityBadge value={contato.prioridade} />
-        <Badge variant="outline" className={isAbordado(contato.status) ? "bg-success/15 text-success border-success/30" : "bg-secondary text-secondary-foreground"}>
-          {isAbordado(contato.status) ? "Abordado" : "Não abordado"}
-        </Badge>
-        {isConversaAtiva(contato.status) && (
-          <Badge variant="outline" className="bg-warning/15 text-warning-foreground border-warning/40">Em conversa ativa</Badge>
-        )}
-        <Dialog open={openEdit} onOpenChange={(o) => { setOpenEdit(o); if (o) setEdit(contato); }}>
-          <DialogTrigger asChild>
-            <Button variant="ghost" size="icon" className="ml-auto"><Pencil className="h-4 w-4" /></Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader><DialogTitle>Editar abordagem</DialogTitle></DialogHeader>
-            {edit && (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>Status da abordagem</Label>
-                  <Select value={edit.status ?? ""} onValueChange={(v) => setEdit({ ...edit, status: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                  </Select>
+      <div className="mb-4">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="ghost" size="icon" asChild><Link to="/contatos"><ArrowLeft className="h-4 w-4" /></Link></Button>
+          <h1 className="text-xl font-semibold">{contato.nome}</h1>
+          <StatusBadge value={contato.status} />
+          <PriorityBadge value={contato.prioridade} />
+          <Badge variant="outline" className={isAbordado(contato.status) ? "bg-success/15 text-success border-success/30" : "bg-secondary text-secondary-foreground"}>
+            {isAbordado(contato.status) ? "Abordado" : "Não abordado"}
+          </Badge>
+          {isConversaAtiva(contato.status) && (
+            <Badge variant="outline" className="bg-warning/15 text-warning-foreground border-warning/40">Em conversa ativa</Badge>
+          )}
+          <Dialog open={openEdit} onOpenChange={(o) => { setOpenEdit(o); if (o) setEdit(contato); }}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" size="icon" className="ml-auto"><Pencil className="h-4 w-4" /></Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader><DialogTitle>Editar abordagem</DialogTitle></DialogHeader>
+              {edit && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Status da abordagem</Label>
+                    <Select value={edit.status ?? ""} onValueChange={(v) => setEdit({ ...edit, status: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Prioridade</Label>
+                    <Select value={edit.prioridade ?? ""} onValueChange={(v) => setEdit({ ...edit, prioridade: v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>{PRIORIDADE_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Responsável comercial</Label>
+                    <Select value={edit.responsavel_id ?? "none"} onValueChange={(v) => setEdit({ ...edit, responsavel_id: v === "none" ? null : v })}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Sem responsável</SelectItem>
+                        {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div><Label>Próximo follow-up</Label><Input type="date" value={edit.proximo_followup ?? ""} onChange={(e) => setEdit({ ...edit, proximo_followup: e.target.value })} /></div>
+                  <div className="col-span-2">
+                    <Label>Observações</Label>
+                    <Textarea rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
+                  </div>
                 </div>
-                <div>
-                  <Label>Prioridade</Label>
-                  <Select value={edit.prioridade ?? ""} onValueChange={(v) => setEdit({ ...edit, prioridade: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>{PRIORIDADE_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label>Responsável comercial</Label>
-                  <Select value={edit.responsavel_id ?? "none"} onValueChange={(v) => setEdit({ ...edit, responsavel_id: v === "none" ? null : v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Sem responsável</SelectItem>
-                      {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div><Label>Próximo follow-up</Label><Input type="date" value={edit.proximo_followup ?? ""} onChange={(e) => setEdit({ ...edit, proximo_followup: e.target.value })} /></div>
-                <div className="col-span-2">
-                  <Label>Observações</Label>
-                  <Textarea rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
-                </div>
-              </div>
-            )}
-            <DialogFooter>
-              <Button onClick={() => edit && saveMut.mutate(edit)} disabled={saveMut.isPending}>
-                {saveMut.isPending ? "Salvando…" : "Salvar"}
+              )}
+              <DialogFooter>
+                <Button onClick={() => edit && saveMut.mutate(edit)} disabled={saveMut.isPending}>
+                  {saveMut.isPending ? "Salvando…" : "Salvar"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2">
+          <span className="text-sm text-muted-foreground">
+            {contato.empresa_id && empresaMap[contato.empresa_id]
+              ? <Link to="/empresas/$id" params={{ id: contato.empresa_id }} className="hover:underline hover:text-accent">{empresaMap[contato.empresa_id]}</Link>
+              : "Sem empresa vinculada"}
+            {contato.cargo && <> · {contato.cargo}</>}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {contato.linkedin && (
+              <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                <a href={contato.linkedin} target="_blank" rel="noreferrer"><ExternalLink className="h-3 w-3 mr-1" /> Abrir LinkedIn</a>
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+            )}
+            {mensagens && (
+              <>
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => copiarTexto(mensagens.mensagemConexao, "Mensagem de conexão")}>
+                  <Copy className="h-3 w-3 mr-1" /> Copiar conexão
+                </Button>
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => copiarTexto(mensagens.mensagemPrimeiroContato, "Primeira mensagem")}>
+                  <Copy className="h-3 w-3 mr-1" /> Copiar 1ª mensagem
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <ProximaAcaoCard
+        acao={proximaAcao}
+        itens={[
+          { label: "Status", value: contato.status },
+          ...(contato.proximo_followup ? [{ label: "Próximo follow-up", value: formatDateBR(contato.proximo_followup), tone: vencido ? "destructive" as const : undefined }] : []),
+          ...(atraso !== null ? [{ label: "Atraso", value: `${atraso} dia${atraso === 1 ? "" : "s"}`, tone: "destructive" as const }] : []),
+        ]}
+        acoesRapidas={acaoRapidaMensagem?.texto ? (
+          <Button size="sm" variant="outline" onClick={() => copiarTexto(acaoRapidaMensagem.texto!, acaoRapidaMensagem.label)}>
+            <Copy className="h-3.5 w-3.5 mr-1" /> {acaoRapidaMensagem.label}
+          </Button>
+        ) : undefined}
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <Card>
-          <CardHeader><CardTitle className="text-base">Dados principais</CardTitle></CardHeader>
-          <CardContent className="text-sm space-y-2">
-            <Field label="Empresa">
-              <InlineSelect
-                value={contato.empresa_id ?? ""}
-                placeholder="Selecionar"
-                options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
-                onSave={(v) => fieldMut.mutate({ empresa_id: v })}
-              />
-            </Field>
-            <Field label="Cargo">
-              <InlineText
-                value={contato.cargo}
-                onSave={(v) => {
-                  if (!v.trim()) { toast.error("Cargo não pode ficar vazio"); return; }
-                  fieldMut.mutate({ cargo: v.trim() });
-                }}
-              />
-            </Field>
-            <Field label="Área">
-              <InlineSelect
-                value={contato.area ?? ""}
-                placeholder="Selecionar"
-                options={AREAS.map((a) => ({ value: a, label: a }))}
-                onSave={(v) => fieldMut.mutate({ area: v })}
-              />
-            </Field>
-            <Field label="Senioridade">
-              <span title={contato.senioridade ? undefined : "Senioridade sugerida automaticamente a partir do cargo — clique para ajustar"}>
+          <CardHeader className="pb-2"><CardTitle className="text-base">Dados principais</CardTitle></CardHeader>
+          <CardContent className="text-sm space-y-3">
+            <FieldGroup label="Contato">
+              <Field label="Empresa">
                 <InlineSelect
-                  value={contato.senioridade || classificarSenioridadeContato({ cargo: contato.cargo, areaOriginal: contato.area, observacoes: contato.observacoes })}
+                  value={contato.empresa_id ?? ""}
                   placeholder="Selecionar"
-                  options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
-                  onSave={(v) => fieldMut.mutate({ senioridade: v })}
+                  options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
+                  onSave={(v) => fieldMut.mutate({ empresa_id: v })}
                 />
-              </span>
-            </Field>
-            <Field label="LinkedIn">
-              <InlineText
-                value={contato.linkedin}
-                placeholder="—"
-                onSave={(v) => {
-                  const trimmed = v.trim();
-                  if (trimmed && !isValidUrl(trimmed)) { toast.error("LinkedIn deve ser uma URL válida (ex: https://linkedin.com/in/...)"); return; }
-                  fieldMut.mutate({ linkedin: trimmed || null });
-                }}
-              />
-            </Field>
-            <Field label="E-mail">
-              <InlineText
-                value={contato.email}
-                placeholder="—"
-                onSave={(v) => {
-                  const trimmed = v.trim();
-                  if (trimmed && !isValidEmail(trimmed)) { toast.error("E-mail em formato inválido"); return; }
-                  fieldMut.mutate({ email: trimmed || null });
-                }}
-              />
-            </Field>
-            <Field label="Telefone">
-              <InlineText value={contato.telefone} placeholder="—" onSave={(v) => fieldMut.mutate({ telefone: v.trim() || null })} />
-            </Field>
-            <Field label="Responsável">
-              <InlineSelect
-                value={contato.responsavel_id ?? "none"}
-                options={[{ value: "none", label: "Sem responsável" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
-                onSave={(v) => fieldMut.mutate({ responsavel_id: v === "none" ? null : v })}
-              />
-            </Field>
-            <Field label="1ª abordagem">
-              <InlineText type="date" value={contato.data_primeira_abordagem} onSave={(v) => fieldMut.mutate({ data_primeira_abordagem: v || null })} />
-            </Field>
-            <Field label="Última interação">
-              <InlineText type="date" value={contato.data_ultima_interacao} onSave={(v) => fieldMut.mutate({ data_ultima_interacao: v || null })} />
-            </Field>
-            <Field label="Próximo follow-up">
-              <InlineText
-                type="date"
-                value={contato.proximo_followup}
-                valueClassName={vencido ? "text-destructive font-medium" : ""}
-                onSave={(v) => fieldMut.mutate({ proximo_followup: v || null })}
-              />
-            </Field>
-            <Field label="Status da abordagem">
-              <InlineSelect
-                value={contato.status}
-                options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
-                onSave={(v) => fieldMut.mutate(aplicarRegraFollowupPorStatus(contato, v))}
-              />
-            </Field>
-            <Field label="Canais de conversa">
-              <InlineMultiSelect
-                value={contato.canais_conversa ?? []}
-                options={CANAIS_CONVERSA}
-                onSave={(v) => fieldMut.mutate({ canais_conversa: v })}
-              />
-            </Field>
-            <Field label="Prioridade">
-              <InlineSelect
-                value={contato.prioridade}
-                options={PRIORIDADE_CONTATO.map((s) => ({ value: s, label: s }))}
-                onSave={(v) => fieldMut.mutate({ prioridade: v })}
-              />
-            </Field>
+              </Field>
+              <Field label="Cargo">
+                <InlineText
+                  value={contato.cargo}
+                  onSave={(v) => {
+                    if (!v.trim()) { toast.error("Cargo não pode ficar vazio"); return; }
+                    fieldMut.mutate({ cargo: v.trim() });
+                  }}
+                />
+              </Field>
+              <Field label="Área">
+                <InlineSelect
+                  value={contato.area ?? ""}
+                  placeholder="Selecionar"
+                  options={AREAS.map((a) => ({ value: a, label: a }))}
+                  onSave={(v) => fieldMut.mutate({ area: v })}
+                />
+              </Field>
+              <Field label="Senioridade">
+                <span title={contato.senioridade ? undefined : "Senioridade sugerida automaticamente a partir do cargo — clique para ajustar"}>
+                  <InlineSelect
+                    value={contato.senioridade || classificarSenioridadeContato({ cargo: contato.cargo, areaOriginal: contato.area, observacoes: contato.observacoes })}
+                    placeholder="Selecionar"
+                    options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
+                    onSave={(v) => fieldMut.mutate({ senioridade: v })}
+                  />
+                </span>
+              </Field>
+              <Field label="LinkedIn">
+                <InlineText
+                  value={contato.linkedin}
+                  placeholder="—"
+                  onSave={(v) => {
+                    const trimmed = v.trim();
+                    if (trimmed && !isValidUrl(trimmed)) { toast.error("LinkedIn deve ser uma URL válida (ex: https://linkedin.com/in/...)"); return; }
+                    fieldMut.mutate({ linkedin: trimmed || null });
+                  }}
+                />
+              </Field>
+              <Field label="E-mail">
+                <InlineText
+                  value={contato.email}
+                  placeholder="—"
+                  onSave={(v) => {
+                    const trimmed = v.trim();
+                    if (trimmed && !isValidEmail(trimmed)) { toast.error("E-mail em formato inválido"); return; }
+                    fieldMut.mutate({ email: trimmed || null });
+                  }}
+                />
+              </Field>
+              <Field label="Telefone">
+                <InlineText value={contato.telefone} placeholder="—" onSave={(v) => fieldMut.mutate({ telefone: v.trim() || null })} />
+              </Field>
+            </FieldGroup>
+
+            <FieldGroup label="Status comercial">
+              <Field label="Status da abordagem">
+                <InlineSelect
+                  value={contato.status}
+                  options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
+                  onSave={(v) => fieldMut.mutate(aplicarRegraFollowupPorStatus(contato, v))}
+                />
+              </Field>
+              <Field label="Prioridade">
+                <InlineSelect
+                  value={contato.prioridade}
+                  options={PRIORIDADE_CONTATO.map((s) => ({ value: s, label: s }))}
+                  onSave={(v) => fieldMut.mutate({ prioridade: v })}
+                />
+              </Field>
+              <Field label="Canais de conversa">
+                <InlineMultiSelect
+                  value={contato.canais_conversa ?? []}
+                  options={CANAIS_CONVERSA}
+                  onSave={(v) => fieldMut.mutate({ canais_conversa: v })}
+                />
+              </Field>
+              <Field label="Responsável">
+                <InlineSelect
+                  value={contato.responsavel_id ?? "none"}
+                  options={[{ value: "none", label: "Sem responsável" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
+                  onSave={(v) => fieldMut.mutate({ responsavel_id: v === "none" ? null : v })}
+                />
+              </Field>
+            </FieldGroup>
+
+            <FieldGroup label="Datas e follow-up">
+              <Field label="1ª abordagem">
+                <InlineText type="date" value={contato.data_primeira_abordagem} onSave={(v) => fieldMut.mutate({ data_primeira_abordagem: v || null })} />
+              </Field>
+              <Field label="Última interação">
+                <InlineText type="date" value={contato.data_ultima_interacao} onSave={(v) => fieldMut.mutate({ data_ultima_interacao: v || null })} />
+              </Field>
+              <Field label="Próximo follow-up">
+                <InlineText
+                  type="date"
+                  value={contato.proximo_followup}
+                  valueClassName={vencido ? "text-destructive font-medium" : ""}
+                  onSave={(v) => fieldMut.mutate({ proximo_followup: v || null })}
+                />
+              </Field>
+            </FieldGroup>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader><CardTitle className="text-base">Observações</CardTitle></CardHeader>
-          <CardContent className="text-sm">
-            <InlineTextarea value={contato.observacoes} onSave={(v) => fieldMut.mutate({ observacoes: v || null })} />
-          </CardContent>
-        </Card>
+        <div className="space-y-4">
+          {mensagens && (
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Mensagens sugeridas</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <MensagemSugeridaCard label="Pedido de conexão" idioma={mensagens.idioma} texto={mensagens.mensagemConexao} />
+                <MensagemSugeridaCard label="Primeiro contato (pós-aceite)" idioma={mensagens.idioma} texto={mensagens.mensagemPrimeiroContato} />
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-base">Observações</CardTitle></CardHeader>
+            <CardContent className="text-sm">
+              <InlineTextarea value={contato.observacoes} onSave={(v) => fieldMut.mutate({ observacoes: v || null })} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center justify-between">
+                <span>Interações registradas</span>
+                <span className="text-xs text-muted-foreground font-normal">{interacoes.length}</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {interacoes.length === 0 && <div className="text-xs text-muted-foreground">Nenhuma interação registrada.</div>}
+              {interacoes.map((i) => (
+                <div key={i.id} className="border rounded-md p-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="font-medium">{i.canal} · {i.tipo}</span>
+                    <span className="text-muted-foreground text-xs">{new Date(i.data).toLocaleDateString("pt-BR")}</span>
+                  </div>
+                  {i.resumo && <div className="text-muted-foreground mt-1 text-xs">{i.resumo}</div>}
+                  {i.resultado && <div className="text-xs text-muted-foreground mt-1">Resultado: {i.resultado}</div>}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center justify-between">
+                <span>Tarefas vinculadas</span>
+                <span className="text-xs text-muted-foreground font-normal">{tarefas.length}</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {tarefas.length === 0 && <div className="text-xs text-muted-foreground">Nenhuma tarefa vinculada.</div>}
+              {tarefas.map((t) => (
+                <div key={t.id} className="flex items-center justify-between border rounded-md p-2 text-sm">
+                  <span>{t.titulo}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{formatDateBR(t.data_vencimento)}</span>
+                    <StatusBadge value={t.status} />
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center justify-between">
+                <span>Negócios / Propostas vinculados</span>
+                <span className="text-xs text-muted-foreground font-normal">{negocios.length}</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {negocios.length === 0 && <div className="text-xs text-muted-foreground">Nenhum negócio/proposta vinculado a este contato.</div>}
+              {negocios.map((n) => (
+                <div key={n.id} className="flex items-center justify-between gap-2 border rounded-md p-2 text-sm">
+                  <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium hover:underline hover:text-accent">{n.nome}</Link>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-muted-foreground">{formatMoeda(n.valor_total, n.moeda)}</span>
+                    <StatusBadge value={n.status} />
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
       </div>
-
-      {mensagens && (
-        <Card className="mt-4">
-          <CardHeader><CardTitle className="text-base">Mensagens sugeridas</CardTitle></CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <MensagemSugeridaCard label="Pedido de conexão" idioma={mensagens.idioma} texto={mensagens.mensagemConexao} />
-            <MensagemSugeridaCard label="Primeiro contato (pós-aceite)" idioma={mensagens.idioma} texto={mensagens.mensagemPrimeiroContato} />
-          </CardContent>
-        </Card>
-      )}
-
-      <Card className="mt-4">
-        <CardHeader><CardTitle className="text-base">Interações registradas</CardTitle></CardHeader>
-        <CardContent className="space-y-2">
-          {interacoes.length === 0 && <div className="text-sm text-muted-foreground">Nenhuma interação registrada.</div>}
-          {interacoes.map((i) => (
-            <div key={i.id} className="border rounded-md p-2 text-sm">
-              <div className="flex justify-between">
-                <span className="font-medium">{i.canal} · {i.tipo}</span>
-                <span className="text-muted-foreground">{new Date(i.data).toLocaleDateString("pt-BR")}</span>
-              </div>
-              {i.resumo && <div className="text-muted-foreground mt-1">{i.resumo}</div>}
-              {i.resultado && <div className="text-xs text-muted-foreground mt-1">Resultado: {i.resultado}</div>}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card className="mt-4">
-        <CardHeader><CardTitle className="text-base">Tarefas vinculadas</CardTitle></CardHeader>
-        <CardContent className="space-y-2">
-          {tarefas.length === 0 && <div className="text-sm text-muted-foreground">Nenhuma tarefa vinculada.</div>}
-          {tarefas.map((t) => (
-            <div key={t.id} className="flex items-center justify-between border rounded-md p-2 text-sm">
-              <span>{t.titulo}</span>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">{formatDateBR(t.data_vencimento)}</span>
-                <StatusBadge value={t.status} />
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card className="mt-4">
-        <CardHeader><CardTitle className="text-base">Negócios / Propostas vinculados</CardTitle></CardHeader>
-        <CardContent className="space-y-2">
-          {negocios.length === 0 && <div className="text-sm text-muted-foreground">Nenhum negócio/proposta vinculado a este contato.</div>}
-          {negocios.map((n) => (
-            <div key={n.id} className="flex items-center justify-between gap-2 border rounded-md p-2 text-sm">
-              <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium hover:underline hover:text-accent">{n.nome}</Link>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-muted-foreground">{formatMoeda(n.valor_total, n.moeda)}</span>
-                <StatusBadge value={n.status} />
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
     </PageShell>
   );
 }
@@ -421,20 +501,15 @@ function MensagemSugeridaCard({ label, idioma, texto }: { label: string; idioma:
 
   useEffect(() => { setDraft(texto); }, [texto]);
 
-  const copiar = () => {
-    navigator.clipboard.writeText(draft);
-    toast.success(`${label}: mensagem copiada`);
-  };
-
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium">{label}</span>
         <span className="text-xs text-muted-foreground shrink-0">Idioma: {idioma}</span>
       </div>
-      <Textarea rows={5} value={draft} onChange={(e) => setDraft(e.target.value)} className="text-sm" />
+      <Textarea rows={4} value={draft} onChange={(e) => setDraft(e.target.value)} className="text-sm" />
       <div className="flex items-center gap-2">
-        <Button size="sm" variant="outline" onClick={copiar}><Copy className="h-3.5 w-3.5 mr-1" /> Copiar</Button>
+        <Button size="sm" variant="outline" onClick={() => copiarTexto(draft, label)}><Copy className="h-3.5 w-3.5 mr-1" /> Copiar</Button>
         {draft !== texto && (
           <Button size="sm" variant="ghost" onClick={() => setDraft(texto)}>Restaurar sugestão</Button>
         )}
@@ -443,10 +518,20 @@ function MensagemSugeridaCard({ label, idioma, texto }: { label: string; idioma:
   );
 }
 
+/** Cabeçalho discreto de agrupamento de campos dentro de "Dados principais" — só organiza visualmente. */
+function FieldGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/70 mb-1.5">{label}</div>
+      <div className="space-y-1">{children}</div>
+    </div>
+  );
+}
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex justify-between items-center gap-4 border-b pb-1.5 last:border-0 last:pb-0">
-      <span className="text-muted-foreground shrink-0">{label}</span>
+    <div className="flex justify-between items-center gap-4 border-b border-border/60 pb-1 last:border-0 last:pb-0">
+      <span className="text-muted-foreground text-xs shrink-0">{label}</span>
       <span className="text-right min-w-0">{children}</span>
     </div>
   );
