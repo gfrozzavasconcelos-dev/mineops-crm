@@ -7,7 +7,7 @@
   "host_permissions": [
     "https://www.linkedin.com/*",
     "https://*.linkedin.com/*",
-    "https://fhsjmfpivwlvamuiwqqd.supabase.co/*"
+    "https://biwzcyeziuggvnsvyyks.supabase.co/*"
   ],
   "background": {
     "service_worker": "background.js"

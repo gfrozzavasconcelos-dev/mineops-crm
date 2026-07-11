@@ -63,19 +63,32 @@
   font-size: 13px;
   font-weight: 700;
   color: #0b3d91;
+  cursor: default;
 }
 
-#mineops-crm-close {
+#mineops-crm-panel.minimizado #mineops-crm-panel-header {
+  border-bottom: none;
+  cursor: pointer;
+}
+
+#mineops-crm-panel-header-acoes {
+  display: flex;
+  gap: 2px;
+}
+
+#mineops-crm-close,
+#mineops-crm-minimizar {
   border: none;
   background: transparent;
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1;
   color: #6b7280;
   cursor: pointer;
-  padding: 2px 6px;
+  padding: 2px 8px;
 }
 
-#mineops-crm-close:hover {
+#mineops-crm-close:hover,
+#mineops-crm-minimizar:hover {
   color: #1f2937;
 }
 
@@ -91,6 +104,107 @@
   border-radius: 6px;
   padding: 6px 8px;
   margin-bottom: 10px;
+}
+
+.mineops-crm-feedback.erro {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.mineops-crm-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+  margin: 10px 0 4px;
+}
+
+.mineops-crm-obs-estado {
+  font-weight: 600;
+  color: #9ca3af;
+  text-transform: none;
+}
+
+.mineops-crm-textarea {
+  width: 100%;
+  min-height: 52px;
+  max-height: 160px;
+  padding: 6px 8px;
+  border: 1px solid #d9dee6;
+  border-radius: 8px;
+  font-size: 12px;
+  font-family: inherit;
+  color: #1f2937;
+  background: #ffffff;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.mineops-crm-textarea:disabled {
+  opacity: 0.6;
+}
+
+.mineops-crm-aviso-erro {
+  background: #fdecea;
+  border-color: #f3aca4;
+  color: #b42318;
+}
+
+.mineops-crm-select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #d9dee6;
+  border-radius: 8px;
+  font-size: 12px;
+  background: #ffffff;
+  color: #1f2937;
+}
+
+.mineops-crm-select:disabled {
+  opacity: 0.6;
+}
+
+.mineops-crm-aviso {
+  font-size: 11px;
+  color: #7a4a00;
+  background: #fff4e5;
+  border: 1px solid #f5c78e;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-top: 6px;
+  line-height: 1.4;
+}
+
+.mineops-crm-detalhe-tecnico {
+  font-size: 11px;
+  color: #6b7280;
+  background: #f8f9fb;
+  border: 1px solid #eef0f3;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+
+.mineops-crm-detalhe-tecnico summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.mineops-crm-link-crm {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0b3d91;
+  text-decoration: none;
+  padding: 6px 0;
+}
+
+.mineops-crm-link-crm:hover {
+  text-decoration: underline;
 }
 
 .mineops-crm-loading {
@@ -156,7 +270,6 @@
   background: #ffffff;
   color: #0b3d91;
   border-color: #c7d2e6;
-  margin-top: 10px;
 }
 
 .mineops-crm-btn-secundario:hover:not(:disabled) {

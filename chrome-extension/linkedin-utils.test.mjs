@@ -1,0 +1,303 @@
+// ---------------------------------------------------------------------------
+// Teste mínimo e isolado para chrome-extension/linkedin-utils.js.
+//
+// Sem dependências novas — só node:test/node:assert/node:vm, nativos do Node
+// (>= 18). Roda com: node --test chrome-extension/linkedin-utils.test.mjs
+//
+// linkedin-utils.js é carregado como SCRIPT CLÁSSICO dentro de um sandbox
+// (node:vm), exatamente como o Chrome carrega via content_scripts/
+// importScripts — não usamos require()/import porque o arquivo, de
+// propósito, não tem module.exports (ver comentário no topo do arquivo:
+// "Não usar import/export aqui" — isso teria que continuar valendo mesmo
+// depois desta tarefa, senão quebra o carregamento sem bundler no MV3).
+//
+// Nenhuma chamada de rede/Supabase/chrome.* acontece aqui: linkedin-utils.js
+// é puro (normalização de string + aritmética de data), sem I/O — os testes
+// de rede (background.js) ficam fora deste arquivo, de propósito, para não
+// exigir mock de fetch/chrome.storage (fora do escopo desta tarefa).
+// ---------------------------------------------------------------------------
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import vm from "node:vm";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(path.join(__dirname, "linkedin-utils.js"), "utf8");
+
+// linkedin-utils.js declara STATUS_OFICIAIS/STATUS_COM_CADENCIA_AUTOMATICA com
+// `const` — top-level `const`/`let` de um script clássico NÃO viram propriedade
+// do objeto global (só `var`/`function` viram; mesmo comportamento no browser
+// real). Uma segunda execução no MESMO contexto ainda enxerga essas ligações
+// (o ambiente léxico de topo é compartilhado entre execuções no mesmo
+// contexto), então copiamos para o objeto de contexto só para o teste
+// conseguir inspecionar os valores — não muda nada no arquivo real.
+function carregarSandbox() {
+  // `URL` é global no browser/service worker (onde o arquivo roda de verdade),
+  // mas node:vm só dá um contexto ECMAScript puro — precisa ser injetado à mão
+  // (o Node também expõe `URL` em globalThis, então é o mesmo construtor).
+  const sandbox = { URL: globalThis.URL };
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: "linkedin-utils.js" });
+  vm.runInContext(
+    "this.STATUS_OFICIAIS = STATUS_OFICIAIS; this.STATUS_COM_CADENCIA_AUTOMATICA = STATUS_COM_CADENCIA_AUTOMATICA; this.STATUS_ALIASES_ANTIGOS = STATUS_ALIASES_ANTIGOS; this.PRIORIDADE_OFICIAIS = PRIORIDADE_OFICIAIS;",
+    sandbox,
+  );
+  return sandbox;
+}
+
+test("extrairSlugLinkedin retorna só o slug, sem protocolo/domínio/query/barra final", () => {
+  const { extrairSlugLinkedin } = carregarSandbox();
+  assert.equal(
+    extrairSlugLinkedin("https://www.linkedin.com/in/nome-pessoa/?trk=abc"),
+    "nome-pessoa",
+  );
+  assert.equal(extrairSlugLinkedin("https://linkedin.com/in/Nome-Pessoa/"), "nome-pessoa");
+  assert.equal(extrairSlugLinkedin("https://www.linkedin.com/in/nome-pessoa"), "nome-pessoa");
+  assert.equal(
+    extrairSlugLinkedin("https://www.linkedin.com/in/nome-pessoa#section"),
+    "nome-pessoa",
+  );
+});
+
+test("extrairSlugLinkedin: comportamento seguro para URL inválida/não é perfil de pessoa", () => {
+  const { extrairSlugLinkedin } = carregarSandbox();
+  assert.equal(extrairSlugLinkedin("https://www.linkedin.com/company/ec-projetos"), null);
+  assert.equal(extrairSlugLinkedin("https://www.google.com/in/nome-pessoa"), null);
+  assert.equal(extrairSlugLinkedin(""), null);
+  assert.equal(extrairSlugLinkedin(null), null);
+  assert.equal(extrairSlugLinkedin(undefined), null);
+  assert.equal(extrairSlugLinkedin("não é uma url"), null);
+});
+
+test("linkedin-utils.js continua um script clássico (sem import/export)", () => {
+  assert.doesNotMatch(source, /\bimport\s+[^"'\n]*\bfrom\b/);
+  assert.doesNotMatch(source, /\bexport\s+(default|const|function|class)\b/);
+});
+
+test("'Mensagem enviada' não aparece mais como opção nova em STATUS_OFICIAIS", () => {
+  const { STATUS_OFICIAIS } = carregarSandbox();
+  assert.ok(!STATUS_OFICIAIS.includes("Mensagem enviada"));
+});
+
+test("'Segunda mensagem enviada' não aparece mais como opção nova em STATUS_OFICIAIS", () => {
+  const { STATUS_OFICIAIS } = carregarSandbox();
+  assert.ok(!STATUS_OFICIAIS.includes("Segunda mensagem enviada"));
+});
+
+test("'1º MENSAGEM ENVIADA' aparece em STATUS_OFICIAIS", () => {
+  const { STATUS_OFICIAIS } = carregarSandbox();
+  assert.ok(STATUS_OFICIAIS.includes("1º MENSAGEM ENVIADA"));
+});
+
+test("'2º MENSAGEM ENVIADA' aparece em STATUS_OFICIAIS", () => {
+  const { STATUS_OFICIAIS } = carregarSandbox();
+  assert.ok(STATUS_OFICIAIS.includes("2º MENSAGEM ENVIADA"));
+});
+
+test("normalizarStatusParaExibicao reconhece as grafias antigas (registro salvo antes da atualização de dados)", () => {
+  const { normalizarStatusParaExibicao } = carregarSandbox();
+  assert.equal(normalizarStatusParaExibicao("Mensagem enviada"), "1º MENSAGEM ENVIADA");
+  assert.equal(normalizarStatusParaExibicao("Segunda mensagem enviada"), "2º MENSAGEM ENVIADA");
+  assert.equal(normalizarStatusParaExibicao("1º MENSAGEM ENVIADA"), "1º MENSAGEM ENVIADA");
+  assert.equal(normalizarStatusParaExibicao("Respondeu"), "Respondeu");
+});
+
+test("STATUS_ALIASES_ANTIGOS só mapeia os 2 nomes renomeados, nunca oferece grafia antiga em STATUS_OFICIAIS", () => {
+  const { STATUS_ALIASES_ANTIGOS, STATUS_OFICIAIS } = carregarSandbox();
+  assert.deepEqual(Object.keys(STATUS_ALIASES_ANTIGOS).sort(), [
+    "Mensagem enviada",
+    "Segunda mensagem enviada",
+  ]);
+  for (const antigo of Object.keys(STATUS_ALIASES_ANTIGOS)) {
+    assert.ok(
+      !STATUS_OFICIAIS.includes(antigo),
+      `"${antigo}" não deveria estar em STATUS_OFICIAIS`,
+    );
+  }
+});
+
+test("STATUS_OFICIAIS inclui 'Em conversa' (mesma grafia do CRM principal, sem cadência automática)", () => {
+  const { STATUS_OFICIAIS, STATUS_COM_CADENCIA_AUTOMATICA, calcularProximoFollowupPorStatus } =
+    carregarSandbox();
+  assert.ok(STATUS_OFICIAIS.includes("Em conversa"));
+  assert.ok(!STATUS_COM_CADENCIA_AUTOMATICA.includes("Em conversa"));
+  assert.equal(calcularProximoFollowupPorStatus("Em conversa", "2026-01-10"), null);
+});
+
+test("isStatusOficial reconhece todos os status da régua oficial", () => {
+  const { STATUS_OFICIAIS, isStatusOficial } = carregarSandbox();
+  assert.ok(STATUS_OFICIAIS.length > 0);
+  for (const status of STATUS_OFICIAIS) {
+    assert.equal(isStatusOficial(status), true, `esperava true para "${status}"`);
+  }
+});
+
+test("isStatusOficial: status desconhecido tem comportamento seguro (false, sem lançar)", () => {
+  const { isStatusOficial } = carregarSandbox();
+  assert.equal(isStatusOficial("Status Inventado"), false);
+  assert.equal(isStatusOficial(""), false);
+  assert.equal(isStatusOficial(undefined), false);
+  assert.equal(isStatusOficial(null), false);
+});
+
+test("calcularProximoFollowupPorStatus bate com a regra oficial do CRM (atividades.ts: +2/+7/+7 dias)", () => {
+  const { calcularProximoFollowupPorStatus, somarDias } = carregarSandbox();
+  const base = "2026-01-10";
+  assert.equal(calcularProximoFollowupPorStatus("Convite enviado", base), somarDias(base, 2));
+  assert.equal(calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", base), somarDias(base, 7));
+  assert.equal(calcularProximoFollowupPorStatus("2º MENSAGEM ENVIADA", base), somarDias(base, 7));
+  // Valores literais também, para não depender só de somarDias em auto-referência.
+  assert.equal(calcularProximoFollowupPorStatus("Convite enviado", base), "2026-01-12");
+  assert.equal(calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", base), "2026-01-17");
+  assert.equal(calcularProximoFollowupPorStatus("2º MENSAGEM ENVIADA", base), "2026-01-17");
+});
+
+test("calcularProximoFollowupPorStatus: as grafias ANTIGAS não disparam mais cadência automática", () => {
+  const { calcularProximoFollowupPorStatus } = carregarSandbox();
+  assert.equal(calcularProximoFollowupPorStatus("Mensagem enviada", "2026-01-10"), null);
+  assert.equal(calcularProximoFollowupPorStatus("Segunda mensagem enviada", "2026-01-10"), null);
+});
+
+test("calcularProximoFollowupPorStatus retorna null para todo status fora da cadência automática", () => {
+  const { STATUS_OFICIAIS, STATUS_COM_CADENCIA_AUTOMATICA, calcularProximoFollowupPorStatus } =
+    carregarSandbox();
+  const foraDaCadencia = STATUS_OFICIAIS.filter((s) => !STATUS_COM_CADENCIA_AUTOMATICA.includes(s));
+  assert.ok(foraDaCadencia.length > 0);
+  for (const status of foraDaCadencia) {
+    assert.equal(
+      calcularProximoFollowupPorStatus(status, "2026-01-10"),
+      null,
+      `esperava null para "${status}"`,
+    );
+  }
+});
+
+test("calcularProximoFollowupPorStatus: status desconhecido tem comportamento seguro (null, sem lançar)", () => {
+  const { calcularProximoFollowupPorStatus } = carregarSandbox();
+  assert.equal(calcularProximoFollowupPorStatus("Isso não existe", "2026-01-10"), null);
+});
+
+test("aplicarRegraFollowupPorStatus: entrou na cadência automática -> retorna a nova data", () => {
+  const { aplicarRegraFollowupPorStatus, somarDias } = carregarSandbox();
+  const base = "2026-01-10";
+  assert.equal(
+    aplicarRegraFollowupPorStatus("Não abordado", "Convite enviado", base),
+    somarDias(base, 2),
+  );
+  assert.equal(
+    aplicarRegraFollowupPorStatus("Convite enviado", "1º MENSAGEM ENVIADA", base),
+    somarDias(base, 7),
+  );
+});
+
+test("aplicarRegraFollowupPorStatus: saiu da cadência automática -> limpa o campo (null)", () => {
+  const { aplicarRegraFollowupPorStatus } = carregarSandbox();
+  assert.equal(aplicarRegraFollowupPorStatus("Convite enviado", "Respondeu", "2026-01-10"), null);
+  assert.equal(aplicarRegraFollowupPorStatus("2º MENSAGEM ENVIADA", "Perdido", "2026-01-10"), null);
+  assert.equal(
+    aplicarRegraFollowupPorStatus("1º MENSAGEM ENVIADA", "Sem interesse", "2026-01-10"),
+    null,
+  );
+});
+
+test("aplicarRegraFollowupPorStatus: troca entre dois status fora da cadência -> não mexe no campo (undefined)", () => {
+  const { aplicarRegraFollowupPorStatus } = carregarSandbox();
+  assert.equal(
+    aplicarRegraFollowupPorStatus("Respondeu", "Reunião agendada", "2026-01-10"),
+    undefined,
+  );
+  assert.equal(aplicarRegraFollowupPorStatus("Sem interesse", "Cliente", "2026-01-10"), undefined);
+  assert.equal(aplicarRegraFollowupPorStatus(undefined, "Respondeu", "2026-01-10"), undefined);
+});
+
+test("somarDias é determinística e não muta a data de entrada", () => {
+  const { somarDias } = carregarSandbox();
+  const entrada = "2026-01-31";
+  const a = somarDias(entrada, 2);
+  const b = somarDias(entrada, 2);
+  assert.equal(a, b);
+  assert.equal(entrada, "2026-01-31"); // a string de entrada continua intacta
+  assert.equal(a, "2026-02-02"); // virada de mês calculada corretamente
+});
+
+test("hojeISO usa fuso local, não UTC/toISOString", () => {
+  const { hojeISO } = carregarSandbox();
+  const agora = new Date();
+  const esperado = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, "0")}-${String(agora.getDate()).padStart(2, "0")}`;
+  assert.equal(hojeISO(), esperado);
+});
+
+test("statusIndicaAbordagem: só 'Não abordado' não indica abordagem (mesma regra de isAbordado)", () => {
+  const { STATUS_OFICIAIS, statusIndicaAbordagem } = carregarSandbox();
+  for (const status of STATUS_OFICIAIS) {
+    assert.equal(statusIndicaAbordagem(status), status !== "Não abordado");
+  }
+});
+
+test("manifest.json continua carregando linkedin-utils.js antes de content.js", () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
+  assert.deepEqual(manifest.content_scripts[0].js, ["linkedin-utils.js", "content.js"]);
+});
+
+// ---------------------------------------------------------------------------
+// PRIORIDADE_OFICIAIS / isPrioridadeOficial / getRotuloReagendarCadencia —
+// suporte ao painel operacional (auditoria do erro "contatos.empresa").
+// ---------------------------------------------------------------------------
+
+test("PRIORIDADE_OFICIAIS tem exatamente os 4 valores oficiais (mesma lista de constants.ts)", () => {
+  const { PRIORIDADE_OFICIAIS } = carregarSandbox();
+  // Spread para um array do realm principal — PRIORIDADE_OFICIAIS vem de dentro
+  // do vm sandbox (Array.prototype diferente), o que faz deepEqual falhar por
+  // identidade de protótipo mesmo com os mesmos valores.
+  assert.deepEqual([...PRIORIDADE_OFICIAIS], ["Alta", "Média", "Baixa", "Descartar"]);
+});
+
+test("isPrioridadeOficial reconhece os 4 valores oficiais e rejeita qualquer outro", () => {
+  const { isPrioridadeOficial } = carregarSandbox();
+  for (const p of ["Alta", "Média", "Baixa", "Descartar"])
+    assert.equal(isPrioridadeOficial(p), true);
+  assert.equal(isPrioridadeOficial("Urgente"), false);
+  assert.equal(isPrioridadeOficial(""), false);
+  assert.equal(isPrioridadeOficial(undefined), false);
+});
+
+test("getRotuloReagendarCadencia retorna rótulo só para os 3 status da cadência automática", () => {
+  const { getRotuloReagendarCadencia, STATUS_OFICIAIS, STATUS_COM_CADENCIA_AUTOMATICA } =
+    carregarSandbox();
+  for (const status of STATUS_COM_CADENCIA_AUTOMATICA) {
+    assert.ok(
+      typeof getRotuloReagendarCadencia(status) === "string" &&
+        getRotuloReagendarCadencia(status).length > 0,
+    );
+  }
+  for (const status of STATUS_OFICIAIS) {
+    if (STATUS_COM_CADENCIA_AUTOMATICA.includes(status)) continue;
+    assert.equal(
+      getRotuloReagendarCadencia(status),
+      null,
+      `"${status}" não é cadência automática — não deveria ter rótulo de reagendar`,
+    );
+  }
+});
+
+test("getRotuloReagendarCadencia nunca inventa prazo fora da régua oficial (status desconhecido -> null)", () => {
+  const { getRotuloReagendarCadencia } = carregarSandbox();
+  assert.equal(getRotuloReagendarCadencia("Status Inexistente"), null);
+});
+
+test("reagendar usa a MESMA data que calcularProximoFollowupPorStatus calcularia de novo hoje", () => {
+  const {
+    calcularProximoFollowupPorStatus,
+    getRotuloReagendarCadencia,
+    hojeISO,
+    STATUS_COM_CADENCIA_AUTOMATICA,
+  } = carregarSandbox();
+  for (const status of STATUS_COM_CADENCIA_AUTOMATICA) {
+    assert.ok(getRotuloReagendarCadencia(status)); // tem rótulo (ação disponível)
+    const novaData = calcularProximoFollowupPorStatus(status, hojeISO());
+    assert.match(novaData, /^\d{4}-\d{2}-\d{2}$/); // data real calculada, nunca null aqui
+  }
+});

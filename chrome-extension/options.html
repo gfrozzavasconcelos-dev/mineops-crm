@@ -62,6 +62,7 @@
     }
     button {
       margin-top: 20px;
+      margin-right: 8px;
       background: #0b3d91;
       color: #ffffff;
       border: none;
@@ -73,6 +74,18 @@
     }
     button:hover {
       background: #0a3480;
+    }
+    button.secundario {
+      background: #ffffff;
+      color: #0b3d91;
+      border: 1px solid #c7d2e6;
+    }
+    button.secundario:hover {
+      background: #f3f6fc;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
     #feedback {
       margin-top: 12px;
@@ -92,11 +105,14 @@
     <p class="subtitulo">Configuração da conexão com o Supabase do CRM SIMUL8 (EC Projetos).</p>
 
     <label for="supabase-url">Supabase URL</label>
-    <input type="text" id="supabase-url" placeholder="https://fhsjmfpivwlvamuiwqqd.supabase.co" />
+    <input type="text" id="supabase-url" placeholder="https://biwzcyeziuggvnsvyyks.supabase.co" />
 
     <label for="supabase-key">Chave publicável / anon do Supabase</label>
     <input type="password" id="supabase-key" placeholder="Cole aqui a chave publicável/anon" autocomplete="off" />
     <div id="status-chave" class="status-atual"></div>
+
+    <label for="crm-app-url">URL do CRM (opcional — habilita o botão "Abrir no CRM" no painel)</label>
+    <input type="text" id="crm-app-url" placeholder="https://seu-crm.exemplo.com" />
 
     <div class="alerta">
       Nunca use <strong>service_role</strong> ou <strong>secret</strong> key nesta extensão.
@@ -104,6 +120,8 @@
     </div>
 
     <button id="salvar" type="button">Salvar configuração</button>
+    <button id="testar-conexao" type="button" class="secundario">Testar conexão</button>
+    <button id="restaurar-oficial" type="button" class="secundario">Restaurar configuração oficial</button>
     <div id="feedback"></div>
   </div>
 
