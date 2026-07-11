@@ -14,12 +14,41 @@ import { classificarAreaContatoDetalhado, classificarSenioridadeContato, normali
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "@/lib/crm/situacao";
 import { normalizarEtapaOportunidade } from "@/lib/crm/oportunidades";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import type { Database } from "@/integrations/supabase/types";
+
+type TableName = keyof Database["public"]["Tables"];
 import {
   analisarContatosParaImportar, analisarEmpresasParaImportar,
   type ResultadoAnaliseContato, type ResultadoAnaliseEmpresa,
 } from "@/lib/crm/dedupe";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
+
+const TAMANHO_LOTE_IMPORTACAO = 200;
+
+/**
+ * Grava em lotes (em vez de 1 INSERT por linha) — um CSV de milhares de linhas
+ * levava minutos e travava a UI (auditoria de publicação). Se um lote falhar
+ * (ex.: 1 linha com dado inválido no meio de 200 válidas), refaz SÓ esse lote
+ * linha a linha para não perder as válidas e manter a contagem ok/fail exata.
+ */
+async function inserirEmLotes(tabela: TableName, payloads: Record<string, unknown>[]): Promise<{ ok: number; fail: number }> {
+  let ok = 0;
+  let fail = 0;
+  for (let i = 0; i < payloads.length; i += TAMANHO_LOTE_IMPORTACAO) {
+    const lote = payloads.slice(i, i + TAMANHO_LOTE_IMPORTACAO);
+    const { error } = await supabase.from(tabela).insert(lote as never);
+    if (!error) {
+      ok += lote.length;
+      continue;
+    }
+    for (const item of lote) {
+      const { error: erroLinha } = await supabase.from(tabela).insert(item as never);
+      if (erroLinha) fail++; else ok++;
+    }
+  }
+  return { ok, fail };
+}
 
 type LinhaContatoPreparada = {
   linha: number;
@@ -266,13 +295,10 @@ function ImportPage() {
     setImportando(true);
     const novos = previewContatos.resultados.filter((r) => r.acao === "novo");
     const porLinha = new Map(previewContatos.linhas.map((l) => [l.linha, l]));
-    let ok = 0, fail = 0;
-    for (const r of novos) {
-      const linha = porLinha.get(r.linha);
-      if (!linha?.payload) continue;
-      const { error } = await supabase.from("contatos").insert(linha.payload as never);
-      if (error) fail++; else ok++;
-    }
+    const payloads = novos
+      .map((r) => porLinha.get(r.linha)?.payload)
+      .filter((p): p is Record<string, unknown> => !!p);
+    const { ok, fail } = await inserirEmLotes("contatos", payloads);
     setImportando(false);
     setResults((prev) => ({
       ...prev,
@@ -283,6 +309,9 @@ function ImportPage() {
     }));
     setPreviewContatos(null);
     qc.invalidateQueries({ queryKey: ["contatos"] });
+    qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
+    qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+    qc.invalidateQueries({ queryKey: ["atividades"] });
     toast.success(`${ok} contatos importados`);
   }
 
@@ -322,13 +351,10 @@ function ImportPage() {
     setImportando(true);
     const novas = previewEmpresas.resultados.filter((r) => r.acao === "nova");
     const porLinha = new Map(previewEmpresas.linhas.map((l) => [l.linha, l]));
-    let ok = 0, fail = 0;
-    for (const r of novas) {
-      const linha = porLinha.get(r.linha);
-      if (!linha) continue;
-      const { error } = await supabase.from("empresas").insert(linha.payload as never);
-      if (error) fail++; else ok++;
-    }
+    const payloads = novas
+      .map((r) => porLinha.get(r.linha)?.payload)
+      .filter((p): p is Record<string, unknown> => !!p);
+    const { ok, fail } = await inserirEmLotes("empresas", payloads);
     setImportando(false);
     setResults((prev) => ({
       ...prev,
@@ -338,19 +364,21 @@ function ImportPage() {
     }));
     setPreviewEmpresas(null);
     qc.invalidateQueries({ queryKey: ["empresas"] });
+    qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
     toast.success(`${ok} empresas importadas`);
   }
 
   async function importTarefas(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    let ok = 0, fail = 0;
+    let invalidas = 0;
+    const payloads: Record<string, unknown>[] = [];
     for (const r of rows) {
       const titulo = r["Título"] ?? r["Titulo"] ?? r["titulo"];
-      if (!titulo?.trim()) { fail++; continue; }
+      if (!titulo?.trim()) { invalidas++; continue; }
       const empresaNome = (r["Empresa"] ?? "").toLowerCase().trim();
       const contatoNome = (r["Contato"] ?? "").toLowerCase().trim();
-      const payload = {
+      payloads.push({
         titulo: titulo.trim(),
         tipo: r["Tipo"] ?? null,
         empresa_id: empresaNome ? empresaIdByName[empresaNome] ?? null : null,
@@ -359,25 +387,27 @@ function ImportPage() {
         prioridade: r["Prioridade"] ?? "Média",
         status: r["Status"] ?? "Aberta",
         observacoes: r["Observações"] ?? r["Observacoes"] ?? null,
-      };
-      const { error } = await supabase.from("tarefas").insert(payload as never);
-      if (error) fail++; else ok++;
+      });
     }
-    setResults((prev) => ({ ...prev, tarefas: `${ok} importadas, ${fail} falharam.` }));
+    const { ok, fail } = await inserirEmLotes("tarefas", payloads);
+    setResults((prev) => ({ ...prev, tarefas: `${ok} importadas, ${fail + invalidas} falharam.` }));
     qc.invalidateQueries({ queryKey: ["tarefas"] });
+    qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
+    qc.invalidateQueries({ queryKey: ["atividades"] });
     toast.success(`${ok} tarefas importadas`);
   }
 
   async function importOportunidades(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    let ok = 0, fail = 0;
+    let invalidas = 0;
+    const payloads: Record<string, unknown>[] = [];
     for (const r of rows) {
       const nome = r["Nome"] ?? r["nome"];
-      if (!nome?.trim()) { fail++; continue; }
+      if (!nome?.trim()) { invalidas++; continue; }
       const empresaNome = (r["Empresa"] ?? "").toLowerCase().trim();
       const contatoNome = (r["Contato"] ?? "").toLowerCase().trim();
-      const payload = {
+      payloads.push({
         nome: nome.trim(),
         empresa_id: empresaNome ? empresaIdByName[empresaNome] ?? null : null,
         contato_id: contatoNome ? contatoIdByName[contatoNome] ?? null : null,
@@ -392,12 +422,13 @@ function ImportPage() {
         data_prevista_fechamento: r["Previsão fechamento"] ?? null,
         proxima_acao: r["Próxima ação"] ?? r["Proxima acao"] ?? null,
         observacoes: r["Observações"] ?? null,
-      };
-      const { error } = await supabase.from("oportunidades").insert(payload as never);
-      if (error) fail++; else ok++;
+      });
     }
-    setResults((prev) => ({ ...prev, oportunidades: `${ok} importadas, ${fail} falharam.` }));
+    const { ok, fail } = await inserirEmLotes("oportunidades", payloads);
+    setResults((prev) => ({ ...prev, oportunidades: `${ok} importadas, ${fail + invalidas} falharam.` }));
     qc.invalidateQueries({ queryKey: ["oportunidades"] });
+    qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+    qc.invalidateQueries({ queryKey: ["atividades"] });
     toast.success(`${ok} oportunidades importadas`);
   }
 

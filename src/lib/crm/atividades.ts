@@ -93,12 +93,20 @@ export function isFollowupVencido(contato: { proximo_followup?: string | null })
   return apenasData(contato.proximo_followup) < hojeISO();
 }
 
-/** proximo_followup calculado a partir do novo status — null quando o status não define regra automática. */
+/**
+ * proximo_followup calculado a partir do novo status — null quando o status não
+ * define regra automática. "Conectado" (aceitou a conexão, ainda sem mensagem)
+ * NUNCA entra aqui de propósito — não inventa prazo para "enviar primeira
+ * mensagem" (regra explícita desta tarefa). "Não aceitou" reusa o mesmo prazo de
+ * "Convite enviado" (+2 dias) — é a mesma verificação de aceite, só que já
+ * formalizada como "verificado e ainda sem aceite".
+ */
 export function calcularProximoFollowupPorStatus(
   status: string,
   dataBase: string = hojeISO(),
 ): string | null {
   if (status === "Convite enviado") return somarDias(dataBase, 2);
+  if (status === "Não aceitou") return somarDias(dataBase, 2);
   if (status === "1º MENSAGEM ENVIADA") return somarDias(dataBase, 7);
   if (status === "2º MENSAGEM ENVIADA") return somarDias(dataBase, 7);
   return null;
@@ -107,6 +115,7 @@ export function calcularProximoFollowupPorStatus(
 /** Status que fazem parte da cadência automática de cobrança (têm proximo_followup calculado por calcularProximoFollowupPorStatus). */
 export const STATUS_COM_CADENCIA_AUTOMATICA = [
   "Convite enviado",
+  "Não aceitou",
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
 ];
@@ -117,9 +126,15 @@ export const STATUS_COM_CADENCIA_AUTOMATICA = [
  * Mantém o status atual — só empurra proximo_followup para frente, tirando o contato
  * de "Atividades atrasadas" sem fingir que ele avançou de etapa (Parte 4 do pedido).
  * null quando o status não pertence à cadência automática (não faz sentido reagendar).
+ *
+ * Repetir esta ação (mesmo status "Convite enviado"/"Não aceitou" de novo) nunca
+ * cria uma verificação duplicada: não existe uma linha de "atividade" separada —
+ * ela é sempre derivada de status + proximo_followup, então reagendar só recalcula
+ * a mesma data a partir de hoje (idempotente por construção).
  */
 export function getRotuloReagendarCadencia(status: string): string | null {
   if (status === "Convite enviado") return "Ainda não aceitou — reagendar +2 dias";
+  if (status === "Não aceitou") return "Ainda não aceitou — reagendar +2 dias";
   if (status === "1º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
   if (status === "2º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
   return null;
@@ -208,8 +223,82 @@ export function aplicarRegraFollowupPorStatus(
   return patch;
 }
 
+/** Status de fechamento/descarte que qualquer etapa da cadência pode receber (escape hatch). */
+const STATUS_DESCARTE = ["Sem interesse", "Sem fit", "Perdido"];
+
+/**
+ * Transições de status oferecidas pela edição inline de "Status da cadência" nas
+ * páginas de Atividades de hoje/atrasadas — nunca a lista completa de
+ * STATUS_CONTATO, só o que faz sentido a partir da etapa atual (não exibir opções
+ * semanticamente incompatíveis com a etapa atual). Sempre inclui o próprio status
+ * atual (garante que o Select tenha um valor válido selecionado) e os status de
+ * descarte (Sem interesse/Sem fit/Perdido, disponíveis em qualquer etapa).
+ */
+export function getTransicoesValidasStatus(statusAtual: string): string[] {
+  const avanco: Record<string, string[]> = {
+    "Não abordado": ["Convite enviado"],
+    "Convite enviado": ["Conectado", "Não aceitou"],
+    "Não aceitou": ["Conectado"],
+    Conectado: ["1º MENSAGEM ENVIADA"],
+    "1º MENSAGEM ENVIADA": ["2º MENSAGEM ENVIADA", "Respondeu", "Em conversa"],
+    "2º MENSAGEM ENVIADA": ["Respondeu", "Em conversa"],
+    "Follow-up necessário": [
+      "Respondeu",
+      "Em conversa",
+      "E-mail enviado",
+      "Apresentação enviada",
+      "Reunião agendada",
+      "Reunião realizada",
+    ],
+    Respondeu: [
+      "Em conversa",
+      "E-mail enviado",
+      "Apresentação enviada",
+      "Follow-up necessário",
+      "Reunião agendada",
+      "Reunião realizada",
+      "Oportunidade criada",
+      "Cliente",
+    ],
+    "Em conversa": [
+      "E-mail enviado",
+      "Apresentação enviada",
+      "Follow-up necessário",
+      "Reunião agendada",
+      "Reunião realizada",
+      "Oportunidade criada",
+      "Cliente",
+    ],
+    "E-mail enviado": [
+      "Follow-up necessário",
+      "Reunião agendada",
+      "Reunião realizada",
+      "Oportunidade criada",
+      "Cliente",
+    ],
+    "Apresentação enviada": [
+      "Follow-up necessário",
+      "Reunião agendada",
+      "Reunião realizada",
+      "Oportunidade criada",
+      "Cliente",
+    ],
+    "Reunião agendada": [
+      "Reunião realizada",
+      "Follow-up necessário",
+      "Oportunidade criada",
+      "Cliente",
+    ],
+    "Reunião realizada": ["Follow-up necessário", "Oportunidade criada", "Cliente"],
+    "Oportunidade criada": ["Cliente", "Follow-up necessário"],
+  };
+  const opcoes = new Set<string>([statusAtual, ...(avanco[statusAtual] ?? []), ...STATUS_DESCARTE]);
+  return Array.from(opcoes);
+}
+
 export type TipoAtividade =
   | "enviar_convite"
+  | "verificar_aceite"
   | "enviar_primeira_mensagem"
   | "enviar_segunda_mensagem"
   | "ultima_verificacao"
@@ -223,6 +312,7 @@ export type TipoAtividade =
 /** Rótulo curto por categoria — usado como "tipo de atividade" e como label das abas de filtro. */
 export const DESCRICAO_ATIVIDADE: Record<TipoAtividade, string> = {
   enviar_convite: "Enviar convite",
+  verificar_aceite: "Verificar aceite da conexão",
   enviar_primeira_mensagem: "Enviar primeira mensagem",
   enviar_segunda_mensagem: "Enviar segunda mensagem",
   ultima_verificacao: "Última verificação",
@@ -239,11 +329,18 @@ export const DESCRICAO_ATIVIDADE: Record<TipoAtividade, string> = {
  * hoje/vencida — é uma propriedade ortogonal, calculada à parte por
  * isFollowupHoje/isFollowupVencido). null quando não há atividade prevista
  * (contato já encerrado/Cliente).
+ *
+ * "Convite enviado" e "Não aceitou" caem no mesmo tipo "verificar_aceite" (a
+ * ação pendente é a mesma: checar se a conexão foi aceita). "Conectado" (aceitou,
+ * ainda sem mensagem) assume o tipo "enviar_primeira_mensagem", que antes desta
+ * tarefa pertencia a "Convite enviado".
  */
 export function getTipoAtividadeContato(contato: ContatoParaAtividade): TipoAtividade | null {
   if (isContatoSemAtividade(contato.status)) return null;
   if (contato.status === "Não abordado") return "enviar_convite";
-  if (contato.status === "Convite enviado") return "enviar_primeira_mensagem";
+  if (contato.status === "Convite enviado" || contato.status === "Não aceitou")
+    return "verificar_aceite";
+  if (contato.status === "Conectado") return "enviar_primeira_mensagem";
   if (contato.status === "1º MENSAGEM ENVIADA") return "enviar_segunda_mensagem";
   if (contato.status === "2º MENSAGEM ENVIADA") return "ultima_verificacao";
   if (contato.status === "Follow-up necessário") return "reagendar_followup";
@@ -266,8 +363,10 @@ export function getProximaAcaoContato(contato: ContatoParaAtividade): string {
   if (contato.status === "Cliente")
     return "Contato já é cliente — sem ação de prospecção pendente.";
   if (isContatoSemAtividade(contato.status)) return "Contato encerrado — sem ação pendente.";
-  if (contato.status === "Convite enviado")
-    return "Verificar aceite da conexão e enviar primeira mensagem.";
+  if (contato.status === "Convite enviado") return "Verificar se o convite de conexão foi aceito.";
+  if (contato.status === "Não aceitou")
+    return "Verificar novamente se o convite de conexão foi aceito.";
+  if (contato.status === "Conectado") return "Enviar primeira mensagem ao contato.";
   if (contato.status === "2º MENSAGEM ENVIADA") {
     return isFollowupVencido(contato)
       ? 'Verificar se respondeu à segunda mensagem. Sem retorno? Considere mover para "Perdido".'
@@ -292,8 +391,82 @@ export type TarefaParaAtividade = {
   data_vencimento: string | null;
 };
 
+/** Fonte única — reusada também para filtrar tarefas server-side (useAtividadesData). */
+export const STATUS_TAREFA_SEM_ATIVIDADE = ["Concluída", "Cancelada"] as const;
+
 export function isTarefaSemAtividade(status: string): boolean {
-  return status === "Concluída" || status === "Cancelada";
+  return (STATUS_TAREFA_SEM_ATIVIDADE as readonly string[]).includes(status);
+}
+
+export type TarefaView =
+  "todas" | "hoje-atrasadas" | "atrasadas" | "hoje" | "futuras" | "concluidas";
+
+export type FlagsTarefa = { vencida: boolean; hoje: boolean; futura: boolean; concluida: boolean };
+
+/**
+ * Classifica uma tarefa por data/status — usada tanto para os flags de exibição
+ * de linha (estilo/badge) quanto como especificação do que cada aba de
+ * /tarefas deve mostrar (ver tarefaPertenceView), para a página e a query
+ * server-side nunca divergirem sobre o que é "hoje"/"atrasada"/"futura".
+ *
+ * Distinção importante, preservada de uma versão anterior client-side: uma
+ * tarefa "Cancelada" NUNCA é vencida/hoje/futura (mesma exclusão de
+ * "Concluída", via isTarefaSemAtividade), mas também não conta como
+ * `concluida` — só status exatamente "Concluída" conta para a aba/exibição de
+ * concluídas. "Cancelada" só aparece na aba "Todas".
+ */
+export function classificarTarefaPorData(
+  t: { status: string; data_vencimento: string | null },
+  hoje: string = hojeISO(),
+): FlagsTarefa {
+  const inativa = isTarefaSemAtividade(t.status);
+  const data = t.data_vencimento ? apenasData(t.data_vencimento) : null;
+  return {
+    vencida: !inativa && !!data && data < hoje,
+    hoje: !inativa && data === hoje,
+    futura: !inativa && !!data && data > hoje,
+    concluida: t.status === "Concluída",
+  };
+}
+
+/** Nomes exatos das 4 chaves que `classificarTarefaPorData` adiciona a uma linha
+ * decorada — nunca colunas reais de `tarefas`. */
+const FLAGS_CLIENTE_TAREFA = ["_vencida", "_hoje", "_futura", "_concluida"] as const;
+
+/**
+ * Remove de um objeto de tarefa as decorações client-side geradas por
+ * `classificarTarefaPorData` (`_vencida`/`_hoje`/`_futura`/`_concluida`) antes de montar
+ * o payload de insert/update — nunca deixa esses campos vazarem para o Supabase.
+ *
+ * Achado ao vivo (Rodada 8, Parte 4): a listagem de Tarefas decora cada linha com esses
+ * 4 campos só para estilo (cor/badge), mas o botão Editar passava a linha decorada
+ * inteira para o estado do formulário; ao salvar, o payload incluía `_concluida` e o
+ * PostgREST rejeitava com "Could not find the '_concluida' column... in the schema
+ * cache" — muito provavelmente a origem do erro "tarefas.concluida" relatado.
+ */
+export function removerFlagsClienteTarefa<T extends Record<string, unknown>>(t: T): T {
+  const limpo = { ...t };
+  for (const campo of FLAGS_CLIENTE_TAREFA) delete limpo[campo];
+  return limpo;
+}
+
+/** Se uma tarefa já classificada (classificarTarefaPorData) pertence à aba `view`. */
+export function tarefaPertenceView(view: TarefaView, flags: FlagsTarefa): boolean {
+  switch (view) {
+    case "hoje-atrasadas":
+      return flags.hoje || flags.vencida;
+    case "atrasadas":
+      return flags.vencida;
+    case "hoje":
+      return flags.hoje;
+    case "futuras":
+      return flags.futura;
+    case "concluidas":
+      return flags.concluida;
+    case "todas":
+    default:
+      return true;
+  }
 }
 
 // ---------------------------------------------------------------------------

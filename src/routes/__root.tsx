@@ -87,10 +87,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "CRM SIMUL8 — EC Projetos" },
+      { title: "CRM EC Projetos" },
       { name: "description", content: "CRM comercial B2B da EC Projetos para prospecção e controle da oferta do SIMUL8 em mineração, infraestrutura e indústria." },
       { name: "author", content: "EC Projetos" },
-      { property: "og:title", content: "CRM SIMUL8 — EC Projetos" },
+      { property: "og:title", content: "CRM EC Projetos" },
       { property: "og:description", content: "Controle de empresas-alvo, contatos, abordagens, follow-ups e oportunidades." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -101,7 +101,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
     ],
   }),
   shellComponent: RootShell,
@@ -112,7 +112,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="pt-BR">
       <head>
         <HeadContent />
       </head>
@@ -148,7 +148,7 @@ function RootComponent() {
                   <header className="h-12 flex items-center justify-between border-b bg-card px-3 gap-2 sticky top-0 z-10">
                     <div className="flex items-center gap-2">
                       <SidebarTrigger />
-                      <div className="text-sm font-medium text-muted-foreground">CRM SIMUL8 · EC Projetos</div>
+                      <div className="text-sm font-medium text-muted-foreground">CRM EC Projetos</div>
                     </div>
                     <UserMenu />
                   </header>

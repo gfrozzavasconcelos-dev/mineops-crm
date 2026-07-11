@@ -49,3 +49,19 @@ export function normalizarEtapaOportunidade(etapa: string | null | undefined): E
 export function isEtapaOficial(etapa: string | null | undefined): boolean {
   return !!etapa && (ETAPAS_FUNIL as readonly string[]).includes(etapa);
 }
+
+/**
+ * Remove de um objeto de oportunidade a decoração client-only `etapaFoiNormalizada`
+ * (adicionada na leitura, em oportunidades.tsx, quando a etapa salva não era oficial)
+ * antes de montar o payload de insert/update — nunca uma coluna real de `oportunidades`.
+ *
+ * Achado ao vivo (Rodada 8, Parte 5 — mesmo padrão do bug `_concluida` de tarefas.tsx):
+ * editar uma oportunidade legada com etapa fora de ETAPAS_FUNIL e salvar reenviava essa
+ * chave no payload; o PostgREST rejeitava com "Could not find the 'etapaFoiNormalizada'
+ * column... in the schema cache".
+ */
+export function removerFlagClienteOportunidade<T extends Record<string, unknown>>(o: T): Omit<T, "etapaFoiNormalizada"> {
+  const limpo = { ...o };
+  delete (limpo as Record<string, unknown>).etapaFoiNormalizada;
+  return limpo;
+}

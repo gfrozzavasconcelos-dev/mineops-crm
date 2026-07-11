@@ -50,6 +50,7 @@ import {
   InlineMultiSelect,
 } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
+import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { ActivityBadge } from "@/components/ActivityBadge";
 import { toast } from "sonner";
@@ -57,7 +58,6 @@ import {
   Plus,
   Pencil,
   Trash2,
-  Search,
   Copy,
   AlertTriangle,
   X,
@@ -65,6 +65,7 @@ import {
   ExternalLink,
   Filter,
 } from "lucide-react";
+import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import {
   AREAS,
   SENIORIDADES,
@@ -92,9 +93,11 @@ import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import {
   FilterableColumnHeader,
   SelectFilterList,
+  MultiSelectFilterList,
   ActiveFilterChip,
   ClickableCellValue,
 } from "@/components/FilterableColumnHeader";
+import { parseListaFiltro, serializarListaFiltro, alternarValorLista } from "@/lib/crm/filtros";
 import {
   FOLLOWUP_PRESETS,
   getIntervaloFollowupPreset,
@@ -206,6 +209,7 @@ export type Contato = {
   tags: string[] | null;
   fonte: string | null;
   canais_conversa: string[] | null;
+  motivo_perda?: string | null;
 };
 export type Empresa = { id: string; nome: string };
 export type Responsavel = { id: string; nome: string; ativo?: boolean };
@@ -297,57 +301,53 @@ function ContatosPage() {
   function setFiltro(patch: Partial<ContatosSearch>) {
     navigate({ search: (prev) => ({ ...prev, ...patch }) });
   }
-  const fEmpresa = search.empresaId ?? "all";
-  const fStatus = search.status && !search.status.includes(",") ? search.status : "all";
-  const fPrio = search.prioridade ?? "all";
-  const fArea = search.area ?? "all";
+  /** Alterna um valor num campo de filtro cumulativo (mesmo campo = OU) e grava de
+   * volta na URL — usado pelo popover de coluna e pelo select "adicionar" do card. */
+  function toggleFiltroLista(campo: keyof ContatosSearch, atual: string[], valor: string) {
+    setFiltro({ [campo]: serializarListaFiltro(alternarValorLista(atual, valor)) });
+  }
+  // Empresa/Status/Prioridade/Área/Responsável agora são filtros CUMULATIVOS: a URL
+  // guarda uma lista separada por vírgula (mesmo formato que "status" já usava para
+  // links do Dashboard) e cada campo passa a combinar suas opções como OU — nunca
+  // substitui a seleção anterior ao marcar uma nova opção (Parte 1 do pedido).
+  const fEmpresaList = useMemo(() => parseListaFiltro(search.empresaId), [search.empresaId]);
+  const fStatusList = useMemo(() => parseListaFiltro(search.status), [search.status]);
+  const fPrioList = useMemo(() => parseListaFiltro(search.prioridade), [search.prioridade]);
+  const fAreaList = useMemo(() => parseListaFiltro(search.area), [search.area]);
+  const fRespList = useMemo(() => parseListaFiltro(search.responsavelId), [search.responsavelId]);
   const fSen = search.nivel ?? "all";
-  const fResp = search.responsavelId ?? "all";
   const fCanal = search.canal ?? "all";
   const view: View =
     search.view && VIEW_KEYS.includes(search.view) ? (search.view as View) : "todos";
 
-  // Campo de busca: estado local só para digitação responsiva; o valor
-  // debounced é o que efetivamente vira filtro (via setFiltro -> URL) e o que
-  // a query usa — não é um segundo filtro paralelo, é o eco local do mesmo `q`.
-  const [busca, setBusca] = useState(search.q ?? "");
-  const [buscaDebounced, setBuscaDebounced] = useState(search.q ?? "");
+  // `q` (URL) é a única fonte de verdade da busca — o debounce e o estado de
+  // digitação vivem isolados dentro de <DebouncedSearchInput>, nunca aqui.
+  // Antes, a digitação era useState desta página, e cada tecla re-renderizava
+  // a tabela inteira (achado da auditoria de performance: "busca de Contatos
+  // travando" era re-render, não rede — a query já era debounced/server-side).
+  const buscaDebounced = search.q ?? "";
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Contato> | null>(null);
   const [toDelete, setToDelete] = useState<Contato | null>(null);
+  const [perdaPendente, setPerdaPendente] = useState<{
+    id: string;
+    patch: Partial<Contato>;
+  } | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-
-  // Busca com debounce (300ms): evita 1 requisição ao Supabase por tecla
-  // digitada; só então propaga para a URL (fonte única, compartilhável).
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setBuscaDebounced(busca);
-      setFiltro({ q: busca.trim() ? busca : undefined });
-    }, 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busca]);
-
-  // Refresh/navegação direta por URL: se `q` mudar por fora da digitação
-  // (back/forward, link compartilhado), reflete no campo local.
-  useEffect(() => {
-    setBusca(search.q ?? "");
-    setBuscaDebounced(search.q ?? "");
-  }, [search.q]);
 
   // Qualquer alteração de filtro/aba volta para a página 1.
   useEffect(() => {
     setPage(1);
   }, [
     buscaDebounced,
-    fEmpresa,
-    fStatus,
-    fPrio,
-    fArea,
+    search.empresaId,
+    search.status,
+    search.prioridade,
+    search.area,
     fSen,
-    fResp,
+    search.responsavelId,
     fCanal,
     view,
     search.linkedin,
@@ -384,13 +384,6 @@ function ContatosPage() {
     () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
     [responsaveis],
   );
-  // Fonte única para o filtro de status: `search.status` cobre tanto valor único
-  // (Card/cabeçalho) quanto lista "a,b" (links do Dashboard) — nunca duas
-  // condições .eq()/.in() concorrentes para o mesmo campo (achado da auditoria).
-  const urlStatusList = useMemo(
-    () => (search.status ? search.status.split(",").map((s) => s.trim()) : null),
-    [search.status],
-  );
   const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
   // Empresas cujo nome bate com a busca — usado para incluir contatos pela empresa no filtro server-side.
   const empresaIdsDaBusca = useMemo(() => {
@@ -399,140 +392,174 @@ function ContatosPage() {
     return empresas.filter((e) => e.nome.toLowerCase().includes(q)).map((e) => e.id);
   }, [buscaSan, empresas]);
 
-  const queryFiltros = {
-    page,
-    pageSize,
+  // Todos os filtros que afetam O QUE conta como resultado — mas nunca a
+  // página/tamanho de página, que não muda o total. Usado como chave da query
+  // de contagem, separada da query de linhas (ver abaixo).
+  const filtrosSemPagina = {
     buscaSan,
     empresaIdsDaBusca,
-    fEmpresa,
-    fPrio,
-    fArea,
+    fEmpresaList,
+    fPrioList,
+    fAreaList,
     fSen,
-    fResp,
+    fRespList,
     fCanal,
     view,
-    urlStatusList,
+    fStatusList,
     linkedin: search.linkedin ?? null,
     followup: search.followup ?? null,
     followupDe: search.followupDe ?? null,
     followupAte: search.followupAte ?? null,
   };
 
+  // Aplica TODOS os filtros de WHERE (busca, empresa, área, senioridade, responsável,
+  // status, prioridade, canal, LinkedIn, follow-up, view) — compartilhado pela query de
+  // contagem e pela de linhas, para as duas NUNCA divergirem sobre o que é "resultado".
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function aplicarFiltrosContatos(q: any) {
+    if (buscaSan) {
+      const pattern = `%${escapeIlike(buscaSan)}%`;
+      const orParts = [`nome.ilike.${pattern}`, `cargo.ilike.${pattern}`, `email.ilike.${pattern}`];
+      if (empresaIdsDaBusca.length > 0)
+        orParts.push(`empresa_id.in.(${empresaIdsDaBusca.join(",")})`);
+      q = q.or(orParts.join(","));
+    }
+    // Empresa/Área/Status/Prioridade/Responsável: filtros cumulativos — várias opções
+    // no MESMO campo combinam como OU (.in()), nunca substituem umas às outras.
+    if (fEmpresaList.length > 0) q = q.in("empresa_id", fEmpresaList);
+    if (fAreaList.length > 0) q = q.in("area", fAreaList);
+    if (fSen !== "all") q = q.eq("senioridade", fSen);
+    if (fRespList.length > 0) {
+      const idsReais = fRespList.filter((v) => v !== "none");
+      const semResp = fRespList.includes("none");
+      if (semResp && idsReais.length > 0) q = q.or(`responsavel_id.is.null,responsavel_id.in.(${idsReais.join(",")})`);
+      else if (semResp) q = q.is("responsavel_id", null);
+      else q = q.in("responsavel_id", idsReais);
+    }
+    if (fStatusList.length > 0) q = q.in("status", fStatusList);
+    if (fPrioList.length > 0) q = q.in("prioridade", fPrioList);
+
+    if (fCanal !== "all") q = q.contains("canais_conversa", [fCanal]);
+
+    if (search.linkedin === "com") q = q.not("linkedin", "is", null);
+    else if (search.linkedin === "sem") q = q.is("linkedin", null);
+
+    // Follow-up: intervalo real (gte/lte, fuso local) via a mesma régua de
+    // presets usada pelo cabeçalho da coluna (getIntervaloFollowupPreset) —
+    // nunca um segundo cálculo divergente de data.
+    if (search.followup === "sem") {
+      q = q.is("proximo_followup", null);
+    } else if (search.followup === "personalizado") {
+      if (search.followupDe) q = q.gte("proximo_followup", search.followupDe);
+      if (search.followupAte) q = q.lte("proximo_followup", search.followupAte);
+    } else if (search.followup) {
+      const { de, ate } = getIntervaloFollowupPreset(search.followup);
+      if (de) q = q.gte("proximo_followup", de);
+      if (ate) q = q.lte("proximo_followup", ate);
+    }
+
+    switch (view) {
+      // View legada (hoje + atrasada combinadas) — mantida só como atalho secundário
+      // dentro de Contatos. A régua oficial para separar hoje/atrasada mora em
+      // /atividades (isAtividadeHoje/isAtividadeAtrasada, atividades.ts).
+      case "atividades-hoje":
+        q = q
+          .not("proximo_followup", "is", null)
+          .lte("proximo_followup", hojeISO())
+          .not("status", "in", `(${STATUS_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`);
+        break;
+      case "prioridade-alta":
+        q = q.eq("prioridade", "Alta");
+        break;
+      case "alta-prioridade-sem-abordagem":
+        q = q.eq("prioridade", "Alta").eq("status", "Não abordado");
+        break;
+      case "nao-abordados":
+        q = q.eq("status", "Não abordado");
+        break;
+      case "convite-enviado":
+        q = q.eq("status", "Convite enviado");
+        break;
+      case "abordados":
+        q = q.neq("status", "Não abordado");
+        break;
+      case "conversa-ativa":
+        q = q.in("status", STATUS_CONVERSA_ATIVA);
+        break;
+      case "oportunidade-criada":
+        q = q.eq("status", "Oportunidade criada");
+        break;
+      case "reuniao-agendada":
+        q = q.eq("status", "Reunião agendada");
+        break;
+      case "apresentacao-enviada":
+        q = q.eq("status", "Apresentação enviada");
+        break;
+      case "followup-necessario":
+        q = q.eq("status", "Follow-up necessário");
+        break;
+      case "encerrados":
+        q = q.in("status", STATUS_ENCERRADO);
+        break;
+      case "sem-interesse":
+        q = q.eq("status", "Sem interesse");
+        break;
+    }
+    return q;
+  }
+
+  // Contagem separada da busca de linhas — recalcula só quando os FILTROS mudam,
+  // nunca ao virar de página. Antes, count:"exact" ia embutido na mesma query
+  // paginada, então cada .range() novo pedia a contagem de novo mesmo o total não
+  // tendo mudado (achado da auditoria de performance: count:"exact" turbinando o
+  // custo de cada busca/paginação sem necessidade). `head: true` nunca transfere
+  // linhas, só o número.
   const {
-    data: contatosResult,
-    isLoading,
-    isError,
+    data: totalCount = 0,
+    isLoading: totalLoading,
+    isError: totalError,
+  } = useQuery({
+    queryKey: ["contatos", "total", filtrosSemPagina],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const q = aplicarFiltrosContatos(
+        supabase.from("contatos").select("id", { count: "exact", head: true }).abortSignal(signal),
+      );
+      const { count, error } = await q;
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  const queryFiltros = { page, pageSize, ...filtrosSemPagina };
+
+  const {
+    data: contatosPage = [],
+    isLoading: rowsLoading,
+    isError: rowsError,
   } = useQuery({
     queryKey: ["contatos", "page", queryFiltros],
     placeholderData: keepPreviousData,
+    // Extensão Chrome grava direto no Supabase nesta mesma tabela — sem isso,
+    // quem mantém esta lista aberta só veria mudanças da extensão após F5
+    // (achado da auditoria de publicação).
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
-      let q = supabase.from("contatos").select("*", { count: "exact" }).abortSignal(signal);
-
-      if (buscaSan) {
-        const pattern = `%${escapeIlike(buscaSan)}%`;
-        const orParts = [
-          `nome.ilike.${pattern}`,
-          `cargo.ilike.${pattern}`,
-          `email.ilike.${pattern}`,
-        ];
-        if (empresaIdsDaBusca.length > 0)
-          orParts.push(`empresa_id.in.(${empresaIdsDaBusca.join(",")})`);
-        q = q.or(orParts.join(","));
-      }
-      if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
-      if (fArea !== "all") q = q.eq("area", fArea);
-      if (fSen !== "all") q = q.eq("senioridade", fSen);
-      if (fResp === "none") q = q.is("responsavel_id", null);
-      else if (fResp !== "all") q = q.eq("responsavel_id", fResp);
-      if (urlStatusList) {
-        if (urlStatusList.length === 1) q = q.eq("status", urlStatusList[0]);
-        else q = q.in("status", urlStatusList);
-      }
-      if (fPrio !== "all") q = q.eq("prioridade", fPrio);
-
-      if (fCanal !== "all") q = q.contains("canais_conversa", [fCanal]);
-
-      if (search.linkedin === "com") q = q.not("linkedin", "is", null);
-      else if (search.linkedin === "sem") q = q.is("linkedin", null);
-
-      // Follow-up: intervalo real (gte/lte, fuso local) via a mesma régua de
-      // presets usada pelo cabeçalho da coluna (getIntervaloFollowupPreset) —
-      // nunca um segundo cálculo divergente de data.
-      if (search.followup === "sem") {
-        q = q.is("proximo_followup", null);
-      } else if (search.followup === "personalizado") {
-        if (search.followupDe) q = q.gte("proximo_followup", search.followupDe);
-        if (search.followupAte) q = q.lte("proximo_followup", search.followupAte);
-      } else if (search.followup) {
-        const { de, ate } = getIntervaloFollowupPreset(search.followup);
-        if (de) q = q.gte("proximo_followup", de);
-        if (ate) q = q.lte("proximo_followup", ate);
-      }
-
-      switch (view) {
-        // View legada (hoje + atrasada combinadas) — mantida só como atalho secundário
-        // dentro de Contatos. A régua oficial para separar hoje/atrasada mora em
-        // /atividades (isAtividadeHoje/isAtividadeAtrasada, atividades.ts).
-        case "atividades-hoje":
-          q = q
-            .not("proximo_followup", "is", null)
-            .lte("proximo_followup", hojeISO())
-            .not("status", "in", `(${STATUS_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`);
-          break;
-        case "prioridade-alta":
-          q = q.eq("prioridade", "Alta");
-          break;
-        case "alta-prioridade-sem-abordagem":
-          q = q.eq("prioridade", "Alta").eq("status", "Não abordado");
-          break;
-        case "nao-abordados":
-          q = q.eq("status", "Não abordado");
-          break;
-        case "convite-enviado":
-          q = q.eq("status", "Convite enviado");
-          break;
-        case "abordados":
-          q = q.neq("status", "Não abordado");
-          break;
-        case "conversa-ativa":
-          q = q.in("status", STATUS_CONVERSA_ATIVA);
-          break;
-        case "oportunidade-criada":
-          q = q.eq("status", "Oportunidade criada");
-          break;
-        case "reuniao-agendada":
-          q = q.eq("status", "Reunião agendada");
-          break;
-        case "apresentacao-enviada":
-          q = q.eq("status", "Apresentação enviada");
-          break;
-        case "followup-necessario":
-          q = q.eq("status", "Follow-up necessário");
-          break;
-        case "encerrados":
-          q = q.in("status", STATUS_ENCERRADO);
-          break;
-        case "sem-interesse":
-          q = q.eq("status", "Sem interesse");
-          break;
-      }
+      let q = aplicarFiltrosContatos(supabase.from("contatos").select("*").abortSignal(signal));
 
       const from = (page - 1) * pageSize;
       const to = from + pageSize - 1;
       // Em "Atividades de hoje", mostra os follow-ups mais atrasados primeiro.
       if (view === "atividades-hoje") q = q.order("proximo_followup").order("nome");
       else q = q.order("nome").order("id");
-      const { data, error, count } = await q.range(from, to);
+      const { data, error } = await q.range(from, to);
       if (error) throw error;
-      return { rows: data as Contato[], count: count ?? 0 };
+      return data as Contato[];
     },
   });
 
-  // useMemo em vez de "?? []" direto — sem isso, cada render cria um array novo
-  // (mesmo com os mesmos dados), invalidando o useMemo de pagedIds abaixo a cada
-  // renderização em vez de só quando contatosResult realmente muda.
-  const contatosPage = useMemo(() => contatosResult?.rows ?? [], [contatosResult]);
-  const totalCount = contatosResult?.count ?? 0;
+  const isLoading = rowsLoading || totalLoading;
+  const isError = rowsError || totalError;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   // Corrige a página se um filtro reduziu o total abaixo da página atual.
@@ -646,6 +673,10 @@ function ContatosPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
+      // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
+      // não invalidava sozinha até agora (achado da auditoria de publicação).
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
       qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       // Só invalida a entidade que este arquivo altera (contatos) — o Dashboard tem
@@ -670,6 +701,10 @@ function ContatosPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
+      // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
+      // não invalidava sozinha até agora (achado da auditoria de publicação).
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
       qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       // Só invalida a entidade que este arquivo altera (contatos) — o Dashboard tem
@@ -689,6 +724,10 @@ function ContatosPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
+      // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
+      // não invalidava sozinha até agora (achado da auditoria de publicação).
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
       qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       // Só invalida a entidade que este arquivo altera (contatos) — o Dashboard tem
@@ -708,6 +747,10 @@ function ContatosPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
+      // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
+      // não invalidava sozinha até agora (achado da auditoria de publicação).
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
       qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       // Só invalida a entidade que este arquivo altera (contatos) — o Dashboard tem
@@ -731,41 +774,48 @@ function ContatosPage() {
   // para o mesmo conceito de "filtro ativo").
   const chips = useMemo(() => {
     const list: { key: string; label: string; onRemove: () => void }[] = [];
-    if (search.prioridade)
+    // Cada opção selecionada de um campo cumulativo é o SEU PRÓPRIO chip — removível
+    // individualmente, sem afetar as demais opções do mesmo campo (Parte 1 do pedido).
+    fPrioList.forEach((v) =>
       list.push({
-        key: "prioridade",
-        label: `Prioridade: ${search.prioridade}`,
-        onRemove: () => setFiltro({ prioridade: undefined }),
-      });
-    if (search.status)
+        key: `prioridade-${v}`,
+        label: `Prioridade: ${v}`,
+        onRemove: () => toggleFiltroLista("prioridade", fPrioList, v),
+      }),
+    );
+    fStatusList.forEach((v) =>
       list.push({
-        key: "status",
-        label: `Status: ${search.status.split(",").join(" ou ")}`,
-        onRemove: () => setFiltro({ status: undefined }),
-      });
-    if (fEmpresa !== "all")
+        key: `status-${v}`,
+        label: `Status: ${v}`,
+        onRemove: () => toggleFiltroLista("status", fStatusList, v),
+      }),
+    );
+    fEmpresaList.forEach((v) =>
       list.push({
-        key: "empresa",
-        label: `Empresa: ${empresaMap[fEmpresa] ?? "—"}`,
-        onRemove: () => setFiltro({ empresaId: undefined }),
-      });
-    if (fArea !== "all")
+        key: `empresa-${v}`,
+        label: `Empresa: ${empresaMap[v] ?? "—"}`,
+        onRemove: () => toggleFiltroLista("empresaId", fEmpresaList, v),
+      }),
+    );
+    fAreaList.forEach((v) =>
       list.push({
-        key: "area",
-        label: `Área: ${fArea}`,
-        onRemove: () => setFiltro({ area: undefined }),
-      });
+        key: `area-${v}`,
+        label: `Área: ${v}`,
+        onRemove: () => toggleFiltroLista("area", fAreaList, v),
+      }),
+    );
+    fRespList.forEach((v) =>
+      list.push({
+        key: `resp-${v}`,
+        label: `Responsável: ${v === "none" ? "Sem responsável" : (respMap[v] ?? "—")}`,
+        onRemove: () => toggleFiltroLista("responsavelId", fRespList, v),
+      }),
+    );
     if (fSen !== "all")
       list.push({
         key: "nivel",
         label: `Nível: ${fSen}`,
         onRemove: () => setFiltro({ nivel: undefined }),
-      });
-    if (fResp !== "all")
-      list.push({
-        key: "resp",
-        label: `Responsável: ${fResp === "none" ? "Sem responsável" : (respMap[fResp] ?? "—")}`,
-        onRemove: () => setFiltro({ responsavelId: undefined }),
       });
     if (fCanal !== "all")
       list.push({
@@ -798,12 +848,12 @@ function ContatosPage() {
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    search.prioridade,
-    search.status,
-    fEmpresa,
-    fArea,
+    fPrioList,
+    fStatusList,
+    fEmpresaList,
+    fAreaList,
+    fRespList,
     fSen,
-    fResp,
     fCanal,
     search.linkedin,
     search.followup,
@@ -934,75 +984,72 @@ function ContatosPage() {
 
       <Card className="p-2.5 mb-3">
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-9 gap-2">
-          <div className="relative md:col-span-2 lg:col-span-2">
-            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar nome, cargo, empresa…"
-              className="pl-8"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-            />
-          </div>
+          <DebouncedSearchInput
+            className="md:col-span-2 lg:col-span-2"
+            placeholder="Buscar nome, cargo, empresa…"
+            value={buscaDebounced}
+            onDebouncedChange={(v) => setFiltro({ q: v.trim() ? v : undefined })}
+          />
+          {/* Empresa/Status/Prioridade/Área/Responsável: filtros cumulativos — o select
+              funciona como "adicionar/remover uma opção" (nunca substitui a seleção
+              atual); o conjunto completo aparece nos chips abaixo e no popover da coluna
+              correspondente, sempre lendo/escrevendo o MESMO estado (fXList/toggleFiltroLista). */}
           <Select
-            value={fEmpresa}
-            onValueChange={(v) => setFiltro({ empresaId: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("empresaId", fEmpresaList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Empresa" />
+              <SelectValue placeholder={fEmpresaList.length > 0 ? `Empresa (${fEmpresaList.length})` : "Empresa"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todas empresas</SelectItem>
               {empresas.map((e) => (
                 <SelectItem key={e.id} value={e.id}>
-                  {e.nome}
+                  {fEmpresaList.includes(e.id) ? "✓ " : ""}{e.nome}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Select
-            value={fStatus}
-            onValueChange={(v) => setFiltro({ status: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("status", fStatusList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Status" />
+              <SelectValue placeholder={fStatusList.length > 0 ? `Status (${fStatusList.length})` : "Status"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todos status</SelectItem>
               {STATUS_CONTATO.map((s) => (
                 <SelectItem key={s} value={s}>
-                  {s}
+                  {fStatusList.includes(s) ? "✓ " : ""}{s}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Select
-            value={fPrio}
-            onValueChange={(v) => setFiltro({ prioridade: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("prioridade", fPrioList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Prioridade" />
+              <SelectValue placeholder={fPrioList.length > 0 ? `Prioridade (${fPrioList.length})` : "Prioridade"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todas</SelectItem>
               {PRIORIDADE_CONTATO.map((s) => (
                 <SelectItem key={s} value={s}>
-                  {s}
+                  {fPrioList.includes(s) ? "✓ " : ""}{s}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Select
-            value={fArea}
-            onValueChange={(v) => setFiltro({ area: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("area", fAreaList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Área" />
+              <SelectValue placeholder={fAreaList.length > 0 ? `Área (${fAreaList.length})` : "Área"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todas áreas</SelectItem>
               {AREAS.map((s) => (
                 <SelectItem key={s} value={s}>
-                  {s}
+                  {fAreaList.includes(s) ? "✓ " : ""}{s}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1024,18 +1071,17 @@ function ContatosPage() {
             </SelectContent>
           </Select>
           <Select
-            value={fResp}
-            onValueChange={(v) => setFiltro({ responsavelId: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Responsável" />
+              <SelectValue placeholder={fRespList.length > 0 ? `Responsável (${fRespList.length})` : "Responsável"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todos responsáveis</SelectItem>
-              <SelectItem value="none">Sem responsável</SelectItem>
+              <SelectItem value="none">{fRespList.includes("none") ? "✓ " : ""}Sem responsável</SelectItem>
               {responsaveis.map((r) => (
                 <SelectItem key={r.id} value={r.id}>
-                  {r.nome}
+                  {fRespList.includes(r.id) ? "✓ " : ""}{r.nome}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -1098,20 +1144,14 @@ function ContatosPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Empresa"
-                  active={fEmpresa !== "all"}
+                  active={fEmpresaList.length > 0}
                   onClear={() => setFiltro({ empresaId: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fEmpresa}
-                      options={[
-                        { value: "all", label: "Todas empresas" },
-                        ...empresas.map((e) => ({ value: e.id, label: e.nome })),
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ empresaId: v === "all" ? undefined : v });
-                        close();
-                      }}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fEmpresaList}
+                      options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
+                      onToggle={(v) => toggleFiltroLista("empresaId", fEmpresaList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -1119,20 +1159,14 @@ function ContatosPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Cargo / Área"
-                  active={fArea !== "all"}
+                  active={fAreaList.length > 0}
                   onClear={() => setFiltro({ area: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fArea}
-                      options={[
-                        { value: "all", label: "Todas áreas" },
-                        ...AREAS.map((a) => ({ value: a, label: a })),
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ area: v === "all" ? undefined : v });
-                        close();
-                      }}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fAreaList}
+                      options={AREAS.map((a) => ({ value: a, label: a }))}
+                      onToggle={(v) => toggleFiltroLista("area", fAreaList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -1140,20 +1174,14 @@ function ContatosPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Status"
-                  active={Boolean(search.status)}
+                  active={fStatusList.length > 0}
                   onClear={() => setFiltro({ status: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fStatus}
-                      options={[
-                        { value: "all", label: "Todos status" },
-                        ...STATUS_CONTATO.map((s) => ({ value: s, label: s })),
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ status: v === "all" ? undefined : v });
-                        close();
-                      }}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fStatusList}
+                      options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
+                      onToggle={(v) => toggleFiltroLista("status", fStatusList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -1162,20 +1190,14 @@ function ContatosPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Prioridade"
-                  active={fPrio !== "all"}
+                  active={fPrioList.length > 0}
                   onClear={() => setFiltro({ prioridade: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fPrio}
-                      options={[
-                        { value: "all", label: "Todas" },
-                        ...PRIORIDADE_CONTATO.map((p) => ({ value: p, label: p })),
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ prioridade: v === "all" ? undefined : v });
-                        close();
-                      }}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fPrioList}
+                      options={PRIORIDADE_CONTATO.map((p) => ({ value: p, label: p }))}
+                      onToggle={(v) => toggleFiltroLista("prioridade", fPrioList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -1183,21 +1205,17 @@ function ContatosPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Responsável"
-                  active={fResp !== "all"}
+                  active={fRespList.length > 0}
                   onClear={() => setFiltro({ responsavelId: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fResp}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fRespList}
                       options={[
-                        { value: "all", label: "Todos responsáveis" },
                         { value: "none", label: "Sem responsável" },
                         ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
                       ]}
-                      onSelect={(v) => {
-                        setFiltro({ responsavelId: v === "all" ? undefined : v });
-                        close();
-                      }}
+                      onToggle={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -1310,7 +1328,7 @@ function ContatosPage() {
                   <TableCell className="text-sm">
                     <ClickableCellValue
                       title="Buscar por este cargo"
-                      onClick={() => setBusca(c.cargo)}
+                      onClick={() => setFiltro({ q: c.cargo || undefined })}
                     >
                       {c.cargo}
                     </ClickableCellValue>
@@ -1351,9 +1369,12 @@ function ContatosPage() {
                         value={c.status}
                         options={STATUS_CONTATO}
                         renderBadge={(v) => <StatusBadge value={v} />}
-                        onSave={(v) =>
-                          fieldMut.mutate({ id: c.id, patch: aplicarRegraFollowupPorStatus(c, v) })
-                        }
+                        disabled={fieldMut.isPending}
+                        onSave={(v) => {
+                          const patch = aplicarRegraFollowupPorStatus(c, v);
+                          if (v === "Perdido") setPerdaPendente({ id: c.id, patch });
+                          else fieldMut.mutate({ id: c.id, patch });
+                        }}
                       />
                       <InlineMultiSelect
                         value={c.canais_conversa ?? []}
@@ -1543,6 +1564,21 @@ function ContatosPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <MotivoPerdaDialog
+        open={!!perdaPendente}
+        pending={fieldMut.isPending}
+        entidade="contato"
+        onCancel={() => setPerdaPendente(null)}
+        onConfirm={(motivo) => {
+          if (!perdaPendente) return;
+          fieldMut.mutate({
+            id: perdaPendente.id,
+            patch: { ...perdaPendente.patch, motivo_perda: motivo },
+          });
+          setPerdaPendente(null);
+        }}
+      />
     </PageShell>
   );
 }

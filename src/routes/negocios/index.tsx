@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
@@ -19,12 +19,13 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
 import { EmptyState } from "@/components/EmptyState";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, X, Handshake } from "lucide-react";
+import { Plus, Pencil, Trash2, X, Handshake } from "lucide-react";
+import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
-import { formatDateBR, formatMoeda } from "@/lib/crm/format";
+import { formatDateBR, formatMoeda, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import {
-  NEGOCIO_VIEWS, type NegocioView, isNegocioView, matchesNegocioView,
-  STATUS_NEGOCIO_PROPOSTA_ENVIADA, STATUS_NEGOCIO_EM_NEGOCIACAO, STATUS_NEGOCIO_EM_ABERTO,
+  NEGOCIO_VIEWS, type NegocioView, isNegocioView,
+  statusPermitidosPorView, calcularStatsNegocios,
 } from "@/lib/crm/negocios";
 import { NegocioDialog } from "./NegocioDialog";
 
@@ -76,7 +77,6 @@ function NegociosPage() {
   const qc = useQueryClient();
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
-  const [busca, setBusca] = useState("");
   const [fEmpresa, setFEmpresa] = useState(search.empresaId ?? "all");
   const [fResp, setFResp] = useState(search.responsavel ?? "all");
   const [fStatus, setFStatus] = useState(search.status ?? "all");
@@ -99,25 +99,13 @@ function NegociosPage() {
     setPage(1);
   }, [search.view, search.empresaId, search.status, search.responsavel, search.tipoVenda]);
 
-  const { data: negocios = [], isLoading, isError } = useQuery({
-    queryKey: ["negocios"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("negocios").select("*").order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as Negocio[];
-    },
-  });
-  const { data: negocioContatos = [] } = useQuery({
-    queryKey: ["negocios-contatos"],
-    queryFn: async () => {
-      // Embed via FK negocios_contatos.contato_id -> contatos.id — evita carregar a
-      // base inteira de contatos só para exibir o nome na coluna "Contatos envolvidos"
-      // (Rodada 4, Parte 1/7: removido o fetch de ~2.866 contatos que existia aqui).
-      const { data, error } = await supabase.from("negocios_contatos").select("negocio_id, contato:contatos(id,nome,linkedin)");
-      if (error) throw error;
-      return data as unknown as NegocioContato[];
-    },
-  });
+  // Digitação isolada em <DebouncedSearchInput> (nunca aqui — achado da
+  // auditoria de performance: estado de busca no componente da página
+  // re-renderiza a tabela inteira a cada tecla). `buscaDebounced` é o valor
+  // já confirmado; não é sincronizado com a URL (mesmo comportamento de antes).
+  const [buscaDebounced, setBuscaDebounced] = useState("");
+  const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
+
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
@@ -126,17 +114,18 @@ function NegociosPage() {
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
   });
-
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
-  const contatosPorNegocio = useMemo(() => {
-    const map: Record<string, { id: string; nome: string; linkedin: string | null }[]> = {};
-    negocioContatos.forEach((nc) => {
-      if (!nc.contato) return;
-      (map[nc.negocio_id] ??= []).push(nc.contato);
-    });
-    return map;
-  }, [negocioContatos]);
+
+  // Total geral (sem nenhum filtro) — só para o texto "N negócios" do cabeçalho.
+  const { data: totalNegociosCadastrados = 0 } = useQuery({
+    queryKey: ["negocios-total-count"],
+    queryFn: async () => {
+      const { count, error } = await supabase.from("negocios").select("id", { count: "exact", head: true });
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
 
   // Abre o dialog de criação já com a empresa pré-selecionada quando acessado via
   // /negocios?criarNovo=sim&empresaId=<id> (link "Novo negócio" a partir da página da empresa).
@@ -147,49 +136,123 @@ function NegociosPage() {
     }
   }, [search.criarNovo, search.empresaId]);
 
-  // Filtros manuais (busca, empresa, responsável, status, tipo de venda) — combinam com
-  // a `view` dos cards, mas não fazem parte dela (Escopo 10/11).
-  const baseFiltered = useMemo(() => negocios.filter((n) => {
-    if (busca && !n.nome.toLowerCase().includes(busca.toLowerCase())) return false;
-    if (fEmpresa !== "all" && n.empresa_id !== fEmpresa) return false;
-    if (fResp !== "all" && n.responsavel_id !== fResp) return false;
-    if (fStatus !== "all" && n.status !== fStatus) return false;
-    if (fTipoVenda !== "all" && n.tipo_venda !== fTipoVenda) return false;
-    return true;
-  }), [negocios, busca, fEmpresa, fResp, fStatus, fTipoVenda]);
+  // Filtros manuais (busca, empresa, responsável, status, tipo de venda) — aplicados no
+  // SERVIDOR tanto na query paginada (+ view) quanto na de stats (sem view, ver abaixo).
+  useEffect(() => {
+    setPage(1);
+  }, [buscaDebounced, fEmpresa, fResp, fStatus, fTipoVenda, view]);
 
-  const filtered = useMemo(
-    () => baseFiltered.filter((n) => matchesNegocioView(n, view)),
-    [baseFiltered, view],
-  );
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paged = useMemo(() => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filtered, safePage]);
+  const filtrosManuais = { buscaSan, fEmpresa, fResp, fStatus, fTipoVenda };
 
   // Cards refletem a base filtrada pelos filtros manuais, exceto a própria `view` sendo
-  // clicada — assim os contadores batem com "e se eu clicar neste card agora".
-  const stats = useMemo(() => {
-    const sum = (arr: Negocio[]) => arr.reduce((s, n) => s + Number(n.valor_total ?? 0), 0);
-    const enviadas = baseFiltered.filter((n) => (STATUS_NEGOCIO_PROPOSTA_ENVIADA as readonly string[]).includes(n.status));
-    const emNegociacao = baseFiltered.filter((n) => (STATUS_NEGOCIO_EM_NEGOCIACAO as readonly string[]).includes(n.status));
-    const ganhos = baseFiltered.filter((n) => n.status === "Ganha");
-    const perdidos = baseFiltered.filter((n) => n.status === "Perdida");
-    const abertos = baseFiltered.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status));
-    const valorPonderado = abertos.reduce((s, n) => s + Number(n.valor_total ?? 0) * (Number(n.probabilidade ?? 0) / 100), 0);
-    return {
-      enviadas: { count: enviadas.length, valor: sum(enviadas) },
-      emNegociacao: { count: emNegociacao.length, valor: sum(emNegociacao) },
-      ganhos: { count: ganhos.length, valor: sum(ganhos) },
-      perdidos: { count: perdidos.length, valor: sum(perdidos) },
-      valorAberto: sum(abertos),
-      valorPonderado,
-    };
-  }, [baseFiltered]);
+  // clicada — assim os contadores batem com "e se eu clicar neste card agora". Só 3
+  // colunas (status/valor_total/probabilidade) — nunca a linha inteira, nunca a tabela
+  // toda: mesma técnica de agregação em app usada para as views agregadas de Empresas
+  // (não há SUM/aggregate no PostgREST sem RPC/migration).
+  const { data: stats = calcularStatsNegocios([]), isLoading: statsLoading } = useQuery({
+    queryKey: ["negocios-stats", filtrosManuais],
+    queryFn: async () => {
+      let q = supabase.from("negocios").select("status,valor_total,probabilidade");
+      if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
+      if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+      if (fResp !== "all") q = q.eq("responsavel_id", fResp);
+      if (fStatus !== "all") q = q.eq("status", fStatus);
+      if (fTipoVenda !== "all") q = q.eq("tipo_venda", fTipoVenda);
+      const { data, error } = await q;
+      if (error) throw error;
+      return calcularStatsNegocios(
+        (data ?? []) as { status: string; valor_total: number | null; probabilidade: number | null }[],
+      );
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function aplicarFiltrosNegocios(q: any) {
+    if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
+    if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+    if (fResp !== "all") q = q.eq("responsavel_id", fResp);
+    if (fStatus !== "all") q = q.eq("status", fStatus);
+    if (fTipoVenda !== "all") q = q.eq("tipo_venda", fTipoVenda);
+    const statusDaView = statusPermitidosPorView(view);
+    if (statusDaView) q = q.in("status", statusDaView as string[]);
+    return q;
+  }
+
+  const queryFiltrosTotal = { ...filtrosManuais, view };
+
+  // Total FILTRADO (filtros manuais + view) separado da busca de linhas —
+  // recalcula só quando os filtros mudam, nunca ao virar de página (achado da
+  // auditoria de performance).
+  const { data: total = 0, isLoading: totalLoading } = useQuery({
+    queryKey: ["negocios", "total", queryFiltrosTotal],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const q = aplicarFiltrosNegocios(
+        supabase.from("negocios").select("id", { count: "exact", head: true }).abortSignal(signal),
+      );
+      const { count, error } = await q;
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  const queryFiltros = { page, ...queryFiltrosTotal };
+
+  const {
+    data: paged = [],
+    isLoading: negociosLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["negocios", "page", queryFiltros],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const q = aplicarFiltrosNegocios(supabase.from("negocios").select("*").abortSignal(signal));
+
+      const from = (page - 1) * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await q.order("created_at", { ascending: false }).range(from, to);
+      if (error) throw error;
+      return data as Negocio[];
+    },
+  });
+
+  const isLoading = negociosLoading || totalLoading || statsLoading;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Corrige a página se um filtro reduziu o total abaixo da página atual.
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [totalPages, page]);
+  const safePage = Math.min(page, totalPages);
+
+  // Ids da página atual — a busca de "Contatos envolvidos" abaixo é limitada a eles
+  // (.in()), nunca a tabela negocios_contatos inteira.
+  const negocioIdsPagina = useMemo(() => paged.map((n) => n.id), [paged]);
+  const { data: negocioContatos = [] } = useQuery({
+    queryKey: ["negocios-contatos", "por-pagina", negocioIdsPagina],
+    enabled: negocioIdsPagina.length > 0,
+    queryFn: async () => {
+      // Embed via FK negocios_contatos.contato_id -> contatos.id — evita carregar a
+      // base inteira de contatos só para exibir o nome na coluna "Contatos envolvidos".
+      const { data, error } = await supabase
+        .from("negocios_contatos")
+        .select("negocio_id, contato:contatos(id,nome,linkedin)")
+        .in("negocio_id", negocioIdsPagina);
+      if (error) throw error;
+      return data as unknown as NegocioContato[];
+    },
+  });
+  const contatosPorNegocio = useMemo(() => {
+    const map: Record<string, { id: string; nome: string; linkedin: string | null }[]> = {};
+    negocioContatos.forEach((nc) => {
+      if (!nc.contato) return;
+      (map[nc.negocio_id] ??= []).push(nc.contato);
+    });
+    return map;
+  }, [negocioContatos]);
 
   const temFiltroAtivo = view !== "todos" || !!search.empresaId;
   const limparFiltros = () => {
-    setBusca("");
+    setBuscaDebounced("");
     navigate({ search: {} });
   };
 
@@ -221,6 +284,10 @@ function NegociosPage() {
       // "Oportunidades abertas" e "Atividades de hoje/atrasadas" (que somam negocios
       // em aberto) só refletiam a mudança depois do staleTime (30s) expirar sozinho.
       qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
+      // Prefixo sem id — usado pela página de detalhe da Empresa (achado da auditoria de publicação).
+      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["negocios-stats"] });
+      qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
       toast.success("Negócio salvo");
       setOpenDlg(false); setEditing(null);
     },
@@ -235,6 +302,11 @@ function NegociosPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["negocios"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
+      // Simetria com saveMut acima — excluir também deve limpar estes caches (achado da auditoria de publicação).
+      qc.invalidateQueries({ queryKey: ["negocios-contatos"] });
+      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["negocios-stats"] });
+      qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
       toast.success("Negócio removido");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -254,7 +326,7 @@ function NegociosPage() {
             ? "Carregando negócios…"
             : isError
               ? "Erro ao carregar negócios — tente atualizar a página."
-              : `${negocios.length} negócios · ${filtered.length} exibidos`
+              : `${totalNegociosCadastrados} negócios · ${total} exibidos`
         }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
@@ -301,10 +373,12 @@ function NegociosPage() {
 
       <Card className="p-2.5 mb-3">
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2">
-          <div className="relative lg:col-span-1">
-            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input placeholder="Buscar negócio…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
-          </div>
+          <DebouncedSearchInput
+            className="lg:col-span-1"
+            placeholder="Buscar negócio…"
+            value={buscaDebounced}
+            onDebouncedChange={setBuscaDebounced}
+          />
           <Select value={fEmpresa} onValueChange={setFEmpresa}>
             <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
@@ -345,7 +419,7 @@ function NegociosPage() {
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
             {isError && <TableRow><TableCell colSpan={12} className="text-center text-destructive py-8">Erro ao carregar negócios — tente atualizar a página.</TableCell></TableRow>}
-            {!isLoading && !isError && filtered.length === 0 && (
+            {!isLoading && !isError && total === 0 && (
               <TableRow><TableCell colSpan={12}>
                 <EmptyState
                   icon={Handshake}
@@ -402,7 +476,7 @@ function NegociosPage() {
             })}
           </TableBody>
         </Table>
-        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+        <ListPagination page={safePage} totalPages={totalPages} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </Card>
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>

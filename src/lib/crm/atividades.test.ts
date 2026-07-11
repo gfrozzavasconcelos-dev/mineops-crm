@@ -12,9 +12,15 @@ import {
   STATUS_COM_CADENCIA_AUTOMATICA,
   getRotuloReagendarCadencia,
   isTarefaSemAtividade,
+  STATUS_TAREFA_SEM_ATIVIDADE,
+  classificarTarefaPorData,
+  tarefaPertenceView,
   getResumoAtividades,
   getIntervaloFollowupPreset,
   FOLLOWUP_PRESETS,
+  getTipoAtividadeContato,
+  getTransicoesValidasStatus,
+  removerFlagsClienteTarefa,
   type NaturezaAtividade,
 } from "./atividades";
 
@@ -70,6 +76,11 @@ test("isTarefaSemAtividade: só 'Concluída' e 'Cancelada' são consideradas sem
   assert.equal(isTarefaSemAtividade("Aberta"), false);
   assert.equal(isTarefaSemAtividade("Em andamento"), false);
   assert.equal(isTarefaSemAtividade("Vencida"), false);
+});
+
+test("STATUS_TAREFA_SEM_ATIVIDADE bate exatamente com isTarefaSemAtividade (usado pelo filtro server-side de useAtividadesData)", () => {
+  assert.deepEqual(STATUS_TAREFA_SEM_ATIVIDADE, ["Concluída", "Cancelada"]);
+  for (const s of STATUS_TAREFA_SEM_ATIVIDADE) assert.equal(isTarefaSemAtividade(s), true);
 });
 
 test("Atividades de hoje/atrasadas: tarefa concluída ou cancelada nunca entra na contagem, mesmo com data de hoje/atrasada", () => {
@@ -193,4 +204,168 @@ test("FOLLOWUP_PRESETS tem exatamente os 6 presets esperados, nesta ordem", () =
     FOLLOWUP_PRESETS.map((p) => p.value),
     ["vencido", "hoje", "proximos7", "proximos30", "sem", "personalizado"],
   );
+});
+
+// ---------------------------------------------------------------------------
+// classificarTarefaPorData / tarefaPertenceView — usadas pela migração
+// server-side de /tarefas (a mesma classificação especifica tanto os flags de
+// linha quanto o filtro .lte/.lt/.eq/.gt aplicado na query Supabase).
+// ---------------------------------------------------------------------------
+
+const HOJE = "2026-03-15";
+
+test("classificarTarefaPorData: tarefa aberta com vencimento hoje -> só 'hoje'", () => {
+  const flags = classificarTarefaPorData({ status: "Aberta", data_vencimento: "2026-03-15" }, HOJE);
+  assert.deepEqual(flags, { vencida: false, hoje: true, futura: false, concluida: false });
+});
+
+test("classificarTarefaPorData: tarefa aberta com vencimento no passado -> só 'vencida'", () => {
+  const flags = classificarTarefaPorData({ status: "Aberta", data_vencimento: "2026-03-10" }, HOJE);
+  assert.deepEqual(flags, { vencida: true, hoje: false, futura: false, concluida: false });
+});
+
+test("classificarTarefaPorData: tarefa aberta com vencimento no futuro -> só 'futura'", () => {
+  const flags = classificarTarefaPorData({ status: "Aberta", data_vencimento: "2026-03-20" }, HOJE);
+  assert.deepEqual(flags, { vencida: false, hoje: false, futura: true, concluida: false });
+});
+
+test("classificarTarefaPorData: sem data de vencimento -> não é hoje/vencida/futura", () => {
+  const flags = classificarTarefaPorData({ status: "Aberta", data_vencimento: null }, HOJE);
+  assert.deepEqual(flags, { vencida: false, hoje: false, futura: false, concluida: false });
+});
+
+test("classificarTarefaPorData: 'Concluída' nunca é vencida/hoje/futura, mesmo com data vencida, e conta como concluída", () => {
+  const flags = classificarTarefaPorData({ status: "Concluída", data_vencimento: "2026-03-01" }, HOJE);
+  assert.deepEqual(flags, { vencida: false, hoje: false, futura: false, concluida: true });
+});
+
+test("classificarTarefaPorData: 'Cancelada' nunca é vencida/hoje/futura E não conta como concluída (só aparece na aba Todas)", () => {
+  const flags = classificarTarefaPorData({ status: "Cancelada", data_vencimento: "2026-03-01" }, HOJE);
+  assert.deepEqual(flags, { vencida: false, hoje: false, futura: false, concluida: false });
+});
+
+// ---------------------------------------------------------------------------
+// removerFlagsClienteTarefa — regressão de um bug reproduzido ao vivo (Rodada
+// 8, Parte 4): editar uma tarefa a partir da listagem (decorada com
+// _vencida/_hoje/_futura/_concluida) e salvar reenviava essas 4 chaves no
+// payload de update; o PostgREST rejeitava com "Could not find the
+// '_concluida' column... in the schema cache" — muito provavelmente a origem
+// do erro "tarefas.concluida" relatado pelo usuário.
+// ---------------------------------------------------------------------------
+
+test("removerFlagsClienteTarefa remove as 4 decorações de classificarTarefaPorData", () => {
+  const linhaDecorada = {
+    id: "1", titulo: "Ligar para o cliente", status: "Aberta",
+    _vencida: true, _hoje: false, _futura: false, _concluida: false,
+  };
+  const limpo = removerFlagsClienteTarefa(linhaDecorada);
+  assert.deepEqual(limpo, { id: "1", titulo: "Ligar para o cliente", status: "Aberta" });
+});
+
+test("removerFlagsClienteTarefa preserva campos reais de tarefas intactos", () => {
+  const limpo = removerFlagsClienteTarefa({
+    id: "1", titulo: "X", empresa_id: "e1", prioridade: "Alta", _concluida: true,
+  });
+  assert.equal(limpo.id, "1");
+  assert.equal(limpo.empresa_id, "e1");
+  assert.equal(limpo.prioridade, "Alta");
+  assert.ok(!("_concluida" in limpo));
+});
+
+test("removerFlagsClienteTarefa não lança e devolve objeto igual quando não há decorações", () => {
+  const semDecoracao = { id: "1", titulo: "X" };
+  assert.deepEqual(removerFlagsClienteTarefa(semDecoracao), semDecoracao);
+});
+
+test("tarefaPertenceView: 'hoje-atrasadas' inclui hoje OU vencida, nunca futura/concluída", () => {
+  assert.equal(tarefaPertenceView("hoje-atrasadas", { vencida: true, hoje: false, futura: false, concluida: false }), true);
+  assert.equal(tarefaPertenceView("hoje-atrasadas", { vencida: false, hoje: true, futura: false, concluida: false }), true);
+  assert.equal(tarefaPertenceView("hoje-atrasadas", { vencida: false, hoje: false, futura: true, concluida: false }), false);
+  assert.equal(tarefaPertenceView("hoje-atrasadas", { vencida: false, hoje: false, futura: false, concluida: true }), false);
+});
+
+test("tarefaPertenceView: 'concluidas' usa o flag 'concluida' (status exato 'Concluída', não 'Cancelada')", () => {
+  const canceladaFlags = classificarTarefaPorData({ status: "Cancelada", data_vencimento: null }, HOJE);
+  const concluidaFlags = classificarTarefaPorData({ status: "Concluída", data_vencimento: null }, HOJE);
+  assert.equal(tarefaPertenceView("concluidas", canceladaFlags), false);
+  assert.equal(tarefaPertenceView("concluidas", concluidaFlags), true);
+});
+
+test("tarefaPertenceView: 'todas' sempre true, independente dos flags", () => {
+  assert.equal(tarefaPertenceView("todas", { vencida: false, hoje: false, futura: false, concluida: false }), true);
+  assert.equal(tarefaPertenceView("todas", { vencida: true, hoje: true, futura: true, concluida: true }), true);
+});
+
+test("tarefaPertenceView: 'atrasadas'/'hoje'/'futuras' mapeiam 1:1 para o flag homônimo, nada mais", () => {
+  const base = { vencida: false, hoje: false, futura: false, concluida: false };
+  assert.equal(tarefaPertenceView("atrasadas", { ...base, vencida: true }), true);
+  assert.equal(tarefaPertenceView("atrasadas", { ...base, hoje: true }), false);
+  assert.equal(tarefaPertenceView("hoje", { ...base, hoje: true }), true);
+  assert.equal(tarefaPertenceView("hoje", { ...base, vencida: true }), false);
+  assert.equal(tarefaPertenceView("futuras", { ...base, futura: true }), true);
+  assert.equal(tarefaPertenceView("futuras", { ...base, hoje: true }), false);
+});
+
+// ---------------------------------------------------------------------------
+// CONECTADO / NÃO ACEITOU — testes mínimos exigidos pela tarefa de cadência de
+// verificação de aceite de conexão e edição de status nas Atividades.
+// ---------------------------------------------------------------------------
+
+test("(3) 'Conectado' nunca inventa prazo — calcularProximoFollowupPorStatus retorna null", () => {
+  assert.equal(calcularProximoFollowupPorStatus("Conectado", "2026-01-10"), null);
+  assert.ok(!STATUS_COM_CADENCIA_AUTOMATICA.includes("Conectado"));
+});
+
+test("(3) ao mudar de 'Convite enviado' (cadência) para 'Conectado', proximo_followup é limpo — sai imediatamente de atrasadas", () => {
+  const patch = aplicarRegraFollowupPorStatus({ status: "Convite enviado", data_primeira_abordagem: "2026-01-01" }, "Conectado");
+  assert.equal(patch.status, "Conectado");
+  assert.equal(patch.proximo_followup, null);
+});
+
+test("(6) 'Não aceitou' reagenda para exatamente 2 dias corridos após a ação (calcularProximoFollowupPorStatus)", () => {
+  assert.equal(calcularProximoFollowupPorStatus("Não aceitou", "2026-01-10"), "2026-01-12");
+});
+
+test("(7) mudar para 'Não aceitou' recalcula proximo_followup a partir de hoje — remove a atividade da lista de atrasadas atual", () => {
+  const patch = aplicarRegraFollowupPorStatus({ status: "Convite enviado", data_primeira_abordagem: "2026-01-01" }, "Não aceitou");
+  assert.equal(patch.status, "Não aceitou");
+  // proximo_followup passa a ser hoje+2 dias — sempre no futuro, nunca herda uma data já vencida.
+  assert.equal(patch.proximo_followup, calcularProximoFollowupPorStatus("Não aceitou"));
+});
+
+test("(8) repetir a mesma ação ('Não aceitou' -> 'Não aceitou') é idempotente — mesma regra determinística, nunca duplica", () => {
+  const base = { status: "Não aceitou", data_primeira_abordagem: "2026-01-01" };
+  const patch1 = aplicarRegraFollowupPorStatus(base, "Não aceitou");
+  const patch2 = aplicarRegraFollowupPorStatus(base, "Não aceitou");
+  assert.deepEqual(patch1, patch2);
+  assert.equal(getRotuloReagendarCadencia("Não aceitou"), "Ainda não aceitou — reagendar +2 dias");
+});
+
+test("'Convite enviado' e 'Não aceitou' mapeiam para o mesmo tipo de atividade 'verificar_aceite'; 'Conectado' assume 'enviar_primeira_mensagem'", () => {
+  assert.equal(getTipoAtividadeContato({ status: "Convite enviado" }), "verificar_aceite");
+  assert.equal(getTipoAtividadeContato({ status: "Não aceitou" }), "verificar_aceite");
+  assert.equal(getTipoAtividadeContato({ status: "Conectado" }), "enviar_primeira_mensagem");
+});
+
+test("getTransicoesValidasStatus: nunca oferece a lista completa de STATUS_CONTATO, só transições coerentes com a etapa atual", () => {
+  const opcoes = getTransicoesValidasStatus("Convite enviado");
+  assert.ok(opcoes.includes("Conectado"));
+  assert.ok(opcoes.includes("Não aceitou"));
+  assert.ok(opcoes.includes("Convite enviado")); // valor atual sempre presente
+  assert.ok(!opcoes.includes("Reunião agendada")); // salto incoerente com a etapa atual
+});
+
+test("getTransicoesValidasStatus: 'Perdido'/'Sem interesse'/'Sem fit' (escape hatch) sempre disponíveis em qualquer etapa", () => {
+  for (const statusAtual of ["Não abordado", "Conectado", "1º MENSAGEM ENVIADA", "Em conversa", "Oportunidade criada"]) {
+    const opcoes = getTransicoesValidasStatus(statusAtual);
+    assert.ok(opcoes.includes("Perdido"), `Perdido deveria estar disponível a partir de "${statusAtual}"`);
+    assert.ok(opcoes.includes("Sem interesse"));
+    assert.ok(opcoes.includes("Sem fit"));
+  }
+});
+
+test("(14) patch de mudança para 'Perdido' pode ser combinado com motivo_perda no mesmo objeto (persistência atômica)", () => {
+  const patch = { ...aplicarRegraFollowupPorStatus({ status: "1º MENSAGEM ENVIADA" }, "Perdido"), motivo_perda: "Optou por concorrente" };
+  assert.equal(patch.status, "Perdido");
+  assert.equal(patch.motivo_perda, "Optou por concorrente");
 });

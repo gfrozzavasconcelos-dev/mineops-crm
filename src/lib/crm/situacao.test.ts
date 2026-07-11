@@ -21,9 +21,17 @@ import {
   isContatoEmConversaAtiva,
   isContatoEmConversa,
   isEmpresaEmConversaAtiva,
-  isEmpresaSemAbordagem,
+  isEmpresaSemAbordagemEmAndamento,
+  isEmpresaComAbordagemEmAndamento,
   isEmpresaSemContatos,
   isEmpresaSemConversaAtiva,
+  isEmpresaNaoMapeada,
+  isContatoAbordagemEmAndamento,
+  resolverIdsPorViewAgregada,
+  VIEWS_EMPRESA_COM_AGREGACAO,
+  agruparContatosEmpresa,
+  isMotivoPerdaValido,
+  classificarSituacaoEmpresa,
 } from "./situacao";
 
 test("'Em conversa' está na régua oficial de status (STATUS_ABORDAGEM_OFICIAIS e STATUS_CONTATO)", () => {
@@ -34,14 +42,22 @@ test("'Em conversa' está na régua oficial de status (STATUS_ABORDAGEM_OFICIAIS
 test("não existe grafia alternativa de 'Em conversa' na régua oficial", () => {
   const variantesProibidas = ["Em Conversa", "EM CONVERSA", "Em conversa ativa", "em conversa"];
   for (const variante of variantesProibidas) {
-    assert.ok(!STATUS_ABORDAGEM_OFICIAIS.includes(variante as never), `"${variante}" não deveria estar na régua oficial`);
-    assert.ok(!(STATUS_CONTATO as readonly string[]).includes(variante), `"${variante}" não deveria estar em STATUS_CONTATO`);
+    assert.ok(
+      !STATUS_ABORDAGEM_OFICIAIS.includes(variante as never),
+      `"${variante}" não deveria estar na régua oficial`,
+    );
+    assert.ok(
+      !(STATUS_CONTATO as readonly string[]).includes(variante),
+      `"${variante}" não deveria estar em STATUS_CONTATO`,
+    );
   }
 });
 
 test("'Em conversa' aparece exatamente uma vez em cada lista oficial", () => {
   const ocorrenciasAbordagem = STATUS_ABORDAGEM_OFICIAIS.filter((s) => s === "Em conversa").length;
-  const ocorrenciasContato = (STATUS_CONTATO as readonly string[]).filter((s) => s === "Em conversa").length;
+  const ocorrenciasContato = (STATUS_CONTATO as readonly string[]).filter(
+    (s) => s === "Em conversa",
+  ).length;
   assert.equal(ocorrenciasAbordagem, 1);
   assert.equal(ocorrenciasContato, 1);
 });
@@ -65,9 +81,16 @@ test("'Em conversa' faz parte da régua ampla de conversa ativa (isConversaAtiva
 });
 
 test("/responderam usa a mesma régua ampla que o card 'Responderam' (isConversaAtiva)", () => {
-  const contatos = [{ status: "Respondeu" }, { status: "Em conversa" }, { status: "Convite enviado" }, { status: "Não abordado" }];
+  const contatos = [
+    { status: "Respondeu" },
+    { status: "Em conversa" },
+    { status: "Convite enviado" },
+    { status: "Não abordado" },
+  ];
   const doCard = contatos.filter((c) => isConversaAtiva(c.status)).length;
-  const daPaginaDedicada = contatos.filter((c) => (STATUS_CONVERSA_ATIVA as readonly string[]).includes(c.status)).length;
+  const daPaginaDedicada = contatos.filter((c) =>
+    (STATUS_CONVERSA_ATIVA as readonly string[]).includes(c.status),
+  ).length;
   assert.equal(doCard, daPaginaDedicada);
   assert.equal(doCard, 2);
 });
@@ -166,13 +189,19 @@ test("8. Um contato nunca é contado duas vezes — filter() sobre lista única 
 
 test("9. Total do card 'Em conversa ativa' coincide com o total da página dedicada /em-conversa (mesma regra)", () => {
   const contatos = [
-    { status: "Em conversa" }, { status: "Respondeu" }, { status: "Proposta enviada" },
-    { status: "Em negociação" }, { status: "Reunião agendada" }, { status: "Não abordado" },
+    { status: "Em conversa" },
+    { status: "Respondeu" },
+    { status: "Proposta enviada" },
+    { status: "Em negociação" },
+    { status: "Reunião agendada" },
+    { status: "Não abordado" },
     { status: "Sem interesse" },
   ];
   const totalCard = contatos.filter((c) => isContatoEmConversa(c)).length;
   // Página dedicada usa `q.in("status", STATUS_INDICA_RESPOSTA_EXPLICITA)` — mesma régua.
-  const totalPagina = contatos.filter((c) => (STATUS_INDICA_RESPOSTA_EXPLICITA as readonly string[]).includes(c.status)).length;
+  const totalPagina = contatos.filter((c) =>
+    (STATUS_INDICA_RESPOSTA_EXPLICITA as readonly string[]).includes(c.status),
+  ).length;
   assert.equal(totalCard, totalPagina);
   assert.equal(totalCard, 2); // só "Em conversa" e "Respondeu"
 });
@@ -184,20 +213,23 @@ test("Outros estágios comerciais avançados (Reunião realizada, Apresentação
 });
 
 test("STATUS_INDICA_RESPOSTA_EXPLICITA contém somente 'Em conversa' e 'Respondeu'", () => {
-  assert.deepEqual([...STATUS_INDICA_RESPOSTA_EXPLICITA].sort(), ["Em conversa", "Respondeu"].sort());
+  assert.deepEqual(
+    [...STATUS_INDICA_RESPOSTA_EXPLICITA].sort(),
+    ["Em conversa", "Respondeu"].sort(),
+  );
 });
 
 // ---------------------------------------------------------------------------
 // Empresas — mesma função central, sem régua divergente.
 // ---------------------------------------------------------------------------
 
-test("/empresas-sem-abordagem, /empresas-sem-contatos e /empresas-sem-conversa usam os mesmos critérios do Dashboard", () => {
+test("/empresas?view=sem-abordagem|nao-mapeadas|sem-conversa-ativa usam os mesmos critérios do Dashboard", () => {
   const semContatos: { status: string }[] = [];
   const comApenasNaoAbordado = [{ status: "Não abordado" }];
   const comConversaAtiva = [{ status: "Em conversa" }];
 
   assert.equal(isEmpresaSemContatos(semContatos), true);
-  assert.equal(isEmpresaSemAbordagem(comApenasNaoAbordado), true);
+  assert.equal(isEmpresaSemAbordagemEmAndamento(comApenasNaoAbordado), true);
   assert.equal(isEmpresaSemConversaAtiva(comApenasNaoAbordado), true);
   assert.equal(isEmpresaSemConversaAtiva(comConversaAtiva), false);
 });
@@ -219,4 +251,476 @@ test("Empresa com contato 'Em conversa' conta como 'com conversa ativa'", () => 
   const contatos = [{ status: "Em conversa" }];
   assert.equal(isEmpresaEmConversaAtiva(contatos), true);
   assert.equal(isEmpresaSemConversaAtiva(contatos), false);
+});
+
+// ---------------------------------------------------------------------------
+// resolverIdsPorViewAgregada — usada pela migração server-side de Empresas
+// (resolve as 4 views que dependem de agregação de contatos para uma lista de
+// ids, consumida como .in("id", ids) na query paginada). Mesmas regras acima,
+// só validando que a redução para lista de ids bate com os predicados por
+// empresa já testados nesta suíte.
+// ---------------------------------------------------------------------------
+
+const CONTATOS_POR_EMPRESA_FIXTURE: Record<string, { status: string }[]> = {
+  "emp-sem-abordagem": [{ status: "Não abordado" }, { status: "Não abordado" }],
+  "emp-abordagem-iniciada": [{ status: "Não abordado" }, { status: "Convite enviado" }],
+  "emp-em-conversa": [{ status: "Não abordado" }, { status: "Em conversa" }],
+  "emp-respondeu": [{ status: "Respondeu" }],
+  "emp-encerrada": [{ status: "Sem interesse" }],
+  "emp-mensagem-enviada": [{ status: "1º MENSAGEM ENVIADA" }],
+};
+const TODOS_IDS_FIXTURE = [
+  ...Object.keys(CONTATOS_POR_EMPRESA_FIXTURE),
+  "emp-sem-contatos-a",
+  "emp-sem-contatos-b",
+];
+
+test("resolverIdsPorViewAgregada: retorna null para view que não é agregada (não filtra por engano)", () => {
+  assert.equal(
+    resolverIdsPorViewAgregada("prioridade-alta", CONTATOS_POR_EMPRESA_FIXTURE, TODOS_IDS_FIXTURE),
+    null,
+  );
+  assert.equal(
+    resolverIdsPorViewAgregada("geral", CONTATOS_POR_EMPRESA_FIXTURE, TODOS_IDS_FIXTURE),
+    null,
+  );
+});
+
+test("resolverIdsPorViewAgregada('sem-abordagem'): só empresas SEM nenhum contato em abordagem em andamento (Convite enviado/Conectado/Não aceitou não contam como 'em andamento')", () => {
+  const ids = resolverIdsPorViewAgregada(
+    "sem-abordagem",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  );
+  assert.deepEqual(
+    new Set(ids),
+    new Set([
+      "emp-sem-abordagem",
+      "emp-abordagem-iniciada",
+      "emp-em-conversa",
+      "emp-respondeu",
+      "emp-encerrada",
+      // Empresas SEM NENHUM contato cadastrado (nunca aparecem como chave em
+      // contatosPorEmpresa) também entram aqui — isEmpresaSemAbordagemEmAndamento([])
+      // é vacuamente verdadeiro, exatamente como o card do Dashboard já soma
+      // (ver correção desta tarefa: divergência entre o total do card e o total
+      // da listagem, causada por essas empresas nunca serem visitadas pelo
+      // Object.entries(contatosPorEmpresa) original).
+      "emp-sem-contatos-a",
+      "emp-sem-contatos-b",
+    ]),
+  );
+  assert.ok(!ids?.includes("emp-mensagem-enviada"));
+});
+
+test("resolverIdsPorViewAgregada('sem-abordagem'): total da view bate com o total de empresas menos 'abordagem-em-andamento' (partição completa, sem sobreposição)", () => {
+  const semAbordagem = resolverIdsPorViewAgregada(
+    "sem-abordagem",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  )!;
+  const emAndamento = resolverIdsPorViewAgregada(
+    "abordagem-em-andamento",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  )!;
+  assert.equal(semAbordagem.length + emAndamento.length, TODOS_IDS_FIXTURE.length);
+  assert.equal(semAbordagem.filter((id) => emAndamento.includes(id)).length, 0);
+});
+
+test("resolverIdsPorViewAgregada('abordagem-em-andamento'): só empresas com pelo menos um contato em abordagem em andamento", () => {
+  const ids = resolverIdsPorViewAgregada(
+    "abordagem-em-andamento",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  );
+  assert.deepEqual(ids, ["emp-mensagem-enviada"]);
+});
+
+test("resolverIdsPorViewAgregada('sem-contatos'): empresas ausentes do mapa de contatos, nunca as que têm contatos", () => {
+  const ids = resolverIdsPorViewAgregada(
+    "sem-contatos",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  );
+  assert.deepEqual(new Set(ids), new Set(["emp-sem-contatos-a", "emp-sem-contatos-b"]));
+});
+
+test("resolverIdsPorViewAgregada('conversa-ativa'): só empresas com 'Em conversa' ou 'Respondeu' em algum contato", () => {
+  const ids = resolverIdsPorViewAgregada(
+    "conversa-ativa",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  );
+  assert.deepEqual(new Set(ids), new Set(["emp-em-conversa", "emp-respondeu"]));
+});
+
+test("resolverIdsPorViewAgregada('sem-conversa-ativa'): empresas com contatos, mas nenhum em conversa ativa", () => {
+  const ids = resolverIdsPorViewAgregada(
+    "sem-conversa-ativa",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  );
+  assert.deepEqual(
+    new Set(ids),
+    new Set([
+      "emp-sem-abordagem",
+      "emp-abordagem-iniciada",
+      "emp-encerrada",
+      "emp-mensagem-enviada",
+    ]),
+  );
+  // Diferente de "sem-abordagem": empresa sem NENHUM contato não entra aqui —
+  // isEmpresaSemConversaAtiva([]) é false por decisão de produto explícita
+  // (exige length > 0), então "emp-sem-contatos-a/b" ficam de fora tanto do
+  // card do Dashboard quanto desta listagem (nenhuma divergência a corrigir).
+  assert.ok(!ids?.includes("emp-sem-contatos-a"));
+  assert.ok(!ids?.includes("emp-sem-contatos-b"));
+});
+
+test("resolverIdsPorViewAgregada: empresa 'encerrada' (Sem interesse) nunca conta como conversa ativa", () => {
+  const ids = resolverIdsPorViewAgregada(
+    "conversa-ativa",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  );
+  assert.ok(!ids?.includes("emp-encerrada"));
+});
+
+test("resolverIdsPorViewAgregada: mapa vazio + universo vazio não lança erro, devolve lista vazia", () => {
+  assert.deepEqual(resolverIdsPorViewAgregada("sem-abordagem", {}, []), []);
+  assert.deepEqual(resolverIdsPorViewAgregada("sem-contatos", {}, []), []);
+});
+
+// ---------------------------------------------------------------------------
+// CONECTADO / NÃO ACEITOU / agrupamento da página da Empresa / justificativa de
+// perda — testes mínimos exigidos pela tarefa de reorganização dos grupos de
+// contato da Empresa e cadência.
+// ---------------------------------------------------------------------------
+
+test("'Conectado' e 'Não aceitou' fazem parte da régua oficial de status", () => {
+  assert.ok((STATUS_CONTATO as readonly string[]).includes("Conectado"));
+  assert.ok((STATUS_CONTATO as readonly string[]).includes("Não aceitou"));
+  assert.ok(STATUS_ABORDAGEM_OFICIAIS.includes("Conectado"));
+  assert.ok(STATUS_ABORDAGEM_OFICIAIS.includes("Não aceitou"));
+});
+
+test("'Conectado' e 'Não aceitou' nunca são 'conversa ativa'", () => {
+  assert.equal(isConversaAtiva("Conectado"), false);
+  assert.equal(isConversaAtiva("Não aceitou"), false);
+  assert.ok(!(STATUS_CONVERSA_ATIVA as readonly string[]).includes("Conectado"));
+  assert.ok(!(STATUS_CONVERSA_ATIVA as readonly string[]).includes("Não aceitou"));
+});
+
+test("(1) e (2): 'Convite enviado' vai para 'ainda não abordados' e nunca para 'já abordados'", () => {
+  const grupos = agruparContatosEmpresa([{ status: "Convite enviado" }]);
+  assert.equal(grupos.naoAbordados.length, 1);
+  assert.equal(grupos.abordadosAtivos.length, 0);
+  assert.equal(grupos.abordadosEncerrados.length, 0);
+});
+
+test("(4) e (5): 'Conectado' vai para o card próprio e nunca para 'já abordados'", () => {
+  const grupos = agruparContatosEmpresa([{ status: "Conectado" }]);
+  assert.equal(grupos.conectados.length, 1);
+  assert.equal(grupos.naoAbordados.length, 0);
+  assert.equal(grupos.abordadosAtivos.length, 0);
+  assert.equal(grupos.abordadosEncerrados.length, 0);
+});
+
+test("(9) mensagem enviada ('1º MENSAGEM ENVIADA'/'2º MENSAGEM ENVIADA') move o contato para 'já abordados' (ativos)", () => {
+  const grupos = agruparContatosEmpresa([
+    { status: "1º MENSAGEM ENVIADA" },
+    { status: "2º MENSAGEM ENVIADA" },
+  ]);
+  assert.equal(grupos.abordadosAtivos.length, 2);
+});
+
+test("'2º MENSAGEM ENVIADA' conta em STATUS_MENSAGEM_OU_ALEM (lacuna corrigida nesta tarefa)", () => {
+  assert.ok((STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes("2º MENSAGEM ENVIADA"));
+});
+
+test("(10) status encerrado/fechado/perdido ('Sem interesse'/'Sem fit'/'Perdido'/'Cliente') vai para o subgrupo separado de abordados encerrados", () => {
+  const grupos = agruparContatosEmpresa([
+    { status: "Sem interesse" },
+    { status: "Sem fit" },
+    { status: "Perdido" },
+    { status: "Cliente" },
+  ]);
+  assert.equal(grupos.abordadosEncerrados.length, 4);
+  assert.equal(grupos.abordadosAtivos.length, 0);
+});
+
+test("(11) e (12): status de conversa ativa entram no card de conversa ativa; status encerrados nunca entram lá", () => {
+  const grupos = agruparContatosEmpresa([
+    { status: "Reunião agendada" },
+    { status: "Respondeu" },
+    { status: "Oportunidade criada" },
+    { status: "Perdido" },
+    { status: "Sem interesse" },
+    { status: "Cliente" },
+  ]);
+  assert.equal(grupos.conversaAtiva.length, 3);
+  assert.equal(grupos.abordadosEncerrados.length, 3);
+});
+
+test("agruparContatosEmpresa: partição completa e sem sobreposição para todos os status oficiais", () => {
+  const contatos = STATUS_ABORDAGEM_OFICIAIS.map((status) => ({ status }));
+  const grupos = agruparContatosEmpresa(contatos);
+  const total =
+    grupos.naoAbordados.length +
+    grupos.conectados.length +
+    grupos.abordadosAtivos.length +
+    grupos.abordadosEncerrados.length +
+    grupos.conversaAtiva.length;
+  assert.equal(total, STATUS_ABORDAGEM_OFICIAIS.length);
+});
+
+test("(13) isMotivoPerdaValido bloqueia vazio/só espaços; aceita texto real", () => {
+  assert.equal(isMotivoPerdaValido(null), false);
+  assert.equal(isMotivoPerdaValido(undefined), false);
+  assert.equal(isMotivoPerdaValido(""), false);
+  assert.equal(isMotivoPerdaValido("   "), false);
+  assert.equal(isMotivoPerdaValido("Optou por concorrente"), true);
+});
+
+// ---------------------------------------------------------------------------
+// Novos cards/filtros do Dashboard (EMPRESAS ABORDAGEM EM ANDAMENTO, EMPRESAS EM
+// CONVERSA ATIVA, SEM ABORDAGEM EM ANDAMENTO, EMPRESAS SEM CONVERSA ATIVA,
+// EMPRESAS NÃO MAPEADAS) — os 14 cenários mínimos exigidos pela tarefa. Todas as
+// regras aqui reusam exatamente as mesmas funções centrais já cobertas acima
+// (isEmpresaComAbordagemEmAndamento/isEmpresaEmConversaAtiva/isEmpresaNaoMapeada),
+// nunca uma régua nova ou divergente.
+// ---------------------------------------------------------------------------
+
+test("(1) empresa com um contato em abordagem em andamento entra em EMPRESAS ABORDAGEM EM ANDAMENTO", () => {
+  assert.equal(isEmpresaComAbordagemEmAndamento([{ status: "1º MENSAGEM ENVIADA" }]), true);
+});
+
+test("(2) e (14): empresa com vários contatos na mesma situação é contada apenas UMA vez (booleano, não soma)", () => {
+  const contatosDaEmpresa = [
+    { status: "1º MENSAGEM ENVIADA" },
+    { status: "2º MENSAGEM ENVIADA" },
+    { status: "Follow-up necessário" },
+  ];
+  // isEmpresaComAbordagemEmAndamento é um boolean — independe de quantos contatos
+  // casem a régua, a empresa entra na contagem no máximo 1 vez (ver uso em
+  // src/routes/index.tsx: empresas.forEach + if(predicado) contador++, nunca somando
+  // contatos.filter(...).length por empresa).
+  assert.equal(isEmpresaComAbordagemEmAndamento(contatosDaEmpresa), true);
+  assert.equal(typeof isEmpresaComAbordagemEmAndamento(contatosDaEmpresa), "boolean");
+});
+
+test("(3) empresa com algum contato em abordagem em andamento NÃO entra em SEM ABORDAGEM EM ANDAMENTO", () => {
+  const contatosDaEmpresa = [{ status: "Não abordado" }, { status: "1º MENSAGEM ENVIADA" }];
+  assert.equal(isEmpresaSemAbordagemEmAndamento(contatosDaEmpresa), false);
+});
+
+test("(4) empresa sem nenhum contato em abordagem em andamento entra em SEM ABORDAGEM EM ANDAMENTO (inclui Convite enviado/Conectado/Não aceitou e empresa sem contatos)", () => {
+  assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Não abordado" }]), true);
+  assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Convite enviado" }]), true);
+  assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Conectado" }]), true);
+  assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Não aceitou" }]), true);
+  assert.equal(isEmpresaSemAbordagemEmAndamento([]), true);
+});
+
+test("(5) empresa com contato em conversa ativa entra em EMPRESAS EM CONVERSA ATIVA (régua ampla, igual à página da Empresa)", () => {
+  for (const status of [
+    "Respondeu",
+    "Em conversa",
+    "E-mail enviado",
+    "Apresentação enviada",
+    "Follow-up necessário",
+    "Reunião agendada",
+    "Reunião realizada",
+    "Oportunidade criada",
+  ]) {
+    assert.equal(
+      isEmpresaEmConversaAtiva([{ status }]),
+      true,
+      `"${status}" deveria contar como conversa ativa`,
+    );
+  }
+});
+
+test("(6) empresa com conversa ativa não entra em EMPRESAS SEM CONVERSA ATIVA", () => {
+  assert.equal(isEmpresaSemConversaAtiva([{ status: "Reunião agendada" }]), false);
+});
+
+test("(7) empresa sem conversa ativa entra em EMPRESAS SEM CONVERSA ATIVA", () => {
+  assert.equal(isEmpresaSemConversaAtiva([{ status: "1º MENSAGEM ENVIADA" }]), true);
+});
+
+test("(9) empresa com MAPEADA desmarcado (false) entra em EMPRESAS NÃO MAPEADAS", () => {
+  assert.equal(isEmpresaNaoMapeada({ mapeada: false }), true);
+});
+
+test("(10) empresa com MAPEADA marcado (true) NÃO entra em EMPRESAS NÃO MAPEADAS", () => {
+  assert.equal(isEmpresaNaoMapeada({ mapeada: true }), false);
+});
+
+test("(11) valor nulo/ausente de MAPEADA segue a regra de 'não mapeada' (comportamento seguro)", () => {
+  assert.equal(isEmpresaNaoMapeada({ mapeada: null }), true);
+  assert.equal(isEmpresaNaoMapeada({}), true);
+  assert.equal(isEmpresaNaoMapeada({ mapeada: undefined }), true);
+});
+
+test("(13) EMPRESAS ABORDAGEM EM ANDAMENTO e EMPRESAS EM CONVERSA ATIVA nunca divergem da classificação por-contato usada em agruparContatosEmpresa (página da Empresa)", () => {
+  const contatosDaEmpresa = [
+    { status: "Não abordado" },
+    { status: "Convite enviado" },
+    { status: "Conectado" },
+    { status: "Não aceitou" },
+    { status: "1º MENSAGEM ENVIADA" },
+    { status: "2º MENSAGEM ENVIADA" },
+    { status: "Respondeu" },
+    { status: "Em conversa" },
+    { status: "Reunião agendada" },
+    { status: "Oportunidade criada" },
+    { status: "Sem interesse" },
+    { status: "Sem fit" },
+    { status: "Perdido" },
+    { status: "Cliente" },
+  ];
+  const grupos = agruparContatosEmpresa(contatosDaEmpresa);
+
+  // Todo contato que a página da Empresa classifica como "abordadosAtivos" deve
+  // também satisfazer isContatoAbordagemEmAndamento — e vice-versa (nenhum extra).
+  const viaGrupo = new Set(grupos.abordadosAtivos.map((c) => c.status));
+  const viaPredicado = new Set(
+    contatosDaEmpresa.filter((c) => isContatoAbordagemEmAndamento(c.status)).map((c) => c.status),
+  );
+  assert.deepEqual(viaGrupo, viaPredicado);
+
+  // Idem para conversaAtiva vs. isConversaAtiva (via isEmpresaEmConversaAtiva por status).
+  const conversaViaGrupo = new Set(grupos.conversaAtiva.map((c) => c.status));
+  const conversaViaPredicado = new Set(
+    contatosDaEmpresa.filter((c) => isEmpresaEmConversaAtiva([c])).map((c) => c.status),
+  );
+  assert.deepEqual(conversaViaGrupo, conversaViaPredicado);
+
+  // E a empresa como um todo bate com o booleano agregado usado no Dashboard.
+  assert.equal(
+    isEmpresaComAbordagemEmAndamento(contatosDaEmpresa),
+    grupos.abordadosAtivos.length > 0,
+  );
+  assert.equal(isEmpresaEmConversaAtiva(contatosDaEmpresa), grupos.conversaAtiva.length > 0);
+});
+
+test("(8) as views abertas pelos cards do Dashboard existem na régua agregada de Empresas (VIEWS_EMPRESA_COM_AGREGACAO) — nenhum link morto", () => {
+  for (const view of [
+    "abordagem-em-andamento",
+    "sem-abordagem",
+    "conversa-ativa",
+    "sem-conversa-ativa",
+  ]) {
+    assert.ok(
+      VIEWS_EMPRESA_COM_AGREGACAO.has(view),
+      `"${view}" deveria estar em VIEWS_EMPRESA_COM_AGREGACAO`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// classificarSituacaoEmpresa — nova coluna "Situação" da listagem de Empresas.
+// Reusa isEmpresaEmConversaAtiva/isEmpresaComAbordagemEmAndamento (mesmos
+// predicados dos cards "Contatos em conversa ativa"/"Contatos já abordados —
+// em andamento" da página individual da Empresa) — nunca uma régua nova.
+// ---------------------------------------------------------------------------
+
+test("(21) empresa sem contatos -> SEM ABORDAGEM", () => {
+  assert.equal(classificarSituacaoEmpresa([]), "SEM ABORDAGEM");
+});
+
+test("(22) empresa com contatos não abordados -> SEM ABORDAGEM", () => {
+  assert.equal(
+    classificarSituacaoEmpresa([{ status: "Não abordado" }, { status: "Convite enviado" }]),
+    "SEM ABORDAGEM",
+  );
+});
+
+test("(23) empresa com 1 contato em abordagem em andamento -> EM ABORDAGEM", () => {
+  assert.equal(classificarSituacaoEmpresa([{ status: "1º MENSAGEM ENVIADA" }]), "EM ABORDAGEM");
+});
+
+test("(24) empresa com vários contatos em abordagem em andamento -> EM ABORDAGEM (contada uma vez, nunca duplicada)", () => {
+  const situacao = classificarSituacaoEmpresa([
+    { status: "1º MENSAGEM ENVIADA" },
+    { status: "2º MENSAGEM ENVIADA" },
+  ]);
+  assert.equal(situacao, "EM ABORDAGEM");
+});
+
+test("(25) empresa com 1 contato em conversa ativa -> EM CONVERSA", () => {
+  assert.equal(classificarSituacaoEmpresa([{ status: "Reunião agendada" }]), "EM CONVERSA");
+});
+
+test("(26) empresa com vários contatos em conversa ativa -> EM CONVERSA (contada uma vez)", () => {
+  const situacao = classificarSituacaoEmpresa([
+    { status: "Respondeu" },
+    { status: "Em conversa" },
+    { status: "Oportunidade criada" },
+  ]);
+  assert.equal(situacao, "EM CONVERSA");
+});
+
+test("(27) empresa com conversa ativa E abordagem em andamento simultaneamente -> EM CONVERSA (prioridade)", () => {
+  const situacao = classificarSituacaoEmpresa([
+    { status: "1º MENSAGEM ENVIADA" }, // abordagem em andamento
+    { status: "Respondeu" }, // conversa ativa
+  ]);
+  assert.equal(situacao, "EM CONVERSA");
+});
+
+test("(28) empresa somente com contatos encerrados -> SEM ABORDAGEM", () => {
+  assert.equal(
+    classificarSituacaoEmpresa([{ status: "Perdido" }, { status: "Sem interesse" }]),
+    "SEM ABORDAGEM",
+  );
+});
+
+test("(29) coluna 'Situação' é exatamente a mesma classificação usada nos cards individuais da empresa (agruparContatosEmpresa)", () => {
+  const datasets = [
+    [],
+    [{ status: "Não abordado" }],
+    [{ status: "Convite enviado" }, { status: "Conectado" }],
+    [{ status: "1º MENSAGEM ENVIADA" }],
+    [{ status: "Reunião agendada" }],
+    [{ status: "1º MENSAGEM ENVIADA" }, { status: "Respondeu" }],
+    [{ status: "Perdido" }, { status: "Cliente" }],
+  ];
+  for (const contatos of datasets) {
+    const grupos = agruparContatosEmpresa(contatos);
+    const esperado =
+      grupos.conversaAtiva.length > 0
+        ? "EM CONVERSA"
+        : grupos.abordadosAtivos.length > 0
+          ? "EM ABORDAGEM"
+          : "SEM ABORDAGEM";
+    assert.equal(classificarSituacaoEmpresa(contatos), esperado);
+  }
+});
+
+test("(30) coluna 'Situação' usa os MESMOS predicados que os filtros de /empresas (isEmpresaEmConversaAtiva/isEmpresaComAbordagemEmAndamento) — sem divergência possível", () => {
+  const contatos = [{ status: "1º MENSAGEM ENVIADA" }, { status: "Não abordado" }];
+  assert.equal(
+    classificarSituacaoEmpresa(contatos) === "EM CONVERSA",
+    isEmpresaEmConversaAtiva(contatos),
+  );
+  assert.equal(
+    classificarSituacaoEmpresa(contatos) === "EM ABORDAGEM",
+    !isEmpresaEmConversaAtiva(contatos) && isEmpresaComAbordagemEmAndamento(contatos),
+  );
+});
+
+test("(31) só existem os 3 valores oficiais — SITUACAO_CONTATOS_VALORES", () => {
+  const amostras = [
+    [],
+    [{ status: "Não abordado" }],
+    [{ status: "1º MENSAGEM ENVIADA" }],
+    [{ status: "Respondeu" }],
+  ];
+  for (const contatos of amostras) {
+    const situacao = classificarSituacaoEmpresa(contatos);
+    assert.ok(["EM CONVERSA", "EM ABORDAGEM", "SEM ABORDAGEM"].includes(situacao));
+  }
 });

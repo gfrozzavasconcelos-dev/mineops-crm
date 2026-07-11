@@ -56,9 +56,18 @@ export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const
  * é calculada por isContatoEmConversa() (situacao.ts), que combina vários status
  * avançados + vínculo a negócio ativo — não confundir com o status literal
  * "Em conversa", que é só um dos vários estágios possíveis.
+ *
+ * "Conectado" e "Não aceitou" (adicionados nesta tarefa) ficam entre "Convite
+ * enviado" e "1º MENSAGEM ENVIADA": "Conectado" = aceitou a conexão do LinkedIn,
+ * ainda sem mensagem enviada; "Não aceitou" = verificado e ainda sem aceite até a
+ * data da checagem. Nenhum dos dois é "conversa ativa" (ver situacao.ts). Esta
+ * tarefa reintroduz deliberadamente "Conectado" como status oficial — decisão que
+ * substitui a nota anterior deste arquivo ("Conectado" e "Conexão aceita" como
+ * status descontinuados/normalizados para "Convite enviado"); ver situacao.ts
+ * para o ajuste correspondente nos aliases de normalização.
  */
 export const STATUS_CONTATO = [
-  "Não abordado","Convite enviado","1º MENSAGEM ENVIADA","2º MENSAGEM ENVIADA","Respondeu","Em conversa","E-mail enviado",
+  "Não abordado","Convite enviado","Conectado","Não aceitou","1º MENSAGEM ENVIADA","2º MENSAGEM ENVIADA","Respondeu","Em conversa","E-mail enviado",
   "Apresentação enviada","Follow-up necessário","Reunião agendada","Reunião realizada",
   "Oportunidade criada","Sem interesse","Sem fit","Perdido","Cliente",
 ] as const;

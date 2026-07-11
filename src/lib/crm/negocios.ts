@@ -162,3 +162,61 @@ export function matchesNegocioView(negocio: NegocioMin, view: NegocioView): bool
     case "todos": default: return true;
   }
 }
+
+/** Ids de status equivalentes ao `.in("status", STATUS_...)` que cada view aplica na
+ * query server-side de /negocios — usada só para montar o filtro Supabase; a régua de
+ * negócio em si continua sendo matchesNegocioView/STATUS_NEGOCIO_* acima (fonte única). */
+export function statusPermitidosPorView(view: NegocioView): readonly string[] | null {
+  switch (view) {
+    case "propostas-enviadas": return STATUS_NEGOCIO_PROPOSTA_ENVIADA;
+    case "em-negociacao": return STATUS_NEGOCIO_EM_NEGOCIACAO;
+    case "ganhos": return ["Ganha"];
+    case "perdidos": return ["Perdida"];
+    case "valor-em-aberto":
+    case "valor-ponderado":
+      return STATUS_NEGOCIO_EM_ABERTO;
+    case "todos":
+    default:
+      return null;
+  }
+}
+
+export type StatsNegocios = {
+  enviadas: { count: number; valor: number };
+  emNegociacao: { count: number; valor: number };
+  ganhos: { count: number; valor: number };
+  perdidos: { count: number; valor: number };
+  valorAberto: number;
+  valorPonderado: number;
+};
+
+/**
+ * Agrega os cards de /negocios (contagem + soma de valor_total por grupo de
+ * status, mais valor ponderado por probabilidade) a partir de uma lista JÁ
+ * filtrada pelos filtros manuais (busca/empresa/responsável/status/tipoVenda)
+ * — nunca aplica a `view` em si, para os cards sempre refletirem "e se eu
+ * clicar nesta view agora" (mesma regra de sempre, só extraída para ser
+ * chamada tanto no client quanto testada isoladamente sem mock de rede).
+ */
+export function calcularStatsNegocios(
+  negociosFiltrados: { status: string; valor_total: number | null; probabilidade: number | null }[],
+): StatsNegocios {
+  const sum = (arr: typeof negociosFiltrados) => arr.reduce((s, n) => s + Number(n.valor_total ?? 0), 0);
+  const enviadas = negociosFiltrados.filter((n) => (STATUS_NEGOCIO_PROPOSTA_ENVIADA as readonly string[]).includes(n.status));
+  const emNegociacao = negociosFiltrados.filter((n) => (STATUS_NEGOCIO_EM_NEGOCIACAO as readonly string[]).includes(n.status));
+  const ganhos = negociosFiltrados.filter((n) => n.status === "Ganha");
+  const perdidos = negociosFiltrados.filter((n) => n.status === "Perdida");
+  const abertos = negociosFiltrados.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status));
+  const valorPonderado = abertos.reduce(
+    (s, n) => s + Number(n.valor_total ?? 0) * (Number(n.probabilidade ?? 0) / 100),
+    0,
+  );
+  return {
+    enviadas: { count: enviadas.length, valor: sum(enviadas) },
+    emNegociacao: { count: emNegociacao.length, valor: sum(emNegociacao) },
+    ganhos: { count: ganhos.length, valor: sum(ganhos) },
+    perdidos: { count: perdidos.length, valor: sum(perdidos) },
+    valorAberto: sum(abertos),
+    valorPonderado,
+  };
+}

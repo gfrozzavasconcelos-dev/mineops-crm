@@ -2,9 +2,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SEGMENTOS, COMMODITIES, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { isEmpresaNaoMapeada } from "@/lib/crm/situacao";
 import type { Empresa, Responsavel } from "./index";
 
 /**
@@ -80,6 +82,14 @@ export function EmpresaDialog({
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
             </SelectContent>
           </Select>
+        </div>
+        <div className="flex items-center gap-2 pt-6">
+          <Checkbox
+            id="empresa-mapeada"
+            checked={!isEmpresaNaoMapeada(value)}
+            onCheckedChange={(c) => set("mapeada", !!c)}
+          />
+          <Label htmlFor="empresa-mapeada" className="cursor-pointer">Mapeada</Label>
         </div>
         <div className="col-span-2">
           <Label>Observações</Label>

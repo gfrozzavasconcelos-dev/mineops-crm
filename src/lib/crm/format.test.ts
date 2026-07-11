@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeSearchText, escapeIlike, getLinkedinHref, sanitizeRedirectPath } from "./format";
+import { sanitizeSearchText, escapeIlike, getLinkedinHref, sanitizeRedirectPath, formatarContatosResumo } from "./format";
 
 test("sanitizeSearchText remove vírgulas e parênteses (delimitadores do .or())", () => {
   assert.equal(sanitizeSearchText("Silva, (Vale)"), "Silva   Vale");
@@ -101,4 +101,24 @@ test("sanitizeRedirectPath rejeita caminho que não começa com barra", () => {
 test("sanitizeRedirectPath rejeita /login (evita loop de redirecionamento)", () => {
   assert.equal(sanitizeRedirectPath("/login"), null);
   assert.equal(sanitizeRedirectPath("/login?redirect=/contatos"), null);
+});
+
+// ---------------------------------------------------------------------------
+// formatarContatosResumo — resumo de contatos vinculados a uma tarefa (Rodada 8,
+// Parte 3: uma tarefa pode ter 0, 1 ou vários contatos via tarefa_contatos).
+// ---------------------------------------------------------------------------
+
+test("formatarContatosResumo retorna '—' para lista vazia", () => {
+  assert.equal(formatarContatosResumo([]), "—");
+});
+
+test("formatarContatosResumo retorna só o nome quando há 1 contato", () => {
+  assert.equal(formatarContatosResumo([{ nome: "Camilo Cavalcanti" }]), "Camilo Cavalcanti");
+});
+
+test("formatarContatosResumo mostra 'Nome +N' quando há vários contatos", () => {
+  assert.equal(
+    formatarContatosResumo([{ nome: "Camilo Cavalcanti" }, { nome: "Maria Souza" }, { nome: "João Silva" }]),
+    "Camilo Cavalcanti +2",
+  );
 });

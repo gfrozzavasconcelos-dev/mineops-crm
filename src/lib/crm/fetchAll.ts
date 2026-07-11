@@ -16,10 +16,26 @@ type TableName = keyof Database["public"]["Tables"];
  * a soma de todas (ver docs/diagnostico-performance-arquitetura-crm.md,
  * achado #3/#4: esta função é chamada por Dashboard, Empresas, Oportunidades,
  * Tarefas, Interações, Negócios e Importar/Exportar).
+ *
+ * `applyFilter` (opcional) aplica `.eq()/.in()/.not()` etc. ANTES do `.range()`
+ * — reduz o volume buscado quando só um subconjunto da tabela é relevante
+ * (ex.: useAtividadesData só precisa de status não-encerrados), sem tirar a
+ * proteção contra o limite de 1000 linhas do PostgREST para esse subconjunto.
+ * Retrocompatível: omitir o argumento mantém o comportamento anterior (tabela
+ * inteira) para os demais chamadores.
  */
-export async function fetchAllRows<T>(table: TableName, select: string): Promise<T[]> {
+export async function fetchAllRows<T>(
+  table: TableName,
+  select: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  applyFilter?: (q: any) => any,
+): Promise<T[]> {
   const pageSize = 1000;
-  const first = await supabase.from(table).select(select, { count: "exact" }).range(0, pageSize - 1);
+  const filtered = () => {
+    const base = supabase.from(table).select(select, { count: "exact" });
+    return applyFilter ? applyFilter(base) : base;
+  };
+  const first = await filtered().range(0, pageSize - 1);
   if (first.error) throw first.error;
   const firstPage = (first.data ?? []) as T[];
   const total = first.count ?? firstPage.length;
@@ -30,7 +46,9 @@ export async function fetchAllRows<T>(table: TableName, select: string): Promise
   const rest = await Promise.all(
     Array.from({ length: remainingPages }, (_, i) => {
       const offset = pageSize * (i + 1);
-      return supabase.from(table).select(select).range(offset, offset + pageSize - 1);
+      const base = supabase.from(table).select(select);
+      const q = applyFilter ? applyFilter(base) : base;
+      return q.range(offset, offset + pageSize - 1);
     }),
   );
 

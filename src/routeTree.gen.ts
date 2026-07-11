@@ -19,9 +19,6 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as InteracoesRouteImport } from './routes/interacoes'
 import { Route as ImportarRouteImport } from './routes/importar'
 import { Route as EsqueciSenhaRouteImport } from './routes/esqueci-senha'
-import { Route as EmpresasSemConversaRouteImport } from './routes/empresas-sem-conversa'
-import { Route as EmpresasSemContatosRouteImport } from './routes/empresas-sem-contatos'
-import { Route as EmpresasSemAbordagemRouteImport } from './routes/empresas-sem-abordagem'
 import { Route as EmConversaRouteImport } from './routes/em-conversa'
 import { Route as ConvitesEnviadosRouteImport } from './routes/convites-enviados'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
@@ -85,21 +82,6 @@ const ImportarRoute = ImportarRouteImport.update({
 const EsqueciSenhaRoute = EsqueciSenhaRouteImport.update({
   id: '/esqueci-senha',
   path: '/esqueci-senha',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const EmpresasSemConversaRoute = EmpresasSemConversaRouteImport.update({
-  id: '/empresas-sem-conversa',
-  path: '/empresas-sem-conversa',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const EmpresasSemContatosRoute = EmpresasSemContatosRouteImport.update({
-  id: '/empresas-sem-contatos',
-  path: '/empresas-sem-contatos',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const EmpresasSemAbordagemRoute = EmpresasSemAbordagemRouteImport.update({
-  id: '/empresas-sem-abordagem',
-  path: '/empresas-sem-abordagem',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EmConversaRoute = EmConversaRouteImport.update({
@@ -183,9 +165,6 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
   '/em-conversa': typeof EmConversaRoute
-  '/empresas-sem-abordagem': typeof EmpresasSemAbordagemRoute
-  '/empresas-sem-contatos': typeof EmpresasSemContatosRoute
-  '/empresas-sem-conversa': typeof EmpresasSemConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
@@ -212,9 +191,6 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
   '/em-conversa': typeof EmConversaRoute
-  '/empresas-sem-abordagem': typeof EmpresasSemAbordagemRoute
-  '/empresas-sem-contatos': typeof EmpresasSemContatosRoute
-  '/empresas-sem-conversa': typeof EmpresasSemConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
@@ -242,9 +218,6 @@ export interface FileRoutesById {
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
   '/em-conversa': typeof EmConversaRoute
-  '/empresas-sem-abordagem': typeof EmpresasSemAbordagemRoute
-  '/empresas-sem-contatos': typeof EmpresasSemContatosRoute
-  '/empresas-sem-conversa': typeof EmpresasSemConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
@@ -273,9 +246,6 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/convites-enviados'
     | '/em-conversa'
-    | '/empresas-sem-abordagem'
-    | '/empresas-sem-contatos'
-    | '/empresas-sem-conversa'
     | '/esqueci-senha'
     | '/importar'
     | '/interacoes'
@@ -302,9 +272,6 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/convites-enviados'
     | '/em-conversa'
-    | '/empresas-sem-abordagem'
-    | '/empresas-sem-contatos'
-    | '/empresas-sem-conversa'
     | '/esqueci-senha'
     | '/importar'
     | '/interacoes'
@@ -331,9 +298,6 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/convites-enviados'
     | '/em-conversa'
-    | '/empresas-sem-abordagem'
-    | '/empresas-sem-contatos'
-    | '/empresas-sem-conversa'
     | '/esqueci-senha'
     | '/importar'
     | '/interacoes'
@@ -361,9 +325,6 @@ export interface RootRouteChildren {
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   ConvitesEnviadosRoute: typeof ConvitesEnviadosRoute
   EmConversaRoute: typeof EmConversaRoute
-  EmpresasSemAbordagemRoute: typeof EmpresasSemAbordagemRoute
-  EmpresasSemContatosRoute: typeof EmpresasSemContatosRoute
-  EmpresasSemConversaRoute: typeof EmpresasSemConversaRoute
   EsqueciSenhaRoute: typeof EsqueciSenhaRoute
   ImportarRoute: typeof ImportarRoute
   InteracoesRoute: typeof InteracoesRoute
@@ -452,27 +413,6 @@ declare module '@tanstack/react-router' {
       path: '/esqueci-senha'
       fullPath: '/esqueci-senha'
       preLoaderRoute: typeof EsqueciSenhaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/empresas-sem-conversa': {
-      id: '/empresas-sem-conversa'
-      path: '/empresas-sem-conversa'
-      fullPath: '/empresas-sem-conversa'
-      preLoaderRoute: typeof EmpresasSemConversaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/empresas-sem-contatos': {
-      id: '/empresas-sem-contatos'
-      path: '/empresas-sem-contatos'
-      fullPath: '/empresas-sem-contatos'
-      preLoaderRoute: typeof EmpresasSemContatosRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/empresas-sem-abordagem': {
-      id: '/empresas-sem-abordagem'
-      path: '/empresas-sem-abordagem'
-      fullPath: '/empresas-sem-abordagem'
-      preLoaderRoute: typeof EmpresasSemAbordagemRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/em-conversa': {
@@ -585,9 +525,6 @@ const rootRouteChildren: RootRouteChildren = {
   ConfiguracoesRoute: ConfiguracoesRoute,
   ConvitesEnviadosRoute: ConvitesEnviadosRoute,
   EmConversaRoute: EmConversaRoute,
-  EmpresasSemAbordagemRoute: EmpresasSemAbordagemRoute,
-  EmpresasSemContatosRoute: EmpresasSemContatosRoute,
-  EmpresasSemConversaRoute: EmpresasSemConversaRoute,
   EsqueciSenhaRoute: EsqueciSenhaRoute,
   ImportarRoute: ImportarRoute,
   InteracoesRoute: InteracoesRoute,

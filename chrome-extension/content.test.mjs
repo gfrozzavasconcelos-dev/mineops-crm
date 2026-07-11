@@ -38,6 +38,11 @@ function elementoFake() {
     classList: { toggle: () => {} },
     addEventListener: () => {},
     querySelector: () => elementoFake(),
+    appendChild: () => {},
+    remove: () => {},
+    // Shadow root fake — suficiente para carregarEstiloPainel/garantirWidget
+    // (attachShadow + appendChild de <style>/<div>).
+    attachShadow: () => elementoFake(),
   };
   return el;
 }
@@ -53,6 +58,8 @@ function carregarSandbox({
       readyState: "loading", // iniciar() nunca roda de verdade neste teste
       addEventListener: () => {},
       createElement: () => elementoFake(),
+      getElementById: () => null, // nenhum host órfão por padrão
+      body: { appendChild: () => {} },
       documentElement: { appendChild: () => {} },
       querySelector: () => null, // extração sem override: comportamento seguro (nada encontrado)
     },
@@ -385,10 +392,10 @@ test("salvarObservacoesContatoAtual: clique duplo imediato gera só 1 mensagem",
   assert.equal(chamadas, 1);
 });
 
-test("garantirWidget: chamado duas vezes não duplica o painel (mesma raiz, um único appendChild)", () => {
+test("garantirWidget: chamado duas vezes não duplica o painel (mesma raiz, um único appendChild em body)", () => {
   const sandbox = carregarSandbox();
   let appends = 0;
-  sandbox.document.documentElement = {
+  sandbox.document.body = {
     appendChild: () => {
       appends++;
     },
@@ -398,6 +405,54 @@ test("garantirWidget: chamado duas vezes não duplica o painel (mesma raiz, um �
 
   assert.equal(appends, 1);
   assert.equal(r1, r2);
+});
+
+test("garantirWidget: nunca anexa em document.documentElement (só em document.body)", () => {
+  const sandbox = carregarSandbox();
+  let appendsNoHtml = 0;
+  sandbox.document.documentElement = {
+    appendChild: () => {
+      appendsNoHtml++;
+    },
+  };
+  sandbox.garantirWidget();
+  assert.equal(appendsNoHtml, 0);
+});
+
+test("garantirWidget: cria o host com o id mineops-crm-extension-root e usa Shadow DOM (attachShadow)", () => {
+  const sandbox = carregarSandbox();
+  let hostCriado = null;
+  let shadowAnexado = false;
+  sandbox.document.createElement = () => ({
+    ...elementoFake(),
+    attachShadow: () => {
+      shadowAnexado = true;
+      return elementoFake();
+    },
+  });
+  sandbox.document.body = {
+    appendChild: (el) => {
+      hostCriado = el;
+    },
+  };
+  sandbox.garantirWidget();
+  assert.equal(hostCriado.id, "mineops-crm-extension-root");
+  assert.equal(shadowAnexado, true);
+});
+
+test("garantirWidget: remove um host órfão (mesmo id) antes de criar um novo, se existir", () => {
+  const sandbox = carregarSandbox();
+  let removido = false;
+  sandbox.document.getElementById = (id) => {
+    if (id !== "mineops-crm-extension-root") return null;
+    return {
+      remove: () => {
+        removido = true;
+      },
+    };
+  };
+  sandbox.garantirWidget();
+  assert.equal(removido, true);
 });
 
 test("iniciar(): registra um listener de popstate (detecção instantânea de voltar/avançar do navegador)", () => {

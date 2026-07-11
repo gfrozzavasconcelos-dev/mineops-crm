@@ -172,8 +172,45 @@ function extractLinkedinProfileData() {
 // ---------------------------------------------------------------------------
 // Widget (botão flutuante + painel) — criado uma vez, atualizado por render()
 // ---------------------------------------------------------------------------
+// Host único da extensão — nunca um segundo elemento, nunca um atributo em
+// html/head/body. Tudo daqui pra frente (botão + painel) vive dentro de um
+// Shadow DOM (mode "open"): o CSS do LinkedIn nunca alcança o painel, e o
+// CSS do painel (panel.css, carregado via carregarEstiloPainel) nunca vaza
+// para a página hospedeira — nenhum <link>/<style> é injetado no <head> real.
+const HOST_ID = "mineops-crm-extension-root";
+
+function carregarEstiloPainel(shadowRoot) {
+  // fetch(chrome.runtime.getURL(...)) roda no mundo isolado do content script
+  // (recurso da própria extensão) — não depende de web_accessible_resources
+  // nem de injeção via content_scripts.css no manifest. Best-effort: se falhar
+  // ou `fetch` não existir neste ambiente, o painel continua funcional, só
+  // sem o CSS aplicado (nunca trava extração/consulta/cadastro por isso).
+  if (typeof fetch !== "function" || !chrome.runtime || !chrome.runtime.getURL) return;
+  fetch(chrome.runtime.getURL("panel.css"))
+    .then((resp) => resp.text())
+    .then((texto) => {
+      const style = document.createElement("style");
+      style.textContent = texto;
+      shadowRoot.appendChild(style);
+    })
+    .catch(() => {});
+}
+
 function garantirWidget() {
   if (widgetRoot) return widgetRoot;
+
+  // Defensivo (reinjeção acidental do content script, ex.: extensão recarregada
+  // sem refresh da página): nunca deixa dois hosts, mesmo que widgetRoot em
+  // memória tenha se perdido por algum motivo.
+  if (typeof document.getElementById === "function") {
+    const antigo = document.getElementById(HOST_ID);
+    if (antigo && typeof antigo.remove === "function") antigo.remove();
+  }
+
+  const host = document.createElement("div");
+  host.id = HOST_ID;
+  const shadow = host.attachShadow({ mode: "open" });
+  carregarEstiloPainel(shadow);
 
   const root = document.createElement("div");
   root.id = "mineops-crm-widget";
@@ -190,7 +227,9 @@ function garantirWidget() {
       <div id="mineops-crm-panel-body"></div>
     </div>
   `;
-  document.documentElement.appendChild(root);
+  shadow.appendChild(root);
+  // Nunca document.documentElement — o host é filho de <body>, não de <html>.
+  document.body.appendChild(host);
   widgetRoot = root;
 
   root.querySelector("#mineops-crm-toggle").addEventListener("click", onToggleClick);

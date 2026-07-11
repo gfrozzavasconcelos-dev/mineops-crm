@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card } from "@/components/ui/card";
@@ -70,6 +70,8 @@ export function ContatosDedicatedView({
 
   const { data: resultado, isLoading, isError } = useQuery({
     queryKey: ["contatos-dedicado", title, buscaDebounced, fEmpresa, fResponsavel, page],
+    // Evita flicker de loading ao trocar de página/filtro — mesmo padrão de contatos/index.tsx (achado da auditoria de publicação).
+    placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       let q = supabase
         .from("contatos")

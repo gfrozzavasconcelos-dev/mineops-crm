@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
-import { PriorityBadge } from "@/components/StatusBadge";
+import { PriorityBadge, StatusBadge } from "@/components/StatusBadge";
+import { InlineBadgeSelect } from "@/components/InlineEdit";
+import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { ExternalLink, Copy, Check, CheckCircle2, CalendarClock } from "lucide-react";
-import { isAtividadeAtrasada } from "@/lib/crm/atividades";
-import { formatDateBR, getLinkedinHref } from "@/lib/crm/format";
+import { isAtividadeAtrasada, getTransicoesValidasStatus, aplicarRegraFollowupPorStatus } from "@/lib/crm/atividades";
+import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
@@ -21,10 +23,11 @@ const PAGE_SIZE = 25;
 
 type Natureza = "abordagens" | "tarefas" | "oportunidades";
 
-type AcaoAbordagem = "todas" | "enviar_convite" | "enviar_primeira_mensagem" | "enviar_segunda_mensagem" | "ultima_verificacao";
+type AcaoAbordagem = "todas" | "enviar_convite" | "verificar_aceite" | "enviar_primeira_mensagem" | "enviar_segunda_mensagem" | "ultima_verificacao";
 const ACOES_ABORDAGEM: { key: AcaoAbordagem; label: string }[] = [
   { key: "todas", label: "Todas as ações" },
   { key: "enviar_convite", label: "Enviar convite" },
+  { key: "verificar_aceite", label: "Verificar aceite da conexão" },
   { key: "enviar_primeira_mensagem", label: "Enviar primeira mensagem" },
   { key: "enviar_segunda_mensagem", label: "Enviar segunda mensagem" },
   { key: "ultima_verificacao", label: "Última verificação" },
@@ -57,12 +60,25 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   const [fResponsavel, setFResponsavel] = useState("all");
   const [fEmpresa, setFEmpresa] = useState("all");
   const [page, setPage] = useState(1);
+  const [perdaPendente, setPerdaPendente] = useState<{ contatoId: string; statusAtual: string; dataPrimeiraAbordagem: string | null } | null>(null);
 
   const {
     isLoading, isError, empresas, responsaveis, empresaMap, respMap,
     abordagensRows, tarefasRows, oportunidadesRows, contatoMensagem, resumoGlobal,
-    reagendarContatoMut, reagendarTarefaMut, concluirTarefaMut,
+    reagendarContatoMut, alterarStatusCadenciaMut, reagendarTarefaMut, concluirTarefaMut,
   } = useAtividadesData();
+
+  function mudarStatusCadencia(a: { contatoId: string; statusCadencia: string; dataPrimeiraAbordagem: string | null }, novoStatus: string) {
+    if (novoStatus === a.statusCadencia) return;
+    if (novoStatus === "Perdido") {
+      setPerdaPendente({ contatoId: a.contatoId, statusAtual: a.statusCadencia, dataPrimeiraAbordagem: a.dataPrimeiraAbordagem });
+      return;
+    }
+    alterarStatusCadenciaMut.mutate({
+      id: a.contatoId,
+      patch: aplicarRegraFollowupPorStatus({ status: a.statusCadencia, data_primeira_abordagem: a.dataPrimeiraAbordagem }, novoStatus),
+    });
+  }
 
   const filtrosComuns = { somentePrioridadeAlta, responsavel: fResponsavel, empresaId: fEmpresa };
 
@@ -184,7 +200,15 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                         {a.empresaId ? <Link to="/empresas/$id" params={{ id: a.empresaId }} className="hover:underline hover:text-accent">{a.empresaNome}</Link> : "—"}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">{[a.cargo, a.area].filter(Boolean).join(" · ") || "—"}</TableCell>
-                      <TableCell className="text-sm">{a.statusCadencia}</TableCell>
+                      <TableCell className="text-sm">
+                        <InlineBadgeSelect
+                          value={a.statusCadencia}
+                          options={getTransicoesValidasStatus(a.statusCadencia)}
+                          renderBadge={(v) => <StatusBadge value={v} />}
+                          disabled={alterarStatusCadenciaMut.isPending}
+                          onSave={(v) => mudarStatusCadencia(a, v)}
+                        />
+                      </TableCell>
                       <TableCell className="text-sm max-w-[220px]" title={a.acaoRecomendada}>{a.acaoRecomendada}</TableCell>
                       <TableCell className="text-sm">{a.dataPrevista ? formatDateBR(a.dataPrevista) : "—"}</TableCell>
                       {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={a.dataPrevista} /></TableCell>}
@@ -250,7 +274,17 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                     {t.empresaId ? <Link to="/empresas/$id" params={{ id: t.empresaId }} className="hover:underline hover:text-accent">{t.empresaNome}</Link> : "—"}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {t.contatoId ? <ContatoNomeLinkedin id={t.contatoId} nome={t.contatoNome ?? "Abrir contato"} linkedin={t.contatoLinkedin} /> : "—"}
+                    {t.contatos.length === 0 && "—"}
+                    {t.contatos.length > 0 && (
+                      <div className="flex items-center gap-1 flex-wrap" aria-label={formatarContatosResumo(t.contatos)}>
+                        <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} />
+                        {t.contatos.length > 1 && (
+                          <span className="text-xs text-muted-foreground shrink-0" title={t.contatos.slice(1).map((c) => c.nome).join(", ")}>
+                            +{t.contatos.length - 1}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="text-sm">{t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}</TableCell>
                   {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={t.dataPrevista} /></TableCell>}
@@ -334,6 +368,27 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
           <ListPagination page={page} totalPages={totalPaginas} totalItems={oportunidadesExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
         </Card>
       )}
+
+      <MotivoPerdaDialog
+        open={!!perdaPendente}
+        pending={alterarStatusCadenciaMut.isPending}
+        entidade="contato"
+        onCancel={() => setPerdaPendente(null)}
+        onConfirm={(motivo) => {
+          if (!perdaPendente) return;
+          alterarStatusCadenciaMut.mutate({
+            id: perdaPendente.contatoId,
+            patch: {
+              ...aplicarRegraFollowupPorStatus(
+                { status: perdaPendente.statusAtual, data_primeira_abordagem: perdaPendente.dataPrimeiraAbordagem },
+                "Perdido",
+              ),
+              motivo_perda: motivo,
+            },
+          });
+          setPerdaPendente(null);
+        }}
+      />
     </PageShell>
   );
 }

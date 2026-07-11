@@ -16,7 +16,6 @@
     {
       "matches": ["https://www.linkedin.com/*", "https://*.linkedin.com/*"],
       "js": ["linkedin-utils.js", "content.js"],
-      "css": ["panel.css"],
       "run_at": "document_idle"
     }
   ],

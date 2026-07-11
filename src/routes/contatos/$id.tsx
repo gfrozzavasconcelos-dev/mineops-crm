@@ -15,12 +15,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineTextarea, InlineMultiSelect } from "@/components/InlineEdit";
 import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
+import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Pencil, Copy, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
-import { isAbordado, isConversaAtiva } from "@/lib/crm/situacao";
+import { isAbordado, isConversaAtiva, isMotivoPerdaValido } from "@/lib/crm/situacao";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
@@ -38,6 +39,7 @@ type Contato = {
   data_primeira_abordagem: string | null; data_ultima_interacao: string | null;
   proximo_followup: string | null; responsavel_id: string | null;
   observacoes: string | null; canais_conversa: string[] | null;
+  motivo_perda: string | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -64,6 +66,7 @@ function ContatoDetailPage() {
   const qc = useQueryClient();
   const [openEdit, setOpenEdit] = useState(false);
   const [edit, setEdit] = useState<Partial<Contato> | null>(null);
+  const [perdaPendente, setPerdaPendente] = useState<Partial<Contato> | null>(null);
 
   const { data: contato, isLoading, isError, error: contatoError } = useQuery({
     queryKey: ["contato", id],
@@ -72,6 +75,11 @@ function ContatoDetailPage() {
       if (error) throw error;
       return data as Contato;
     },
+    // A extensão Chrome grava direto no Supabase, fora do ciclo do TanStack Query
+    // desta SPA — sem isso, quem atualiza um contato pela extensão e volta para
+    // esta aba só veria a mudança depois de um F5 manual (achado da auditoria de
+    // publicação). staleTime global (30s) evita refetch em toda troca rápida de foco.
+    refetchOnWindowFocus: true,
   });
   if (isError && import.meta.env.DEV) console.error("[Contato] falha ao carregar:", contatoError);
   const { data: empresas = [] } = useQuery({
@@ -93,9 +101,16 @@ function ContatoDetailPage() {
   const { data: tarefas = [] } = useQuery({
     queryKey: ["tarefas-por-contato", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("tarefas").select("id,titulo,status,data_vencimento").eq("contato_id", id);
+      // Vínculo via tarefa_contatos (N:N) — substitui o antigo tarefas.contato_id
+      // (singular, não mais escrito pela aplicação; ver src/routes/tarefas.tsx).
+      const { data, error } = await supabase
+        .from("tarefa_contatos")
+        .select("tarefa:tarefas(id,titulo,status,data_vencimento)")
+        .eq("contato_id", id);
       if (error) throw error;
-      return data as Tarefa[];
+      return (data as unknown as { tarefa: Tarefa | null }[])
+        .map((r) => r.tarefa)
+        .filter((t): t is Tarefa => !!t);
     },
   });
   // Antes eram 2 consultas em cadeia (buscar negocio_id -> depois buscar negocios por
@@ -131,15 +146,21 @@ function ContatoDetailPage() {
         proximo_followup: regra?.proximo_followup ?? (payload.proximo_followup || null),
         data_primeira_abordagem: regra?.data_primeira_abordagem ?? contato?.data_primeira_abordagem,
         observacoes: payload.observacoes,
+        motivo_perda: payload.motivo_perda !== undefined ? payload.motivo_perda : contato?.motivo_perda,
       } as never).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       // Este diálogo edita status/prioridade/responsável/follow-up — os mesmos campos que
       // fieldMut (edição inline) já invalida no Dashboard; faltava aqui (achado desta auditoria).
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      // Mesmos contadores invalidados em contatos/index.tsx (achado da auditoria de
+      // publicação: esta página deixava os contadores de qualidade de dados desatualizados).
+      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       toast.success("Contato atualizado");
       setOpenEdit(false);
     },
@@ -154,9 +175,12 @@ function ContatoDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       // Só "contatos" — este mutation só grava na tabela contatos (ver nota em
       // contatos/index.tsx sobre invalidação por prefixo do Dashboard).
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -243,10 +267,31 @@ function ContatoDetailPage() {
                     <Label>Observações</Label>
                     <Textarea rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
                   </div>
+                  {edit.status === "Perdido" && (
+                    <div className="col-span-2">
+                      <Label>Motivo da perda *</Label>
+                      <Textarea
+                        rows={3}
+                        value={edit.motivo_perda ?? ""}
+                        onChange={(e) => setEdit({ ...edit, motivo_perda: e.target.value })}
+                        placeholder="Justificativa obrigatória para marcar como Perdido"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
               <DialogFooter>
-                <Button onClick={() => edit && saveMut.mutate(edit)} disabled={saveMut.isPending}>
+                <Button
+                  onClick={() => {
+                    if (!edit) return;
+                    if (edit.status === "Perdido" && !isMotivoPerdaValido(edit.motivo_perda)) {
+                      toast.error("Informe o motivo da perda antes de salvar.");
+                      return;
+                    }
+                    saveMut.mutate(edit);
+                  }}
+                  disabled={saveMut.isPending}
+                >
                   {saveMut.isPending ? "Salvando…" : "Salvar"}
                 </Button>
               </DialogFooter>
@@ -367,9 +412,18 @@ function ContatoDetailPage() {
                 <InlineSelect
                   value={contato.status}
                   options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
-                  onSave={(v) => fieldMut.mutate(aplicarRegraFollowupPorStatus(contato, v))}
+                  onSave={(v) => {
+                    const patch = aplicarRegraFollowupPorStatus(contato, v);
+                    if (v === "Perdido") setPerdaPendente(patch);
+                    else fieldMut.mutate(patch);
+                  }}
                 />
               </Field>
+              {contato.status === "Perdido" && (
+                <Field label="Motivo da perda">
+                  <InlineText value={contato.motivo_perda} onSave={(v) => fieldMut.mutate({ motivo_perda: v || null })} />
+                </Field>
+              )}
               <Field label="Prioridade">
                 <InlineSelect
                   value={contato.prioridade}
@@ -495,6 +549,18 @@ function ContatoDetailPage() {
           </Card>
         </div>
       </div>
+
+      <MotivoPerdaDialog
+        open={!!perdaPendente}
+        pending={fieldMut.isPending}
+        entidade="contato"
+        onCancel={() => setPerdaPendente(null)}
+        onConfirm={(motivo) => {
+          if (!perdaPendente) return;
+          fieldMut.mutate({ ...perdaPendente, motivo_perda: motivo });
+          setPerdaPendente(null);
+        }}
+      />
     </PageShell>
   );
 }

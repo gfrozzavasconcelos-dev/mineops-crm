@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,32 +40,33 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   StatusBadge,
   PriorityBadge,
-  SituacaoBadge,
+  SituacaoContatosBadge,
   NegocioResumoBadge,
 } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
+import { Plus, Pencil, Trash2, X } from "lucide-react";
+import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { SEGMENTOS, COMMODITIES, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
-  situacaoEmpresa,
   contatosStats,
-  type SituacaoEmpresa,
-  isEmpresaEmConversaAtiva,
-  isEmpresaSemConversaAtiva,
-  isEmpresaSemContatos,
-  isEmpresaSemAbordagem,
+  classificarSituacaoEmpresa,
+  type SituacaoContatosEmpresa,
+  VIEWS_EMPRESA_COM_AGREGACAO,
+  resolverIdsPorViewAgregada,
+  isEmpresaNaoMapeada,
 } from "@/lib/crm/situacao";
 import { getSituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { EmpresaDialog } from "./EmpresaDialog";
 import {
   FilterableColumnHeader,
-  SelectFilterList,
+  MultiSelectFilterList,
   ActiveFilterChip,
 } from "@/components/FilterableColumnHeader";
+import { parseListaFiltro, serializarListaFiltro, alternarValorLista } from "@/lib/crm/filtros";
 
 // Fonte única de verdade dos filtros de Empresas — mesmo padrão de Contatos
 // (tudo na URL via validateSearch/navigate, nenhum useState paralelo). Os
@@ -110,10 +112,10 @@ export type Empresa = {
   prioridade: string;
   observacoes: string | null;
   responsavel_id: string | null;
+  mapeada: boolean;
 };
 export type Responsavel = { id: string; nome: string; ativo?: boolean };
 type ContatoMin = { empresa_id: string | null; status: string };
-type OportunidadeMin = { id: string; empresa_id: string | null; etapa: string };
 type NegocioMin = {
   id: string;
   empresa_id: string | null;
@@ -126,6 +128,7 @@ const EMPTY: Partial<Empresa> = {
   pais: "Brasil",
   status: "Não iniciada",
   prioridade: "Média",
+  mapeada: false,
 };
 
 type View =
@@ -140,12 +143,18 @@ type View =
   | "sem-abordagem"
   | "sem-contatos"
   | "sem-conversa-ativa"
-  | "conversa-ativa";
+  | "conversa-ativa"
+  | "abordagem-em-andamento"
+  | "nao-mapeadas";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "geral", label: "Geral" },
   { key: "prioridade-alta", label: "Prioridade alta" },
-  { key: "sem-abordagem", label: "Sem abordagem" },
+  { key: "abordagem-em-andamento", label: "Abordagem em andamento" },
+  { key: "sem-abordagem", label: "Sem abordagem em andamento" },
+  { key: "conversa-ativa", label: "Com conversa ativa" },
+  { key: "sem-conversa-ativa", label: "Sem conversa ativa" },
+  { key: "nao-mapeadas", label: "Não mapeadas" },
   { key: "em-mapeamento", label: "Em mapeamento" },
   { key: "abordagem-iniciada", label: "Abordagem iniciada" },
   { key: "em-relacionamento", label: "Em relacionamento" },
@@ -153,8 +162,6 @@ const VIEWS: { key: View; label: string }[] = [
   { key: "cliente", label: "Cliente" },
   { key: "sem-fit", label: "Sem fit" },
   { key: "sem-contatos", label: "Sem contatos cadastrados" },
-  { key: "sem-conversa-ativa", label: "Sem conversa ativa" },
-  { key: "conversa-ativa", label: "Com conversa ativa" },
 ];
 const VIEW_KEYS = new Set<string>(VIEWS.map((v) => v.key));
 function isView(v: string | undefined): v is View {
@@ -163,9 +170,14 @@ function isView(v: string | undefined): v is View {
 
 /** Título/subtítulo contextual das views vindas de cards do Dashboard (Parte 7 do pedido) — texto exato, não o genérico "Filtro: X". */
 const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>> = {
+  "abordagem-em-andamento": {
+    title: "Empresas — abordagem em andamento",
+    subtitle:
+      "Empresas com pelo menos um contato em abordagem em andamento (mensagem enviada, aguardando avanço).",
+  },
   "sem-abordagem": {
-    title: "Empresas sem abordagem",
-    subtitle: "Empresas com contatos cadastrados, mas nenhum contato abordado.",
+    title: "Sem abordagem em andamento",
+    subtitle: "Empresas sem nenhum contato em abordagem em andamento no momento.",
   },
   "sem-contatos": {
     title: "Empresas sem contatos",
@@ -174,6 +186,14 @@ const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>
   "conversa-ativa": {
     title: "Empresas em conversa ativa",
     subtitle: "Empresas com pelo menos um contato em conversa comercial ativa.",
+  },
+  "sem-conversa-ativa": {
+    title: "Empresas sem conversa ativa",
+    subtitle: "Empresas sem nenhum contato em conversa comercial ativa no momento.",
+  },
+  "nao-mapeadas": {
+    title: "Empresas não mapeadas",
+    subtitle: 'Empresas cujo status "Mapeada" ainda não foi marcado.',
   },
 };
 
@@ -189,32 +209,26 @@ function EmpresasPage() {
   function setFiltro(patch: Partial<EmpresasSearch>) {
     navigate({ search: (prev) => ({ ...prev, ...patch }) });
   }
-  const fStatus = search.status ?? "all";
-  const fSegmento = search.segmento ?? "all";
-  const fCommodity = search.commodity ?? "all";
-  const fPrioridade = search.prioridade ?? "all";
-  const fResp = search.responsavelId ?? "all";
+  /** Alterna um valor num campo de filtro cumulativo (mesmo campo = OU) e grava de
+   * volta na URL — mesmo padrão de contatos/index.tsx. */
+  function toggleFiltroLista(campo: keyof EmpresasSearch, atual: string[], valor: string) {
+    setFiltro({ [campo]: serializarListaFiltro(alternarValorLista(atual, valor)) });
+  }
+  // Status/Segmento/Commodity/Prioridade/Responsável são filtros CUMULATIVOS: a URL
+  // guarda uma lista separada por vírgula e cada campo combina suas opções como OU
+  // (Rodada 8, Parte 1 do pedido) — mesmo modelo de contatos/index.tsx.
+  const fStatusList = useMemo(() => parseListaFiltro(search.status), [search.status]);
+  const fSegmentoList = useMemo(() => parseListaFiltro(search.segmento), [search.segmento]);
+  const fCommodityList = useMemo(() => parseListaFiltro(search.commodity), [search.commodity]);
+  const fPrioridadeList = useMemo(() => parseListaFiltro(search.prioridade), [search.prioridade]);
+  const fRespList = useMemo(() => parseListaFiltro(search.responsavelId), [search.responsavelId]);
   const view: View = isView(search.view) ? search.view : "geral";
 
-  // Campo de busca: estado local só para digitação responsiva; o valor
-  // debounced propaga para a URL (fonte única, compartilhável) — filtragem
-  // em si continua client-side (dataset pequeno, decisão já documentada em
-  // docs/diagnostico-performance-arquitetura-crm.md), então o debounce aqui
-  // evita escrever na URL a cada tecla, não uma requisição ao Supabase.
-  const [busca, setBusca] = useState(search.q ?? "");
-  const [buscaDebounced, setBuscaDebounced] = useState(search.q ?? "");
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setBuscaDebounced(busca);
-      setFiltro({ q: busca.trim() ? busca : undefined });
-    }, 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busca]);
-  useEffect(() => {
-    setBusca(search.q ?? "");
-    setBuscaDebounced(search.q ?? "");
-  }, [search.q]);
+  // `q` (URL) é a única fonte de verdade da busca — debounce e estado de
+  // digitação vivem isolados dentro de <DebouncedSearchInput>, nunca aqui
+  // (achado da auditoria de performance: estado de busca no componente da
+  // página re-renderiza a tabela inteira a cada tecla).
+  const buscaDebounced = search.q ?? "";
 
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Empresa> | null>(null);
@@ -230,29 +244,8 @@ function EmpresasPage() {
   // Qualquer alteração de filtro volta para a página 1.
   useEffect(() => {
     setPage(1);
-  }, [buscaDebounced, fStatus, fSegmento, fCommodity, fPrioridade, fResp, view]);
+  }, [buscaDebounced, search.status, search.segmento, search.commodity, search.prioridade, search.responsavelId, view]);
 
-  const {
-    data: empresas = [],
-    isLoading,
-    isError,
-  } = useQuery({
-    queryKey: ["empresas"],
-    queryFn: async ({ signal }) => {
-      // select() explícito (não "*"): created_at/updated_at não são lidos em nenhum
-      // lugar desta tela nem do EmpresaDialog — todas as demais colunas são exibidas,
-      // filtradas ou editadas (achado desta auditoria).
-      const { data, error } = await supabase
-        .from("empresas")
-        .select(
-          "id,nome,pais,estado,segmento,commodity,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id",
-        )
-        .order("nome")
-        .abortSignal(signal);
-      if (error) throw error;
-      return data as Empresa[];
-    },
-  });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => {
@@ -266,34 +259,21 @@ function EmpresasPage() {
   });
   // Mesma chave e mesmo select do Dashboard (src/routes/index.tsx) de propósito:
   // as duas telas precisam de "todos os contatos com status" para agregações
-  // client-side, então compartilham uma única busca em cache em vez de cada
-  // uma paginar a tabela inteira de novo (ver docs/diagnostico-performance-
-  // arquitetura-crm.md, achado #4). Colunas extra (prioridade, proximo_followup)
-  // não usadas aqui não têm custo relevante e mantêm as duas telas em sincronia.
-  const { data: contatosStatus = [] } = useQuery({
+  // (indicadores por linha + resolução das views sem-abordagem/sem-contatos/
+  // sem-conversa-ativa/conversa-ativa, que dependem do conjunto de contatos de
+  // cada empresa e não existem como coluna própria — não há migration/RPC no
+  // banco para isso). NUNCA usado para paginar Empresas: a tabela `empresas`
+  // em si é buscada só na query paginada abaixo, com .range() real.
+  const { data: contatosStatus = [], isLoading: contatosStatusLoading } = useQuery({
     queryKey: ["dashboard", "contatos"],
     queryFn: () =>
       fetchAllRows<ContatoMin>("contatos", "status,prioridade,proximo_followup,empresa_id"),
-  });
-  const { data: oportunidadesMin = [] } = useQuery({
-    queryKey: ["oportunidades-min"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("oportunidades").select("id,empresa_id,etapa");
-      if (error) throw error;
-      return data as OportunidadeMin[];
-    },
   });
   // Indicador de Negócios/Propostas usa EXCLUSIVAMENTE a tabela `negocios` — não confundir
   // com `oportunidades` (avanço comercial inicial, entidade separada).
   const { data: negociosMin = [] } = useQuery({
     queryKey: ["negocios-min"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("negocios")
-        .select("id,empresa_id,status,valor_total");
-      if (error) throw error;
-      return data as NegocioMin[];
-    },
+    queryFn: () => fetchAllRows<NegocioMin>("negocios", "id,empresa_id,status,valor_total"),
   });
   const respMap = useMemo(
     () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
@@ -308,14 +288,6 @@ function EmpresasPage() {
     });
     return map;
   }, [contatosStatus]);
-  const oportunidadesPorEmpresa = useMemo(() => {
-    const map: Record<string, OportunidadeMin[]> = {};
-    oportunidadesMin.forEach((o) => {
-      if (!o.empresa_id) return;
-      (map[o.empresa_id] ??= []).push(o);
-    });
-    return map;
-  }, [oportunidadesMin]);
   const negociosPorEmpresa = useMemo(() => {
     const map: Record<string, NegocioMin[]> = {};
     negociosMin.forEach((n) => {
@@ -324,90 +296,208 @@ function EmpresasPage() {
     });
     return map;
   }, [negociosMin]);
-  // "Situação da abordagem" é sempre calculada a partir dos contatos/oportunidades — não é um
-  // campo salvo na empresa, então não deve virar editável (ver situacaoEmpresa em situacao.ts).
-  const situacaoPorEmpresa = useMemo(() => {
-    const map: Record<string, SituacaoEmpresa> = {};
-    empresas.forEach((e) => {
-      map[e.id] = situacaoEmpresa(
-        contatosPorEmpresa[e.id] ?? [],
-        oportunidadesPorEmpresa[e.id] ?? [],
+
+  const viewPrecisaAgregacao = VIEWS_EMPRESA_COM_AGREGACAO.has(view);
+  // Universo de ids de empresa — buscado sempre que a view ativa é uma das
+  // agregadas. Necessário não só para "sem-contatos", mas para QUALQUER view
+  // cujo predicado já classifique uma empresa sem nenhum contato como
+  // pertencente a ela (ex.: "sem-abordagem" — ver correção em
+  // resolverIdsPorViewAgregada, situacao.ts): sem o universo completo de ids,
+  // essas empresas nunca apareceriam como chave em `contatosPorEmpresa` e a
+  // listagem ficaria com uma contagem menor que o card do Dashboard. select("id")
+  // é a mesma técnica já usada no Dashboard para contagens leves — nunca as
+  // demais colunas da empresa.
+  const { data: todosEmpresaIds = [], isLoading: todosEmpresaIdsLoading } = useQuery({
+    queryKey: ["empresas-ids"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("empresas").select("id");
+      if (error) throw error;
+      return (data ?? []).map((e) => e.id as string);
+    },
+    enabled: viewPrecisaAgregacao,
+  });
+  const agregacaoCarregando =
+    viewPrecisaAgregacao && (contatosStatusLoading || todosEmpresaIdsLoading);
+  // null enquanto a agregação ainda não carregou (evita filtrar com uma lista de
+  // ids vazia/incompleta por 1 render e mostrar "0 resultados" à toa); resolvida
+  // via resolverIdsPorViewAgregada (situacao.ts) — mesmas regras de negócio de
+  // sempre (isEmpresaSemAbordagem/isEmpresaSemContatos/...), só que devolvendo
+  // ids em vez de um boolean por empresa, para virar um .in() na query server-side.
+  const idsDaViewAgregada = useMemo(() => {
+    if (!viewPrecisaAgregacao || agregacaoCarregando) return null;
+    return resolverIdsPorViewAgregada(view, contatosPorEmpresa, todosEmpresaIds);
+  }, [viewPrecisaAgregacao, agregacaoCarregando, view, contatosPorEmpresa, todosEmpresaIds]);
+
+  const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
+
+  // Total geral (sem nenhum filtro) — só para o texto "N empresas cadastradas"
+  // da view "geral"; count:"exact"+head:true nunca transfere linhas, só o total.
+  const { data: totalEmpresasCadastradas = 0 } = useQuery({
+    queryKey: ["empresas-total-count"],
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from("empresas")
+        .select("id", { count: "exact", head: true });
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  // Aplica os filtros de WHERE (busca, status, segmento, commodity, prioridade,
+  // responsável, view) — compartilhado pela contagem e pela busca de linhas,
+  // para as duas nunca divergirem sobre o que é "resultado".
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function aplicarFiltrosEmpresas(q: any) {
+    if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
+    // Filtros cumulativos — várias opções no MESMO campo combinam como OU (.in()),
+    // nunca substituem umas às outras.
+    if (fStatusList.length > 0) q = q.in("status", fStatusList);
+    if (fSegmentoList.length > 0) q = q.in("segmento", fSegmentoList);
+    if (fCommodityList.length > 0) q = q.in("commodity", fCommodityList);
+    if (fPrioridadeList.length > 0) q = q.in("prioridade", fPrioridadeList);
+    if (fRespList.length > 0) {
+      const idsReais = fRespList.filter((v) => v !== "none");
+      const semResp = fRespList.includes("none");
+      if (semResp && idsReais.length > 0) q = q.or(`responsavel_id.is.null,responsavel_id.in.(${idsReais.join(",")})`);
+      else if (semResp) q = q.is("responsavel_id", null);
+      else q = q.in("responsavel_id", idsReais);
+    }
+
+    switch (view) {
+      case "prioridade-alta":
+        q = q.eq("prioridade", "Alta");
+        break;
+      case "em-mapeamento":
+        q = q.eq("status", "Em mapeamento");
+        break;
+      case "abordagem-iniciada":
+        q = q.eq("status", "Abordagem iniciada");
+        break;
+      case "em-relacionamento":
+        q = q.eq("status", "Em relacionamento");
+        break;
+      case "oportunidade-aberta":
+        q = q.eq("status", "Oportunidade aberta");
+        break;
+      case "cliente":
+        q = q.eq("status", "Cliente");
+        break;
+      case "sem-fit":
+        q = q.eq("status", "Sem fit");
+        break;
+      case "sem-abordagem":
+      case "sem-contatos":
+      case "sem-conversa-ativa":
+      case "conversa-ativa":
+      case "abordagem-em-andamento":
+        // idsDaViewAgregada não é null aqui (query só fica enabled quando resolvido)
+        // nem vazio (tratado no early-return de cada queryFn abaixo).
+        q = q.in("id", idsDaViewAgregada as string[]);
+        break;
+      case "nao-mapeadas":
+        // Coluna própria de empresas (não depende de contatos) — filtro direto,
+        // sem agregação. NOT NULL DEFAULT false no banco, mas o .or() também
+        // cobre um eventual null defensivamente (isEmpresaNaoMapeada, situacao.ts).
+        q = q.or("mapeada.is.null,mapeada.eq.false");
+        break;
+    }
+    return q;
+  }
+
+  const filtrosSemPagina = {
+    buscaSan,
+    fStatusList,
+    fSegmentoList,
+    fCommodityList,
+    fPrioridadeList,
+    fRespList,
+    view,
+    idsDaViewAgregada,
+  };
+  const empresasQueryEnabled = !viewPrecisaAgregacao || idsDaViewAgregada !== null;
+  const listaVaziaPorViewAgregada =
+    viewPrecisaAgregacao && idsDaViewAgregada !== null && idsDaViewAgregada.length === 0;
+
+  // Contagem separada da busca de linhas — recalcula só quando os FILTROS mudam,
+  // nunca ao virar de página (achado da auditoria de performance: count:"exact"
+  // embutido na query paginada recontava a tabela a cada .range() novo, mesmo o
+  // total não tendo mudado). `head: true` nunca transfere linhas, só o número.
+  const { data: total = 0, isLoading: totalLoading } = useQuery({
+    queryKey: ["empresas", "total", filtrosSemPagina],
+    placeholderData: keepPreviousData,
+    enabled: empresasQueryEnabled,
+    queryFn: async ({ signal }) => {
+      if (listaVaziaPorViewAgregada) return 0;
+      const q = aplicarFiltrosEmpresas(
+        supabase.from("empresas").select("id", { count: "exact", head: true }).abortSignal(signal),
       );
+      const { count, error } = await q;
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  const queryFiltros = { page, ...filtrosSemPagina };
+
+  const {
+    data: empresasPage = [],
+    isLoading: empresasLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["empresas", "page", queryFiltros],
+    placeholderData: keepPreviousData,
+    // Views agregadas só podem resolver a query quando idsDaViewAgregada já foi
+    // calculado (não-null) — evita disparar a busca paginada com um filtro
+    // incompleto (e mostrar "0 resultados" por 1 frame) enquanto a agregação
+    // de contatos ainda está carregando.
+    enabled: empresasQueryEnabled,
+    queryFn: async ({ signal }) => {
+      // Views agregadas com lista vazia = nenhuma empresa casa — responde sem
+      // round-trip ao Supabase (evita ambiguidade de .in("id", []) no PostgREST).
+      if (listaVaziaPorViewAgregada) return [] as Empresa[];
+      // select() explícito (não "*"): created_at/updated_at não são lidos em nenhum
+      // lugar desta tela nem do EmpresaDialog — todas as demais colunas são exibidas,
+      // filtradas ou editadas.
+      const q = aplicarFiltrosEmpresas(
+        supabase
+          .from("empresas")
+          .select(
+            "id,nome,pais,estado,segmento,commodity,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id,mapeada",
+          )
+          .abortSignal(signal),
+      );
+
+      const from = (page - 1) * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await q.order("nome").order("id").range(from, to);
+      if (error) throw error;
+      return data as Empresa[];
+    },
+  });
+
+  const isLoading = empresasLoading || totalLoading || agregacaoCarregando;
+
+  // Coluna "Situação" — calculada exclusivamente a partir dos mesmos grupos de
+  // contato que alimentam os cards da página individual da Empresa (ver
+  // classificarSituacaoEmpresa em situacao.ts: reusa isEmpresaEmConversaAtiva/
+  // isEmpresaComAbordagemEmAndamento, nunca o campo `status` da própria empresa).
+  // Não é um campo salvo na empresa, então não é editável aqui. Calculada só
+  // para a página atual (≤ PAGE_SIZE linhas) — nunca para a base inteira.
+  const situacaoContatosPorEmpresa = useMemo(() => {
+    const map: Record<string, SituacaoContatosEmpresa> = {};
+    empresasPage.forEach((e) => {
+      map[e.id] = classificarSituacaoEmpresa(contatosPorEmpresa[e.id] ?? []);
     });
     return map;
-  }, [empresas, contatosPorEmpresa, oportunidadesPorEmpresa]);
+  }, [empresasPage, contatosPorEmpresa]);
 
-  const filtered = useMemo(() => {
-    return empresas.filter((e) => {
-      if (buscaDebounced && !e.nome.toLowerCase().includes(buscaDebounced.toLowerCase()))
-        return false;
-      if (fStatus !== "all" && e.status !== fStatus) return false;
-      if (fSegmento !== "all" && e.segmento !== fSegmento) return false;
-      if (fCommodity !== "all" && e.commodity !== fCommodity) return false;
-      if (fPrioridade !== "all" && e.prioridade !== fPrioridade) return false;
-      if (fResp === "none" && e.responsavel_id !== null) return false;
-      else if (fResp !== "all" && fResp !== "none" && e.responsavel_id !== fResp) return false;
-      const contatosDaEmpresa = contatosPorEmpresa[e.id] ?? [];
-      const situacao = situacaoPorEmpresa[e.id];
-      switch (view) {
-        case "prioridade-alta":
-          if (e.prioridade !== "Alta") return false;
-          break;
-        case "sem-abordagem":
-          if (!isEmpresaSemAbordagem(contatosDaEmpresa)) return false;
-          break;
-        case "em-mapeamento":
-          if (e.status !== "Em mapeamento") return false;
-          break;
-        case "abordagem-iniciada":
-          if (e.status !== "Abordagem iniciada") return false;
-          break;
-        case "em-relacionamento":
-          if (e.status !== "Em relacionamento") return false;
-          break;
-        case "oportunidade-aberta":
-          if (e.status !== "Oportunidade aberta") return false;
-          break;
-        case "cliente":
-          if (e.status !== "Cliente") return false;
-          break;
-        case "sem-fit":
-          if (e.status !== "Sem fit") return false;
-          break;
-        case "sem-contatos":
-          if (!isEmpresaSemContatos(contatosDaEmpresa)) return false;
-          break;
-        // Regra central isContatoEmConversa() (situacao.ts): status de resposta/conversa
-        // explícita do próprio contato, nunca a situação "oportunidade aberta" nem
-        // vínculo com negócio/oportunidade — ver isEmpresaEmConversaAtiva/isEmpresaSemConversaAtiva.
-        case "sem-conversa-ativa":
-          if (!isEmpresaSemConversaAtiva(contatosDaEmpresa)) return false;
-          break;
-        case "conversa-ativa":
-          if (!isEmpresaEmConversaAtiva(contatosDaEmpresa)) return false;
-          break;
-      }
-      return true;
-    });
-  }, [
-    empresas,
-    buscaDebounced,
-    fStatus,
-    fSegmento,
-    fCommodity,
-    fPrioridade,
-    fResp,
-    view,
-    situacaoPorEmpresa,
-    contatosPorEmpresa,
-  ]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Corrige a página se um filtro reduziu o total abaixo da página atual (mesmo padrão de contatos/index.tsx).
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [totalPages, page]);
   const safePage = Math.min(page, totalPages);
-  const paged = useMemo(
-    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [filtered, safePage],
-  );
+  const paged = empresasPage;
   const pagedIds = useMemo(() => paged.map((e) => e.id), [paged]);
   const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
   const toggleAll = () =>
@@ -445,6 +535,9 @@ function EmpresasPage() {
       // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
       // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
+      // Criar empresa muda o total geral e o universo de ids (migração server-side).
+      qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
+      qc.invalidateQueries({ queryKey: ["empresas-ids"] });
       toast.success("Empresa salva");
       setOpenDlg(false);
       setEditing(null);
@@ -480,6 +573,8 @@ function EmpresasPage() {
       // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
       // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
+      qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
+      qc.invalidateQueries({ queryKey: ["empresas-ids"] });
       toast.success("Empresa removida");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -495,6 +590,8 @@ function EmpresasPage() {
       // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
       // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
+      qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
+      qc.invalidateQueries({ queryKey: ["empresas-ids"] });
       toast.success("Empresas removidas");
       setSelected(new Set());
     },
@@ -505,36 +602,43 @@ function EmpresasPage() {
   // cabeçalhos e pelo Card do topo. Mesmo padrão de Contatos/index.tsx.
   const chips = useMemo(() => {
     const list: { key: string; label: string; onRemove: () => void }[] = [];
-    if (fStatus !== "all")
+    // Cada opção selecionada de um campo cumulativo é o SEU PRÓPRIO chip — removível
+    // individualmente, sem afetar as demais opções do mesmo campo (Parte 1 do pedido).
+    fStatusList.forEach((v) =>
       list.push({
-        key: "status",
-        label: `Status: ${fStatus}`,
-        onRemove: () => setFiltro({ status: undefined }),
-      });
-    if (fSegmento !== "all")
+        key: `status-${v}`,
+        label: `Status: ${v}`,
+        onRemove: () => toggleFiltroLista("status", fStatusList, v),
+      }),
+    );
+    fSegmentoList.forEach((v) =>
       list.push({
-        key: "segmento",
-        label: `Segmento: ${fSegmento}`,
-        onRemove: () => setFiltro({ segmento: undefined }),
-      });
-    if (fCommodity !== "all")
+        key: `segmento-${v}`,
+        label: `Segmento: ${v}`,
+        onRemove: () => toggleFiltroLista("segmento", fSegmentoList, v),
+      }),
+    );
+    fCommodityList.forEach((v) =>
       list.push({
-        key: "commodity",
-        label: `Commodity: ${fCommodity}`,
-        onRemove: () => setFiltro({ commodity: undefined }),
-      });
-    if (fPrioridade !== "all")
+        key: `commodity-${v}`,
+        label: `Commodity: ${v}`,
+        onRemove: () => toggleFiltroLista("commodity", fCommodityList, v),
+      }),
+    );
+    fPrioridadeList.forEach((v) =>
       list.push({
-        key: "prioridade",
-        label: `Prioridade: ${fPrioridade}`,
-        onRemove: () => setFiltro({ prioridade: undefined }),
-      });
-    if (fResp !== "all")
+        key: `prioridade-${v}`,
+        label: `Prioridade: ${v}`,
+        onRemove: () => toggleFiltroLista("prioridade", fPrioridadeList, v),
+      }),
+    );
+    fRespList.forEach((v) =>
       list.push({
-        key: "resp",
-        label: `Responsável: ${fResp === "none" ? "Sem responsável" : (respMap[fResp] ?? "—")}`,
-        onRemove: () => setFiltro({ responsavelId: undefined }),
-      });
+        key: `resp-${v}`,
+        label: `Responsável: ${v === "none" ? "Sem responsável" : (respMap[v] ?? "—")}`,
+        onRemove: () => toggleFiltroLista("responsavelId", fRespList, v),
+      }),
+    );
     if (view !== "geral")
       list.push({
         key: "view",
@@ -543,7 +647,7 @@ function EmpresasPage() {
       });
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fStatus, fSegmento, fCommodity, fPrioridade, fResp, view, respMap]);
+  }, [fStatusList, fSegmentoList, fCommodityList, fPrioridadeList, fRespList, view, respMap]);
 
   function limparTodosFiltros() {
     setFiltro({
@@ -566,10 +670,10 @@ function EmpresasPage() {
             : isError
               ? "Erro ao carregar empresas — tente atualizar a página."
               : VIEW_CONTEXTUAL[view]
-                ? `${VIEW_CONTEXTUAL[view]!.subtitle} · ${filtered.length} exibidas`
+                ? `${VIEW_CONTEXTUAL[view]!.subtitle} · ${total} exibidas`
                 : view === "geral"
-                  ? `${empresas.length} empresas cadastradas · ${filtered.length} exibidas`
-                  : `Filtro: ${VIEWS.find((v) => v.key === view)?.label} · ${filtered.length} exibidas`
+                  ? `${totalEmpresasCadastradas} empresas cadastradas · ${total} exibidas`
+                  : `Filtro: ${VIEWS.find((v) => v.key === view)?.label} · ${total} exibidas`
         }
         actions={
           <>
@@ -620,76 +724,73 @@ function EmpresasPage() {
 
       <Card className="p-3 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
-          <div className="relative md:col-span-2">
-            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar empresa…"
-              className="pl-8"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-            />
-          </div>
+          <DebouncedSearchInput
+            className="md:col-span-2"
+            placeholder="Buscar empresa…"
+            value={buscaDebounced}
+            onDebouncedChange={(v) => setFiltro({ q: v.trim() ? v : undefined })}
+          />
+          {/* Status/Segmento/Prioridade/Responsável: filtros cumulativos — o select
+              funciona como "adicionar/remover uma opção" (nunca substitui a seleção
+              atual); o conjunto completo aparece nos chips abaixo e no popover da coluna
+              correspondente, sempre lendo/escrevendo o MESMO estado (fXList/toggleFiltroLista). */}
           <Select
-            value={fStatus}
-            onValueChange={(v) => setFiltro({ status: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("status", fStatusList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Status" />
+              <SelectValue placeholder={fStatusList.length > 0 ? `Status (${fStatusList.length})` : "Status"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todos os status</SelectItem>
               {STATUS_EMPRESA.map((s) => (
                 <SelectItem key={s} value={s}>
-                  {s}
+                  {fStatusList.includes(s) ? "✓ " : ""}{s}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Select
-            value={fSegmento}
-            onValueChange={(v) => setFiltro({ segmento: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("segmento", fSegmentoList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Segmento" />
+              <SelectValue placeholder={fSegmentoList.length > 0 ? `Segmento (${fSegmentoList.length})` : "Segmento"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todos os segmentos</SelectItem>
               {SEGMENTOS.map((s) => (
                 <SelectItem key={s} value={s}>
-                  {s}
+                  {fSegmentoList.includes(s) ? "✓ " : ""}{s}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Select
-            value={fPrioridade}
-            onValueChange={(v) => setFiltro({ prioridade: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("prioridade", fPrioridadeList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Prioridade" />
+              <SelectValue placeholder={fPrioridadeList.length > 0 ? `Prioridade (${fPrioridadeList.length})` : "Prioridade"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todas</SelectItem>
               {PRIORIDADE_EMPRESA.map((s) => (
                 <SelectItem key={s} value={s}>
-                  {s}
+                  {fPrioridadeList.includes(s) ? "✓ " : ""}{s}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Select
-            value={fResp}
-            onValueChange={(v) => setFiltro({ responsavelId: v === "all" ? undefined : v })}
+            value=""
+            onValueChange={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="Responsável" />
+              <SelectValue placeholder={fRespList.length > 0 ? `Responsável (${fRespList.length})` : "Responsável"} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Todos responsáveis</SelectItem>
-              <SelectItem value="none">Sem responsável</SelectItem>
+              <SelectItem value="none">{fRespList.includes("none") ? "✓ " : ""}Sem responsável</SelectItem>
               {responsaveis.map((r) => (
                 <SelectItem key={r.id} value={r.id}>
-                  {r.nome}
+                  {fRespList.includes(r.id) ? "✓ " : ""}{r.nome}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -715,20 +816,14 @@ function EmpresasPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Segmento"
-                  active={fSegmento !== "all"}
+                  active={fSegmentoList.length > 0}
                   onClear={() => setFiltro({ segmento: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fSegmento}
-                      options={[
-                        { value: "all", label: "Todos os segmentos" },
-                        ...SEGMENTOS.map((s) => ({ value: s, label: s })),
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ segmento: v === "all" ? undefined : v });
-                        close();
-                      }}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fSegmentoList}
+                      options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
+                      onToggle={(v) => toggleFiltroLista("segmento", fSegmentoList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -736,20 +831,14 @@ function EmpresasPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Commodity"
-                  active={fCommodity !== "all"}
+                  active={fCommodityList.length > 0}
                   onClear={() => setFiltro({ commodity: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fCommodity}
-                      options={[
-                        { value: "all", label: "Todas as commodities" },
-                        ...COMMODITIES.map((s) => ({ value: s, label: s })),
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ commodity: v === "all" ? undefined : v });
-                        close();
-                      }}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fCommodityList}
+                      options={COMMODITIES.map((s) => ({ value: s, label: s }))}
+                      onToggle={(v) => toggleFiltroLista("commodity", fCommodityList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -758,20 +847,14 @@ function EmpresasPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Status"
-                  active={fStatus !== "all"}
+                  active={fStatusList.length > 0}
                   onClear={() => setFiltro({ status: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fStatus}
-                      options={[
-                        { value: "all", label: "Todos os status" },
-                        ...STATUS_EMPRESA.map((s) => ({ value: s, label: s })),
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ status: v === "all" ? undefined : v });
-                        close();
-                      }}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fStatusList}
+                      options={STATUS_EMPRESA.map((s) => ({ value: s, label: s }))}
+                      onToggle={(v) => toggleFiltroLista("status", fStatusList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -779,44 +862,35 @@ function EmpresasPage() {
               <TableHead>
                 <FilterableColumnHeader
                   label="Prioridade"
-                  active={fPrioridade !== "all"}
+                  active={fPrioridadeList.length > 0}
                   onClear={() => setFiltro({ prioridade: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fPrioridade}
-                      options={[
-                        { value: "all", label: "Todas" },
-                        ...PRIORIDADE_EMPRESA.map((p) => ({ value: p, label: p })),
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ prioridade: v === "all" ? undefined : v });
-                        close();
-                      }}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fPrioridadeList}
+                      options={PRIORIDADE_EMPRESA.map((p) => ({ value: p, label: p }))}
+                      onToggle={(v) => toggleFiltroLista("prioridade", fPrioridadeList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
               </TableHead>
-              <TableHead>Situação da abordagem</TableHead>
+              <TableHead>Situação</TableHead>
               <TableHead>Negócios</TableHead>
+              <TableHead className="text-center">Mapeada</TableHead>
               <TableHead>
                 <FilterableColumnHeader
                   label="Responsável"
-                  active={fResp !== "all"}
+                  active={fRespList.length > 0}
                   onClear={() => setFiltro({ responsavelId: undefined })}
                 >
-                  {(close) => (
-                    <SelectFilterList
-                      value={fResp}
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fRespList}
                       options={[
-                        { value: "all", label: "Todos responsáveis" },
                         { value: "none", label: "Sem responsável" },
                         ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
                       ]}
-                      onSelect={(v) => {
-                        setFiltro({ responsavelId: v === "all" ? undefined : v });
-                        close();
-                      }}
+                      onToggle={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
                     />
                   )}
                 </FilterableColumnHeader>
@@ -827,21 +901,21 @@ function EmpresasPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
                   Carregando…
                 </TableCell>
               </TableRow>
             )}
             {isError && (
               <TableRow>
-                <TableCell colSpan={11} className="text-center text-destructive py-8">
+                <TableCell colSpan={12} className="text-center text-destructive py-8">
                   Erro ao carregar empresas — tente atualizar a página.
                 </TableCell>
               </TableRow>
             )}
-            {!isLoading && !isError && filtered.length === 0 && (
+            {!isLoading && !isError && total === 0 && (
               <TableRow>
-                <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
                   Nenhuma empresa encontrada.
                 </TableCell>
               </TableRow>
@@ -940,8 +1014,10 @@ function EmpresasPage() {
                     />
                   </TableCell>
                   <TableCell>
-                    <span title="Situação calculada automaticamente a partir dos contatos e oportunidades vinculados — não é editável diretamente.">
-                      <SituacaoBadge value={situacaoPorEmpresa[e.id] ?? "sem_contatos"} />
+                    <span title="Situação calculada automaticamente a partir dos contatos vinculados (mesma classificação dos cards da página da empresa) — não é editável diretamente.">
+                      <SituacaoContatosBadge
+                        value={situacaoContatosPorEmpresa[e.id] ?? "SEM ABORDAGEM"}
+                      />
                     </span>
                   </TableCell>
                   <TableCell>
@@ -971,6 +1047,15 @@ function EmpresasPage() {
                         </Link>
                       );
                     })()}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Checkbox
+                      checked={!isEmpresaNaoMapeada(e)}
+                      title="Marcar/desmarcar como mapeada"
+                      onCheckedChange={(c) =>
+                        fieldMut.mutate({ id: e.id, patch: { mapeada: !!c } })
+                      }
+                    />
                   </TableCell>
                   <TableCell className="text-sm">
                     <InlineSelect
@@ -1012,7 +1097,7 @@ function EmpresasPage() {
         <ListPagination
           page={safePage}
           totalPages={totalPages}
-          totalItems={filtered.length}
+          totalItems={total}
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
         />

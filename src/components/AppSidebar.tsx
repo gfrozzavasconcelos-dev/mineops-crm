@@ -35,7 +35,7 @@ export function AppSidebar() {
           </div>
           <div className="flex flex-col leading-tight">
             <span className="text-sm font-semibold text-sidebar-foreground">EC Projetos</span>
-            <span className="text-[11px] text-sidebar-foreground/60">CRM SIMUL8</span>
+            <span className="text-[11px] text-sidebar-foreground/60">CRM EC Projetos</span>
           </div>
         </div>
       </SidebarHeader>

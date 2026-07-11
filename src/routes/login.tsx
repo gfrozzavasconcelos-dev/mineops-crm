@@ -52,7 +52,7 @@ function LoginPage() {
           </div>
           <div>
             <div className="text-base font-semibold">EC Projetos</div>
-            <div className="text-xs text-muted-foreground">CRM SIMUL8</div>
+            <div className="text-xs text-muted-foreground">CRM EC Projetos</div>
           </div>
         </div>
 

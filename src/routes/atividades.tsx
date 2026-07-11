@@ -10,7 +10,7 @@ import { ListPagination } from "@/components/ListPagination";
 import { PriorityBadge } from "@/components/StatusBadge";
 import { ExternalLink, Copy, Check, CheckCircle2, X, CalendarClock } from "lucide-react";
 import { isAtividadeAtrasada } from "@/lib/crm/atividades";
-import { formatDateBR, getLinkedinHref } from "@/lib/crm/format";
+import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
@@ -367,7 +367,17 @@ function AtividadesPage() {
                     {t.empresaId ? <Link to="/empresas/$id" params={{ id: t.empresaId }} className="hover:underline hover:text-accent">{t.empresaNome}</Link> : "—"}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {t.contatoId ? <ContatoNomeLinkedin id={t.contatoId} nome={t.contatoNome ?? "Abrir contato"} linkedin={t.contatoLinkedin} /> : "—"}
+                    {t.contatos.length === 0 && "—"}
+                    {t.contatos.length > 0 && (
+                      <div className="flex items-center gap-1 flex-wrap" aria-label={formatarContatosResumo(t.contatos)}>
+                        <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} />
+                        {t.contatos.length > 1 && (
+                          <span className="text-xs text-muted-foreground shrink-0" title={t.contatos.slice(1).map((c) => c.nome).join(", ")}>
+                            +{t.contatos.length - 1}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="text-sm">{t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}</TableCell>
                   {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={t.dataPrevista} /></TableCell>}

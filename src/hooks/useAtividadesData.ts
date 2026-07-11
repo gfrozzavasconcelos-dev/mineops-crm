@@ -7,7 +7,8 @@ import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import {
   STATUS_SEM_ATIVIDADE, hojeISO, somarDias, getTipoAtividadeContato, getProximaAcaoContato,
   DESCRICAO_ATIVIDADE, type TipoAtividade, getResumoAtividades, getRotuloReagendarCadencia,
-  calcularProximoFollowupPorStatus, isTarefaSemAtividade, type NaturezaAtividade,
+  calcularProximoFollowupPorStatus, STATUS_TAREFA_SEM_ATIVIDADE, type NaturezaAtividade,
+  type PatchRegraFollowup,
 } from "@/lib/crm/atividades";
 import { toast } from "sonner";
 
@@ -18,9 +19,10 @@ export type ContatoRow = {
   idioma: string | null; pais: string | null; observacoes: string | null;
 };
 type TarefaRow = {
-  id: string; titulo: string; tipo: string | null; contato_id: string | null; empresa_id: string | null;
+  id: string; titulo: string; tipo: string | null; empresa_id: string | null;
   data_vencimento: string | null; prioridade: string; status: string; responsavel_id: string | null;
 };
+type ContatoTarefaRow = { id: string; nome: string; linkedin: string | null };
 type OportunidadeRow = {
   id: string; nome: string; empresa_id: string | null; contato_id: string | null; etapa: string;
   data_prevista_fechamento: string | null; proxima_acao: string | null; responsavel_id: string | null;
@@ -46,11 +48,14 @@ export type AbordagemLinha = LinhaBase & {
   contatoId: string; contatoNome: string; cargo: string | null; area: string | null;
   statusCadencia: string; tipo: TipoAtividade; acaoRecomendada: string;
   rotuloReagendar: string | null; linkedin: string | null;
+  dataPrimeiraAbordagem: string | null;
 };
 
 export type TarefaLinha = LinhaBase & {
-  id: string; titulo: string; tipo: string | null; contatoId: string | null; contatoNome: string | null;
-  contatoLinkedin: string | null;
+  id: string; titulo: string; tipo: string | null;
+  /** Contatos vinculados via tarefa_contatos (N:N) — uma tarefa pode envolver 0, 1 ou
+   * vários contatos (ver src/routes/tarefas.tsx). */
+  contatos: ContatoTarefaRow[];
   status: string;
 };
 
@@ -59,8 +64,12 @@ export type OportunidadeLinha = LinhaBase & {
   valor: number | null; probabilidade: number | null; proximoPasso: string | null;
 };
 
-const ETAPAS_REUNIAO = ["Reunião agendada"];
-const ETAPAS_PROPOSTA_NEGOCIACAO = ["Proposta solicitada", "Proposta enviada", "Negociação"];
+// Exportadas para o Dashboard reusar a MESMA régua (index.tsx) — sem isso, o
+// card "Atividades de hoje/atrasadas" podia contar etapas de oportunidade que
+// esta central de Atividades não considera acionáveis, divergindo do total
+// real da página de destino.
+export const ETAPAS_REUNIAO = ["Reunião agendada"];
+export const ETAPAS_PROPOSTA_NEGOCIACAO = ["Proposta solicitada", "Proposta enviada", "Negociação"];
 
 /**
  * Fonte única dos dados da central de Atividades — consultas, mapas e as 3 listas
@@ -72,48 +81,53 @@ const ETAPAS_PROPOSTA_NEGOCIACAO = ["Proposta solicitada", "Proposta enviada", "
 export function useAtividadesData() {
   const qc = useQueryClient();
 
-  const { data: contatosTodos = [], isLoading: lC, isError: eC } = useQuery({
+  // Cada fetch abaixo já aplica no SERVIDOR exatamente a mesma exclusão/inclusão
+  // que antes era feita em memória com .filter() (mesmas regras, mesmo resultado
+  // final) — reduz o volume buscado em vez de baixar a tabela inteira para só
+  // depois descartar a maior parte em JavaScript.
+  const { data: contatos = [], isLoading: lC, isError: eC } = useQuery({
     queryKey: ["atividades", "contatos"],
     queryFn: () => fetchAllRows<ContatoRow>(
       "contatos",
       "id,nome,empresa_id,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,responsavel_id,data_primeira_abordagem,idioma,pais,observacoes",
+      (q) => q.not("status", "in", `(${STATUS_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`),
     ),
   });
-  const { data: tarefasTodas = [], isLoading: lT, isError: eT } = useQuery({
+  const { data: tarefas = [], isLoading: lT, isError: eT } = useQuery({
     queryKey: ["atividades", "tarefas"],
     queryFn: () => fetchAllRows<TarefaRow>(
       "tarefas",
-      "id,titulo,tipo,contato_id,empresa_id,data_vencimento,prioridade,status,responsavel_id",
+      "id,titulo,tipo,empresa_id,data_vencimento,prioridade,status,responsavel_id",
+      (q) => q.not("status", "in", `(${STATUS_TAREFA_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`),
     ),
   });
-  const { data: oportunidadesTodas = [], isLoading: lO, isError: eO } = useQuery({
+  // Contatos vinculados via tarefa_contatos (N:N) — substitui o antigo
+  // tarefas.contato_id (singular, não mais escrito pela aplicação). O embed já
+  // resolve nome/linkedin do contato independente do status dele (Cliente,
+  // Sem fit etc.), sem precisar de uma busca extra por ids fora do conjunto ativo.
+  const { data: tarefaContatos = [] } = useQuery({
+    queryKey: ["atividades", "tarefa-contatos"],
+    queryFn: () => fetchAllRows<{ tarefa_id: string; contato: ContatoTarefaRow | null }>(
+      "tarefa_contatos",
+      "tarefa_id, contato:contatos(id,nome,linkedin)",
+    ),
+  });
+  const { data: oportunidades = [], isLoading: lO, isError: eO } = useQuery({
     queryKey: ["atividades", "oportunidades"],
     queryFn: () => fetchAllRows<OportunidadeRow>(
       "oportunidades",
       "id,nome,empresa_id,contato_id,etapa,data_prevista_fechamento,proxima_acao,responsavel_id",
+      (q) => q.in("etapa", [...ETAPAS_REUNIAO, ...ETAPAS_PROPOSTA_NEGOCIACAO]),
     ),
   });
-  const { data: negociosTodos = [], isLoading: lN, isError: eN } = useQuery({
+  const { data: negocios = [], isLoading: lN, isError: eN } = useQuery({
     queryKey: ["atividades", "negocios"],
     queryFn: () => fetchAllRows<NegocioRow>(
       "negocios",
       "id,nome,empresa_id,status,valor_total,probabilidade,proximo_followup,responsavel_id",
+      (q) => q.in("status", STATUS_NEGOCIO_EM_ABERTO),
     ),
   });
-
-  const contatos = useMemo(
-    () => contatosTodos.filter((c) => !(STATUS_SEM_ATIVIDADE as readonly string[]).includes(c.status)),
-    [contatosTodos],
-  );
-  const tarefas = useMemo(() => tarefasTodas.filter((t) => !isTarefaSemAtividade(t.status)), [tarefasTodas]);
-  const oportunidades = useMemo(
-    () => oportunidadesTodas.filter((o) => [...ETAPAS_REUNIAO, ...ETAPAS_PROPOSTA_NEGOCIACAO].includes(o.etapa)),
-    [oportunidadesTodas],
-  );
-  const negocios = useMemo(
-    () => negociosTodos.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status)),
-    [negociosTodos],
-  );
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
@@ -127,10 +141,17 @@ export function useAtividadesData() {
   const isError = eC || eT || eO || eN;
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
-  const contatoMap = useMemo(() => Object.fromEntries(contatosTodos.map((c) => [c.id, c.nome])), [contatosTodos]);
-  // linkedin já vem no mesmo fetch de contatosTodos (select acima) — reaproveitado
-  // para o link "abaixo do nome" na tabela de Tarefas, sem nova consulta.
-  const contatoLinkedinMap = useMemo(() => Object.fromEntries(contatosTodos.map((c) => [c.id, c.linkedin])), [contatosTodos]);
+
+  const contatosPorTarefa = useMemo(() => {
+    const map = new Map<string, ContatoTarefaRow[]>();
+    tarefaContatos.forEach((tc) => {
+      if (!tc.contato) return;
+      const arr = map.get(tc.tarefa_id) ?? [];
+      arr.push(tc.contato);
+      map.set(tc.tarefa_id, arr);
+    });
+    return map;
+  }, [tarefaContatos]);
 
   const contatoMensagem = useMemo(() => new Map(
     contatos.map((c) => [c.id, gerarMensagensSugeridasContato({
@@ -146,7 +167,7 @@ export function useAtividadesData() {
       contatoId: c.id, contatoNome: c.nome, cargo: c.cargo, area: c.area,
       statusCadencia: c.status, tipo, acaoRecomendada: getProximaAcaoContato(c),
       rotuloReagendar: getRotuloReagendarCadencia(c.status),
-      linkedin: c.linkedin,
+      linkedin: c.linkedin, dataPrimeiraAbordagem: c.data_primeira_abordagem,
       dataPrevista: c.proximo_followup, prioridade: c.prioridade,
       responsavelId: c.responsavel_id, responsavelNome: respMap[c.responsavel_id ?? ""] ?? "—",
       empresaId: c.empresa_id, empresaNome: c.empresa_id ? empresaMap[c.empresa_id] ?? "—" : "—",
@@ -156,15 +177,14 @@ export function useAtividadesData() {
   }, []), [contatos, empresaMap, respMap]);
 
   const tarefasRows: TarefaLinha[] = useMemo(() => tarefas.map((t) => ({
-    id: t.id, titulo: t.titulo, tipo: t.tipo, contatoId: t.contato_id,
-    contatoNome: t.contato_id ? contatoMap[t.contato_id] ?? null : null,
-    contatoLinkedin: t.contato_id ? contatoLinkedinMap[t.contato_id] ?? null : null,
+    id: t.id, titulo: t.titulo, tipo: t.tipo,
+    contatos: contatosPorTarefa.get(t.id) ?? [],
     status: t.status,
     dataPrevista: t.data_vencimento, prioridade: t.prioridade,
     responsavelId: t.responsavel_id, responsavelNome: respMap[t.responsavel_id ?? ""] ?? "—",
     empresaId: t.empresa_id, empresaNome: t.empresa_id ? empresaMap[t.empresa_id] ?? "—" : "—",
     tipoOrdem: t.tipo ?? "Tarefa",
-  })), [tarefas, empresaMap, respMap, contatoMap, contatoLinkedinMap]);
+  })), [tarefas, empresaMap, respMap, contatosPorTarefa]);
 
   const oportunidadesRows: OportunidadeLinha[] = useMemo(() => {
     const doOportunidades: OportunidadeLinha[] = oportunidades.map((o) => ({
@@ -201,8 +221,32 @@ export function useAtividadesData() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["atividades"] });
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
       toast.success("Follow-up reagendado");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  // Edição de "Status da cadência" nas visões de Atividades (hoje/atrasadas) —
+  // mesmo conjunto de invalidação (escopo, nunca global) já usado por
+  // reagendarContatoMut acima, já que muda os mesmos dados de origem (contatos).
+  const alterarStatusCadenciaMut = useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: PatchRegraFollowup & { motivo_perda?: string } }) => {
+      const { error } = await supabase.from("contatos").update(patch as never).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
+      qc.invalidateQueries({ queryKey: ["contatos-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
+      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
+      toast.success("Status atualizado");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -240,6 +284,6 @@ export function useAtividadesData() {
     empresas, responsaveis, empresaMap, respMap,
     abordagensRows, tarefasRows, oportunidadesRows,
     contatoMensagem, resumoGlobal,
-    reagendarContatoMut, reagendarTarefaMut, concluirTarefaMut,
+    reagendarContatoMut, alterarStatusCadenciaMut, reagendarTarefaMut, concluirTarefaMut,
   };
 }

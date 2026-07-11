@@ -15,9 +15,24 @@
 // ---------------------------------------------------------------------------
 
 export const STATUS_ABORDAGEM_OFICIAIS = [
-  "Não abordado", "Convite enviado", "1º MENSAGEM ENVIADA", "2º MENSAGEM ENVIADA", "Respondeu", "Em conversa", "E-mail enviado",
-  "Apresentação enviada", "Follow-up necessário", "Reunião agendada", "Reunião realizada",
-  "Oportunidade criada", "Sem interesse", "Sem fit", "Perdido", "Cliente",
+  "Não abordado",
+  "Convite enviado",
+  "Conectado",
+  "Não aceitou",
+  "1º MENSAGEM ENVIADA",
+  "2º MENSAGEM ENVIADA",
+  "Respondeu",
+  "Em conversa",
+  "E-mail enviado",
+  "Apresentação enviada",
+  "Follow-up necessário",
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Sem interesse",
+  "Sem fit",
+  "Perdido",
+  "Cliente",
 ] as const;
 export type StatusAbordagem = (typeof STATUS_ABORDAGEM_OFICIAIS)[number];
 
@@ -27,22 +42,46 @@ function normalizarChave(v: string): string {
 
 const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
   "Não abordado": [
-    "Não abordado", "Não iniciado", "Iniciado", "A iniciar", "Sem abordagem", "Não abordado/iniciado",
+    "Não abordado",
+    "Não iniciado",
+    "Iniciado",
+    "A iniciar",
+    "Sem abordagem",
+    "Não abordado/iniciado",
   ],
-  // "Conectado" (nome antigo) e variações de convite/conexão do LinkedIn — nunca
-  // deve virar "1º MENSAGEM ENVIADA" (esse foi o bug corrigido em tarefa anterior).
-  "Convite enviado": [
-    "Convite enviado", "Conectado", "Conexão aceita", "Convite enviado/conectado",
-    "Convite aceito", "Conectado aguardando mensagem", "Convites enviados",
+  // "Conectado" volta a ser status oficial próprio nesta tarefa (decisão que
+  // substitui a nota anterior aqui, que normalizava "Conectado"/"Conexão aceita"
+  // para "Convite enviado" — ver alias dedicado abaixo). "Convite enviado" nunca
+  // deve virar "1º MENSAGEM ENVIADA" diretamente (bug corrigido em tarefa anterior).
+  "Convite enviado": ["Convite enviado", "Convite enviado/conectado", "Convites enviados"],
+  // "Conectado" = aceitou a conexão do LinkedIn, ainda sem mensagem enviada.
+  Conectado: ["Conectado", "Conexão aceita", "Convite aceito", "Conectado aguardando mensagem"],
+  // "Não aceitou" = verificado e ainda sem aceite até a data da checagem.
+  "Não aceitou": [
+    "Não aceitou",
+    "Nao aceitou",
+    "Convite não aceito",
+    "Convite recusado",
+    "Ainda não aceitou",
   ],
   // "Mensagem enviada" é a grafia ANTIGA deste status (renomeado nesta tarefa) —
   // mantida como alias de leitura para dado legado/CSV antigo, nunca como opção nova.
-  "1º MENSAGEM ENVIADA": ["1º MENSAGEM ENVIADA", "Mensagem enviada", "Enviado", "Mensagem enviada LinkedIn", "Mensagens enviadas"],
+  "1º MENSAGEM ENVIADA": [
+    "1º MENSAGEM ENVIADA",
+    "Mensagem enviada",
+    "Enviado",
+    "Mensagem enviada LinkedIn",
+    "Mensagens enviadas",
+  ],
   // "Segunda mensagem enviada" é a grafia ANTIGA (idem acima).
   "2º MENSAGEM ENVIADA": [
-    "2º MENSAGEM ENVIADA", "Segunda mensagem enviada", "2a mensagem enviada", "Segunda mensagem", "Follow-up de mensagem enviado",
+    "2º MENSAGEM ENVIADA",
+    "Segunda mensagem enviada",
+    "2a mensagem enviada",
+    "Segunda mensagem",
+    "Follow-up de mensagem enviado",
   ],
-  "Respondeu": ["Respondeu", "Respondido", "Respondeu LinkedIn"],
+  Respondeu: ["Respondeu", "Respondido", "Respondeu LinkedIn"],
   // Status oficial próprio (antes era só um alias mapeado para "Respondeu" —
   // corrigido nesta tarefa: "Em conversa" agora é seu próprio status, nunca mais
   // normalizado para outro).
@@ -50,22 +89,37 @@ const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
   "E-mail enviado": ["E-mail enviado", "Email enviado"],
   "Apresentação enviada": ["Apresentação enviada", "Apresentacao enviada"],
   "Follow-up necessário": [
-    "Follow-up necessário", "Follow-up necessario", "Follow up necessario", "Follow up", "Follow-up",
+    "Follow-up necessário",
+    "Follow-up necessario",
+    "Follow up necessario",
+    "Follow up",
+    "Follow-up",
   ],
   "Reunião agendada": ["Reunião agendada", "Reuniao agendada"],
   "Reunião realizada": ["Reunião realizada", "Reuniao realizada"],
   "Oportunidade criada": ["Oportunidade criada"],
   "Sem interesse": [
-    "Sem interesse", "Não tem interesse", "Não têm interesse", "Não possui interesse", "Não demonstrou interesse",
+    "Sem interesse",
+    "Não tem interesse",
+    "Não têm interesse",
+    "Não possui interesse",
+    "Não demonstrou interesse",
   ],
   "Sem fit": ["Sem fit", "Fora do perfil", "Sem aderência", "Sem sinergia"],
-  "Perdido": ["Perdido", "Fechado — Perdido", "Fechado - Perdido", "Cliente recusou", "Oportunidade perdida"],
-  "Cliente": ["Cliente", "Ganho", "Fechado — Ganho", "Fechado - Ganho"],
+  Perdido: [
+    "Perdido",
+    "Fechado — Perdido",
+    "Fechado - Perdido",
+    "Cliente recusou",
+    "Oportunidade perdida",
+  ],
+  Cliente: ["Cliente", "Ganho", "Fechado — Ganho", "Fechado - Ganho"],
 };
 
 const STATUS_ABORDAGEM_MAP = new Map<string, StatusAbordagem>();
 for (const [oficial, variantes] of Object.entries(STATUS_ABORDAGEM_ALIASES)) {
-  for (const v of variantes) STATUS_ABORDAGEM_MAP.set(normalizarChave(v), oficial as StatusAbordagem);
+  for (const v of variantes)
+    STATUS_ABORDAGEM_MAP.set(normalizarChave(v), oficial as StatusAbordagem);
 }
 
 /**
@@ -98,8 +152,14 @@ export function isStatusAbordagemReconhecido(status: string | null | undefined):
  * vínculo a negócio ativo e inclui "Cliente".
  */
 export const STATUS_CONVERSA_ATIVA = [
-  "Respondeu", "Em conversa", "E-mail enviado", "Apresentação enviada", "Follow-up necessário",
-  "Reunião agendada", "Reunião realizada", "Oportunidade criada",
+  "Respondeu",
+  "Em conversa",
+  "E-mail enviado",
+  "Apresentação enviada",
+  "Follow-up necessário",
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
 ] as const;
 
 /**
@@ -110,14 +170,30 @@ export const STATUS_CONVERSA_ATIVA = [
 export const STATUS_ENCERRADO = ["Sem interesse", "Sem fit", "Perdido"] as const;
 
 /**
- * "Mensagens enviadas" (card do Dashboard e visão dedicada /mensagens-enviadas)
- * conta tudo que já avançou além de "Convite enviado" — um convite/conexão de
- * LinkedIn aceito ainda não significa que uma mensagem foi enviada.
+ * "Mensagens enviadas" (card do Dashboard e visão dedicada /mensagens-enviadas, e
+ * também usada nesta tarefa para "Contatos já abordados" na página da Empresa —
+ * ver agruparContatosEmpresa) conta tudo que já avançou além de "Convite
+ * enviado"/"Conectado"/"Não aceitou" — um convite/conexão de LinkedIn aceito
+ * ainda não significa que uma mensagem foi enviada. "2º MENSAGEM ENVIADA" foi
+ * adicionada nesta tarefa (lacuna encontrada: a lista já incluía "1º MENSAGEM
+ * ENVIADA", mas não a etapa seguinte da mesma cadência — inconsistência corrigida
+ * aqui, muda a contagem de "Mensagens enviadas" para contatos hoje em "2º
+ * MENSAGEM ENVIADA").
  */
 export const STATUS_MENSAGEM_OU_ALEM = [
-  "1º MENSAGEM ENVIADA", "Respondeu", "E-mail enviado", "Apresentação enviada",
-  "Follow-up necessário", "Reunião agendada", "Reunião realizada", "Oportunidade criada",
-  "Sem interesse", "Sem fit", "Perdido", "Cliente",
+  "1º MENSAGEM ENVIADA",
+  "2º MENSAGEM ENVIADA",
+  "Respondeu",
+  "E-mail enviado",
+  "Apresentação enviada",
+  "Follow-up necessário",
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Sem interesse",
+  "Sem fit",
+  "Perdido",
+  "Cliente",
 ] as const;
 
 /**
@@ -142,6 +218,16 @@ export function isConversaAtiva(status: string): boolean {
 
 export function isEncerrado(status: string): boolean {
   return (STATUS_ENCERRADO as readonly string[]).includes(status);
+}
+
+/**
+ * Valida a justificativa obrigatória de perda (contato/oportunidade "Perdido",
+ * negócio "Perdida") — bloqueia texto vazio ou só espaços. Fonte única: usada
+ * pelo MotivoPerdaDialog e por qualquer formulário que edite esse status/etapa
+ * diretamente (ex.: diálogos de edição em lote), para nunca duplicar a regra.
+ */
+export function isMotivoPerdaValido(motivo: string | null | undefined): boolean {
+  return !!motivo && motivo.trim().length > 0;
 }
 
 /**
@@ -211,7 +297,8 @@ export function situacaoEmpresa(
   const abordados = contatosDaEmpresa.filter((c) => isAbordado(c.status));
   if (abordados.length === 0) return "sem_abordagem";
 
-  if (contatosDaEmpresa.some((c) => c.status === "Oportunidade criada")) return "oportunidade_aberta";
+  if (contatosDaEmpresa.some((c) => c.status === "Oportunidade criada"))
+    return "oportunidade_aberta";
   if (contatosDaEmpresa.some((c) => isConversaAtiva(c.status))) return "conversa_ativa";
 
   const todosEncerrados = abordados.every((c) => isEncerrado(c.status));
@@ -280,13 +367,24 @@ export function isEmpresaSemContatos(contatosDaEmpresa: { status: string }[]): b
 }
 
 /**
- * Empresa em conversa ativa: usa a mesma regra central isContatoEmConversa() para
- * cada contato vinculado — nenhuma régua divergente para empresas. Não considera o
- * campo `status` da empresa nem vínculo a negócio/oportunidade (ver situacaoEmpresa(),
- * régua diferente usada para o badge de "situação da abordagem").
+ * Empresa em conversa ativa: usa a MESMA regra ampla isConversaAtiva()/
+ * STATUS_CONVERSA_ATIVA já aplicada no card "Contatos em conversa ativa" da
+ * página da Empresa (ver agruparContatosEmpresa) — fonte única, nenhuma régua
+ * divergente entre página da Empresa, Dashboard e listagens filtradas.
+ *
+ * Correção desta tarefa: antes desta função usava a régua mais estreita
+ * isContatoEmConversa() (só "Em conversa"/"Respondeu"), divergindo do card da
+ * página da Empresa (que já usava a régua ampla). Passa a contar aqui também
+ * E-mail enviado/Apresentação enviada/Follow-up necessário/Reunião agendada/
+ * Reunião realizada/Oportunidade criada — aumenta quem entra em "empresas em
+ * conversa ativa" e reduz quem entra em "empresas sem conversa ativa" em
+ * relação ao comportamento anterior (mudança deliberada, pedida nesta tarefa).
+ * Não considera o campo `status` da empresa nem vínculo a negócio/oportunidade
+ * (ver situacaoEmpresa(), régua diferente usada para o badge de "situação da
+ * abordagem").
  */
 export function isEmpresaEmConversaAtiva(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isContatoEmConversa(c));
+  return contatosDaEmpresa.some((c) => isConversaAtiva(c.status));
 }
 
 /** Empresa com contatos vinculados, porém nenhum em conversa ativa (empresas sem contato ficam de fora). */
@@ -294,14 +392,76 @@ export function isEmpresaSemConversaAtiva(contatosDaEmpresa: { status: string }[
   return contatosDaEmpresa.length > 0 && !isEmpresaEmConversaAtiva(contatosDaEmpresa);
 }
 
-/** Empresa com contatos vinculados, mas nenhum abordado (todos "Não abordado"). Empresas sem contato ficam de fora. */
-export function isEmpresaSemAbordagem(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.length > 0 && contatosDaEmpresa.every((c) => !isAbordado(c.status));
+/**
+ * Empresa com pelo menos um contato em "abordagem em andamento" — mesma
+ * classificação centralizada em isContatoAbordagemEmAndamento (acima), fonte
+ * única também usada pelo card "Contatos já abordados — em andamento" da
+ * página da Empresa. Conta cada empresa uma única vez mesmo com vários
+ * contatos nessa situação (some() é booleano, não soma ocorrências).
+ */
+export function isEmpresaComAbordagemEmAndamento(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.some((c) => isContatoAbordagemEmAndamento(c.status));
+}
+
+/**
+ * Empresa sem nenhum contato em "abordagem em andamento" — card "Sem abordagem
+ * em andamento" do Dashboard (renomeado nesta tarefa; antes "Empresas sem
+ * abordagem", com regra mais ampla baseada em isAbordado, que tratava qualquer
+ * status diferente de "Não abordado" — incluindo "Convite enviado"/"Conectado"/
+ * "Não aceitou" — como "abordado"). Diferença deliberada desta tarefa: uma
+ * empresa cujos contatos estão todos em "Convite enviado"/"Conectado"/"Não
+ * aceitou" (aceite ainda pendente ou verificado sem sucesso, nenhuma mensagem
+ * enviada) agora conta como "sem abordagem em andamento", mesmo já tendo
+ * recebido alguma interação inicial. Sem exigência de `length > 0`: uma
+ * empresa sem nenhum contato cadastrado também não tem, trivialmente, nenhum
+ * contato em abordagem em andamento.
+ */
+export function isEmpresaSemAbordagemEmAndamento(contatosDaEmpresa: { status: string }[]): boolean {
+  return !isEmpresaComAbordagemEmAndamento(contatosDaEmpresa);
 }
 
 /** Empresa com pelo menos um contato abordado (status diferente de "Não abordado"). */
 export function isEmpresaComContatosAbordados(contatosDaEmpresa: { status: string }[]): boolean {
   return contatosDaEmpresa.some((c) => isAbordado(c.status));
+}
+
+/**
+ * "Empresas não mapeadas" (Dashboard, renomeado nesta tarefa de "Empresas sem
+ * contatos") — depende exclusivamente do atributo `empresas.mapeada`, nunca da
+ * quantidade de contatos vinculados. Qualquer valor não estritamente `true`
+ * (false, null, undefined) conta como "não mapeada" — comportamento seguro
+ * para valores nulos, mesmo a coluna sendo NOT NULL DEFAULT false no banco.
+ */
+export function isEmpresaNaoMapeada(empresa: { mapeada?: boolean | null }): boolean {
+  return empresa.mapeada !== true;
+}
+
+export const SITUACAO_CONTATOS_VALORES = ["EM CONVERSA", "EM ABORDAGEM", "SEM ABORDAGEM"] as const;
+export type SituacaoContatosEmpresa = (typeof SITUACAO_CONTATOS_VALORES)[number];
+
+/**
+ * Coluna "Situação" da listagem de Empresas — calculada EXCLUSIVAMENTE a partir
+ * dos mesmos grupos de contato que alimentam os cards da página individual da
+ * Empresa (agruparContatosEmpresa: "Contatos em conversa ativa" e "Contatos já
+ * abordados — em andamento"), nunca do campo `status` da própria empresa. Fonte
+ * única — reutiliza isEmpresaEmConversaAtiva/isEmpresaComAbordagemEmAndamento,
+ * já usadas pelo Dashboard e pelos filtros de /empresas, para nunca divergir.
+ *
+ * Prioridade (uma empresa nunca recebe mais de um valor):
+ * 1. EM CONVERSA — pelo menos um contato em conversa ativa (mesmo que também
+ *    tenha contato em abordagem em andamento).
+ * 2. EM ABORDAGEM — sem contato em conversa ativa, mas com pelo menos um
+ *    contato em abordagem em andamento.
+ * 3. SEM ABORDAGEM — nenhum contato em conversa ativa nem em abordagem em
+ *    andamento. Inclui empresa sem nenhum contato, empresa só com contatos
+ *    ainda não abordados e empresa só com contatos encerrados/fechados/perdidos.
+ */
+export function classificarSituacaoEmpresa(
+  contatosDaEmpresa: { status: string }[],
+): SituacaoContatosEmpresa {
+  if (isEmpresaEmConversaAtiva(contatosDaEmpresa)) return "EM CONVERSA";
+  if (isEmpresaComAbordagemEmAndamento(contatosDaEmpresa)) return "EM ABORDAGEM";
+  return "SEM ABORDAGEM";
 }
 
 /**
@@ -316,10 +476,177 @@ export function getProximaAcaoEmpresa(
 ): string {
   const situacao = situacaoEmpresa(contatosDaEmpresa, oportunidadesDaEmpresa);
   if (situacao === "abordagem_iniciada") {
-    if (contatosDaEmpresa.some((c) => c.status === "Convite enviado")) {
+    // "Conectado" (aceitou a conexão, ainda sem mensagem) tem prioridade sobre o
+    // genérico "Convite enviado" (aceite ainda pendente de verificação).
+    if (contatosDaEmpresa.some((c) => c.status === "Conectado")) {
       return "Enviar primeira mensagem ao contato que aceitou o convite.";
+    }
+    if (
+      contatosDaEmpresa.some((c) => c.status === "Convite enviado" || c.status === "Não aceitou")
+    ) {
+      return "Verificar se o convite de conexão foi aceito.";
     }
     return "Acompanhar resposta ou realizar follow-up.";
   }
   return ACAO_RECOMENDADA[situacao];
+}
+
+/**
+ * Status de CONTATO sem mais atividade comercial prevista — mesmo conceito de
+ * STATUS_SEM_ATIVIDADE (atividades.ts), reproduzido aqui (sem importar
+ * atividades.ts, que já depende deste arquivo) para evitar import circular.
+ * Não duplicar a lista em si: ambas derivam de STATUS_ENCERRADO + "Cliente".
+ */
+function isContatoSemAtividadeComercial(status: string): boolean {
+  return isEncerrado(status) || status === "Cliente";
+}
+
+/**
+ * "Abordagem em andamento" — contato já recebeu mensagem (STATUS_MENSAGEM_OU_ALEM),
+ * mas ainda não é conversa ativa nem encerramento. Mesma classificação usada pelo
+ * card "Contatos já abordados — em andamento" da página da Empresa
+ * (agruparContatosEmpresa, abaixo) — fonte única, reutilizada também pelo
+ * indicador de empresa (isEmpresaComAbordagemEmAndamento) e pelo Dashboard, para
+ * nunca divergir sobre o que conta como "abordagem em andamento".
+ */
+export function isContatoAbordagemEmAndamento(status: string): boolean {
+  if (isConversaAtiva(status)) return false;
+  if (!(STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(status)) return false;
+  return !isContatoSemAtividadeComercial(status);
+}
+
+export type GruposContatosEmpresa<T> = {
+  naoAbordados: T[];
+  conectados: T[];
+  abordadosAtivos: T[];
+  abordadosEncerrados: T[];
+  conversaAtiva: T[];
+};
+
+/**
+ * Classificação ÚNICA e centralizada dos contatos de uma empresa nos grupos
+ * exibidos na página da Empresa (contador superior + cards) — fonte única, não
+ * duplicar esta lógica em outro componente/página.
+ *
+ * Partição COMPLETA e SEM sobreposição de STATUS_ABORDAGEM_OFICIAIS, nesta ordem
+ * de prioridade (cada contato cai em exatamente um grupo):
+ * 1. conversaAtiva — isConversaAtiva(status) (mesma régua já usada nesta página
+ *    antes desta tarefa: Respondeu, Em conversa, E-mail enviado, Apresentação
+ *    enviada, Follow-up necessário, Reunião agendada, Reunião realizada,
+ *    Oportunidade criada). Sempre prevalece sobre "já abordado".
+ * 2. conectados — status === "Conectado" exclusivamente (card próprio; nunca
+ *    duplicado em "ainda não abordados" nem em "já abordados").
+ * 3. naoAbordados — "Não abordado", "Convite enviado", "Não aceitou": nenhum dos
+ *    três teve mensagem enviada.
+ * 4/5. abordados (STATUS_MENSAGEM_OU_ALEM, exceto o que já foi para conversaAtiva)
+ *    — split em abordadosAtivos (ainda em andamento) vs. abordadosEncerrados
+ *    (Sem interesse/Sem fit/Perdido/Cliente), mantendo o mesmo critério "fechado"
+ *    usado por isContatoSemAtividade (atividades.ts).
+ */
+export function agruparContatosEmpresa<T extends { status: string }>(
+  contatosDaEmpresa: T[],
+): GruposContatosEmpresa<T> {
+  const grupos: GruposContatosEmpresa<T> = {
+    naoAbordados: [],
+    conectados: [],
+    abordadosAtivos: [],
+    abordadosEncerrados: [],
+    conversaAtiva: [],
+  };
+  for (const c of contatosDaEmpresa) {
+    if (isConversaAtiva(c.status)) {
+      grupos.conversaAtiva.push(c);
+      continue;
+    }
+    if (c.status === "Conectado") {
+      grupos.conectados.push(c);
+      continue;
+    }
+    if (!(STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(c.status)) {
+      grupos.naoAbordados.push(c);
+      continue;
+    }
+    if (isContatoAbordagemEmAndamento(c.status)) grupos.abordadosAtivos.push(c);
+    else grupos.abordadosEncerrados.push(c);
+  }
+  return grupos;
+}
+
+// ---------------------------------------------------------------------------
+// Views de Empresas baseadas em agregação de contatos (sem-abordagem, sem-
+// contatos, sem-conversa-ativa, conversa-ativa) — não existe migration/RPC no
+// banco para isso, então a página de Empresas resolve o filtro em duas etapas:
+// 1) busca leve de contatos (empresa_id, status) e do universo de ids de
+//    empresa; 2) esta função reduz isso a uma LISTA DE IDS; 3) a lista vira
+//    `.in("id", ids)` numa query server-side com paginação real (.range()).
+// A tabela `empresas` em si NUNCA é buscada por completo — nenhuma regra de
+// negócio muda aqui, é exatamente isEmpresaSemAbordagemEmAndamento/
+// isEmpresaSemContatos/isEmpresaSemConversaAtiva/isEmpresaEmConversaAtiva/
+// isEmpresaComAbordagemEmAndamento já existentes acima, só que devolvendo os
+// ids que casam em vez de um boolean por empresa. "nao-mapeadas" NÃO entra
+// aqui — depende só de `empresas.mapeada` (coluna própria), filtrada
+// diretamente na query paginada (ver aplicarFiltrosEmpresas em empresas/index.tsx),
+// sem precisar de agregação de contatos.
+// ---------------------------------------------------------------------------
+
+export const VIEWS_EMPRESA_COM_AGREGACAO = new Set([
+  "sem-abordagem",
+  "sem-contatos",
+  "sem-conversa-ativa",
+  "conversa-ativa",
+  "abordagem-em-andamento",
+]);
+
+/**
+ * Resolve uma view agregada de Empresas para a lista de ids que casam com ela.
+ * `contatosPorEmpresa` deve conter TODOS os contatos agrupados por empresa_id
+ * (mesmo mapa usado para os indicadores por linha) — `todosEmpresaIds` é o
+ * universo completo de ids de empresa, necessário para "sem-contatos" (única
+ * view que precisa saber quais empresas não têm NENHUMA linha em
+ * `contatosPorEmpresa`) e, desde a correção abaixo, também para qualquer outra
+ * view cujo predicado já classifique uma empresa SEM NENHUM contato como
+ * pertencente a ela. Retorna `null` se `view` não for uma das views agregadas
+ * (o chamador deve tratar `null` como "não aplicar este filtro").
+ *
+ * Correção (divergência entre o card do Dashboard e a listagem de /empresas):
+ * uma empresa sem nenhum contato NUNCA aparece como chave em
+ * `contatosPorEmpresa` — `Object.entries(contatosPorEmpresa)` simplesmente não
+ * a visita. O Dashboard soma essa empresa corretamente (usa
+ * `contatosPorEmpresa[e.id] ?? []`, iterando sobre TODAS as empresas), então
+ * para uma view "de ausência" como "sem-abordagem"
+ * (isEmpresaSemAbordagemEmAndamento([]) === true — vacuamente verdadeiro para
+ * quem não tem contato nenhum) a listagem ficava 1 empresa a menos que o card.
+ * "sem-conversa-ativa" não tinha esse problema porque sua régua exige
+ * `length > 0` (empresa sem contato fica de fora das duas métricas de
+ * conversa, por decisão de produto já documentada em isEmpresaSemConversaAtiva).
+ * A checagem `predicado([])` abaixo generaliza a correção para qualquer view
+ * futura com a mesma característica, sem precisar listar nomes de view aqui.
+ */
+export function resolverIdsPorViewAgregada(
+  view: string,
+  contatosPorEmpresa: Record<string, { status: string }[]>,
+  todosEmpresaIds: string[],
+): string[] | null {
+  if (!VIEWS_EMPRESA_COM_AGREGACAO.has(view)) return null;
+
+  const comContatos = new Set(Object.keys(contatosPorEmpresa));
+  const semNenhumContato = () => todosEmpresaIds.filter((id) => !comContatos.has(id));
+
+  if (view === "sem-contatos") {
+    return semNenhumContato();
+  }
+
+  const preditos: Record<string, (lista: { status: string }[]) => boolean> = {
+    "sem-abordagem": isEmpresaSemAbordagemEmAndamento,
+    "sem-conversa-ativa": isEmpresaSemConversaAtiva,
+    "conversa-ativa": isEmpresaEmConversaAtiva,
+    "abordagem-em-andamento": isEmpresaComAbordagemEmAndamento,
+  };
+  const predicado = preditos[view];
+  const idsComContatoQueCasam = Object.entries(contatosPorEmpresa)
+    .filter(([, lista]) => predicado(lista))
+    .map(([id]) => id);
+
+  if (!predicado([])) return idsComContatoQueCasam;
+  return [...idsComContatoQueCasam, ...semNenhumContato()];
 }

@@ -243,6 +243,95 @@ test("manifest.json continua carregando linkedin-utils.js antes de content.js", 
 });
 
 // ---------------------------------------------------------------------------
+// Escopo do content script — auditoria de interferência na hidratação do CRM.
+// O content script deve rodar em todo o LinkedIn (necessário para detectar
+// navegação SPA até um perfil — ver normalizeLinkedinUrl, que já restringe a
+// EXECUÇÃO real a /in/*), mas nunca em localhost/CRM/Supabase.
+// ---------------------------------------------------------------------------
+
+/** Converte um match pattern do manifest (`https://*.linkedin.com/*`) numa regex simples. */
+function padraoParaRegex(padrao) {
+  const escapado = padrao.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  return new RegExp(`^${escapado}$`);
+}
+
+function algumPadraoCasa(padroes, url) {
+  return padroes.some((p) => padraoParaRegex(p).test(url));
+}
+
+test("content_scripts.matches nunca corresponde a localhost (CRM local)", () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
+  const padroes = manifest.content_scripts[0].matches;
+  assert.equal(algumPadraoCasa(padroes, "http://localhost:8080/"), false);
+  assert.equal(algumPadraoCasa(padroes, "http://localhost:8080/contatos"), false);
+  assert.equal(algumPadraoCasa(padroes, "http://127.0.0.1:8080/"), false);
+});
+
+test("content_scripts.matches nunca corresponde ao domínio do Supabase (host_permissions ali é só para fetch do background, nunca para injeção de script)", () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
+  const padroes = manifest.content_scripts[0].matches;
+  assert.equal(
+    algumPadraoCasa(padroes, "https://biwzcyeziuggvnsvyyks.supabase.co/rest/v1/contatos"),
+    false,
+  );
+  assert.ok(
+    manifest.host_permissions.includes("https://biwzcyeziuggvnsvyyks.supabase.co/*"),
+    "Supabase deve continuar em host_permissions (fetch do background.js)",
+  );
+});
+
+test("content_scripts.matches corresponde a uma página de perfil do LinkedIn (/in/*)", () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
+  const padroes = manifest.content_scripts[0].matches;
+  assert.equal(algumPadraoCasa(padroes, "https://www.linkedin.com/in/joao-silva/"), true);
+});
+
+test("content_scripts não usa <all_urls> nem http://*/ (nunca roda fora do LinkedIn)", () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
+  const padroes = manifest.content_scripts[0].matches;
+  for (const p of padroes) {
+    assert.ok(!p.includes("<all_urls>"), `padrão "${p}" não deveria ser <all_urls>`);
+    assert.ok(/linkedin\.com/i.test(p), `padrão "${p}" deveria mencionar linkedin.com`);
+  }
+});
+
+test("content_scripts roda em document_idle, nunca document_start (precisa do body pronto)", () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
+  assert.equal(manifest.content_scripts[0].run_at, "document_idle");
+});
+
+test("content_scripts.css não injeta panel.css globalmente na página hospedeira (CSS vai só dentro do Shadow DOM, via JS)", () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
+  assert.equal(manifest.content_scripts[0].css, undefined);
+});
+
+test("nenhum arquivo da extensão contém 'data-tsd-source' (não é código da extensão — ver auditoria)", () => {
+  for (const arquivo of ["background.js", "content.js", "linkedin-utils.js", "options.js"]) {
+    const texto = readFileSync(path.join(__dirname, arquivo), "utf8");
+    assert.ok(
+      !texto.includes("data-tsd-source"),
+      `${arquivo} não deveria conter "data-tsd-source"`,
+    );
+  }
+});
+
+test("nenhum arquivo da extensão referencia document.title/document.head/favicon (nunca altera metadata da página)", () => {
+  for (const arquivo of ["background.js", "content.js", "linkedin-utils.js", "options.js"]) {
+    const texto = readFileSync(path.join(__dirname, arquivo), "utf8");
+    assert.ok(
+      !/document\.title\s*=/.test(texto),
+      `${arquivo} não deveria escrever em document.title`,
+    );
+    assert.ok(!/document\.head\b/.test(texto), `${arquivo} não deveria referenciar document.head`);
+  }
+});
+
+test("content.js nunca anexa ao document.documentElement (achado da auditoria: host deve ser filho de body)", () => {
+  const texto = readFileSync(path.join(__dirname, "content.js"), "utf8");
+  assert.ok(!/document\.documentElement\.appendChild/.test(texto));
+});
+
+// ---------------------------------------------------------------------------
 // PRIORIDADE_OFICIAIS / isPrioridadeOficial / getRotuloReagendarCadencia —
 // suporte ao painel operacional (auditoria do erro "contatos.empresa").
 // ---------------------------------------------------------------------------

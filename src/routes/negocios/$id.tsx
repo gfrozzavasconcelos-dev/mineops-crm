@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, QueryState } from "@/components/PageShell";
@@ -12,6 +13,7 @@ import { toast } from "sonner";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
 import { formatMoeda } from "@/lib/crm/format";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 
 export const Route = createFileRoute("/negocios/$id")({ component: NegocioDetailPage });
 
@@ -32,6 +34,7 @@ type Responsavel = { id: string; nome: string };
 function NegocioDetailPage() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
+  const [perdaPendente, setPerdaPendente] = useState(false);
 
   const { data: negocio, isLoading, isError, error: negocioError } = useQuery({
     queryKey: ["negocio", id],
@@ -98,6 +101,10 @@ function NegocioDetailPage() {
       // proximo_followup etc.) não invalidavam o Dashboard — ver mesma correção em
       // negocios/index.tsx.
       qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
+      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
+      // Editar aqui pode mudar status/valor — os cards de /negocios (agregados
+      // server-side) precisam refletir isso, não só a lista (achado desta migração).
+      qc.invalidateQueries({ queryKey: ["negocios-stats"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -146,9 +153,24 @@ function NegocioDetailPage() {
           value={negocio.status}
           options={STATUS_NEGOCIO}
           renderBadge={(v) => <StatusBadge value={v} />}
-          onSave={(v) => fieldMut.mutate({ status: v })}
+          disabled={fieldMut.isPending}
+          onSave={(v) => {
+            if (v === "Perdida") setPerdaPendente(true);
+            else fieldMut.mutate({ status: v });
+          }}
         />
       </div>
+
+      <MotivoPerdaDialog
+        open={perdaPendente}
+        pending={fieldMut.isPending}
+        entidade="negócio"
+        onCancel={() => setPerdaPendente(false)}
+        onConfirm={(motivo) => {
+          fieldMut.mutate({ status: "Perdida", motivo_perda: motivo });
+          setPerdaPendente(false);
+        }}
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>

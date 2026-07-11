@@ -53,6 +53,8 @@ export type Database = {
           id: string
           idioma: string | null
           linkedin: string | null
+          linkedin_normalizado: string | null
+          motivo_perda: string | null
           nome: string
           observacoes: string | null
           pais: string | null
@@ -79,6 +81,8 @@ export type Database = {
           id?: string
           idioma?: string | null
           linkedin?: string | null
+          linkedin_normalizado?: string | null
+          motivo_perda?: string | null
           nome: string
           observacoes?: string | null
           pais?: string | null
@@ -105,6 +109,8 @@ export type Database = {
           id?: string
           idioma?: string | null
           linkedin?: string | null
+          linkedin_normalizado?: string | null
+          motivo_perda?: string | null
           nome?: string
           observacoes?: string | null
           pais?: string | null
@@ -141,6 +147,7 @@ export type Database = {
           estado: string | null
           id: string
           linkedin: string | null
+          mapeada: boolean
           nome: string
           nome_normalizado: string | null
           observacoes: string | null
@@ -160,6 +167,7 @@ export type Database = {
           estado?: string | null
           id?: string
           linkedin?: string | null
+          mapeada?: boolean
           nome: string
           nome_normalizado?: string | null
           observacoes?: string | null
@@ -179,6 +187,7 @@ export type Database = {
           estado?: string | null
           id?: string
           linkedin?: string | null
+          mapeada?: boolean
           nome?: string
           nome_normalizado?: string | null
           observacoes?: string | null
@@ -455,6 +464,7 @@ export type Database = {
           empresa_id: string | null
           etapa: string
           id: string
+          motivo_perda: string | null
           nome: string
           observacoes: string | null
           probabilidade: number | null
@@ -471,6 +481,7 @@ export type Database = {
           empresa_id?: string | null
           etapa?: string
           id?: string
+          motivo_perda?: string | null
           nome: string
           observacoes?: string | null
           probabilidade?: number | null
@@ -487,6 +498,7 @@ export type Database = {
           empresa_id?: string | null
           etapa?: string
           id?: string
+          motivo_perda?: string | null
           nome?: string
           observacoes?: string | null
           probabilidade?: number | null
@@ -612,6 +624,42 @@ export type Database = {
             columns: ["responsavel_id"]
             isOneToOne: false
             referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tarefa_contatos: {
+        Row: {
+          contato_id: string
+          created_at: string
+          id: string
+          tarefa_id: string
+        }
+        Insert: {
+          contato_id: string
+          created_at?: string
+          id?: string
+          tarefa_id: string
+        }
+        Update: {
+          contato_id?: string
+          created_at?: string
+          id?: string
+          tarefa_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tarefa_contatos_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tarefa_contatos_tarefa_id_fkey"
+            columns: ["tarefa_id"]
+            isOneToOne: false
+            referencedRelation: "tarefas"
             referencedColumns: ["id"]
           },
         ]

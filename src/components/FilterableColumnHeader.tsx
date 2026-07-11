@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Filter, X } from "lucide-react";
+import { Filter, X, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -103,6 +103,58 @@ export function SelectFilterList({
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Lista de opções de seleção múltipla — variante cumulativa de `SelectFilterList`:
+ * várias opções marcadas no mesmo campo combinam como OU (ex.: Área = Operações OU
+ * Planejamento). Nunca fecha o popover ao marcar/desmarcar — permite escolher várias
+ * opções antes de fechar (Escape/clique fora, já tratado pelo Popover/Radix).
+ */
+export function MultiSelectFilterList({
+  options,
+  values,
+  onToggle,
+}: {
+  options: { value: string; label: string }[];
+  values: string[];
+  onToggle: (v: string) => void;
+}) {
+  return (
+    <div
+      role="listbox"
+      aria-multiselectable="true"
+      aria-label="Opções de filtro (seleção múltipla)"
+      className="flex flex-col max-h-72 overflow-y-auto"
+    >
+      {options.map((o) => {
+        const checked = values.includes(o.value);
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="option"
+            aria-selected={checked}
+            onClick={() => onToggle(o.value)}
+            className={cn(
+              "flex items-center gap-2 text-left text-sm px-2 py-1.5 rounded hover:bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              checked && "text-accent font-medium",
+            )}
+          >
+            <span
+              className={cn(
+                "h-3.5 w-3.5 shrink-0 rounded-sm border flex items-center justify-center",
+                checked ? "bg-accent border-accent text-accent-foreground" : "border-muted-foreground/40",
+              )}
+            >
+              {checked && <Check className="h-2.5 w-2.5" />}
+            </span>
+            <span className="truncate">{o.label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -69,6 +69,15 @@ export function sanitizeRedirectPath(value: string | null | undefined): string |
   return value;
 }
 
+/** Resume uma lista de contatos vinculados (ex.: tarefa) em texto curto: "Nome" (1),
+ * "Nome +2" (vários), "—" (nenhum) — usado onde a listagem não tem espaço para exibir
+ * todos os nomes (ex.: coluna "Contato / Empresa" de Tarefas). */
+export function formatarContatosResumo(contatos: { nome: string }[]): string {
+  if (contatos.length === 0) return "—";
+  if (contatos.length === 1) return contatos[0].nome;
+  return `${contatos[0].nome} +${contatos.length - 1}`;
+}
+
 /** Formata valor monetário no padrão brasileiro (ex.: R$ 120.000). Retorna "—" se vazio. */
 export function formatMoeda(valor: number | null | undefined, moeda: string = "BRL"): string {
   if (valor == null) return "—";

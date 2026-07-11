@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
@@ -20,9 +20,10 @@ import { BulkActionBar } from "@/components/BulkActionBar";
 import { EmptyState } from "@/components/EmptyState";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, MessageSquareText } from "lucide-react";
+import { Plus, Pencil, Trash2, MessageSquareText } from "lucide-react";
+import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
-import { formatDateBR } from "@/lib/crm/format";
+import { formatDateBR, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 
@@ -49,26 +50,19 @@ function InteracoesPage() {
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Interacao> | null>(null);
   const [toDelete, setToDelete] = useState<Interacao | null>(null);
-  const [busca, setBusca] = useState("");
+  // Digitação isolada em <DebouncedSearchInput> (nunca aqui, para não
+  // re-renderizar a tabela inteira a cada tecla — achado da auditoria de
+  // performance). `buscaDebounced` é o valor já confirmado.
+  const [buscaDebounced, setBuscaDebounced] = useState("");
   const [fCanal, setFCanal] = useState("all");
   const [fResp, setFResp] = useState("all");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
-  const { data: interacoes = [], isLoading, isError } = useQuery({
-    queryKey: ["interacoes"],
-    queryFn: async ({ signal }) => {
-      // Embed do contato vinculado (só id+nome) via FK — Rodada 4 removeu o fetch
-      // completo de ~2.866 contatos que só existia para exibir/buscar este nome aqui.
-      const { data, error } = await supabase
-        .from("interacoes")
-        .select("*, contato:contatos(id,nome,linkedin)")
-        .abortSignal(signal)
-        .order("data", { ascending: false });
-      if (error) throw error;
-      return data as unknown as Interacao[];
-    },
-  });
+  useEffect(() => {
+    setPage(1);
+  }, [buscaDebounced, fCanal, fResp]);
+
   const { data: empresas = [] } = useQuery({
     // Chave compartilhada com Contatos/Negócios — mesmo select (id+nome). Era
     // "empresas-min2" (chave duplicada, mesmo formato) até esta correção.
@@ -87,27 +81,110 @@ function InteracoesPage() {
       return data as Responsavel[];
     },
   });
+  // Só id+nome, para resolver a busca por nome de contato num filtro server-side
+  // (contato_id.in.(...)) — mesma técnica já usada para empresaIdsDaBusca em
+  // contatos/index.tsx. Nunca usado para exibir linhas (isso continua vindo do
+  // embed `contato:contatos(...)` na query paginada abaixo).
+  const { data: contatosNomes = [] } = useQuery({
+    queryKey: ["contatos-min-nome"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("contatos").select("id,nome");
+      if (error) throw error;
+      return data as { id: string; nome: string }[];
+    },
+  });
   const empMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
-  const filtered = useMemo(() => interacoes.filter((i) => {
-    if (fCanal !== "all" && i.canal !== fCanal) return false;
-    if (fResp !== "all" && i.responsavel_id !== fResp) return false;
-    if (busca) {
-      const q = busca.toLowerCase();
-      const emp = empMap[i.empresa_id ?? ""] ?? "";
-      const hay = [i.contato?.nome ?? "", emp, i.resumo ?? "", i.tipo ?? ""].join(" ").toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  }), [interacoes, fCanal, fResp, busca, empMap]);
+  const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
+  const empresaIdsDaBusca = useMemo(() => {
+    if (!buscaSan) return [];
+    const q = buscaSan.toLowerCase();
+    return empresas.filter((e) => e.nome.toLowerCase().includes(q)).map((e) => e.id);
+  }, [buscaSan, empresas]);
+  const contatoIdsDaBusca = useMemo(() => {
+    if (!buscaSan) return [];
+    const q = buscaSan.toLowerCase();
+    return contatosNomes.filter((c) => c.nome.toLowerCase().includes(q)).map((c) => c.id);
+  }, [buscaSan, contatosNomes]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Total geral (sem filtro) — só para o texto "N interações" do cabeçalho.
+  const { data: totalInteracoesCount = 0 } = useQuery({
+    queryKey: ["interacoes-total-count"],
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from("interacoes")
+        .select("id", { count: "exact", head: true });
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function aplicarFiltrosInteracoes(q: any) {
+    if (fCanal !== "all") q = q.eq("canal", fCanal);
+    if (fResp !== "all") q = q.eq("responsavel_id", fResp);
+    if (buscaSan) {
+      const pattern = `%${escapeIlike(buscaSan)}%`;
+      const orParts = [`resumo.ilike.${pattern}`, `tipo.ilike.${pattern}`];
+      if (empresaIdsDaBusca.length > 0) orParts.push(`empresa_id.in.(${empresaIdsDaBusca.join(",")})`);
+      if (contatoIdsDaBusca.length > 0) orParts.push(`contato_id.in.(${contatoIdsDaBusca.join(",")})`);
+      q = q.or(orParts.join(","));
+    }
+    return q;
+  }
+
+  const filtrosSemPagina = { buscaSan, fCanal, fResp, empresaIdsDaBusca, contatoIdsDaBusca };
+
+  // Total FILTRADO separado da busca de linhas — recalcula só quando os filtros
+  // mudam, nunca ao virar de página (achado da auditoria de performance).
+  const { data: total = 0, isLoading: totalLoading } = useQuery({
+    queryKey: ["interacoes", "total", filtrosSemPagina],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const q = aplicarFiltrosInteracoes(
+        supabase.from("interacoes").select("id", { count: "exact", head: true }).abortSignal(signal),
+      );
+      const { count, error } = await q;
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  const queryFiltros = { page, ...filtrosSemPagina };
+
+  const {
+    data: paged = [],
+    isLoading: rowsLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["interacoes", "page", queryFiltros],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      // Embed do contato vinculado (só id+nome+linkedin) via FK — nunca carrega a
+      // base inteira de contatos só para exibir/buscar este nome aqui.
+      const q = aplicarFiltrosInteracoes(
+        supabase
+          .from("interacoes")
+          .select("*, contato:contatos(id,nome,linkedin)")
+          .abortSignal(signal),
+      );
+
+      const from = (page - 1) * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await q.order("data", { ascending: false }).range(from, to);
+      if (error) throw error;
+      return data as unknown as Interacao[];
+    },
+  });
+
+  const isLoading = rowsLoading || totalLoading;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Corrige a página se um filtro reduziu o total abaixo da página atual.
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [totalPages, page]);
   const safePage = Math.min(page, totalPages);
-  const paged = useMemo(
-    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [filtered, safePage],
-  );
   const pagedIds = useMemo(() => paged.map((i) => i.id), [paged]);
   const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
   const toggleAll = () => setSelected((prev) => {
@@ -151,6 +228,7 @@ function InteracoesPage() {
       // alimenta "Atividades de hoje/atrasadas" — por isso invalida "contatos", não o
       // prefixo inteiro (ver nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
       toast.success("Interação registrada");
       setOpenDlg(false); setEditing(null);
     },
@@ -162,7 +240,11 @@ function InteracoesPage() {
       const { error } = await supabase.from("interacoes").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["interacoes"] }); toast.success("Interação removida"); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["interacoes"] });
+      qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
+      toast.success("Interação removida");
+    },
   });
 
   const bulkDelMut = useMutation({
@@ -172,6 +254,7 @@ function InteracoesPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["interacoes"] });
+      qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
       toast.success("Interações removidas");
       setSelected(new Set());
     },
@@ -185,7 +268,7 @@ function InteracoesPage() {
           ? "Carregando interações…"
           : isError
             ? "Erro ao carregar interações — tente atualizar a página."
-            : `${interacoes.length} interações · ${filtered.length} exibidas`
+            : `${totalInteracoesCount} interações · ${total} exibidas`
       }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
@@ -197,10 +280,12 @@ function InteracoesPage() {
         } />
       <Card className="p-2.5 mb-3">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-          <div className="relative md:col-span-2">
-            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input placeholder="Buscar…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
-          </div>
+          <DebouncedSearchInput
+            className="md:col-span-2"
+            placeholder="Buscar…"
+            value={buscaDebounced}
+            onDebouncedChange={setBuscaDebounced}
+          />
           <Select value={fCanal} onValueChange={setFCanal}>
             <SelectTrigger><SelectValue placeholder="Canal" /></SelectTrigger>
             <SelectContent><SelectItem value="all">Todos canais</SelectItem>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
@@ -238,7 +323,7 @@ function InteracoesPage() {
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
             {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar interações — tente atualizar a página.</TableCell></TableRow>}
-            {!isLoading && !isError && filtered.length === 0 && (
+            {!isLoading && !isError && total === 0 && (
               <TableRow><TableCell colSpan={10}>
                 <EmptyState
                   icon={MessageSquareText}
@@ -279,7 +364,7 @@ function InteracoesPage() {
             ))}
           </TableBody>
         </Table>
-        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+        <ListPagination page={safePage} totalPages={totalPages} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </Card>
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>

@@ -17,9 +17,11 @@ import {
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { ETAPAS_FUNIL } from "@/lib/crm/constants";
-import { normalizarEtapaOportunidade, isEtapaOficial } from "@/lib/crm/oportunidades";
+import { normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade } from "@/lib/crm/oportunidades";
+import { isMotivoPerdaValido } from "@/lib/crm/situacao";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
+import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 
 const ETAPAS_FINAIS = ["Ganho", "Perdido"];
 
@@ -36,6 +38,7 @@ type Op = {
   data_abertura: string; data_prevista_fechamento: string | null;
   proxima_acao: string | null; observacoes: string | null;
   responsavel_id: string | null;
+  motivo_perda?: string | null;
   /** true quando a etapa vinda do banco não era oficial e foi normalizada só para exibição (não gravado). */
   etapaFoiNormalizada?: boolean;
 };
@@ -54,6 +57,7 @@ function OpsPage() {
   const [fResp, setFResp] = useState("all");
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverEtapa, setDragOverEtapa] = useState<string | null>(null);
+  const [perdaPendente, setPerdaPendente] = useState<string | null>(null);
 
   const { data: ops = [], isLoading, isError } = useQuery({
     queryKey: ["oportunidades"],
@@ -101,16 +105,25 @@ function OpsPage() {
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Op>) => {
       if (!p.nome?.trim()) throw new Error("Nome da oportunidade é obrigatório");
+      const opFields = removerFlagClienteOportunidade(p);
       if (p.id) {
-        const { error } = await supabase.from("oportunidades").update(p as never).eq("id", p.id);
+        const { error } = await supabase.from("oportunidades").update(opFields as never).eq("id", p.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("oportunidades").insert(p as never);
+        const { error } = await supabase.from("oportunidades").insert(opFields as never);
         if (error) throw error;
       }
     },
-    // Só "oportunidades" — este mutation só grava na tabela oportunidades (ver nota em contatos/index.tsx).
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["oportunidades"] }); qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] }); toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null); },
+    // Também invalida ["oportunidades-min"]/["oportunidades-por-empresa"] (prefixo, sem id) —
+    // usados pela lista e pela página de detalhe de Empresas, que ficavam desatualizadas
+    // após salvar aqui (achado da auditoria de publicação).
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
+      toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null);
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   const delMut = useMutation({
@@ -120,11 +133,13 @@ function OpsPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["oportunidades"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
     },
   });
   const moveMut = useMutation({
-    mutationFn: async ({ id, etapa }: { id: string; etapa: string }) => {
-      const { error } = await supabase.from("oportunidades").update({ etapa }).eq("id", id);
+    mutationFn: async ({ id, etapa, motivo_perda }: { id: string; etapa: string; motivo_perda?: string }) => {
+      const { error } = await supabase.from("oportunidades").update({ etapa, ...(motivo_perda !== undefined ? { motivo_perda } : {}) }).eq("id", id);
       if (error) throw error;
     },
     // Mover uma oportunidade de coluna (drag-and-drop) muda "etapa", que é exatamente o
@@ -133,10 +148,17 @@ function OpsPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["oportunidades"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
     },
   });
 
   const fmt = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+  function moverEtapa(id: string, etapa: string) {
+    if (etapa === "Perdido") { setPerdaPendente(id); return; }
+    moveMut.mutate({ id, etapa });
+  }
 
   return (
     <PageShell>
@@ -159,7 +181,21 @@ function OpsPage() {
               <DialogTrigger asChild>
                 <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>
               </DialogTrigger>
-              <OpDialog value={editing} onChange={setEditing} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+              <OpDialog
+                value={editing}
+                onChange={setEditing}
+                empresas={empresas}
+                responsaveis={responsaveis}
+                onSubmit={() => {
+                  if (!editing) return;
+                  if (editing.etapa === "Perdido" && !isMotivoPerdaValido(editing.motivo_perda)) {
+                    toast.error("Informe o motivo da perda antes de salvar.");
+                    return;
+                  }
+                  saveMut.mutate(editing);
+                }}
+                saving={saveMut.isPending}
+              />
             </Dialog>
           </>
         } />
@@ -195,7 +231,7 @@ function OpsPage() {
               onDragLeave={() => setDragOverEtapa((cur) => (cur === etapa ? null : cur))}
               onDrop={(e) => {
                 e.preventDefault();
-                if (dragId) moveMut.mutate({ id: dragId, etapa });
+                if (dragId) moverEtapa(dragId, etapa);
                 setDragId(null);
                 setDragOverEtapa(null);
               }}
@@ -228,7 +264,7 @@ function OpsPage() {
                       <div className="text-xs text-accent mt-1 truncate" title={o.proxima_acao}>→ {o.proxima_acao}</div>
                     )}
                     <div className="flex gap-1 mt-2">
-                      <Select value={o.etapa} onValueChange={(v) => moveMut.mutate({ id: o.id, etapa: v })}>
+                      <Select value={o.etapa} onValueChange={(v) => moverEtapa(o.id, v)}>
                         <SelectTrigger className="h-7 text-xs min-w-0 flex-1"><SelectValue className="truncate" /></SelectTrigger>
                         <SelectContent>{ETAPAS_FUNIL.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                       </Select>
@@ -256,6 +292,18 @@ function OpsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <MotivoPerdaDialog
+        open={!!perdaPendente}
+        pending={moveMut.isPending}
+        entidade="oportunidade"
+        onCancel={() => setPerdaPendente(null)}
+        onConfirm={(motivo) => {
+          if (!perdaPendente) return;
+          moveMut.mutate({ id: perdaPendente, etapa: "Perdido", motivo_perda: motivo });
+          setPerdaPendente(null);
+        }}
+      />
     </PageShell>
   );
 }
@@ -307,6 +355,12 @@ function OpDialog({
         </div>
         <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
         <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+        {value.etapa === "Perdido" && (
+          <div className="col-span-2">
+            <Label>Motivo da perda *</Label>
+            <Textarea rows={2} value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} placeholder="Justificativa obrigatória para marcar como Perdido" />
+          </div>
+        )}
       </div>
       <DialogFooter><Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button></DialogFooter>
     </DialogContent>
