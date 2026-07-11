@@ -98,21 +98,20 @@ function ContatoDetailPage() {
       return data as Tarefa[];
     },
   });
-  const { data: negocioIds = [] } = useQuery({
-    queryKey: ["negocio-ids-por-contato", id],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("negocios_contatos").select("negocio_id").eq("contato_id", id);
-      if (error) throw error;
-      return (data as { negocio_id: string }[]).map((r) => r.negocio_id);
-    },
-  });
+  // Antes eram 2 consultas em cadeia (buscar negocio_id -> depois buscar negocios por
+  // esses ids). Unificado em 1 requisição via embed do PostgREST usando a FK
+  // negocios_contatos.negocio_id -> negocios.id (achado desta auditoria).
   const { data: negocios = [] } = useQuery({
-    queryKey: ["negocios-por-contato-detalhe", negocioIds],
-    enabled: negocioIds.length > 0,
+    queryKey: ["negocios-por-contato-detalhe", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("negocios").select("id,nome,status,valor_total,moeda").in("id", negocioIds);
+      const { data, error } = await supabase
+        .from("negocios_contatos")
+        .select("negocios(id,nome,status,valor_total,moeda)")
+        .eq("contato_id", id);
       if (error) throw error;
-      return data as Negocio[];
+      return (data as unknown as { negocios: Negocio | null }[])
+        .map((r) => r.negocios)
+        .filter((n): n is Negocio => !!n);
     },
   });
 
@@ -138,6 +137,9 @@ function ContatoDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
       qc.invalidateQueries({ queryKey: ["contatos"] });
+      // Este diálogo edita status/prioridade/responsável/follow-up — os mesmos campos que
+      // fieldMut (edição inline) já invalida no Dashboard; faltava aqui (achado desta auditoria).
+      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
       toast.success("Contato atualizado");
       setOpenEdit(false);
     },
@@ -152,7 +154,9 @@ function ContatoDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
       qc.invalidateQueries({ queryKey: ["contatos"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      // Só "contatos" — este mutation só grava na tabela contatos (ver nota em
+      // contatos/index.tsx sobre invalidação por prefixo do Dashboard).
+      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),

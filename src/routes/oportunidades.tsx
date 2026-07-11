@@ -15,10 +15,11 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, X } from "lucide-react";
+import { Plus, Pencil, Trash2 } from "lucide-react";
 import { ETAPAS_FUNIL } from "@/lib/crm/constants";
-import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { normalizarEtapaOportunidade, isEtapaOficial } from "@/lib/crm/oportunidades";
+import { ContatoCombobox } from "@/components/ContatoCombobox";
+import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 
 const ETAPAS_FINAIS = ["Ganho", "Perdido"];
 
@@ -39,14 +40,12 @@ type Op = {
   etapaFoiNormalizada?: boolean;
 };
 type Empresa = { id: string; nome: string };
-type Contato = { id: string; nome: string };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Op> = { nome: "", etapa: "Interesse confirmado", probabilidade: 20, data_abertura: new Date().toISOString().slice(0, 10) };
 
 function OpsPage() {
   const qc = useQueryClient();
-  const navigate = Route.useNavigate();
   const search = Route.useSearch();
   const viewAbertas = search.view === "abertas";
   const [openDlg, setOpenDlg] = useState(false);
@@ -79,18 +78,6 @@ function OpsPage() {
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
   });
-  const { data: contatos = [] } = useQuery({
-    // Chave própria (distinta de "contatos-dropdown-com-empresa") porque este select
-    // só busca id+nome — usar a mesma chave de telas que buscam id+nome+empresa_id
-    // faria o cache de uma sobrescrever a da outra com um formato incompatível.
-    queryKey: ["contatos-dropdown-simples"],
-    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
-    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
-    queryFn: async () => {
-      const rows = await fetchAllRows<Contato>("contatos", "id,nome");
-      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    },
-  });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome,ativo").order("nome")).data as Responsavel[] ?? [],
@@ -122,19 +109,31 @@ function OpsPage() {
         if (error) throw error;
       }
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["oportunidades"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null); },
+    // Só "oportunidades" — este mutation só grava na tabela oportunidades (ver nota em contatos/index.tsx).
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["oportunidades"] }); qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] }); toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null); },
     onError: (e: Error) => toast.error(e.message),
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("oportunidades").delete().eq("id", id); if (error) throw error; },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["oportunidades"] }),
+    // Excluir uma oportunidade também muda a contagem de "Oportunidades abertas" do
+    // Dashboard (achado desta auditoria — faltava aqui, igual ao moveMut abaixo).
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+    },
   });
   const moveMut = useMutation({
     mutationFn: async ({ id, etapa }: { id: string; etapa: string }) => {
       const { error } = await supabase.from("oportunidades").update({ etapa }).eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["oportunidades"] }),
+    // Mover uma oportunidade de coluna (drag-and-drop) muda "etapa", que é exatamente o
+    // campo que decide se ela conta como "Oportunidades abertas" no Dashboard — antes
+    // desta correção, essa mutação não invalidava o Dashboard (achado desta auditoria).
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+    },
   });
 
   const fmt = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -152,16 +151,15 @@ function OpsPage() {
       }
         actions={
           <>
-            {viewAbertas && (
-              <Button variant="outline" onClick={() => navigate({ search: {} })}>
-                <X className="h-4 w-4 mr-1" /> Limpar filtro
-              </Button>
-            )}
+            {/* Aberta a partir do card do Dashboard — "abertas" é a razão da página existir
+                aqui, não um filtro que o usuário aplicou, por isso o botão volta ao Dashboard
+                em vez de "Limpar filtro" (Rodada 5, Parte 7 do pedido). */}
+            {viewAbertas && <VoltarDashboardButton />}
             <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
               <DialogTrigger asChild>
                 <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>
               </DialogTrigger>
-              <OpDialog value={editing} onChange={setEditing} empresas={empresas} contatos={contatos} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+              <OpDialog value={editing} onChange={setEditing} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
             </Dialog>
           </>
         } />
@@ -263,10 +261,10 @@ function OpsPage() {
 }
 
 function OpDialog({
-  value, onChange, empresas, contatos, responsaveis, onSubmit, saving,
+  value, onChange, empresas, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Op> | null; onChange: (v: Partial<Op> | null) => void;
-  empresas: Empresa[]; contatos: Contato[]; responsaveis: Responsavel[]; onSubmit: () => void; saving: boolean;
+  empresas: Empresa[]; responsaveis: Responsavel[]; onSubmit: () => void; saving: boolean;
 }) {
   if (!value) return null;
   const set = (k: keyof Op, v: unknown) => onChange({ ...value, [k]: v });
@@ -284,10 +282,7 @@ function OpDialog({
         </div>
         <div>
           <Label>Contato principal</Label>
-          <Select value={value.contato_id ?? ""} onValueChange={(v) => set("contato_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{contatos.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
-          </Select>
+          <ContatoCombobox value={value.contato_id} onChange={(c) => set("contato_id", c?.id ?? null)} placeholder="Buscar contato…" />
         </div>
         <div>
           <Label>Etapa</Label>

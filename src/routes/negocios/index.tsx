@@ -22,7 +22,6 @@ import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search, X, Handshake } from "lucide-react";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
 import { formatDateBR, formatMoeda } from "@/lib/crm/format";
-import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
   NEGOCIO_VIEWS, type NegocioView, isNegocioView, matchesNegocioView,
   STATUS_NEGOCIO_PROPOSTA_ENVIADA, STATUS_NEGOCIO_EM_NEGOCIACAO, STATUS_NEGOCIO_EM_ABERTO,
@@ -64,9 +63,8 @@ export type Negocio = {
 };
 export type NegocioForm = Partial<Negocio> & { contatoIds?: string[] };
 export type Empresa = { id: string; nome: string };
-export type Contato = { id: string; nome: string; empresa_id: string | null };
 export type Responsavel = { id: string; nome: string };
-type NegocioContato = { negocio_id: string; contato_id: string };
+type NegocioContato = { negocio_id: string; contato: { id: string; nome: string; linkedin: string | null } | null };
 
 const EMPTY: NegocioForm = {
   nome: "", status: "Proposta em preparação", produto: "SIMUL8", moeda: "BRL",
@@ -112,25 +110,17 @@ function NegociosPage() {
   const { data: negocioContatos = [] } = useQuery({
     queryKey: ["negocios-contatos"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("negocios_contatos").select("negocio_id,contato_id");
+      // Embed via FK negocios_contatos.contato_id -> contatos.id — evita carregar a
+      // base inteira de contatos só para exibir o nome na coluna "Contatos envolvidos"
+      // (Rodada 4, Parte 1/7: removido o fetch de ~2.866 contatos que existia aqui).
+      const { data, error } = await supabase.from("negocios_contatos").select("negocio_id, contato:contatos(id,nome,linkedin)");
       if (error) throw error;
-      return data as NegocioContato[];
+      return data as unknown as NegocioContato[];
     },
   });
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
-  });
-  const { data: contatos = [] } = useQuery({
-    // Mesma chave usada em Tarefas/Interações/negócio individual — mesmo select
-    // (id+nome+empresa_id), cache reaproveitado com segurança entre essas telas.
-    queryKey: ["contatos-dropdown-com-empresa"],
-    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
-    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
-    queryFn: async () => {
-      const rows = await fetchAllRows<Contato>("contatos", "id,nome,empresa_id");
-      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    },
   });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
@@ -138,13 +128,12 @@ function NegociosPage() {
   });
 
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
-  const contatoMap = useMemo(() => Object.fromEntries(contatos.map((c) => [c.id, c.nome])), [contatos]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
   const contatosPorNegocio = useMemo(() => {
-    const map: Record<string, string[]> = {};
+    const map: Record<string, { id: string; nome: string; linkedin: string | null }[]> = {};
     negocioContatos.forEach((nc) => {
-      if (!map[nc.negocio_id]) map[nc.negocio_id] = [];
-      map[nc.negocio_id].push(nc.contato_id);
+      if (!nc.contato) return;
+      (map[nc.negocio_id] ??= []).push(nc.contato);
     });
     return map;
   }, [negocioContatos]);
@@ -228,6 +217,10 @@ function NegociosPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["negocios"] });
       qc.invalidateQueries({ queryKey: ["negocios-contatos"] });
+      // Achado desta auditoria: nenhum mutation de negócios invalidava o Dashboard —
+      // "Oportunidades abertas" e "Atividades de hoje/atrasadas" (que somam negocios
+      // em aberto) só refletiam a mudança depois do staleTime (30s) expirar sozinho.
+      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
       toast.success("Negócio salvo");
       setOpenDlg(false); setEditing(null);
     },
@@ -239,12 +232,16 @@ function NegociosPage() {
       const { error } = await supabase.from("negocios").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["negocios"] }); toast.success("Negócio removido"); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["negocios"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
+      toast.success("Negócio removido");
+    },
     onError: (e: Error) => toast.error(e.message),
   });
 
   function openEdit(n: Negocio) {
-    setEditing({ ...n, contatoIds: contatosPorNegocio[n.id] ?? [] });
+    setEditing({ ...n, contatoIds: (contatosPorNegocio[n.id] ?? []).map((c) => c.id) });
     setOpenDlg(true);
   }
 
@@ -268,7 +265,6 @@ function NegociosPage() {
               value={editing}
               onChange={setEditing}
               empresas={empresas}
-              contatos={contatos}
               responsaveis={responsaveis}
               onSubmit={() => editing && saveMut.mutate(editing)}
               saving={saveMut.isPending}
@@ -365,7 +361,7 @@ function NegociosPage() {
             )}
             {paged.map((n) => {
               const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
-              const contatoIds = contatosPorNegocio[n.id] ?? [];
+              const contatosDoNegocio = contatosPorNegocio[n.id] ?? [];
               return (
                 <TableRow key={n.id}>
                   <TableCell>
@@ -378,12 +374,12 @@ function NegociosPage() {
                       : <span className="text-muted-foreground">—</span>}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {contatoIds.length === 0
+                    {contatosDoNegocio.length === 0
                       ? <span className="text-muted-foreground">—</span>
-                      : contatoIds.map((cid, i) => (
-                          <span key={cid}>
+                      : contatosDoNegocio.map((c, i) => (
+                          <span key={c.id}>
                             {i > 0 && ", "}
-                            <Link to="/contatos/$id" params={{ id: cid }} className="hover:underline hover:text-accent">{contatoMap[cid] ?? "—"}</Link>
+                            <Link to="/contatos/$id" params={{ id: c.id }} className="hover:underline hover:text-accent">{c.nome}</Link>
                           </span>
                         ))}
                   </TableCell>

@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -6,27 +8,44 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
-import type { NegocioForm, Empresa, Contato, Responsavel } from "./index";
+import type { NegocioForm, Empresa, Responsavel } from "./index";
 
 /**
  * Formulário de criação/edição de negócio — extraído de negocios/index.tsx
- * (auditoria F-08) para reduzir o tamanho daquele arquivo. Nenhuma lógica foi
- * alterada na extração, só o local onde o código vive.
+ * (auditoria F-08) para reduzir o tamanho daquele arquivo.
+ *
+ * Rodada 4: a lista de contatos para vincular não vem mais de um array com a
+ * base inteira (~2.866 contatos) filtrado no cliente — é buscada no servidor,
+ * já restrita à empresa selecionada (achado da Parte 1/7 da auditoria).
  */
 export function NegocioDialog({
-  value, onChange, empresas, contatos, responsaveis, onSubmit, saving,
+  value, onChange, empresas, responsaveis, onSubmit, saving,
 }: {
   value: NegocioForm | null;
   onChange: (v: NegocioForm | null) => void;
   empresas: Empresa[];
-  contatos: Contato[];
   responsaveis: Responsavel[];
   onSubmit: () => void;
   saving: boolean;
 }) {
+  const empresaId = value?.empresa_id ?? null;
+  const { data: contatosDaEmpresa = [], isLoading: carregandoContatos } = useQuery({
+    queryKey: ["negocio-dialog-contatos-empresa", empresaId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("contatos")
+        .select("id,nome")
+        .eq("empresa_id", empresaId as string)
+        .order("nome")
+        .limit(200);
+      if (error) throw error;
+      return data as { id: string; nome: string }[];
+    },
+    enabled: !!empresaId,
+  });
+
   if (!value) return null;
   const set = (k: keyof NegocioForm, v: unknown) => onChange({ ...value, [k]: v });
-  const contatosDaEmpresa = value.empresa_id ? contatos.filter((c) => c.empresa_id === value.empresa_id) : contatos;
   const contatoIds = value.contatoIds ?? [];
   const toggleContato = (id: string) => {
     const next = contatoIds.includes(id) ? contatoIds.filter((c) => c !== id) : [...contatoIds, id];
@@ -55,7 +74,9 @@ export function NegocioDialog({
         <div className="col-span-2">
           <Label>Contatos envolvidos</Label>
           <div className="border rounded-md p-2 max-h-32 overflow-y-auto space-y-1">
-            {contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato disponível.</div>}
+            {!empresaId && <div className="text-xs text-muted-foreground">Selecione uma empresa para ver os contatos disponíveis.</div>}
+            {empresaId && carregandoContatos && <div className="text-xs text-muted-foreground">Carregando contatos…</div>}
+            {empresaId && !carregandoContatos && contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato cadastrado para esta empresa.</div>}
             {contatosDaEmpresa.map((c) => (
               <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer">
                 <Checkbox checked={contatoIds.includes(c.id)} onCheckedChange={() => toggleContato(c.id)} />

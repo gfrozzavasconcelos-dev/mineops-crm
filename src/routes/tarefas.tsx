@@ -26,7 +26,8 @@ import { formatDateBR } from "@/lib/crm/format";
 import { toast } from "sonner";
 import { Plus, Pencil, Check, Trash2, CheckCircle2 } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
-import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { ContatoCombobox } from "@/components/ContatoCombobox";
+import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 
 export const Route = createFileRoute("/tarefas")({
   component: TarefasPage,
@@ -42,8 +43,10 @@ type Tarefa = {
   empresa_id: string | null; data_vencimento: string | null; prioridade: string;
   status: string; observacoes: string | null; concluida_em: string | null;
   responsavel_id: string | null;
+  /** Embed via FK tarefas.contato_id -> contatos.id — evita carregar a base inteira de
+   * contatos só para exibir o nome na listagem (Rodada 4, achado da Parte 1). */
+  contato: { id: string; nome: string; linkedin: string | null } | null;
 };
-type Contato = { id: string; nome: string; empresa_id: string | null };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 
@@ -94,22 +97,16 @@ function TarefasPage() {
 
   const { data: tarefas = [], isLoading, isError } = useQuery({
     queryKey: ["tarefas"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("tarefas").select("*").order("data_vencimento", { ascending: true, nullsFirst: false });
+    queryFn: async ({ signal }) => {
+      // Embed do contato vinculado (só id+nome) via FK — Rodada 4 removeu o fetch
+      // completo de ~2.866 contatos que só existia para preencher este nome na tabela.
+      const { data, error } = await supabase
+        .from("tarefas")
+        .select("*, contato:contatos(id,nome,linkedin)")
+        .abortSignal(signal)
+        .order("data_vencimento", { ascending: true, nullsFirst: false });
       if (error) throw error;
-      return data as Tarefa[];
-    },
-  });
-  const { data: contatos = [] } = useQuery({
-    // Chave compartilhada de propósito com Interações/Negócios — mesmo select
-    // (id+nome+empresa_id), então o cache pode ser reaproveitado entre essas telas
-    // com segurança. Nunca usar esta chave para um select com colunas diferentes.
-    queryKey: ["contatos-dropdown-com-empresa"],
-    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
-    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
-    queryFn: async () => {
-      const rows = await fetchAllRows<Contato>("contatos", "id,nome,empresa_id");
-      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+      return data as unknown as Tarefa[];
     },
   });
   const { data: empresas = [] } = useQuery({
@@ -129,7 +126,6 @@ function TarefasPage() {
       return data as Responsavel[];
     },
   });
-  const cMap = useMemo(() => Object.fromEntries(contatos.map((c) => [c.id, c.nome])), [contatos]);
   const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const rMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
@@ -197,7 +193,7 @@ function TarefasPage() {
         if (error) throw error;
       }
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["tarefas"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); toast.success("Tarefa salva"); setOpenDlg(false); setEditing(null); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["tarefas"] }); qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] }); toast.success("Tarefa salva"); setOpenDlg(false); setEditing(null); },
     onError: (e: Error) => toast.error(e.message),
   });
   const toggleMut = useMutation({
@@ -209,7 +205,7 @@ function TarefasPage() {
       }).eq("id", t.id);
       if (error) throw error;
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["tarefas"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["tarefas"] }); qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] }); },
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("tarefas").delete().eq("id", id); if (error) throw error; },
@@ -222,7 +218,8 @@ function TarefasPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      // Só "tarefas" — este arquivo só grava na tabela tarefas (ver nota em contatos/index.tsx).
+      qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       toast.success("Tarefas removidas");
       setSelected(new Set());
     },
@@ -243,7 +240,7 @@ function TarefasPage() {
             <DialogTrigger asChild>
               <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova tarefa</Button>
             </DialogTrigger>
-            <TarefaDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            <TarefaDialog value={editing} onChange={setEditing} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
 
@@ -325,7 +322,7 @@ function TarefasPage() {
                 <TableCell className={t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"}>{t.titulo}</TableCell>
                 <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                 <TableCell className="text-sm">
-                  <div>{cMap[t.contato_id ?? ""] ?? "—"}</div>
+                  {t.contato ? <ContatoNomeLinkedin id={t.contato.id} nome={t.contato.nome} linkedin={t.contato.linkedin} /> : "—"}
                   <div className="text-xs text-muted-foreground">
                     {t.empresa_id && eMap[t.empresa_id]
                       ? <Link to="/empresas/$id" params={{ id: t.empresa_id }} className="hover:underline hover:text-accent">{eMap[t.empresa_id]}</Link>
@@ -381,11 +378,11 @@ function MetricChip({ label, value, tone }: { label: string; value: number; tone
 }
 
 function TarefaDialog({
-  value, onChange, contatos, empresas, responsaveis, onSubmit, saving,
+  value, onChange, empresas, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Tarefa> | null;
   onChange: (v: Partial<Tarefa> | null) => void;
-  contatos: Contato[]; empresas: Empresa[]; responsaveis: Responsavel[];
+  empresas: Empresa[]; responsaveis: Responsavel[];
   onSubmit: () => void; saving: boolean;
 }) {
   if (!value) return null;
@@ -405,10 +402,7 @@ function TarefaDialog({
         <div><Label>Vencimento</Label><Input type="date" value={value.data_vencimento ?? ""} onChange={(e) => set("data_vencimento", e.target.value || null)} /></div>
         <div>
           <Label>Contato</Label>
-          <Select value={value.contato_id ?? ""} onValueChange={(v) => set("contato_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{contatos.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
-          </Select>
+          <ContatoCombobox value={value.contato_id} onChange={(c) => set("contato_id", c?.id ?? null)} placeholder="Buscar contato…" />
         </div>
         <div>
           <Label>Empresa</Label>

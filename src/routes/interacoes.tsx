@@ -23,7 +23,8 @@ import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Search, MessageSquareText } from "lucide-react";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
 import { formatDateBR } from "@/lib/crm/format";
-import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { ContatoCombobox } from "@/components/ContatoCombobox";
+import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 
 export const Route = createFileRoute("/interacoes")({ component: InteracoesPage });
 
@@ -34,8 +35,10 @@ type Interacao = {
   data: string; canal: string | null; tipo: string | null; resumo: string | null;
   resultado: string | null; proxima_acao: string | null; proximo_followup: string | null;
   responsavel_id: string | null;
+  /** Embed via FK interacoes.contato_id -> contatos.id — evita carregar a base inteira
+   * de contatos só para exibir/buscar o nome na listagem (Rodada 4, Parte 1). */
+  contato: { id: string; nome: string; linkedin: string | null } | null;
 };
-type Contato = { id: string; nome: string; empresa_id: string | null };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 
@@ -54,22 +57,16 @@ function InteracoesPage() {
 
   const { data: interacoes = [], isLoading, isError } = useQuery({
     queryKey: ["interacoes"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("interacoes").select("*").order("data", { ascending: false });
+    queryFn: async ({ signal }) => {
+      // Embed do contato vinculado (só id+nome) via FK — Rodada 4 removeu o fetch
+      // completo de ~2.866 contatos que só existia para exibir/buscar este nome aqui.
+      const { data, error } = await supabase
+        .from("interacoes")
+        .select("*, contato:contatos(id,nome,linkedin)")
+        .abortSignal(signal)
+        .order("data", { ascending: false });
       if (error) throw error;
-      return data as Interacao[];
-    },
-  });
-  const { data: contatos = [] } = useQuery({
-    // Chave compartilhada de propósito com Tarefas/Negócios — mesmo select
-    // (id+nome+empresa_id), então o cache pode ser reaproveitado entre essas telas
-    // com segurança. Nunca usar esta chave para um select com colunas diferentes.
-    queryKey: ["contatos-dropdown-com-empresa"],
-    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
-    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
-    queryFn: async () => {
-      const rows = await fetchAllRows<Contato>("contatos", "id,nome,empresa_id");
-      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+      return data as unknown as Interacao[];
     },
   });
   const { data: empresas = [] } = useQuery({
@@ -91,7 +88,6 @@ function InteracoesPage() {
     },
   });
   const empMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
-  const contMap = useMemo(() => Object.fromEntries(contatos.map((c) => [c.id, c])), [contatos]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
   const filtered = useMemo(() => interacoes.filter((i) => {
@@ -99,13 +95,12 @@ function InteracoesPage() {
     if (fResp !== "all" && i.responsavel_id !== fResp) return false;
     if (busca) {
       const q = busca.toLowerCase();
-      const cont = contMap[i.contato_id ?? ""];
       const emp = empMap[i.empresa_id ?? ""] ?? "";
-      const hay = [cont?.nome ?? "", emp, i.resumo ?? "", i.tipo ?? ""].join(" ").toLowerCase();
+      const hay = [i.contato?.nome ?? "", emp, i.resumo ?? "", i.tipo ?? ""].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
-  }), [interacoes, fCanal, fResp, busca, contMap, empMap]);
+  }), [interacoes, fCanal, fResp, busca, empMap]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -129,10 +124,10 @@ function InteracoesPage() {
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Interacao>) => {
-      const payload = { ...p };
-      if (payload.contato_id && !payload.empresa_id) {
-        payload.empresa_id = contMap[payload.contato_id]?.empresa_id ?? null;
-      }
+      // O preenchimento automático de empresa_id a partir do contato agora acontece
+      // no momento da seleção, dentro do InteracaoDialog (ver onChange do
+      // ContatoCombobox) — não há mais o mapa de contatos aqui para repetir a regra.
+      const { contato: _contato, ...payload } = p;
       if (p.id) {
         const { error } = await supabase.from("interacoes").update(payload as never).eq("id", p.id);
         if (error) throw error;
@@ -151,7 +146,11 @@ function InteracoesPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["interacoes"] });
       qc.invalidateQueries({ queryKey: ["contatos"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      // Dashboard não consulta a tabela interacoes — mas registrar uma interação nova
+      // atualiza data_ultima_interacao/proximo_followup do CONTATO (acima), que sim
+      // alimenta "Atividades de hoje/atrasadas" — por isso invalida "contatos", não o
+      // prefixo inteiro (ver nota em contatos/index.tsx).
+      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
       toast.success("Interação registrada");
       setOpenDlg(false); setEditing(null);
     },
@@ -193,7 +192,7 @@ function InteracoesPage() {
             <DialogTrigger asChild>
               <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova interação</Button>
             </DialogTrigger>
-            <InteracaoDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            <InteracaoDialog value={editing} onChange={setEditing} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
       <Card className="p-2.5 mb-3">
@@ -257,7 +256,9 @@ function InteracoesPage() {
               <TableRow key={i.id}>
                 <TableCell><Checkbox checked={selected.has(i.id)} onCheckedChange={() => toggleOne(i.id)} /></TableCell>
                 <TableCell className="text-sm">{new Date(i.data).toLocaleDateString("pt-BR")}</TableCell>
-                <TableCell className="text-sm">{contMap[i.contato_id ?? ""]?.nome ?? "—"}</TableCell>
+                <TableCell className="text-sm">
+                  {i.contato ? <ContatoNomeLinkedin id={i.contato.id} nome={i.contato.nome} linkedin={i.contato.linkedin} /> : "—"}
+                </TableCell>
                 <TableCell className="text-sm">
                   {i.empresa_id && empMap[i.empresa_id]
                     ? <Link to="/empresas/$id" params={{ id: i.empresa_id }} className="hover:underline hover:text-accent">{empMap[i.empresa_id]}</Link>
@@ -298,11 +299,11 @@ function InteracoesPage() {
 }
 
 function InteracaoDialog({
-  value, onChange, contatos, empresas, responsaveis, onSubmit, saving,
+  value, onChange, empresas, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Interacao> | null;
   onChange: (v: Partial<Interacao> | null) => void;
-  contatos: Contato[]; empresas: Empresa[]; responsaveis: Responsavel[];
+  empresas: Empresa[]; responsaveis: Responsavel[];
   onSubmit: () => void; saving: boolean;
 }) {
   if (!value) return null;
@@ -313,10 +314,18 @@ function InteracaoDialog({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label>Contato</Label>
-          <Select value={value.contato_id ?? ""} onValueChange={(v) => set("contato_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{contatos.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
-          </Select>
+          <ContatoCombobox
+            value={value.contato_id}
+            placeholder="Buscar contato…"
+            onChange={(c) => {
+              // "Auto pelo contato": só preenche a empresa se ela ainda não tiver sido
+              // escolhida manualmente — mesma regra que antes rodava em saveMut, agora
+              // aplicada no momento da seleção (o combobox já traz o empresa_id junto).
+              const next: Partial<Interacao> = { ...value, contato_id: c?.id ?? null };
+              if (c && !value.empresa_id) next.empresa_id = c.empresa_id;
+              onChange(next);
+            }}
+          />
         </div>
         <div>
           <Label>Empresa</Label>

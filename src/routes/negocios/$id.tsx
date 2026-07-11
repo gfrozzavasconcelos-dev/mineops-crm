@@ -11,7 +11,7 @@ import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
 import { formatMoeda } from "@/lib/crm/format";
-import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 
 export const Route = createFileRoute("/negocios/$id")({ component: NegocioDetailPage });
 
@@ -27,7 +27,6 @@ type Negocio = {
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
 };
 type Empresa = { id: string; nome: string };
-type Contato = { id: string; nome: string; empresa_id: string | null };
 type Responsavel = { id: string; nome: string };
 
 function NegocioDetailPage() {
@@ -47,32 +46,45 @@ function NegocioDetailPage() {
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
   });
-  const { data: contatos = [] } = useQuery({
-    // Mesma chave usada em Tarefas/Interações/lista de negócios — mesmo select
-    // (id+nome+empresa_id), cache reaproveitado com segurança entre essas telas.
-    queryKey: ["contatos-dropdown-com-empresa"],
-    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria
-    // truncado no limite padrão do PostgREST (a base já tem quase 3000 contatos).
-    queryFn: async () => {
-      const rows = await fetchAllRows<Contato>("contatos", "id,nome,empresa_id");
-      return rows.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    },
-  });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
   });
-  const { data: contatoIds = [] } = useQuery({
+  // Embed via FK negocios_contatos.contato_id -> contatos.id — evita carregar a base
+  // inteira de contatos só para mostrar o nome dos contatos já vinculados (Rodada 4).
+  const { data: contatosVinculados = [] } = useQuery({
     queryKey: ["negocio-contatos", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("negocios_contatos").select("contato_id").eq("negocio_id", id);
+      const { data, error } = await supabase
+        .from("negocios_contatos")
+        .select("contato:contatos(id,nome,linkedin)")
+        .eq("negocio_id", id);
       if (error) throw error;
-      return (data as { contato_id: string }[]).map((r) => r.contato_id);
+      return (data as unknown as { contato: { id: string; nome: string; linkedin: string | null } | null }[])
+        .map((r) => r.contato)
+        .filter((c): c is { id: string; nome: string; linkedin: string | null } => !!c);
     },
+  });
+  const contatoIds = contatosVinculados.map((c) => c.id);
+
+  // Lista de contatos disponíveis para vincular, restrita à empresa do negócio — não
+  // carrega mais a base inteira de contatos para filtrar no cliente (Rodada 4, Parte 7).
+  const { data: contatosDaEmpresa = [], isLoading: carregandoContatosEmpresa } = useQuery({
+    queryKey: ["negocio-dialog-contatos-empresa", negocio?.empresa_id ?? null],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("contatos")
+        .select("id,nome")
+        .eq("empresa_id", negocio!.empresa_id as string)
+        .order("nome")
+        .limit(200);
+      if (error) throw error;
+      return data as { id: string; nome: string }[];
+    },
+    enabled: !!negocio?.empresa_id,
   });
 
   const empresaMap = Object.fromEntries(empresas.map((e) => [e.id, e.nome]));
-  const contatoMap = Object.fromEntries(contatos.map((c) => [c.id, c.nome]));
 
   const fieldMut = useMutation({
     mutationFn: async (patch: Partial<Negocio>) => {
@@ -82,6 +94,10 @@ function NegocioDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["negocio", id] });
       qc.invalidateQueries({ queryKey: ["negocios"] });
+      // Achado desta auditoria: edições na página individual do negócio (status,
+      // proximo_followup etc.) não invalidavam o Dashboard — ver mesma correção em
+      // negocios/index.tsx.
+      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -115,7 +131,6 @@ function NegocioDetailPage() {
     );
   }
 
-  const contatosDaEmpresa = negocio.empresa_id ? contatos.filter((c) => c.empresa_id === negocio.empresa_id) : contatos;
   const toggleContato = (cid: string) => {
     const next = contatoIds.includes(cid) ? contatoIds.filter((c) => c !== cid) : [...contatoIds, cid];
     contatosMut.mutate(next);
@@ -252,14 +267,14 @@ function NegocioDetailPage() {
           <Card>
             <CardHeader><CardTitle className="text-base">Contatos envolvidos</CardTitle></CardHeader>
             <CardContent className="text-sm space-y-2">
-              {contatoIds.length === 0 && <div className="text-muted-foreground">Nenhum contato vinculado.</div>}
-              {contatoIds.map((cid) => (
-                <div key={cid}>
-                  <Link to="/contatos/$id" params={{ id: cid }} className="hover:underline hover:text-accent">{contatoMap[cid] ?? "—"}</Link>
-                </div>
+              {contatosVinculados.length === 0 && <div className="text-muted-foreground">Nenhum contato vinculado.</div>}
+              {contatosVinculados.map((c) => (
+                <ContatoNomeLinkedin key={c.id} id={c.id} nome={c.nome} linkedin={c.linkedin} />
               ))}
               <div className="border rounded-md p-2 max-h-40 overflow-y-auto space-y-1 mt-2">
-                {contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato disponível para esta empresa.</div>}
+                {!negocio.empresa_id && <div className="text-xs text-muted-foreground">Defina a empresa deste negócio para vincular contatos.</div>}
+                {negocio.empresa_id && carregandoContatosEmpresa && <div className="text-xs text-muted-foreground">Carregando contatos…</div>}
+                {negocio.empresa_id && !carregandoContatosEmpresa && contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato cadastrado para esta empresa.</div>}
                 {contatosDaEmpresa.map((c) => (
                   <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer">
                     <Checkbox checked={contatoIds.includes(c.id)} onCheckedChange={() => toggleContato(c.id)} />

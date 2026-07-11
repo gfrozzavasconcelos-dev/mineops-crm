@@ -19,7 +19,7 @@ import { STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
   situacaoEmpresa, contatosStats, isAbordado, isConversaAtiva, isEncerrado, getProximaAcaoEmpresa,
 } from "@/lib/crm/situacao";
-import { formatDateBR, formatMoeda } from "@/lib/crm/format";
+import { formatDateBR, formatMoeda, getLinkedinHref } from "@/lib/crm/format";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
 import { getProximoContatoParaAbordagem, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 
@@ -142,6 +142,9 @@ function EmpresaDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["empresa", id] });
       qc.invalidateQueries({ queryKey: ["empresas"] });
+      // Este diálogo edita status/prioridade/responsável — os mesmos campos que a edição
+      // inline em empresas/index.tsx já invalida no Dashboard; faltava aqui (achado desta auditoria).
+      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
       toast.success("Empresa atualizada");
       setOpenEdit(false);
     },
@@ -389,9 +392,18 @@ function ContatoSection({ titulo, contatos, respMap, vazio, tone }: {
                 </div>
                 <div className="text-xs text-muted-foreground truncate mt-0.5">{[c.cargo, c.area, c.senioridade].filter(Boolean).join(" · ") || "—"}</div>
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                  {c.linkedin && (
+                  {getLinkedinHref(c.linkedin) && (
                     <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">
-                      <a href={c.linkedin} target="_blank" rel="noreferrer" className="hover:underline">LinkedIn</a>
+                      <a
+                        href={getLinkedinHref(c.linkedin)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Abrir perfil no LinkedIn"
+                        className="hover:underline cursor-pointer"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        LinkedIn
+                      </a>
                     </span>
                   )}
                   {c.proximo_followup && (
