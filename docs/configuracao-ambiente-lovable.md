@@ -1,8 +1,10 @@
 # Configuração de ambiente — Lovable Cloud / Supabase
 
 > Objetivo: garantir que o Lovable Preview e o Lovable Publish estejam
-> apontando para o Supabase certo (`mineops-crm`), não para o projeto antigo.
-> Ver `docs/diagnostico-performance-arquitetura-crm.md`, achado #1.
+> apontando para o Supabase certo (`CRM EC Projetos`, `biwzcyeziuggvnsvyyks`),
+> não para um projeto antigo (`mineops-crm`/`fhsjmfpivwlvamuiwqqd` ou o
+> projeto anterior a esse). Ver `docs/diagnostico-performance-arquitetura-crm.md`,
+> achado #1, e `MIGRACAO_SUPABASE.md` para o histórico da troca de projeto.
 
 ## 1. Variáveis que o app realmente lê
 
@@ -45,9 +47,9 @@ Lovable — não precisa das duas.
 - `.env` e `.env.local` **nunca foram versionados** (cobertos pelo
   `.gitignore` desde antes desta tarefa) — não há credencial real exposta no
   histórico do Git por causa deles.
-- Localmente, `.env` referencia o projeto Supabase **antigo** e `.env.local`
-  referencia o **novo** (`mineops-crm`) — confirmado só por contagem de
-  ocorrências do project ref, sem nunca imprimir a URL/chave completa.
+- Localmente, `.env` e `.env.local` foram atualizados nesta tarefa e agora
+  referenciam o mesmo projeto (`CRM EC Projetos`, `biwzcyeziuggvnsvyyks`) —
+  sem divergência entre os dois arquivos.
 - **Isso não prova, por si só, qual projeto o Lovable Preview/Publish usa** —
   a conexão do Lovable Cloud é gerenciada na própria plataforma Lovable, fora
   deste repositório. `.env`/`.env.local` locais servem só para rodar o projeto
@@ -67,18 +69,18 @@ Lovable — não precisa das duas.
    `src/routes/__root.tsx`). **Nunca imprime chave**, só o host — que já é
    público de qualquer forma (aparece em toda requisição da aba Network do
    navegador).
-3. Compare o `<ref>` mostrado com o ref documentado em
-   `docs/plano-migracao-supabase.md` (projeto novo `mineops-crm`). Se for
-   diferente, o Lovable está no projeto errado.
+3. Compare o `<ref>` mostrado com `biwzcyeziuggvnsvyyks` (projeto
+   `CRM EC Projetos`, atual desde a troca documentada em
+   `MIGRACAO_SUPABASE.md`). Se for diferente, o Lovable está no projeto errado.
 
 ## 4. Como configurar no Lovable
 
 Variáveis a configurar no painel do Lovable Cloud (Project → Settings →
 Environment Variables, ou na tela de conexão do Supabase), para o projeto
-**mineops-crm** (host `fhsjmfpivwlvamuiwqqd.supabase.co`):
+**CRM EC Projetos** (host `biwzcyeziuggvnsvyyks.supabase.co`):
 
 1. **Obrigatório** — configurar `SUPABASE_URL` com a URL do projeto
-   `mineops-crm` (`https://fhsjmfpivwlvamuiwqqd.supabase.co`).
+   `CRM EC Projetos` (`https://biwzcyeziuggvnsvyyks.supabase.co`).
 2. **Obrigatório** — configurar `SUPABASE_PUBLISHABLE_KEY` com a chave
    publicável/anônima desse mesmo projeto (pegar no painel do Supabase,
    Project Settings → API — nunca a `service_role`).
@@ -95,7 +97,11 @@ Environment Variables, ou na tela de conexão do Supabase), para o projeto
    estritamente server-side, fora do alcance deste projeto Lovable/Vite.
 6. Depois de configurar, abrir o Preview e checar o console (Seção 3, passo 2)
    para confirmar o host antes de considerar resolvido — deve aparecer
-   `[Supabase] Host conectado: fhsjmfpivwlvamuiwqqd.supabase.co`.
+   `[Supabase] Host conectado: biwzcyeziuggvnsvyyks.supabase.co`.
+   **Atenção**: no momento desta troca, a API REST (PostgREST) deste projeto
+   está retornando erro `PGRST205` (schema cache) para todas as tabelas — ver
+   `MIGRACAO_SUPABASE.md`. Não publicar o Lovable apontando para este projeto
+   até esse bloqueio ser resolvido do lado do Supabase.
 
 ## 5. Regra permanente
 

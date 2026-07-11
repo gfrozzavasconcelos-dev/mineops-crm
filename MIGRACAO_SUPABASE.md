@@ -68,6 +68,33 @@
   responder; (3) só então planejar a troca controlada de variáveis no
   Lovable — **não feita nesta tarefa**.
 
+### Atualização — causa raiz do PGRST205 esclarecida; artefatos de re-migração prontos
+
+Diagnóstico mais profundo (nova tarefa): o destino de fato **não tem nenhuma
+tabela do CRM criada** — o schema nunca foi persistido com sucesso (as
+tentativas anteriores de `supabase db push`/importação, descritas acima,
+aparentemente não persistiram, apesar do relatório de validação anterior
+via Postgres direto). PGRST205 aqui significa "tabela ausente", não cache
+desatualizado. Backup fresco da origem gerado e validado (10/10 tabelas,
+checksums SHA-256), script de importação corrigido (removida uma
+normalização indevida de `status`/`canais_conversa`, hoje inofensiva mas
+incorreta em princípio) e testado em dry-run (100% das linhas válidas).
+Artefatos prontos em `docs/supabase-migration/artefatos-crm-ec-projetos/`
+— nada aplicado remotamente ainda, aguardando autorização explícita.
+
+### Atualização — troca de configuração local/extensão executada
+
+Numa tarefa posterior, a pedido explícito do usuário, `.env`, `.env.local`,
+`supabase/config.toml` e a extensão Chrome (`manifest.json` `host_permissions`,
+`background.js`/`options.js` `DEFAULT_SUPABASE_URL`, `options.html`) foram
+todos atualizados para apontar para `biwzcyeziuggvnsvyyks` (CRM EC Projetos).
+**O bloqueio `PGRST205` continuava ativo no momento dessa troca** (reconfirmado
+por leitura direta da API, mesmo erro desta seção) — ou seja, o CRM local
+(`npm run dev`) aponta hoje para um projeto cuja API REST ainda não responde;
+isso é esperado até o bloqueio ser resolvido do lado do Supabase, não é uma
+regressão desta troca de configuração. Nenhum dado, schema, RLS ou migration
+foi alterado nessa tarefa — só arquivos de configuração local/extensão.
+
 ## 1. Objetivo da migração
 
 Migrar o banco de dados do CRM para um novo projeto Supabase da empresa, com
@@ -360,10 +387,15 @@ Levantado a partir de `supabase/migrations/*.sql` (fonte mais confiável) e
    `config_listas_tipo_valor_uniq`, `negocios_contatos_uniq`) — um
    backup/restore que não preserve esses índices únicos pode permitir
    duplicidade que hoje é bloqueada pelo banco.
-8. **`chrome-extension` depende de colunas que nem existem ainda**
-   (`linkedin_normalizado`, `empresa` texto solto em `contatos`) — ver
-   `chrome-extension/README.md` seção 8. Isso é independente desta migração,
-   mas relevante para não confundir as duas pendências.
+8. **`chrome-extension` depende de uma coluna que ainda não foi aplicada**
+   (`linkedin_normalizado` — migration já **criada e versionada** em
+   `supabase/migrations/20260710150000_contatos_linkedin_normalizado.sql`,
+   aguardando autorização para aplicar; "empresa" texto solto foi **descartado**
+   como decisão técnica, ver `chrome-extension/README.md` seção 2) — ver
+   `chrome-extension/README.md` seção 8. Isso é independente desta migração
+   (para o projeto Pro/EC Projetos), mas relevante para não confundir as duas
+   pendências — se/quando a migração para o Pro avançar, essa migration nova
+   também precisa ser incluída no conjunto aplicado no destino.
 
 ## 8. Cuidados com performance (achados já documentados, não corrigidos aqui)
 
@@ -589,8 +621,11 @@ validado — nenhum destes itens foi alterado nesta tarefa:
 - Cada usuário da extensão precisa reconfigurar manualmente a chave em
   `options.html` (a chave vive em `chrome.storage.local`, por perfil de
   navegador — não há como atualizar isso centralmente).
-- Reaplicar o SQL documentado em `chrome-extension/README.md` (colunas
-  `linkedin_normalizado` e `empresa` em `contatos`) no projeto Pro, se a
+- Incluir `supabase/migrations/20260710150000_contatos_linkedin_normalizado.sql`
+  no conjunto de migrations aplicadas ao projeto Pro (coluna
+  `linkedin_normalizado` em `contatos` — "empresa" texto solto foi descartado,
+  ver `chrome-extension/README.md` seção 2) e rodar
+  `npm run backfill:linkedin -- --apply` contra o destino depois, se a
   extensão for usada — essa pendência é independente da migração, mas fácil
   de esquecer se as duas ficarem juntas na mesma janela de trabalho.
 
