@@ -432,11 +432,6 @@ function Dashboard() {
         <KpiCard icon={Building2} label="Empresas não mapeadas" value={empresasNaoMapeadas} tone="warning" to="/empresas" search={{ view: "nao-mapeadas" }} error={empresasFalhou} loading={empresasCarregando} />
       </KpiSection>
 
-      <KpiSection title="Alertas comerciais">
-        <KpiCard icon={AlertTriangle} label="Atividades atrasadas" value={resumoAtividades.totalAtrasadas} tone="destructive" to="/atividades-atrasadas" error={atividadesFalhou} loading={atividadesCarregando} />
-        <KpiCard icon={AlertTriangle} label="Alta prioridade" value={altaPrioridade.total} tone="destructive" to="/alta-prioridade" error={altaPrioridadeFalhou} loading={altaPrioridadeCarregando} />
-      </KpiSection>
-
       <KpiSection title="Oportunidades e conversão">
         <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" search={{ view: "abertas" }} error={oportunidadesAbertasFalhou} loading={oportunidadesAbertasCarregando} />
         <KpiCard icon={MessageCircle} label="Em conversa ativa" value={contatosEmConversa} tone="success" to="/em-conversa" error={contatosFalhou} loading={contatosCarregando} />

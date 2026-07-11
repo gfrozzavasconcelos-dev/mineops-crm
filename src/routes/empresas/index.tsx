@@ -840,15 +840,16 @@ function EmpresasPage() {
                       onCheckedChange={() => toggleOne(e.id)}
                     />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="max-w-[220px]">
                     <Link
                       to="/empresas/$id"
                       params={{ id: e.id }}
-                      className="font-medium hover:underline hover:text-accent"
+                      title={e.nome}
+                      className="block truncate font-medium hover:underline hover:text-accent"
                     >
                       {e.nome}
                     </Link>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-xs text-muted-foreground truncate">
                       <Link
                         to="/contatos"
                         search={{ empresaId: e.id, view: "todos" }}

@@ -1109,6 +1109,20 @@ function ContatoSection({
     { value: "none", label: "—" },
     ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
   ];
+  // Grupo vazio (0 contatos): cabeçalho + 1 linha de explicação, sem o espaçamento
+  // vertical de uma lista real — várias empresas têm 3-4 grupos vazios em sequência
+  // (achado do diagnóstico visual: ocupavam espaço igual ao de grupos com conteúdo,
+  // empurrando os grupos com contatos reais para muito mais baixo na página).
+  if (contatos.length === 0) {
+    return (
+      <Card className={`mb-3 ${borderClass}`}>
+        <CardContent className="py-3 flex items-center justify-between gap-3">
+          <span className="text-sm font-medium">{titulo}</span>
+          <span className="text-xs text-muted-foreground text-right">{vazio}</span>
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Card className={`mb-4 ${borderClass}`}>
       <CardHeader className="pb-2">
@@ -1118,7 +1132,6 @@ function ContatoSection({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-1.5">
-        {contatos.length === 0 && <div className="text-xs text-muted-foreground">{vazio}</div>}
         {visiveis.map((c) => {
           const vencido = c.proximo_followup
             ? isFollowupVencido({ proximo_followup: c.proximo_followup })
