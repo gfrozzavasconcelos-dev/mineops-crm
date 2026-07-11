@@ -5,9 +5,9 @@
 // página /atividades. Não duplicar estas regras em outro lugar.
 //
 // Cadência oficial de abordagem (4 etapas, cada uma com prazo próprio):
-//   Convite enviado          → +2 dias  → próxima atividade: Enviar primeira mensagem
-//   Mensagem enviada         → +7 dias  → próxima atividade: Enviar segunda mensagem
-//   Segunda mensagem enviada → +7 dias  → próxima atividade: Última verificação
+//   Convite enviado     → +2 dias  → próxima atividade: Enviar primeira mensagem
+//   1º MENSAGEM ENVIADA → +7 dias  → próxima atividade: Enviar segunda mensagem
+//   2º MENSAGEM ENVIADA → +7 dias  → próxima atividade: Última verificação
 //   Última verificação (vencida, sem resposta) → recomenda mover para "Perdido"
 //
 // Decisão de escopo (documentada por pedido explícito do usuário nesta tarefa):
@@ -23,9 +23,12 @@
 // isso a recomendação usa "Perdido" — sem criar um status novo (evita duplicar
 // valores existentes, ver Escopo 5/10 do pedido original).
 //
-// "Segunda mensagem enviada": adicionado à régua oficial (STATUS_CONTATO em
-// constants.ts, STATUS_ABORDAGEM_OFICIAIS em situacao.ts) sem migration — a
-// coluna `contatos.status` é TEXT livre, sem CHECK constraint.
+// "1º MENSAGEM ENVIADA"/"2º MENSAGEM ENVIADA" (renomeados de "Mensagem enviada"/
+// "Segunda mensagem enviada" em tarefa posterior — grafias antigas continuam
+// reconhecidas como alias de leitura em situacao.ts, nunca como opção nova) fazem
+// parte da régua oficial (STATUS_CONTATO em constants.ts, STATUS_ABORDAGEM_OFICIAIS
+// em situacao.ts) sem migration — a coluna `contatos.status` é TEXT livre, sem
+// CHECK constraint.
 // ---------------------------------------------------------------------------
 
 import { isContatoEmConversaAtiva, STATUS_ENCERRADO } from "./situacao";
@@ -91,15 +94,22 @@ export function isFollowupVencido(contato: { proximo_followup?: string | null })
 }
 
 /** proximo_followup calculado a partir do novo status — null quando o status não define regra automática. */
-export function calcularProximoFollowupPorStatus(status: string, dataBase: string = hojeISO()): string | null {
+export function calcularProximoFollowupPorStatus(
+  status: string,
+  dataBase: string = hojeISO(),
+): string | null {
   if (status === "Convite enviado") return somarDias(dataBase, 2);
-  if (status === "Mensagem enviada") return somarDias(dataBase, 7);
-  if (status === "Segunda mensagem enviada") return somarDias(dataBase, 7);
+  if (status === "1º MENSAGEM ENVIADA") return somarDias(dataBase, 7);
+  if (status === "2º MENSAGEM ENVIADA") return somarDias(dataBase, 7);
   return null;
 }
 
 /** Status que fazem parte da cadência automática de cobrança (têm proximo_followup calculado por calcularProximoFollowupPorStatus). */
-export const STATUS_COM_CADENCIA_AUTOMATICA = ["Convite enviado", "Mensagem enviada", "Segunda mensagem enviada"];
+export const STATUS_COM_CADENCIA_AUTOMATICA = [
+  "Convite enviado",
+  "1º MENSAGEM ENVIADA",
+  "2º MENSAGEM ENVIADA",
+];
 
 /**
  * Rótulo do botão de reagendamento manual quando uma etapa da cadência automática
@@ -110,9 +120,52 @@ export const STATUS_COM_CADENCIA_AUTOMATICA = ["Convite enviado", "Mensagem envi
  */
 export function getRotuloReagendarCadencia(status: string): string | null {
   if (status === "Convite enviado") return "Ainda não aceitou — reagendar +2 dias";
-  if (status === "Mensagem enviada") return "Ainda sem resposta — reagendar +7 dias";
-  if (status === "Segunda mensagem enviada") return "Ainda sem resposta — reagendar +7 dias";
+  if (status === "1º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
+  if (status === "2º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
   return null;
+}
+
+/**
+ * Régua única de presets de filtro por "próximo follow-up" — usada pelo
+ * cabeçalho acionável da coluna (Contatos) para montar o intervalo real
+ * (gte/lte, fuso local) enviado ao Supabase. Fonte única: não duplicar este
+ * mapeamento em outro componente/tela.
+ */
+export type FollowupPreset =
+  "vencido" | "hoje" | "proximos7" | "proximos30" | "sem" | "personalizado";
+
+export const FOLLOWUP_PRESETS: { value: FollowupPreset; label: string }[] = [
+  { value: "vencido", label: "Vencido" },
+  { value: "hoje", label: "Hoje" },
+  { value: "proximos7", label: "Próximos 7 dias" },
+  { value: "proximos30", label: "Próximos 30 dias" },
+  { value: "sem", label: "Sem follow-up" },
+  { value: "personalizado", label: "Intervalo personalizado" },
+];
+
+/**
+ * Intervalo [de, ate] (inclusive, "YYYY-MM-DD", fuso LOCAL — nunca UTC) para um
+ * preset de follow-up. `null` num dos lados significa "sem limite naquele
+ * lado" (ex.: "vencido" não tem `de`). O preset "sem" não usa intervalo (quem
+ * chama deve tratar como `proximo_followup IS NULL`) e "personalizado" não
+ * calcula nada aqui — o intervalo vem digitado pelo usuário.
+ */
+export function getIntervaloFollowupPreset(
+  preset: FollowupPreset,
+  hoje: string = hojeISO(),
+): { de: string | null; ate: string | null } {
+  switch (preset) {
+    case "vencido":
+      return { de: null, ate: somarDias(hoje, -1) };
+    case "hoje":
+      return { de: hoje, ate: hoje };
+    case "proximos7":
+      return { de: hoje, ate: somarDias(hoje, 7) };
+    case "proximos30":
+      return { de: hoje, ate: somarDias(hoje, 30) };
+    default:
+      return { de: null, ate: null };
+  }
 }
 
 export type PatchRegraFollowup = {
@@ -123,8 +176,8 @@ export type PatchRegraFollowup = {
 
 /**
  * Monta o patch a salvar quando o status de um contato muda: aplica a cadência
- * automática (Convite enviado → +2 dias, Mensagem enviada → +7 dias, Segunda
- * mensagem enviada → +7 dias) e preenche data_primeira_abordagem na primeira vez
+ * automática (Convite enviado → +2 dias, 1º MENSAGEM ENVIADA → +7 dias, 2º
+ * MENSAGEM ENVIADA → +7 dias) e preenche data_primeira_abordagem na primeira vez
  * que o contato deixa de ser "Não abordado".
  *
  * Se o novo status SAI da cadência automática (ex.: contato respondeu, virou
@@ -191,8 +244,8 @@ export function getTipoAtividadeContato(contato: ContatoParaAtividade): TipoAtiv
   if (isContatoSemAtividade(contato.status)) return null;
   if (contato.status === "Não abordado") return "enviar_convite";
   if (contato.status === "Convite enviado") return "enviar_primeira_mensagem";
-  if (contato.status === "Mensagem enviada") return "enviar_segunda_mensagem";
-  if (contato.status === "Segunda mensagem enviada") return "ultima_verificacao";
+  if (contato.status === "1º MENSAGEM ENVIADA") return "enviar_segunda_mensagem";
+  if (contato.status === "2º MENSAGEM ENVIADA") return "ultima_verificacao";
   if (contato.status === "Follow-up necessário") return "reagendar_followup";
   if (isContatoEmConversaAtiva(contato)) return "dar_continuidade_conversa";
   return null;
@@ -210,10 +263,12 @@ export function getDescricaoAtividadeContato(contato: ContatoParaAtividade): str
  */
 export function getProximaAcaoContato(contato: ContatoParaAtividade): string {
   if (contato.status === "Não abordado") return "Enviar convite de conexão.";
-  if (contato.status === "Cliente") return "Contato já é cliente — sem ação de prospecção pendente.";
+  if (contato.status === "Cliente")
+    return "Contato já é cliente — sem ação de prospecção pendente.";
   if (isContatoSemAtividade(contato.status)) return "Contato encerrado — sem ação pendente.";
-  if (contato.status === "Convite enviado") return "Verificar aceite da conexão e enviar primeira mensagem.";
-  if (contato.status === "Segunda mensagem enviada") {
+  if (contato.status === "Convite enviado")
+    return "Verificar aceite da conexão e enviar primeira mensagem.";
+  if (contato.status === "2º MENSAGEM ENVIADA") {
     return isFollowupVencido(contato)
       ? 'Verificar se respondeu à segunda mensagem. Sem retorno? Considere mover para "Perdido".'
       : "Aguardar o prazo para a última verificação.";
@@ -311,8 +366,20 @@ export function getResumoAtividades(
 }
 
 // Ordem de prioridade — índice menor = mais prioritário. Valor ausente/fora da lista vai para o final.
-const RANK_SENIORIDADE = ["Diretor", "Head", "Superintendente", "Gerente", "Coordenador", "Especialista"];
-const RANK_AREA = ["Operações", "Melhoria Contínua/Excelência Operacional", "Planejamento", "Projetos"];
+const RANK_SENIORIDADE = [
+  "Diretor",
+  "Head",
+  "Superintendente",
+  "Gerente",
+  "Coordenador",
+  "Especialista",
+];
+const RANK_AREA = [
+  "Operações",
+  "Melhoria Contínua/Excelência Operacional",
+  "Planejamento",
+  "Projetos",
+];
 
 function rank(lista: string[], valor: string | null | undefined): number {
   if (!valor) return lista.length;
@@ -326,7 +393,9 @@ function rank(lista: string[], valor: string | null | undefined): number {
  * operacional > área operacional > LinkedIn preenchido > cargo preenchido. Apenas
  * recomenda — nunca altera dados automaticamente (ver item 7 do pedido original).
  */
-export function getProximoContatoParaAbordagem<T extends ContatoParaAtividade>(contatosDaEmpresa: T[]): T | null {
+export function getProximoContatoParaAbordagem<T extends ContatoParaAtividade>(
+  contatosDaEmpresa: T[],
+): T | null {
   const candidatos = contatosDaEmpresa.filter((c) => c.status === "Não abordado");
   if (candidatos.length === 0) return null;
 

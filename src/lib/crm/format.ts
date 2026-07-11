@@ -1,3 +1,12 @@
+/** Remove vírgulas/parênteses (delimitadores do filtro or() do PostgREST) do texto livre de busca. */
+export function sanitizeSearchText(v: string): string {
+  return v.replace(/[,()]/g, " ").trim();
+}
+/** Escapa os curingas do ILIKE (%, _) para que a busca trate o texto como literal. */
+export function escapeIlike(v: string): string {
+  return v.replace(/[%_]/g, "\\$&");
+}
+
 /** Formata uma data (YYYY-MM-DD ou timestamp ISO) para dd/mm/aaaa. Retorna "—" se vazia/invalida. */
 export function formatDateBR(value: string | null | undefined): string {
   if (!value) return "—";
@@ -19,6 +28,45 @@ export function isValidUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Valida o valor salvo em `contatos.linkedin` e devolve uma URL segura para uso em
+ * `href`, ou `null` se não houver link válido — nunca lança erro, nunca retorna um
+ * protocolo diferente de http/https, nunca aceita host fora de linkedin.com (evita
+ * abrir `javascript:`, `data:` ou qualquer outro destino a partir de um dado salvo).
+ * Não modifica o valor no banco — só completa "https://" no que é exibido quando o
+ * valor foi salvo sem protocolo (mesma URL, só como href).
+ */
+export function getLinkedinHref(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const comProtocolo = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let url: URL;
+  try {
+    url = new URL(comProtocolo);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const host = url.hostname.toLowerCase();
+  if (host !== "linkedin.com" && host !== "www.linkedin.com") return null;
+  return url.toString();
+}
+
+/**
+ * Valida o parâmetro `?redirect=` usado para voltar à rota original após o login e
+ * devolve um caminho seguro para navegação interna, ou `null` se não for seguro.
+ * Só aceita caminho relativo começando com uma única barra (nunca `//host` ou
+ * `\\host`, que o navegador trata como protocol-relative e escaparia do domínio
+ * atual — evita open redirect) e nunca `/login` (loop) nem string vazia.
+ */
+export function sanitizeRedirectPath(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return null;
+  if (value === "/login" || value.startsWith("/login?") || value.startsWith("/login#")) return null;
+  return value;
 }
 
 /** Formata valor monetário no padrão brasileiro (ex.: R$ 120.000). Retorna "—" se vazio. */

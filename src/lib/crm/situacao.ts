@@ -4,13 +4,18 @@
 // Fonte única de verdade; não duplicar este mapeamento.
 //
 // "Convite enviado" é o status oficial para convite/conexão de LinkedIn enviado
-// (substitui o extinto "Conectado"). "Mensagem enviada" só deve ser usado quando
+// (substitui o extinto "Conectado"). "1º MENSAGEM ENVIADA" só deve ser usado quando
 // uma mensagem de fato foi enviada — os dois são "abordado", mas nenhum dos dois
 // é "conversa ativa".
+//
+// "1º MENSAGEM ENVIADA"/"2º MENSAGEM ENVIADA" renomeados nesta tarefa (antes
+// "Mensagem enviada"/"Segunda mensagem enviada") — as grafias antigas continuam
+// reconhecidas como alias de LEITURA abaixo (dado legado, CSV antigo, banco ainda
+// não migrado), mas nunca aparecem como opção nova em nenhum select/botão.
 // ---------------------------------------------------------------------------
 
 export const STATUS_ABORDAGEM_OFICIAIS = [
-  "Não abordado", "Convite enviado", "Mensagem enviada", "Segunda mensagem enviada", "Respondeu", "E-mail enviado",
+  "Não abordado", "Convite enviado", "1º MENSAGEM ENVIADA", "2º MENSAGEM ENVIADA", "Respondeu", "Em conversa", "E-mail enviado",
   "Apresentação enviada", "Follow-up necessário", "Reunião agendada", "Reunião realizada",
   "Oportunidade criada", "Sem interesse", "Sem fit", "Perdido", "Cliente",
 ] as const;
@@ -25,16 +30,23 @@ const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
     "Não abordado", "Não iniciado", "Iniciado", "A iniciar", "Sem abordagem", "Não abordado/iniciado",
   ],
   // "Conectado" (nome antigo) e variações de convite/conexão do LinkedIn — nunca
-  // deve virar "Mensagem enviada" (esse foi o bug corrigido nesta tarefa).
+  // deve virar "1º MENSAGEM ENVIADA" (esse foi o bug corrigido em tarefa anterior).
   "Convite enviado": [
     "Convite enviado", "Conectado", "Conexão aceita", "Convite enviado/conectado",
     "Convite aceito", "Conectado aguardando mensagem", "Convites enviados",
   ],
-  "Mensagem enviada": ["Mensagem enviada", "Enviado", "Mensagem enviada LinkedIn", "Mensagens enviadas"],
-  "Segunda mensagem enviada": ["Segunda mensagem enviada", "2a mensagem enviada", "Segunda mensagem", "Follow-up de mensagem enviado"],
-  // "Em conversa" é resíduo do modelo simplificado anterior — mapeado para
-  // "Respondeu" (estágio inicial de conversa ativa) para não deixar contato órfão.
-  "Respondeu": ["Respondeu", "Respondido", "Respondeu LinkedIn", "Em conversa"],
+  // "Mensagem enviada" é a grafia ANTIGA deste status (renomeado nesta tarefa) —
+  // mantida como alias de leitura para dado legado/CSV antigo, nunca como opção nova.
+  "1º MENSAGEM ENVIADA": ["1º MENSAGEM ENVIADA", "Mensagem enviada", "Enviado", "Mensagem enviada LinkedIn", "Mensagens enviadas"],
+  // "Segunda mensagem enviada" é a grafia ANTIGA (idem acima).
+  "2º MENSAGEM ENVIADA": [
+    "2º MENSAGEM ENVIADA", "Segunda mensagem enviada", "2a mensagem enviada", "Segunda mensagem", "Follow-up de mensagem enviado",
+  ],
+  "Respondeu": ["Respondeu", "Respondido", "Respondeu LinkedIn"],
+  // Status oficial próprio (antes era só um alias mapeado para "Respondeu" —
+  // corrigido nesta tarefa: "Em conversa" agora é seu próprio status, nunca mais
+  // normalizado para outro).
+  "Em conversa": ["Em conversa"],
   "E-mail enviado": ["E-mail enviado", "Email enviado"],
   "Apresentação enviada": ["Apresentação enviada", "Apresentacao enviada"],
   "Follow-up necessário": [
@@ -79,13 +91,46 @@ export function isStatusAbordagemReconhecido(status: string | null | undefined):
   return chave !== "" && STATUS_ABORDAGEM_MAP.has(chave);
 }
 
-/** Exportadas para uso em filtros server-side (ex.: .in("status", STATUS_CONVERSA_ATIVA)). */
+/**
+ * Exportadas para uso em filtros server-side (ex.: .in("status", STATUS_CONVERSA_ATIVA)).
+ * Usada pelo card/página "Responderam" do Dashboard — regra própria, distinta da
+ * régua de "Em conversa" (isContatoEmConversa, mais abaixo), que também considera
+ * vínculo a negócio ativo e inclui "Cliente".
+ */
 export const STATUS_CONVERSA_ATIVA = [
-  "Respondeu", "E-mail enviado", "Apresentação enviada", "Follow-up necessário",
+  "Respondeu", "Em conversa", "E-mail enviado", "Apresentação enviada", "Follow-up necessário",
   "Reunião agendada", "Reunião realizada", "Oportunidade criada",
 ] as const;
 
+/**
+ * Status negativos/encerramento de CONTATO — fonte central única (não espalhar esta
+ * lista pelo projeto). Sempre prevalece sobre qualquer outra condição de "em
+ * conversa" (mesmo com histórico de resposta ou negócio ativo vinculado).
+ */
 export const STATUS_ENCERRADO = ["Sem interesse", "Sem fit", "Perdido"] as const;
+
+/**
+ * "Mensagens enviadas" (card do Dashboard e visão dedicada /mensagens-enviadas)
+ * conta tudo que já avançou além de "Convite enviado" — um convite/conexão de
+ * LinkedIn aceito ainda não significa que uma mensagem foi enviada.
+ */
+export const STATUS_MENSAGEM_OU_ALEM = [
+  "1º MENSAGEM ENVIADA", "Respondeu", "E-mail enviado", "Apresentação enviada",
+  "Follow-up necessário", "Reunião agendada", "Reunião realizada", "Oportunidade criada",
+  "Sem interesse", "Sem fit", "Perdido", "Cliente",
+] as const;
+
+/**
+ * Status de CONTATO que comprovam resposta/conversa EXPLÍCITA — deliberadamente
+ * restrito a só estes 2 (revisão que corrigiu uma versão anterior desta régua, que
+ * incluía indevidamente estágios comerciais avançados como "Reunião agendada",
+ * "Oportunidade criada", "Cliente" e vínculo a negócio/oportunidade ativos, mesmo
+ * sem o contato ter respondido). "E-mail enviado"/"Follow-up necessário" também
+ * ficam de fora: nenhum dos dois comprova por si só que o contato respondeu (fazem
+ * parte de STATUS_CONVERSA_ATIVA, uma régua diferente, usada só por "Responderam").
+ * Usada por isContatoEmConversa() abaixo.
+ */
+export const STATUS_INDICA_RESPOSTA_EXPLICITA = ["Em conversa", "Respondeu"] as const;
 
 export function isAbordado(status: string): boolean {
   return status !== "Não abordado";
@@ -97,6 +142,27 @@ export function isConversaAtiva(status: string): boolean {
 
 export function isEncerrado(status: string): boolean {
   return (STATUS_ENCERRADO as readonly string[]).includes(status);
+}
+
+/**
+ * Regra CENTRAL de "Em conversa" — única fonte usada pelo card "Em conversa ativa",
+ * pela página dedicada /em-conversa, pelos indicadores de empresa com/sem conversa
+ * ativa e por qualquer outro local que dependa dessa classificação (não duplicar
+ * esta lógica em outro arquivo).
+ *
+ * Um contato só é "em conversa" quando o PRÓPRIO status comprova resposta/conversa
+ * real (STATUS_INDICA_RESPOSTA_EXPLICITA: "Em conversa" ou "Respondeu"). Nunca por
+ * inferência: vínculo a negócio ativo, vínculo a oportunidade, estágio comercial
+ * avançado ("Reunião agendada", "Oportunidade criada", "Proposta enviada", "Em
+ * negociação", "Cliente" etc.) NÃO fazem um contato entrar aqui sozinhos — esses
+ * estágios continuam existindo e visíveis na tabela, só não alimentam este
+ * indicador (revisão que corrigiu uma versão anterior desta função). Um status
+ * negativo do próprio contato sempre vence. Esta função NUNCA altera
+ * `contato.status` — só classifica; o estágio detalhado continua intacto na tabela.
+ */
+export function isContatoEmConversa(contato: { status: string }): boolean {
+  if (isEncerrado(contato.status)) return false;
+  return (STATUS_INDICA_RESPOSTA_EXPLICITA as readonly string[]).includes(contato.status);
 }
 
 export type SituacaoEmpresa =
@@ -197,7 +263,7 @@ export type SituacaoContato = "nao_abordado" | "conversa_ativa" | "encerrado" | 
 /**
  * Situação individual do contato. "abordado" cobre estágios intermediários que já
  * tiveram abordagem mas ainda não são conversa ativa nem encerramento
- * (ex.: "Convite enviado", "Mensagem enviada").
+ * (ex.: "Convite enviado", "1º MENSAGEM ENVIADA").
  */
 export function getSituacaoContato(contato: { status: string }): SituacaoContato {
   if (isContatoEncerrado(contato)) return "encerrado";
@@ -214,14 +280,13 @@ export function isEmpresaSemContatos(contatosDaEmpresa: { status: string }[]): b
 }
 
 /**
- * Empresa em conversa ativa: baseada SOMENTE no status dos contatos vinculados
- * (Respondeu, E-mail enviado, Apresentação enviada, Follow-up necessário, Reunião
- * agendada, Reunião realizada ou Oportunidade criada). Não considera o campo
- * `status` da empresa nem a tabela `oportunidades` (ver situacaoEmpresa(), régua
- * diferente usada para o badge de "situação da abordagem").
+ * Empresa em conversa ativa: usa a mesma regra central isContatoEmConversa() para
+ * cada contato vinculado — nenhuma régua divergente para empresas. Não considera o
+ * campo `status` da empresa nem vínculo a negócio/oportunidade (ver situacaoEmpresa(),
+ * régua diferente usada para o badge de "situação da abordagem").
  */
 export function isEmpresaEmConversaAtiva(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isConversaAtiva(c.status));
+  return contatosDaEmpresa.some((c) => isContatoEmConversa(c));
 }
 
 /** Empresa com contatos vinculados, porém nenhum em conversa ativa (empresas sem contato ficam de fora). */

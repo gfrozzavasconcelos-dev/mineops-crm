@@ -36,5 +36,51 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
+  {
+    // Extensão Chrome (MV3): scripts clássicos sem bundler, sem import/export
+    // (content.js/background.js carregam linkedin-utils.js via <script>/
+    // importScripts — ver comentário no topo de linkedin-utils.js). Cobertura
+    // de lint própria, fora do bloco TanStack acima (que só olha **/*.{ts,tsx}).
+    extends: [js.configs.recommended],
+    files: ["chrome-extension/**/*.js"],
+    languageOptions: {
+      ecmaVersion: 2021,
+      sourceType: "script",
+      globals: { ...globals.browser, ...globals.webextensions, ...globals.serviceworker },
+    },
+    rules: {
+      "no-unused-vars": ["warn", { args: "none" }],
+    },
+  },
+  {
+    // linkedin-utils.js só declara globais consumidos por background.js/content.js
+    // (ver bloco acima) — nunca vai ter uso "local" nesse arquivo por definição.
+    files: ["chrome-extension/linkedin-utils.js"],
+    rules: { "no-unused-vars": "off" },
+  },
+  {
+    // background.js e content.js consomem funções/constantes globais definidas em
+    // linkedin-utils.js (carregado antes deles, sem módulos) — declaradas aqui só
+    // para o ESLint não acusar no-undef; nenhuma delas deve ser importada/exportada.
+    files: ["chrome-extension/background.js", "chrome-extension/content.js"],
+    languageOptions: {
+      globals: {
+        normalizeLinkedinUrl: "readonly",
+        extrairSlugLinkedin: "readonly",
+        STATUS_OFICIAIS: "readonly",
+        STATUS_COM_CADENCIA_AUTOMATICA: "readonly",
+        isStatusOficial: "readonly",
+        normalizarStatusParaExibicao: "readonly",
+        calcularProximoFollowupPorStatus: "readonly",
+        aplicarRegraFollowupPorStatus: "readonly",
+        statusIndicaAbordagem: "readonly",
+        hojeISO: "readonly",
+        somarDias: "readonly",
+        PRIORIDADE_OFICIAIS: "readonly",
+        isPrioridadeOficial: "readonly",
+        getRotuloReagendarCadencia: "readonly",
+      },
+    },
+  },
   eslintPluginPrettier,
 );

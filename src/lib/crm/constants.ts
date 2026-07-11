@@ -38,18 +38,27 @@ export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const
  * Régua oficial e única de status de abordagem de Contatos (padronizada — ver
  * normalizarStatusAbordagem em situacao.ts, que converte status antigos/variações
  * do Notion/CSV para esta lista). Não adicionar valores fora desta lista.
- * "Convite enviado" substitui o extinto "Conectado". "Mensagem enviada" só deve
+ * "Convite enviado" substitui o extinto "Conectado". "1º MENSAGEM ENVIADA" só deve
  * ser usado quando uma mensagem de fato foi enviada — não confundir com convite/
  * conexão do LinkedIn, que é "Convite enviado".
  *
- * "Segunda mensagem enviada" foi adicionado para completar a cadência oficial de
- * 4 etapas (Convite enviado → Mensagem enviada → Segunda mensagem enviada → Última
- * verificação — ver src/lib/crm/atividades.ts). `status` é uma coluna TEXT sem
- * CHECK constraint no banco (ver supabase/migrations), então adicionar este valor
- * aqui não exige nenhuma migration.
+ * "1º MENSAGEM ENVIADA"/"2º MENSAGEM ENVIADA" (renomeados nesta tarefa — antes
+ * "Mensagem enviada"/"Segunda mensagem enviada", grafias antigas mantidas só como
+ * alias de leitura em normalizarStatusAbordagem, nunca oferecidas como opção nova)
+ * completam a cadência oficial de 4 etapas (Convite enviado → 1º MENSAGEM ENVIADA →
+ * 2º MENSAGEM ENVIADA → Última verificação — ver src/lib/crm/atividades.ts).
+ * `status` é uma coluna TEXT sem CHECK constraint no banco (ver supabase/migrations),
+ * então renomear aqui não exige nenhuma migration de schema — só atualização dos
+ * dados já salvos (ver Etapa 9 da tarefa de renomeação).
+ *
+ * "Em conversa" é status OFICIAL próprio (não normalizado para outro — ver
+ * situacao.ts). A classificação "em conversa" para o Dashboard e página dedicada
+ * é calculada por isContatoEmConversa() (situacao.ts), que combina vários status
+ * avançados + vínculo a negócio ativo — não confundir com o status literal
+ * "Em conversa", que é só um dos vários estágios possíveis.
  */
 export const STATUS_CONTATO = [
-  "Não abordado","Convite enviado","Mensagem enviada","Segunda mensagem enviada","Respondeu","E-mail enviado",
+  "Não abordado","Convite enviado","1º MENSAGEM ENVIADA","2º MENSAGEM ENVIADA","Respondeu","Em conversa","E-mail enviado",
   "Apresentação enviada","Follow-up necessário","Reunião agendada","Reunião realizada",
   "Oportunidade criada","Sem interesse","Sem fit","Perdido","Cliente",
 ] as const;
