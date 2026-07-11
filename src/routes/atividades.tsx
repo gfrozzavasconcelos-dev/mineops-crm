@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
 import { PriorityBadge } from "@/components/StatusBadge";
 import { ExternalLink, Copy, Check, CheckCircle2, X, CalendarClock } from "lucide-react";
-import { isAtividadeAtrasada } from "@/lib/crm/atividades";
+import { isAtividadeAtrasada, podeReagendarCadencia } from "@/lib/crm/atividades";
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -291,7 +291,7 @@ function AtividadesPage() {
                   const copiarRelevante = a.tipo === "enviar_convite" ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
                     : a.tipo === "enviar_primeira_mensagem" ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
                     : null;
-                  const podeReagendar = a.rotuloReagendar && isAtividadeAtrasada(a);
+                  const podeReagendar = podeReagendarCadencia(a);
                   return (
                     <TableRow key={a.contatoId}>
                       <TableCell className="text-sm">

@@ -21,6 +21,10 @@ import {
   getTipoAtividadeContato,
   getTransicoesValidasStatus,
   removerFlagsClienteTarefa,
+  podeReagendarCadencia,
+  isAtividadeHoje,
+  isAtividadeAtrasada,
+  isAtividadeFutura,
   type NaturezaAtividade,
 } from "./atividades";
 
@@ -368,4 +372,85 @@ test("(14) patch de mudança para 'Perdido' pode ser combinado com motivo_perda 
   const patch = { ...aplicarRegraFollowupPorStatus({ status: "1º MENSAGEM ENVIADA" }, "Perdido"), motivo_perda: "Optou por concorrente" };
   assert.equal(patch.status, "Perdido");
   assert.equal(patch.motivo_perda, "Optou por concorrente");
+});
+
+// ---------------------------------------------------------------------------
+// podeReagendarCadencia — botão "reagendar cadência" (ex.: "Ainda não aceitou
+// — reagendar +2 dias"). Bug corrigido nesta tarefa: a exibição dependia de
+// `isAtividadeAtrasada`, então em /atividades-hoje (onde toda linha já é
+// "hoje" por construção — filtrarPorJanela) o botão nunca aparecia. A regra
+// correta depende da ETAPA DA CADÊNCIA (rotuloReagendar) e de a atividade
+// estar Hoje OU Atrasada — nunca só Atrasada, nunca Futura.
+// ---------------------------------------------------------------------------
+
+function diaRelativoISO(offsetDias: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const DATA_HOJE = diaRelativoISO(0);
+const DATA_ONTEM = diaRelativoISO(-1);
+const DATA_AMANHA = diaRelativoISO(1);
+
+test("(9) botão aparece: atividade de HOJE + status 'Convite enviado' (cadência) -> rotuloReagendar presente", () => {
+  const a = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("Convite enviado") };
+  assert.equal(isAtividadeHoje(a), true);
+  assert.equal(podeReagendarCadencia(a), true);
+});
+
+test("(10) botão aparece: atividade ATRASADA + status 'Convite enviado' (comportamento já existente, preservado)", () => {
+  const a = { dataPrevista: DATA_ONTEM, rotuloReagendar: getRotuloReagendarCadencia("Convite enviado") };
+  assert.equal(isAtividadeAtrasada(a), true);
+  assert.equal(podeReagendarCadencia(a), true);
+});
+
+test("(11) botão NÃO aparece: atividade FUTURA, mesmo com status de cadência", () => {
+  const a = { dataPrevista: DATA_AMANHA, rotuloReagendar: getRotuloReagendarCadencia("Convite enviado") };
+  assert.equal(isAtividadeFutura(a), true);
+  assert.equal(podeReagendarCadencia(a), false);
+});
+
+test("(12) botão NÃO aparece: status fora da cadência automática (rotuloReagendar null), mesmo Hoje ou Atrasada", () => {
+  const hojeSemCadencia = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("Em conversa") };
+  const atrasadaSemCadencia = { dataPrevista: DATA_ONTEM, rotuloReagendar: getRotuloReagendarCadencia("Respondeu") };
+  assert.equal(podeReagendarCadencia(hojeSemCadencia), false);
+  assert.equal(podeReagendarCadencia(atrasadaSemCadencia), false);
+});
+
+test("(13) botão NÃO aparece: sem dataPrevista (nunca é Hoje nem Atrasada)", () => {
+  const a = { dataPrevista: null, rotuloReagendar: getRotuloReagendarCadencia("Convite enviado") };
+  assert.equal(podeReagendarCadencia(a), false);
+});
+
+test("(15) a exibição depende da ETAPA DA CADÊNCIA, não apenas da janela — '1º/2º MENSAGEM ENVIADA' também habilitam o botão em Hoje", () => {
+  const primeiraMsgHoje = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("1º MENSAGEM ENVIADA") };
+  const segundaMsgHoje = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("2º MENSAGEM ENVIADA") };
+  assert.equal(podeReagendarCadencia(primeiraMsgHoje), true);
+  assert.equal(podeReagendarCadencia(segundaMsgHoje), true);
+});
+
+test("(16) ao reagendar 'Convite enviado' HOJE, o novo proximo_followup (+2 dias) sai da janela 'hoje' e entra em 'futuras' — a atividade some de Hoje/Atrasadas", () => {
+  const novoFollowup = calcularProximoFollowupPorStatus("Convite enviado", DATA_HOJE);
+  assert.equal(isAtividadeHoje({ dataPrevista: novoFollowup }), false);
+  assert.equal(isAtividadeAtrasada({ dataPrevista: novoFollowup }), false);
+  assert.equal(isAtividadeFutura({ dataPrevista: novoFollowup }), true);
+});
+
+test("(17) reagendar mantém o status inalterado — aplicarRegraFollowupPorStatus(status atual -> mesmo status) só recalcula a data", () => {
+  const contato = { status: "Convite enviado", data_primeira_abordagem: "2026-01-01" };
+  const patch = aplicarRegraFollowupPorStatus(contato, contato.status);
+  assert.equal(patch.status, "Convite enviado"); // nunca avança de etapa
+  assert.equal(patch.proximo_followup, calcularProximoFollowupPorStatus("Convite enviado"));
+});
+
+test("(18) reagendar duas vezes seguidas (duplo clique) é idempotente — mesmo resultado, nunca cria duplicidade", () => {
+  const contato = { status: "Convite enviado", data_primeira_abordagem: "2026-01-01" };
+  const patch1 = aplicarRegraFollowupPorStatus(contato, "Convite enviado");
+  const patch2 = aplicarRegraFollowupPorStatus(contato, "Convite enviado");
+  assert.deepEqual(patch1, patch2);
+});
+
+test("(19) coluna 'Próxima ação' continua 'Verificar aceite da conexão' para 'Convite enviado', em Hoje e em Atrasada — o rótulo do botão não depende da janela", () => {
+  assert.equal(getTipoAtividadeContato({ status: "Convite enviado" }), "verificar_aceite");
+  assert.equal(getRotuloReagendarCadencia("Convite enviado"), "Ainda não aceitou — reagendar +2 dias");
 });

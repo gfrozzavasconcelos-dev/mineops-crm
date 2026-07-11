@@ -11,7 +11,7 @@ import { PriorityBadge, StatusBadge } from "@/components/StatusBadge";
 import { InlineBadgeSelect } from "@/components/InlineEdit";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { ExternalLink, Copy, Check, CheckCircle2, CalendarClock } from "lucide-react";
-import { isAtividadeAtrasada, getTransicoesValidasStatus, aplicarRegraFollowupPorStatus } from "@/lib/crm/atividades";
+import { isAtividadeAtrasada, getTransicoesValidasStatus, aplicarRegraFollowupPorStatus, podeReagendarCadencia } from "@/lib/crm/atividades";
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -190,7 +190,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                   const copiarRelevante = a.tipo === "enviar_convite" ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
                     : a.tipo === "enviar_primeira_mensagem" ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
                     : null;
-                  const podeReagendar = a.rotuloReagendar && isAtividadeAtrasada(a);
+                  const podeReagendar = podeReagendarCadencia(a);
                   return (
                     <TableRow key={a.contatoId}>
                       <TableCell className="text-sm">

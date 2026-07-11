@@ -186,7 +186,22 @@ test("Dashboard.sem-abordagem-em-andamento === listagem /empresas?view=sem-abord
   );
   const totalListagemView = totalListagem("sem-abordagem", EMPRESAS, CONTATOS);
   assert.equal(totalDashboard, totalListagemView);
-  assert.equal(totalDashboard, 6); // e-sem-contatos, e-nao-abordado, e-conversa-1, e-conversa-multi, e-encerrada, e-nao-mapeada-2
+  // e-sem-contatos, e-nao-abordado, e-encerrada, e-nao-mapeada-2 — e-conversa-1 e
+  // e-conversa-multi NÃO entram mais aqui (correção desta tarefa): sua Situação
+  // real é EM CONVERSA, prioridade máxima sobre SEM ABORDAGEM.
+  assert.equal(totalDashboard, 4);
+});
+
+test("REGRESSÃO (bug desta tarefa): empresa EM CONVERSA (sem contato em abordagem em andamento) NUNCA entra em 'sem-abordagem'", () => {
+  const ids = resolverIdsListagem("sem-abordagem", EMPRESAS, CONTATOS);
+  assert.ok(
+    !ids.includes("e-conversa-1"),
+    "e-conversa-1 (só conversa ativa) não deveria constar em 'sem-abordagem'",
+  );
+  assert.ok(
+    !ids.includes("e-conversa-multi"),
+    "e-conversa-multi (só conversa ativa) não deveria constar em 'sem-abordagem'",
+  );
 });
 
 test("REGRESSÃO (bug original): empresa sem NENHUM contato entra em 'sem-abordagem' — a listagem não pode mais ficar 1 empresa atrás do card", () => {
@@ -197,15 +212,25 @@ test("REGRESSÃO (bug original): empresa sem NENHUM contato entra em 'sem-aborda
   );
 });
 
-test("sem-abordagem + abordagem-em-andamento formam partição completa, sem sobreposição (abordagem_em_andamento + sem_abordagem_em_andamento = total_empresas)", () => {
+test("sem-abordagem é exatamente o complemento de (abordagem-em-andamento ∪ conversa-ativa) — nenhuma sobreposição com 'sem-abordagem', mesmo quando uma empresa 'mista' pertence às duas outras views ao mesmo tempo", () => {
   const emAndamento = resolverIdsListagem("abordagem-em-andamento", EMPRESAS, CONTATOS);
+  const emConversa = resolverIdsListagem("conversa-ativa", EMPRESAS, CONTATOS);
   const semAndamento = resolverIdsListagem("sem-abordagem", EMPRESAS, CONTATOS);
-  assert.equal(emAndamento.length + semAndamento.length, EMPRESAS.length);
-  const intersecao = emAndamento.filter((id) => semAndamento.includes(id));
+  const uniaoAndamentoOuConversa = new Set([...emAndamento, ...emConversa]);
+  // e-mista tem contato em abordagem em andamento E contato em conversa ativa —
+  // as duas views são predicados independentes (some(...)), não mutuamente
+  // exclusivos entre si; só 'sem-abordagem' exige ausência de AMBOS.
+  assert.ok(emAndamento.includes("e-mista") && emConversa.includes("e-mista"));
+  assert.equal(semAndamento.length + uniaoAndamentoOuConversa.size, EMPRESAS.length);
   assert.deepEqual(
-    intersecao,
+    emAndamento.filter((id) => semAndamento.includes(id)),
     [],
-    "nenhuma empresa pode pertencer às duas classificações simultaneamente",
+    "nenhuma empresa pode pertencer a 'abordagem-em-andamento' e 'sem-abordagem' simultaneamente",
+  );
+  assert.deepEqual(
+    emConversa.filter((id) => semAndamento.includes(id)),
+    [],
+    "nenhuma empresa pode pertencer a 'conversa-ativa' e 'sem-abordagem' simultaneamente",
   );
 });
 

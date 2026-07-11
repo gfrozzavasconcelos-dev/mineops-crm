@@ -10,10 +10,11 @@ import {
   AlertTriangle, ChevronRight, ListChecks,
 } from "lucide-react";
 import {
-  isAbordado, isConversaAtiva, isContatoEmConversa, isEmpresaSemConversaAtiva,
+  isConversaAtiva, isContatoEmConversa, isEmpresaSemConversaAtiva,
   isEmpresaEmConversaAtiva, isEmpresaSemAbordagemEmAndamento, isEmpresaComAbordagemEmAndamento,
   isEmpresaNaoMapeada, STATUS_MENSAGEM_OU_ALEM,
 } from "@/lib/crm/situacao";
+import { calcularTotalAltaPrioridade } from "@/lib/crm/altaPrioridade";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
   getResumoAtividades, getTipoAtividadeContato, isTarefaSemAtividade,
@@ -30,9 +31,9 @@ export const Route = createFileRoute("/")({
 // busca no arquivo inteiro nesta auditoria) — nenhuma seleciona "id" exceto EmpresaStat,
 // que usa e.id como chave de agrupamento de contatosPorEmpresa; as outras 4 nunca
 // referenciam .id em nenhum cálculo.
-type EmpresaStat = { id: string; mapeada: boolean };
+type EmpresaStat = { id: string; mapeada: boolean; status: string; prioridade: string };
 type ContatoStat = { status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null };
-type TarefaStat = { status: string; data_vencimento: string | null };
+type TarefaStat = { status: string; data_vencimento: string | null; prioridade: string };
 type OportunidadeStat = { etapa: string; data_prevista_fechamento: string | null };
 type NegocioStat = { status: string; proximo_followup: string | null };
 // Usada só pelo card "Oportunidades abertas" — bate com a régua de
@@ -60,7 +61,7 @@ function useDashboardData() {
   const empresasQ = useQuery({
     queryKey: ["dashboard", "empresas"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("empresas").select("id,mapeada");
+      const { data, error } = await supabase.from("empresas").select("id,mapeada,status,prioridade");
       if (error) throw error;
       return data as EmpresaStat[];
     },
@@ -76,7 +77,7 @@ function useDashboardData() {
     queryKey: ["dashboard", "tarefas"],
     // fetchAllRows evita truncamento silencioso no limite padrão do PostgREST — mesma
     // razão documentada acima para contatosQ (achado da auditoria de publicação).
-    queryFn: () => fetchAllRows<TarefaStat>("tarefas", "status,data_vencimento"),
+    queryFn: () => fetchAllRows<TarefaStat>("tarefas", "status,data_vencimento,prioridade"),
   });
   const oportunidadesQ = useQuery({
     queryKey: ["dashboard", "oportunidades"],
@@ -307,7 +308,16 @@ function Dashboard() {
     if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) empresasSemConversa++;
     if (isEmpresaNaoMapeada(e)) empresasNaoMapeadas++;
   });
-  const contatosAltaPrioridadeSemAbordagem = contatos.filter((c) => c.prioridade === "Alta" && !isAbordado(c.status)).length;
+  // "Alta prioridade" (card) = TODOS os registros comerciais ativos com prioridade
+  // "Alta", consolidando as 3 entidades que realmente têm esse campo (contatos,
+  // empresas, tarefas — negocios/oportunidades não têm coluna prioridade, nunca
+  // inventada aqui). Cada entidade usa sua PRÓPRIA regra de ativo/encerrado
+  // (isContatoSemAtividade/isEmpresaSemAtividadeComercial/isTarefaSemAtividade) —
+  // mesma função central reusada pela listagem /alta-prioridade, para nunca
+  // divergir do total mostrado aqui (calcularTotalAltaPrioridade, altaPrioridade.ts).
+  const altaPrioridade = calcularTotalAltaPrioridade({ contatos, empresas, tarefas });
+  const altaPrioridadeFalhou = contatosFalhou || empresasFalhou || tarefasFalhou;
+  const altaPrioridadeCarregando = contatosCarregando || empresasCarregando || tarefasCarregando;
 
   // Resumo hoje/atrasadas combinando as 3 naturezas — mesma régua central usada por
   // /atividades, para que a contagem do Dashboard sempre bata com a lista aberta ao
@@ -384,9 +394,9 @@ function Dashboard() {
             value={empresasNaoMapeadas} to="/empresas" search={{ view: "nao-mapeadas" }} error={empresasFalhou} loading={empresasCarregando}
           />
           <PriorityActionRow
-            icon={Users} label="Alta prioridade sem abordagem" tone="destructive"
-            description="Contatos prioritários aguardando a primeira abordagem"
-            value={contatosAltaPrioridadeSemAbordagem} to="/alta-prioridade-sem-abordagem" error={contatosFalhou} loading={contatosCarregando}
+            icon={Users} label="Alta prioridade" tone="destructive"
+            description="Registros comerciais prioritários que exigem atenção"
+            value={altaPrioridade.total} to="/alta-prioridade" error={altaPrioridadeFalhou} loading={altaPrioridadeCarregando}
           />
           <PriorityActionRow
             icon={Target} label="Oportunidades abertas" tone="default"
@@ -417,7 +427,7 @@ function Dashboard() {
 
       <KpiSection title="Alertas comerciais">
         <KpiCard icon={AlertTriangle} label="Atividades atrasadas" value={resumoAtividades.totalAtrasadas} tone="destructive" to="/atividades-atrasadas" error={atividadesFalhou} loading={atividadesCarregando} />
-        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/alta-prioridade-sem-abordagem" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={AlertTriangle} label="Alta prioridade" value={altaPrioridade.total} tone="destructive" to="/alta-prioridade" error={altaPrioridadeFalhou} loading={altaPrioridadeCarregando} />
       </KpiSection>
 
       <KpiSection title="Oportunidades e conversão">

@@ -286,7 +286,7 @@ test("resolverIdsPorViewAgregada: retorna null para view que não é agregada (n
   );
 });
 
-test("resolverIdsPorViewAgregada('sem-abordagem'): só empresas SEM nenhum contato em abordagem em andamento (Convite enviado/Conectado/Não aceitou não contam como 'em andamento')", () => {
+test("resolverIdsPorViewAgregada('sem-abordagem'): só empresas SEM nenhum contato em conversa ativa E SEM nenhum contato em abordagem em andamento (Convite enviado/Conectado/Não aceitou não contam como 'em andamento'; 'Em conversa'/'Respondeu' tiram a empresa de 'sem-abordagem', pois sua Situação real é EM CONVERSA)", () => {
   const ids = resolverIdsPorViewAgregada(
     "sem-abordagem",
     CONTATOS_POR_EMPRESA_FIXTURE,
@@ -297,8 +297,6 @@ test("resolverIdsPorViewAgregada('sem-abordagem'): só empresas SEM nenhum conta
     new Set([
       "emp-sem-abordagem",
       "emp-abordagem-iniciada",
-      "emp-em-conversa",
-      "emp-respondeu",
       "emp-encerrada",
       // Empresas SEM NENHUM contato cadastrado (nunca aparecem como chave em
       // contatosPorEmpresa) também entram aqui — isEmpresaSemAbordagemEmAndamento([])
@@ -311,9 +309,14 @@ test("resolverIdsPorViewAgregada('sem-abordagem'): só empresas SEM nenhum conta
     ]),
   );
   assert.ok(!ids?.includes("emp-mensagem-enviada"));
+  // REGRESSÃO: "emp-em-conversa" (contato "Em conversa") e "emp-respondeu"
+  // (contato "Respondeu") não podem mais aparecer em 'sem-abordagem' — sua
+  // Situação real é EM CONVERSA, prioridade máxima sobre SEM ABORDAGEM.
+  assert.ok(!ids?.includes("emp-em-conversa"));
+  assert.ok(!ids?.includes("emp-respondeu"));
 });
 
-test("resolverIdsPorViewAgregada('sem-abordagem'): total da view bate com o total de empresas menos 'abordagem-em-andamento' (partição completa, sem sobreposição)", () => {
+test("resolverIdsPorViewAgregada('sem-abordagem'): partição completa em 3 vias com 'abordagem-em-andamento' e 'conversa-ativa', sem sobreposição (EM CONVERSA + EM ABORDAGEM + SEM ABORDAGEM = total_empresas)", () => {
   const semAbordagem = resolverIdsPorViewAgregada(
     "sem-abordagem",
     CONTATOS_POR_EMPRESA_FIXTURE,
@@ -324,8 +327,18 @@ test("resolverIdsPorViewAgregada('sem-abordagem'): total da view bate com o tota
     CONTATOS_POR_EMPRESA_FIXTURE,
     TODOS_IDS_FIXTURE,
   )!;
-  assert.equal(semAbordagem.length + emAndamento.length, TODOS_IDS_FIXTURE.length);
+  const emConversa = resolverIdsPorViewAgregada(
+    "conversa-ativa",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  )!;
+  assert.equal(
+    semAbordagem.length + emAndamento.length + emConversa.length,
+    TODOS_IDS_FIXTURE.length,
+  );
   assert.equal(semAbordagem.filter((id) => emAndamento.includes(id)).length, 0);
+  assert.equal(semAbordagem.filter((id) => emConversa.includes(id)).length, 0);
+  assert.equal(emAndamento.filter((id) => emConversa.includes(id)).length, 0);
 });
 
 test("resolverIdsPorViewAgregada('abordagem-em-andamento'): só empresas com pelo menos um contato em abordagem em andamento", () => {
@@ -521,6 +534,57 @@ test("(4) empresa sem nenhum contato em abordagem em andamento entra em SEM ABOR
   assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Conectado" }]), true);
   assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Não aceitou" }]), true);
   assert.equal(isEmpresaSemAbordagemEmAndamento([]), true);
+});
+
+test("empresa somente com contatos encerrados entra em SEM ABORDAGEM EM ANDAMENTO", () => {
+  assert.equal(
+    isEmpresaSemAbordagemEmAndamento([{ status: "Sem interesse" }, { status: "Perdido" }]),
+    true,
+  );
+});
+
+// REGRESSÃO (bug desta tarefa): empresa com contato EM CONVERSA ATIVA nunca pode
+// entrar em SEM ABORDAGEM EM ANDAMENTO, mesmo que nenhum contato esteja em
+// "abordagem em andamento" — antes da correção, isEmpresaSemAbordagemEmAndamento
+// era só `!isEmpresaComAbordagemEmAndamento(...)`, sem checar conversa ativa, e
+// isContatoAbordagemEmAndamento exclui explicitamente status de conversa ativa —
+// então uma empresa só com contato "Em conversa"/"Respondeu" caía (errado) em
+// "sem abordagem", quando sua Situação real é EM CONVERSA (prioridade máxima em
+// classificarSituacaoEmpresa).
+test("REGRESSÃO: empresa com contato em conversa ativa NÃO entra em SEM ABORDAGEM EM ANDAMENTO (prioridade EM CONVERSA > SEM ABORDAGEM)", () => {
+  assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Em conversa" }]), false);
+  assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Respondeu" }]), false);
+  assert.equal(isEmpresaSemAbordagemEmAndamento([{ status: "Reunião agendada" }]), false);
+});
+
+test("REGRESSÃO: empresa com contatos simultaneamente em conversa ativa E em abordagem em andamento NÃO entra em SEM ABORDAGEM EM ANDAMENTO", () => {
+  assert.equal(
+    isEmpresaSemAbordagemEmAndamento([
+      { status: "1º MENSAGEM ENVIADA" },
+      { status: "Respondeu" },
+    ]),
+    false,
+  );
+});
+
+test("isEmpresaSemAbordagemEmAndamento espelha exatamente a mesma prioridade de classificarSituacaoEmpresa (SEM ABORDAGEM <=> não é EM CONVERSA e não é EM ABORDAGEM)", () => {
+  const datasets = [
+    [],
+    [{ status: "Não abordado" }],
+    [{ status: "Convite enviado" }],
+    [{ status: "1º MENSAGEM ENVIADA" }],
+    [{ status: "Em conversa" }],
+    [{ status: "Respondeu" }],
+    [{ status: "1º MENSAGEM ENVIADA" }, { status: "Respondeu" }],
+    [{ status: "Perdido" }, { status: "Sem interesse" }],
+  ];
+  for (const contatos of datasets) {
+    assert.equal(
+      isEmpresaSemAbordagemEmAndamento(contatos),
+      classificarSituacaoEmpresa(contatos) === "SEM ABORDAGEM",
+      `divergência para ${JSON.stringify(contatos)}`,
+    );
+  }
 });
 
 test("(5) empresa com contato em conversa ativa entra em EMPRESAS EM CONVERSA ATIVA (régua ampla, igual à página da Empresa)", () => {

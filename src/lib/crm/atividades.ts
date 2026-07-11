@@ -495,6 +495,23 @@ export function isAtividadeFutura(a: AtividadeComData): boolean {
   return !!a.dataPrevista && apenasData(a.dataPrevista) > hojeISO();
 }
 
+/**
+ * Regra única de exibição do botão "reagendar cadência" (ex.: "Ainda não aceitou
+ * — reagendar +2 dias") — reusada por /atividades (aba "todas", que mistura
+ * hoje/atrasadas/futuras) e pelas janelas fixas /atividades-hoje e
+ * /atividades-atrasadas (AtividadesJanelaFixaView). Depende exclusivamente da
+ * ETAPA DA CADÊNCIA (rotuloReagendar só é não-nulo para os status com cadência
+ * automática — ver getRotuloReagendarCadencia) e de a atividade estar pendente
+ * HOJE OU ATRASADA — nunca apenas atrasada, senão o botão nunca aparece em
+ * "Atividades de hoje" (bug corrigido nesta tarefa) — e nunca em "futuras", pois
+ * o prazo ainda não chegou.
+ */
+export function podeReagendarCadencia(
+  a: AtividadeComData & { rotuloReagendar: string | null },
+): boolean {
+  return Boolean(a.rotuloReagendar) && (isAtividadeHoje(a) || isAtividadeAtrasada(a));
+}
+
 /** Só as atividades (de qualquer natureza) com data_prevista === hoje. Nunca inclui atrasadas. */
 export function getAtividadesHoje<T extends AtividadeComData>(atividades: T[]): T[] {
   return atividades.filter(isAtividadeHoje);

@@ -221,6 +221,21 @@ export function isEncerrado(status: string): boolean {
 }
 
 /**
+ * Status de EMPRESA (campo `empresas.status`, régua própria STATUS_EMPRESA — não
+ * confundir com a Situação derivada dos contatos, classificarSituacaoEmpresa) sem
+ * mais ação comercial pendente: "Sem fit" (desfecho negativo) e "Cliente" (desfecho
+ * positivo, já convertida). Mesma semântica de isContatoSemAtividade (atividades.ts:
+ * STATUS_ENCERRADO + "Cliente"), adaptada à régua própria de empresa — usada para
+ * excluir empresas encerradas/convertidas do card "Alta prioridade" (Dashboard),
+ * que nunca deve contar registros sem relevância operacional.
+ */
+export const STATUS_EMPRESA_SEM_ATIVIDADE = ["Sem fit", "Cliente"] as const;
+
+export function isEmpresaSemAtividadeComercial(empresa: { status: string }): boolean {
+  return (STATUS_EMPRESA_SEM_ATIVIDADE as readonly string[]).includes(empresa.status);
+}
+
+/**
  * Valida a justificativa obrigatória de perda (contato/oportunidade "Perdido",
  * negócio "Perdida") — bloqueia texto vazio ou só espaços. Fonte única: usada
  * pelo MotivoPerdaDialog e por qualquer formulário que edite esse status/etapa
@@ -404,20 +419,33 @@ export function isEmpresaComAbordagemEmAndamento(contatosDaEmpresa: { status: st
 }
 
 /**
- * Empresa sem nenhum contato em "abordagem em andamento" — card "Sem abordagem
- * em andamento" do Dashboard (renomeado nesta tarefa; antes "Empresas sem
- * abordagem", com regra mais ampla baseada em isAbordado, que tratava qualquer
- * status diferente de "Não abordado" — incluindo "Convite enviado"/"Conectado"/
- * "Não aceitou" — como "abordado"). Diferença deliberada desta tarefa: uma
- * empresa cujos contatos estão todos em "Convite enviado"/"Conectado"/"Não
- * aceitou" (aceite ainda pendente ou verificado sem sucesso, nenhuma mensagem
- * enviada) agora conta como "sem abordagem em andamento", mesmo já tendo
- * recebido alguma interação inicial. Sem exigência de `length > 0`: uma
- * empresa sem nenhum contato cadastrado também não tem, trivialmente, nenhum
- * contato em abordagem em andamento.
+ * Empresa sem nenhum contato em conversa ativa E sem nenhum contato em
+ * "abordagem em andamento" — card "Sem abordagem em andamento" do Dashboard.
+ *
+ * Correção (achado desta tarefa, CRÍTICO): a versão anterior desta função
+ * era só `!isEmpresaComAbordagemEmAndamento(contatos)`, sem checar conversa
+ * ativa. `isContatoAbordagemEmAndamento` exclui explicitamente status de
+ * conversa ativa (`if (isConversaAtiva(status)) return false;`) — então uma
+ * empresa com um contato "Em conversa" tinha `isEmpresaComAbordagemEmAndamento
+ * === false` (nenhum contato bate "abordagem em andamento", já que o único
+ * contato está em conversa, não nesse estágio) e por isso
+ * `isEmpresaSemAbordagemEmAndamento` retornava `true` — uma empresa EM
+ * CONVERSA aparecia em "Sem abordagem em andamento" (card e
+ * `/empresas?view=sem-abordagem`). Corrigido para espelhar EXATAMENTE a
+ * mesma prioridade de classificarSituacaoEmpresa (EM CONVERSA > EM ABORDAGEM
+ * > SEM ABORDAGEM) — a view "sem-abordagem" agora contém exatamente as
+ * empresas cuja coluna Situação é "SEM ABORDAGEM", nunca "EM CONVERSA" nem
+ * "EM ABORDAGEM".
+ *
+ * Sem exigência de `length > 0`: uma empresa sem nenhum contato cadastrado
+ * também não tem, trivialmente, nenhum contato em conversa ativa nem em
+ * abordagem em andamento — continua incluída.
  */
 export function isEmpresaSemAbordagemEmAndamento(contatosDaEmpresa: { status: string }[]): boolean {
-  return !isEmpresaComAbordagemEmAndamento(contatosDaEmpresa);
+  return (
+    !isEmpresaEmConversaAtiva(contatosDaEmpresa) &&
+    !isEmpresaComAbordagemEmAndamento(contatosDaEmpresa)
+  );
 }
 
 /** Empresa com pelo menos um contato abordado (status diferente de "Não abordado"). */
