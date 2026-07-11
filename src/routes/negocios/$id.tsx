@@ -299,7 +299,7 @@ function NegocioDetailPage() {
                 {negocio.empresa_id && !carregandoContatosEmpresa && contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato cadastrado para esta empresa.</div>}
                 {contatosDaEmpresa.map((c) => (
                   <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox checked={contatoIds.includes(c.id)} onCheckedChange={() => toggleContato(c.id)} />
+                    <Checkbox checked={contatoIds.includes(c.id)} disabled={contatosMut.isPending} onCheckedChange={() => toggleContato(c.id)} />
                     {c.nome}
                   </label>
                 ))}

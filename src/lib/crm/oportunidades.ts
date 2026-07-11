@@ -65,3 +65,34 @@ export function removerFlagClienteOportunidade<T extends Record<string, unknown>
   delete (limpo as Record<string, unknown>).etapaFoiNormalizada;
   return limpo;
 }
+
+type OportunidadeMin = { etapa: string; valor_estimado: number | null };
+
+/**
+ * Agrupa oportunidades por etapa num único passe — usada pelo Kanban de
+ * /oportunidades (uma coluna por etapa) para nunca refazer um `.filter()` por
+ * etapa a cada render (achado de performance: eram ~11 passes pela lista
+ * completa a cada render, inclusive durante o `onDragOver` do drag-and-drop,
+ * que dispara vários `setState`/render por segundo).
+ */
+export function agruparOportunidadesPorEtapa<T extends OportunidadeMin>(oportunidades: T[]): Map<string, T[]> {
+  const mapa = new Map<string, T[]>();
+  for (const o of oportunidades) {
+    const lista = mapa.get(o.etapa);
+    if (lista) lista.push(o);
+    else mapa.set(o.etapa, [o]);
+  }
+  return mapa;
+}
+
+/** Pipeline = soma de tudo que não é Ganho nem Perdido; Ganho = soma só da etapa "Ganho". */
+export function calcularTotaisPipeline<T extends OportunidadeMin>(oportunidades: T[]): { totalPipeline: number; ganho: number } {
+  let totalPipeline = 0;
+  let ganho = 0;
+  for (const o of oportunidades) {
+    const valor = Number(o.valor_estimado ?? 0);
+    if (o.etapa === "Ganho") ganho += valor;
+    else if (o.etapa !== "Perdido") totalPipeline += valor;
+  }
+  return { totalPipeline, ganho };
+}

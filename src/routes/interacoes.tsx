@@ -24,6 +24,7 @@ import { Plus, Pencil, Trash2, MessageSquareText } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
 import { formatDateBR, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 
@@ -87,11 +88,12 @@ function InteracoesPage() {
   // embed `contato:contatos(...)` na query paginada abaixo).
   const { data: contatosNomes = [] } = useQuery({
     queryKey: ["contatos-min-nome"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("contatos").select("id,nome");
-      if (error) throw error;
-      return data as { id: string; nome: string }[];
-    },
+    // fetchAllRows (não select() direto): sem paginação, o PostgREST corta a
+    // resposta no limite padrão de página (1000 linhas) — com a base de
+    // contatos já acima disso (achado de performance/correção desta tarefa),
+    // a busca por nome nesta tela ficava silenciosamente incompleta para
+    // contatos fora das primeiras ~1000 linhas retornadas.
+    queryFn: () => fetchAllRows<{ id: string; nome: string }>("contatos", "id,nome"),
   });
   const empMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);

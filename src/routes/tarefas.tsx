@@ -425,7 +425,7 @@ function TarefasPage() {
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
                 <TableCell><Checkbox checked={selected.has(t.id)} onCheckedChange={() => toggleOne(t.id)} /></TableCell>
                 <TableCell>
-                  <Button size="icon" variant="ghost" onClick={() => toggleMut.mutate(t)} title={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}>
+                  <Button size="icon" variant="ghost" disabled={toggleMut.isPending} onClick={() => toggleMut.mutate(t)} title={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}>
                     <Check className={`h-4 w-4 ${t.status === "Concluída" ? "text-success" : "text-muted-foreground"}`} />
                   </Button>
                 </TableCell>

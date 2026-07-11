@@ -17,7 +17,10 @@ import {
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { ETAPAS_FUNIL } from "@/lib/crm/constants";
-import { normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade } from "@/lib/crm/oportunidades";
+import {
+  normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade,
+  agruparOportunidadesPorEtapa, calcularTotaisPipeline,
+} from "@/lib/crm/oportunidades";
 import { isMotivoPerdaValido } from "@/lib/crm/situacao";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
@@ -99,8 +102,14 @@ function OpsPage() {
 
   const etapasExibidas = viewAbertas ? ETAPAS_FUNIL.filter((e) => !ETAPAS_FINAIS.includes(e)) : ETAPAS_FUNIL;
 
-  const totalPipeline = opsFiltradas.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
-  const ganho = opsFiltradas.filter((o) => o.etapa === "Ganho").reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
+  // Agrupamento e totais memoizados — antes, cada coluna do Kanban refazia seu
+  // próprio .filter()/.reduce() sobre opsFiltradas a CADA render (11 passes pela
+  // lista completa), inclusive durante onDragOver (que dispara setDragOverEtapa
+  // várias vezes por segundo enquanto o usuário arrasta um card). Lógica pura
+  // (testável) em agruparOportunidadesPorEtapa/calcularTotaisPipeline
+  // (oportunidades.ts) — aqui só a memoização.
+  const opsPorEtapa = useMemo(() => agruparOportunidadesPorEtapa(opsFiltradas), [opsFiltradas]);
+  const { totalPipeline, ganho } = useMemo(() => calcularTotaisPipeline(opsFiltradas), [opsFiltradas]);
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Op>) => {
@@ -219,7 +228,7 @@ function OpsPage() {
       {isError && <div className="text-center text-destructive py-8">Erro ao carregar oportunidades — tente atualizar a página.</div>}
       {!isLoading && !isError && <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
         {etapasExibidas.map((etapa) => {
-          const items = opsFiltradas.filter((o) => o.etapa === etapa);
+          const items = opsPorEtapa.get(etapa) ?? [];
           const total = items.reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
           const tone = etapa === "Ganho" ? "border-success/40" : etapa === "Perdido" ? "border-destructive/40" : "";
           const isDragOver = dragOverEtapa === etapa;

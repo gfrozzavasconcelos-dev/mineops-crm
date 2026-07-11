@@ -77,14 +77,29 @@ function ImportPage() {
   const [previewEmpresas, setPreviewEmpresas] = useState<PreviewEmpresas | null>(null);
   const [importando, setImportando] = useState(false);
 
-  // Todas as 5 consultas abaixo usam fetchAllRows (paginado em lotes de 1000) em vez
-  // de select("*") direto — sem isso, tabelas com mais de 1000 linhas (como contatos,
-  // com quase 2900 registros) ficam truncadas pelo limite padrão do PostgREST, e a
-  // exportação/importação por nome (empMap/contMap) perde registros silenciosamente.
+  // `empresas`/`contatos` continuam eager: quase toda ação desta página (analisar
+  // qualquer CSV, exportar empresas/contatos, "Copiar por empresa") depende do
+  // empMap/contMap montado a partir delas — adiar essas duas só empurraria a
+  // mesma espera para o primeiro clique, sem reduzir o total buscado.
+  //
+  // queryKey isolada em ["importar", ...] (achado de performance/correção desta
+  // tarefa): antes usava chaves "soltas" (["contatos"], ["empresas"],
+  // ["oportunidades"], etc.) que colidiam com a query REAL de outras telas —
+  // em especial ["oportunidades"], também usado pelo Kanban de /oportunidades
+  // (que normaliza a etapa na leitura). Como o cache do React Query é
+  // compartilhado por queryKey, visitar /importar podia deixar em cache uma
+  // versão de "oportunidades" sem essa normalização, e /oportunidades
+  // reaproveitaria esse cache (mesmo que por poucos segundos, até o staleTime
+  // expirar) — corrigido isolando o namespace desta página.
+  //
+  // fetchAllRows (não select() direto): sem isso, tabelas com mais de 1000 linhas
+  // (como contatos, com quase 2900 registros) ficam truncadas pelo limite padrão
+  // do PostgREST, e a exportação/importação por nome (empMap/contMap) perde
+  // registros silenciosamente.
   const {
     data: empresas = [], isLoading: empresasLoading, isError: empresasError,
   } = useQuery({
-    queryKey: ["empresas"],
+    queryKey: ["importar", "empresas"],
     queryFn: async () => {
       const rows = await fetchAllRows<Record<string, unknown>>("empresas", "*");
       return rows.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
@@ -93,34 +108,42 @@ function ImportPage() {
   const {
     data: contatos = [], isLoading: contatosLoading, isError: contatosError,
   } = useQuery({
-    queryKey: ["contatos"],
+    queryKey: ["importar", "contatos"],
     queryFn: async () => {
       const rows = await fetchAllRows<Record<string, unknown>>("contatos", "*");
       return rows.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
     },
   });
+  // `interacoes`/`tarefas`/`oportunidades` (os arrays completos, não os mapas por
+  // id) só alimentam o respectivo botão "Exportar X" desta página — nenhum
+  // handler de importação os lê. `enabled: false` + `refetch()` no clique evita
+  // buscar as 3 tabelas inteiras (achado de performance desta tarefa) só por
+  // abrir /importar para, por exemplo, exportar contatos ou importar tarefas.
   const {
-    data: interacoes = [], isLoading: interacoesLoading, isError: interacoesError,
+    isLoading: interacoesLoading, isError: interacoesError, refetch: refetchInteracoes,
   } = useQuery({
-    queryKey: ["interacoes"],
+    queryKey: ["importar", "interacoes"],
+    enabled: false,
     queryFn: async () => {
       const rows = await fetchAllRows<Record<string, unknown>>("interacoes", "*");
       return rows.sort((a, b) => String(b.data).localeCompare(String(a.data)));
     },
   });
   const {
-    data: tarefas = [], isLoading: tarefasLoading, isError: tarefasError,
+    isLoading: tarefasLoading, isError: tarefasError, refetch: refetchTarefas,
   } = useQuery({
-    queryKey: ["tarefas"],
+    queryKey: ["importar", "tarefas"],
+    enabled: false,
     queryFn: async () => {
       const rows = await fetchAllRows<Record<string, unknown>>("tarefas", "*");
       return rows.sort((a, b) => String(a.data_vencimento ?? "9999").localeCompare(String(b.data_vencimento ?? "9999")));
     },
   });
   const {
-    data: oportunidades = [], isLoading: oportunidadesLoading, isError: oportunidadesError,
+    isLoading: oportunidadesLoading, isError: oportunidadesError, refetch: refetchOportunidades,
   } = useQuery({
-    queryKey: ["oportunidades"],
+    queryKey: ["importar", "oportunidades"],
+    enabled: false,
     queryFn: async () => {
       const rows = await fetchAllRows<Record<string, unknown>>("oportunidades", "*");
       return rows.sort((a, b) => String(b.data_abertura).localeCompare(String(a.data_abertura)));
@@ -182,9 +205,12 @@ function ImportPage() {
       })),
     });
   }
-  function exportInteracoes() {
+  /** interações/tarefas/oportunidades são lazy (enabled:false) — busca só ao exportar. */
+  async function exportInteracoes() {
+    const { data, error } = await refetchInteracoes();
+    const interacoes = data ?? [];
     tentarExportar({
-      entidade: "interações", loading: interacoesLoading, error: interacoesError, rows: interacoes,
+      entidade: "interações", loading: interacoesLoading, error: interacoesError || !!error, rows: interacoes,
       nomeArquivo: `interacoes_${new Date().toISOString().slice(0,10)}.csv`,
       linhas: () => (interacoes as Record<string, unknown>[]).map((i) => ({
         Data: i.data, Contato: contMap[i.contato_id as string] ?? "", Empresa: empMap[i.empresa_id as string] ?? "",
@@ -193,9 +219,11 @@ function ImportPage() {
       })),
     });
   }
-  function exportTarefas() {
+  async function exportTarefas() {
+    const { data, error } = await refetchTarefas();
+    const tarefas = data ?? [];
     tentarExportar({
-      entidade: "tarefas", loading: tarefasLoading, error: tarefasError, rows: tarefas,
+      entidade: "tarefas", loading: tarefasLoading, error: tarefasError || !!error, rows: tarefas,
       nomeArquivo: `tarefas_${new Date().toISOString().slice(0,10)}.csv`,
       linhas: () => (tarefas as Record<string, unknown>[]).map((t) => ({
         Título: t.titulo, Tipo: t.tipo, Contato: contMap[t.contato_id as string] ?? "",
@@ -204,9 +232,11 @@ function ImportPage() {
       })),
     });
   }
-  function exportOportunidades() {
+  async function exportOportunidades() {
+    const { data, error } = await refetchOportunidades();
+    const oportunidades = data ?? [];
     tentarExportar({
-      entidade: "oportunidades", loading: oportunidadesLoading, error: oportunidadesError, rows: oportunidades,
+      entidade: "oportunidades", loading: oportunidadesLoading, error: oportunidadesError || !!error, rows: oportunidades,
       nomeArquivo: `oportunidades_${new Date().toISOString().slice(0,10)}.csv`,
       linhas: () => (oportunidades as Record<string, unknown>[]).map((o) => ({
         Nome: o.nome, Empresa: empMap[o.empresa_id as string] ?? "", Contato: contMap[o.contato_id as string] ?? "",
@@ -312,6 +342,10 @@ function ImportPage() {
     qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
     qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
     qc.invalidateQueries({ queryKey: ["atividades"] });
+    // Cache local desta página (empMap/contMap/exportação) — sem isso, exportar
+    // contatos ou importar tarefas/oportunidades logo depois ainda veria a lista
+    // de antes do import, até o staleTime de 30s expirar.
+    qc.invalidateQueries({ queryKey: ["importar", "contatos"] });
     toast.success(`${ok} contatos importados`);
   }
 
@@ -365,6 +399,7 @@ function ImportPage() {
     setPreviewEmpresas(null);
     qc.invalidateQueries({ queryKey: ["empresas"] });
     qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
+    qc.invalidateQueries({ queryKey: ["importar", "empresas"] });
     toast.success(`${ok} empresas importadas`);
   }
 

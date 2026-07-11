@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AuthSession as Session, AuthUser as User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -42,12 +42,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  async function signOut() {
+  const signOut = useCallback(async () => {
     await supabase.auth.signOut();
     setState({ status: "anonymous", session: null, user: null });
-  }
+  }, []);
 
-  return <AuthContext.Provider value={{ ...state, signOut }}>{children}</AuthContext.Provider>;
+  // Sem useMemo, este objeto era recriado a cada render do AuthProvider (raro,
+  // mas qualquer consumidor de useAuth() que dependa de igualdade referencial —
+  // ex.: useEffect([signOut]) — rerenderizava/reexecutava sem necessidade.
+  const value = useMemo<AuthContextValue>(() => ({ ...state, signOut }), [state, signOut]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {
