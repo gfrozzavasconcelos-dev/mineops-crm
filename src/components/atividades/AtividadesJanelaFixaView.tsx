@@ -1,0 +1,339 @@
+import { Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Card } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { EmptyState } from "@/components/EmptyState";
+import { ListPagination } from "@/components/ListPagination";
+import { PriorityBadge } from "@/components/StatusBadge";
+import { ExternalLink, Copy, Check, CheckCircle2, CalendarClock } from "lucide-react";
+import { isAtividadeAtrasada } from "@/lib/crm/atividades";
+import { formatDateBR, getLinkedinHref } from "@/lib/crm/format";
+import { useAtividadesData } from "@/hooks/useAtividadesData";
+import { PageShell, PageHeader } from "@/components/PageShell";
+import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
+import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto } from "./atividadesHelpers";
+
+const PAGE_SIZE = 25;
+
+type Natureza = "abordagens" | "tarefas" | "oportunidades";
+
+type AcaoAbordagem = "todas" | "enviar_convite" | "enviar_primeira_mensagem" | "enviar_segunda_mensagem" | "ultima_verificacao";
+const ACOES_ABORDAGEM: { key: AcaoAbordagem; label: string }[] = [
+  { key: "todas", label: "Todas as ações" },
+  { key: "enviar_convite", label: "Enviar convite" },
+  { key: "enviar_primeira_mensagem", label: "Enviar primeira mensagem" },
+  { key: "enviar_segunda_mensagem", label: "Enviar segunda mensagem" },
+  { key: "ultima_verificacao", label: "Última verificação" },
+];
+
+const TEXTOS: Record<"hoje" | "atrasadas", { title: string; subtitle: string; empty: { title: string; description: string } }> = {
+  hoje: {
+    title: "Atividades de hoje",
+    subtitle: "Ações comerciais previstas para hoje.",
+    empty: { title: "Nenhuma atividade prevista para hoje.", description: "Não há ações comerciais programadas para a data atual." },
+  },
+  atrasadas: {
+    title: "Atividades atrasadas",
+    subtitle: "Ações comerciais com prazo anterior a hoje e ainda pendentes.",
+    empty: { title: "Nenhuma atividade atrasada.", description: "Todas as ações comerciais pendentes estão dentro do prazo." },
+  },
+};
+
+/**
+ * Visão executiva dedicada de uma janela fixa de Atividades (hoje ou atrasadas),
+ * aberta a partir dos cards do Dashboard. Reaproveita os dados e a régua oficial de
+ * `useAtividadesData` (mesma fonte da central completa `/atividades`), mas não exibe
+ * abas de outras janelas, banner "Filtro aplicado" nem "Limpar filtro" — a janela é
+ * fixa pela própria rota, não um filtro que o usuário aplicou (Rodada 5).
+ */
+export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasadas" }) {
+  const [natureza, setNatureza] = useState<Natureza>("abordagens");
+  const [acao, setAcao] = useState<AcaoAbordagem>("todas");
+  const [somentePrioridadeAlta, setSomentePrioridadeAlta] = useState(false);
+  const [fResponsavel, setFResponsavel] = useState("all");
+  const [fEmpresa, setFEmpresa] = useState("all");
+  const [page, setPage] = useState(1);
+
+  const {
+    isLoading, isError, empresas, responsaveis, empresaMap, respMap,
+    abordagensRows, tarefasRows, oportunidadesRows, contatoMensagem, resumoGlobal,
+    reagendarContatoMut, reagendarTarefaMut, concluirTarefaMut,
+  } = useAtividadesData();
+
+  const filtrosComuns = { somentePrioridadeAlta, responsavel: fResponsavel, empresaId: fEmpresa };
+
+  const abordagensNaJanela = useMemo(() => filtrarPorJanela(abordagensRows, janela), [abordagensRows, janela]);
+  const tarefasNaJanela = useMemo(() => filtrarPorJanela(tarefasRows, janela), [tarefasRows, janela]);
+  const oportunidadesNaJanela = useMemo(() => filtrarPorJanela(oportunidadesRows, janela), [oportunidadesRows, janela]);
+
+  const abordagensExibidas = useMemo(() => {
+    const base = acao === "todas" ? abordagensNaJanela : abordagensNaJanela.filter((a) => a.tipo === acao);
+    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela));
+  }, [abordagensNaJanela, acao, somentePrioridadeAlta, fResponsavel, fEmpresa, janela]);
+
+  const tarefasExibidas = useMemo(
+    () => aplicarFiltrosComuns(tarefasNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela)),
+    [tarefasNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, janela],
+  );
+  const oportunidadesExibidas = useMemo(
+    () => aplicarFiltrosComuns(oportunidadesNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela)),
+    [oportunidadesNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, janela],
+  );
+
+  useEffect(() => { setPage(1); }, [natureza, acao, somentePrioridadeAlta, fResponsavel, fEmpresa]);
+  const totalNatureza = natureza === "abordagens" ? abordagensExibidas.length : natureza === "tarefas" ? tarefasExibidas.length : oportunidadesExibidas.length;
+  const totalPaginas = Math.max(1, Math.ceil(totalNatureza / PAGE_SIZE));
+  const abordagensPagina = useMemo(() => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [abordagensExibidas, page]);
+  const tarefasPagina = useMemo(() => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [tarefasExibidas, page]);
+  const oportunidadesPagina = useMemo(() => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [oportunidadesExibidas, page]);
+
+  const textos = TEXTOS[janela];
+  const mostrarColunaAtraso = janela === "atrasadas";
+
+  function EstadoVazioSecao() {
+    return <EmptyState icon={CheckCircle2} title={textos.empty.title} description={textos.empty.description} />;
+  }
+
+  return (
+    <PageShell>
+      <PageHeader
+        title={textos.title}
+        description={isLoading ? "Carregando atividades…" : isError ? "Erro ao carregar atividades — tente atualizar a página." : textos.subtitle}
+        actions={<VoltarDashboardButton />}
+      />
+
+      <Tabs value={natureza} onValueChange={(v) => setNatureza(v as Natureza)} className="mb-3">
+        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+          <TabsTrigger value="abordagens">Abordagens ({abordagensExibidas.length})</TabsTrigger>
+          <TabsTrigger value="tarefas">Tarefas comerciais ({tarefasExibidas.length})</TabsTrigger>
+          <TabsTrigger value="oportunidades">Oportunidades e negociações ({oportunidadesExibidas.length})</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <Card className="p-2.5 mb-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          <Button
+            variant={somentePrioridadeAlta ? "default" : "outline"}
+            onClick={() => setSomentePrioridadeAlta((v) => !v)}
+          >
+            Alta prioridade
+          </Button>
+          <Select value={fResponsavel} onValueChange={setFResponsavel}>
+            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos os responsáveis</SelectItem>
+              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={fEmpresa} onValueChange={setFEmpresa}>
+            <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas as empresas</SelectItem>
+              {empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+      </Card>
+
+      {natureza === "abordagens" && (
+        <>
+          <Tabs value={acao} onValueChange={(v) => setAcao(v as AcaoAbordagem)} className="mb-3">
+            <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+              {ACOES_ABORDAGEM.map((a) => <TabsTrigger key={a.key} value={a.key}>{a.label}</TabsTrigger>)}
+            </TabsList>
+          </Tabs>
+
+          <Card>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Contato</TableHead>
+                  <TableHead>Empresa</TableHead>
+                  <TableHead>Cargo / Área</TableHead>
+                  <TableHead>Status da cadência</TableHead>
+                  <TableHead>Próxima ação</TableHead>
+                  <TableHead>Data prevista</TableHead>
+                  {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
+                  <TableHead>Prioridade</TableHead>
+                  <TableHead>Responsável</TableHead>
+                  <TableHead className="w-32">Ações</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+                {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+                {!isLoading && !isError && abordagensExibidas.length === 0 && (
+                  <TableRow><TableCell colSpan={10}><EstadoVazioSecao /></TableCell></TableRow>
+                )}
+                {abordagensPagina.map((a) => {
+                  const mensagens = contatoMensagem.get(a.contatoId);
+                  const copiarRelevante = a.tipo === "enviar_convite" ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
+                    : a.tipo === "enviar_primeira_mensagem" ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
+                    : null;
+                  const podeReagendar = a.rotuloReagendar && isAtividadeAtrasada(a);
+                  return (
+                    <TableRow key={a.contatoId}>
+                      <TableCell className="text-sm">
+                        <ContatoNomeLinkedin id={a.contatoId} nome={a.contatoNome} linkedin={a.linkedin} />
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {a.empresaId ? <Link to="/empresas/$id" params={{ id: a.empresaId }} className="hover:underline hover:text-accent">{a.empresaNome}</Link> : "—"}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{[a.cargo, a.area].filter(Boolean).join(" · ") || "—"}</TableCell>
+                      <TableCell className="text-sm">{a.statusCadencia}</TableCell>
+                      <TableCell className="text-sm max-w-[220px]" title={a.acaoRecomendada}>{a.acaoRecomendada}</TableCell>
+                      <TableCell className="text-sm">{a.dataPrevista ? formatDateBR(a.dataPrevista) : "—"}</TableCell>
+                      {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={a.dataPrevista} /></TableCell>}
+                      <TableCell>{a.prioridade ? <PriorityBadge value={a.prioridade} /> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>
+                      <TableCell className="text-sm">{a.responsavelNome}</TableCell>
+                      <TableCell>
+                        <div className="flex gap-1 justify-end flex-wrap">
+                          {getLinkedinHref(a.linkedin) && (
+                            <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn">
+                              <a href={getLinkedinHref(a.linkedin)!} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" /></a>
+                            </Button>
+                          )}
+                          {copiarRelevante?.texto && (
+                            <Button size="icon" variant="ghost" title={copiarRelevante.label} onClick={() => copiarTexto(copiarRelevante.texto!, copiarRelevante.label)}>
+                              <Copy className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {podeReagendar && (
+                            <Button size="icon" variant="ghost" title={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia })}>
+                              <CalendarClock className="h-4 w-4 text-warning-foreground" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            <ListPagination page={page} totalPages={totalPaginas} totalItems={abordagensExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+          </Card>
+        </>
+      )}
+
+      {natureza === "tarefas" && (
+        <Card>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Tarefa</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>Empresa relacionada</TableHead>
+                <TableHead>Contato relacionado</TableHead>
+                <TableHead>Vencimento</TableHead>
+                {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
+                <TableHead>Prioridade</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Responsável</TableHead>
+                <TableHead className="w-28">Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+              {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+              {!isLoading && !isError && tarefasExibidas.length === 0 && (
+                <TableRow><TableCell colSpan={10}><EstadoVazioSecao /></TableCell></TableRow>
+              )}
+              {tarefasPagina.map((t) => (
+                <TableRow key={t.id}>
+                  <TableCell className="text-sm font-medium">{t.titulo}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
+                  <TableCell className="text-sm">
+                    {t.empresaId ? <Link to="/empresas/$id" params={{ id: t.empresaId }} className="hover:underline hover:text-accent">{t.empresaNome}</Link> : "—"}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {t.contatoId ? <ContatoNomeLinkedin id={t.contatoId} nome={t.contatoNome ?? "Abrir contato"} linkedin={t.contatoLinkedin} /> : "—"}
+                  </TableCell>
+                  <TableCell className="text-sm">{t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}</TableCell>
+                  {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={t.dataPrevista} /></TableCell>}
+                  <TableCell>{t.prioridade ? <PriorityBadge value={t.prioridade} /> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>
+                  <TableCell className="text-sm">{t.status}</TableCell>
+                  <TableCell className="text-sm">{t.responsavelNome}</TableCell>
+                  <TableCell>
+                    <div className="flex gap-1 justify-end">
+                      <Button size="icon" variant="ghost" title="Marcar concluída" onClick={() => concluirTarefaMut.mutate(t.id)}>
+                        <Check className="h-4 w-4 text-success" />
+                      </Button>
+                      {isAtividadeAtrasada(t) && (
+                        <Button size="icon" variant="ghost" title="Reagendar +1 dia" onClick={() => reagendarTarefaMut.mutate(t.id)}>
+                          <CalendarClock className="h-4 w-4 text-warning-foreground" />
+                        </Button>
+                      )}
+                      <Button size="icon" variant="ghost" asChild title="Editar em Tarefas">
+                        <Link to="/tarefas"><ExternalLink className="h-4 w-4" /></Link>
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <ListPagination page={page} totalPages={totalPaginas} totalItems={tarefasExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+        </Card>
+      )}
+
+      {natureza === "oportunidades" && (
+        <Card>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Oportunidade / Negócio</TableHead>
+                <TableHead>Empresa</TableHead>
+                <TableHead>Etapa / Status</TableHead>
+                <TableHead>Valor</TableHead>
+                <TableHead>Probabilidade</TableHead>
+                <TableHead>Próximo passo</TableHead>
+                <TableHead>Próximo follow-up</TableHead>
+                {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
+                <TableHead>Responsável</TableHead>
+                <TableHead className="w-40">Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+              {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+              {!isLoading && !isError && oportunidadesExibidas.length === 0 && (
+                <TableRow><TableCell colSpan={10}><EstadoVazioSecao /></TableCell></TableRow>
+              )}
+              {oportunidadesPagina.map((o) => (
+                <TableRow key={`${o.origem}:${o.id}`}>
+                  <TableCell className="text-sm font-medium">{o.nome}</TableCell>
+                  <TableCell className="text-sm">
+                    {o.empresaId ? <Link to="/empresas/$id" params={{ id: o.empresaId }} className="hover:underline hover:text-accent">{o.empresaNome}</Link> : "—"}
+                  </TableCell>
+                  <TableCell className="text-sm">{o.etapaOuStatus}</TableCell>
+                  <TableCell className="text-sm">{o.valor != null ? o.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }) : "—"}</TableCell>
+                  <TableCell className="text-sm">{o.probabilidade != null ? `${o.probabilidade}%` : "—"}</TableCell>
+                  <TableCell className="text-sm max-w-[200px]" title={o.proximoPasso ?? undefined}>{o.proximoPasso ?? "—"}</TableCell>
+                  <TableCell className="text-sm">{o.dataPrevista ? formatDateBR(o.dataPrevista) : "—"}</TableCell>
+                  {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={o.dataPrevista} /></TableCell>}
+                  <TableCell className="text-sm">{o.responsavelNome}</TableCell>
+                  <TableCell>
+                    <div className="flex gap-1 justify-end flex-wrap">
+                      {o.origem === "negocio" ? (
+                        <Button size="sm" variant="ghost" asChild><Link to="/negocios/$id" params={{ id: o.id }}>Abrir negócio</Link></Button>
+                      ) : (
+                        <Button size="sm" variant="ghost" asChild><Link to="/oportunidades">Abrir oportunidade</Link></Button>
+                      )}
+                      <Button size="sm" variant="ghost" asChild><Link to="/interacoes">Registrar interação</Link></Button>
+                      <Button size="sm" variant="ghost" asChild><Link to="/tarefas">Criar tarefa</Link></Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <ListPagination page={page} totalPages={totalPaginas} totalItems={oportunidadesExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+        </Card>
+      )}
+    </PageShell>
+  );
+}

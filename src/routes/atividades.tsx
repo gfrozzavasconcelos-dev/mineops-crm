@@ -1,8 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -12,18 +9,14 @@ import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
 import { PriorityBadge } from "@/components/StatusBadge";
 import { ExternalLink, Copy, Check, CheckCircle2, X, CalendarClock } from "lucide-react";
-import { toast } from "sonner";
+import { isAtividadeAtrasada } from "@/lib/crm/atividades";
+import { formatDateBR, getLinkedinHref } from "@/lib/crm/format";
+import { useAtividadesData } from "@/hooks/useAtividadesData";
+import { PageShell, PageHeader } from "@/components/PageShell";
+import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import {
-  STATUS_SEM_ATIVIDADE, hojeISO, diasDeAtraso, somarDias,
-  getTipoAtividadeContato, getProximaAcaoContato, DESCRICAO_ATIVIDADE, type TipoAtividade,
-  isAtividadeHoje, isAtividadeAtrasada, isAtividadeFutura, getResumoAtividades,
-  getRotuloReagendarCadencia, calcularProximoFollowupPorStatus, isTarefaSemAtividade,
-  type NaturezaAtividade,
-} from "@/lib/crm/atividades";
-import { STATUS_NEGOCIO_EM_ABERTO } from "@/lib/crm/negocios";
-import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
-import { formatDateBR } from "@/lib/crm/format";
-import { fetchAllRows } from "@/lib/crm/fetchAll";
+  type ViewJanela, compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto,
+} from "@/components/atividades/atividadesHelpers";
 
 const PAGE_SIZE = 25;
 
@@ -47,7 +40,6 @@ export const Route = createFileRoute("/atividades")({
 // Dimensão 1: janela de data (hoje / atrasadas / futuras / todas) — controla
 // QUAIS linhas aparecem, nunca mistura hoje com atrasada (Parte 1 do pedido).
 // ---------------------------------------------------------------------------
-type ViewJanela = "todas" | "hoje" | "atrasadas" | "futuras";
 const VIEWS_JANELA: { key: ViewJanela; label: string }[] = [
   { key: "todas", label: "Todas" },
   { key: "hoje", label: "Hoje" },
@@ -80,142 +72,7 @@ const ACOES_ABORDAGEM: { key: AcaoAbordagem; label: string }[] = [
 ];
 const ACAO_KEYS = new Set<string>(ACOES_ABORDAGEM.map((a) => a.key));
 
-const RANK_PRIORIDADE: Record<string, number> = { Alta: 0, Média: 1, Baixa: 2, Descartar: 3 };
-function rankPrioridade(p: string | null): number {
-  return RANK_PRIORIDADE[p ?? ""] ?? 4;
-}
-
-/** Base comum a toda linha (de qualquer natureza) para ordenação e badge de prazo. */
-type LinhaBase = {
-  dataPrevista: string | null;
-  prioridade: string | null;
-  responsavelNome: string;
-  empresaNome: string;
-  tipoOrdem: string;
-  responsavelId: string | null;
-  empresaId: string | null;
-};
-
-/**
- * Ordem: fora da view "hoje" → atrasada primeiro, maior atraso primeiro, data mais
- * antiga primeiro, prioridade alta, responsável, empresa. Na view "hoje" → prioridade
- * alta, tipo de ação, responsável, empresa (Parte 9 do pedido).
- */
-function compararLinhas(a: LinhaBase, b: LinhaBase, viewJanela: ViewJanela): number {
-  if (viewJanela === "hoje") {
-    const pa = rankPrioridade(a.prioridade), pb = rankPrioridade(b.prioridade);
-    if (pa !== pb) return pa - pb;
-    if (a.tipoOrdem !== b.tipoOrdem) return a.tipoOrdem.localeCompare(b.tipoOrdem);
-    if (a.responsavelNome !== b.responsavelNome) return a.responsavelNome.localeCompare(b.responsavelNome);
-    return a.empresaNome.localeCompare(b.empresaNome);
-  }
-  const atrasadaA = isAtividadeAtrasada(a);
-  const atrasadaB = isAtividadeAtrasada(b);
-  if (atrasadaA !== atrasadaB) return atrasadaA ? -1 : 1;
-  if (atrasadaA && a.dataPrevista && b.dataPrevista) {
-    const diff = diasDeAtraso(a.dataPrevista) - diasDeAtraso(b.dataPrevista);
-    if (diff !== 0) return -diff;
-  }
-  if (a.dataPrevista !== b.dataPrevista) {
-    if (!a.dataPrevista) return 1;
-    if (!b.dataPrevista) return -1;
-    return a.dataPrevista < b.dataPrevista ? -1 : 1;
-  }
-  const pa = rankPrioridade(a.prioridade), pb = rankPrioridade(b.prioridade);
-  if (pa !== pb) return pa - pb;
-  if (a.responsavelNome !== b.responsavelNome) return a.responsavelNome.localeCompare(b.responsavelNome);
-  return a.empresaNome.localeCompare(b.empresaNome);
-}
-
-function filtrarPorJanela<T extends { dataPrevista: string | null }>(linhas: T[], viewJanela: ViewJanela): T[] {
-  if (viewJanela === "hoje") return linhas.filter(isAtividadeHoje);
-  if (viewJanela === "atrasadas") return linhas.filter(isAtividadeAtrasada);
-  if (viewJanela === "futuras") return linhas.filter(isAtividadeFutura);
-  return linhas;
-}
-
-function aplicarFiltrosComuns<T extends LinhaBase>(
-  linhas: T[],
-  opts: { somentePrioridadeAlta: boolean; responsavel: string; empresaId: string },
-): T[] {
-  return linhas.filter((l) => {
-    if (opts.somentePrioridadeAlta && l.prioridade !== "Alta") return false;
-    if (opts.responsavel !== "all" && l.responsavelId !== opts.responsavel) return false;
-    if (opts.empresaId !== "all" && l.empresaId !== opts.empresaId) return false;
-    return true;
-  });
-}
-
-/** Badge de prazo com o texto exato pedido para /atividades — "Hoje" / "Atrasada há Xd". Não reaproveita ActivityBadge (usado em Contatos/Tarefas com "Atrasado", masculino). */
-function PrazoBadge({ dataPrevista }: { dataPrevista: string | null }) {
-  if (!dataPrevista) return null;
-  if (isAtividadeAtrasada({ dataPrevista })) {
-    return (
-      <span className="text-xs px-1.5 py-0.5 rounded bg-destructive/10 text-destructive font-medium whitespace-nowrap">
-        Atrasada há {diasDeAtraso(dataPrevista)}d
-      </span>
-    );
-  }
-  if (isAtividadeHoje({ dataPrevista })) {
-    return (
-      <span className="text-xs px-1.5 py-0.5 rounded bg-accent/15 text-accent font-medium whitespace-nowrap">
-        Hoje
-      </span>
-    );
-  }
-  return null;
-}
-
-function copiarTexto(texto: string, label: string) {
-  navigator.clipboard.writeText(texto);
-  toast.success(`${label} copiada`);
-}
-
-// --- Linhas de cada natureza -------------------------------------------------
-
-type ContatoRow = {
-  id: string; nome: string; empresa_id: string | null; cargo: string; area: string | null;
-  senioridade: string | null; status: string; prioridade: string; proximo_followup: string | null;
-  linkedin: string | null; responsavel_id: string | null; data_primeira_abordagem: string | null;
-  idioma: string | null; pais: string | null; observacoes: string | null;
-};
-type TarefaRow = {
-  id: string; titulo: string; tipo: string | null; contato_id: string | null; empresa_id: string | null;
-  data_vencimento: string | null; prioridade: string; status: string; responsavel_id: string | null;
-};
-type OportunidadeRow = {
-  id: string; nome: string; empresa_id: string | null; contato_id: string | null; etapa: string;
-  data_prevista_fechamento: string | null; proxima_acao: string | null; responsavel_id: string | null;
-};
-type NegocioRow = {
-  id: string; nome: string; empresa_id: string | null; status: string; valor_total: number | null;
-  probabilidade: number | null; proximo_followup: string | null; responsavel_id: string | null;
-};
-type Empresa = { id: string; nome: string };
-type Responsavel = { id: string; nome: string };
-type ContatoMin = { id: string; nome: string; empresa_id: string | null };
-
-type AbordagemLinha = LinhaBase & {
-  contatoId: string; contatoNome: string; cargo: string | null; area: string | null;
-  statusCadencia: string; tipo: TipoAtividade; acaoRecomendada: string;
-  rotuloReagendar: string | null; linkedin: string | null;
-};
-
-type TarefaLinha = LinhaBase & {
-  id: string; titulo: string; tipo: string | null; contatoId: string | null; contatoNome: string | null;
-  status: string;
-};
-
-type OportunidadeLinha = LinhaBase & {
-  id: string; origem: "oportunidade" | "negocio"; nome: string; etapaOuStatus: string;
-  valor: number | null; probabilidade: number | null; proximoPasso: string | null;
-};
-
-const ETAPAS_REUNIAO = ["Reunião agendada"];
-const ETAPAS_PROPOSTA_NEGOCIACAO = ["Proposta solicitada", "Proposta enviada", "Negociação"];
-
 function AtividadesPage() {
-  const qc = useQueryClient();
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
 
@@ -266,131 +123,11 @@ function AtividadesPage() {
 
   const filtroAtivo = viewJanela !== "todas" || acao !== "todas" || somentePrioridadeAlta || fResponsavel !== "all" || fEmpresa !== "all";
 
-  // fetchAllRows pagina em lotes de 1000 — um select direto ficaria truncado no
-  // limite padrão do PostgREST assim que a base de contatos passasse de 1000 linhas,
-  // escondendo silenciosamente atividades reais de hoje/atrasadas que caíssem depois
-  // da linha 1000. Sem filtro server-side (mesmo padrão do Dashboard) — o que é
-  // "pendente" é decidido client-side, nos useMemo que montam cada seção abaixo.
-  const { data: contatosTodos = [], isLoading: lC, isError: eC } = useQuery({
-    queryKey: ["atividades", "contatos"],
-    queryFn: () => fetchAllRows<ContatoRow>(
-      "contatos",
-      "id,nome,empresa_id,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,responsavel_id,data_primeira_abordagem,idioma,pais,observacoes",
-    ),
-  });
-  const { data: tarefasTodas = [], isLoading: lT, isError: eT } = useQuery({
-    queryKey: ["atividades", "tarefas"],
-    queryFn: () => fetchAllRows<TarefaRow>(
-      "tarefas",
-      "id,titulo,tipo,contato_id,empresa_id,data_vencimento,prioridade,status,responsavel_id",
-    ),
-  });
-  const { data: oportunidadesTodas = [], isLoading: lO, isError: eO } = useQuery({
-    queryKey: ["atividades", "oportunidades"],
-    queryFn: () => fetchAllRows<OportunidadeRow>(
-      "oportunidades",
-      "id,nome,empresa_id,contato_id,etapa,data_prevista_fechamento,proxima_acao,responsavel_id",
-    ),
-  });
-  const { data: negociosTodos = [], isLoading: lN, isError: eN } = useQuery({
-    queryKey: ["atividades", "negocios"],
-    queryFn: () => fetchAllRows<NegocioRow>(
-      "negocios",
-      "id,nome,empresa_id,status,valor_total,probabilidade,proximo_followup,responsavel_id",
-    ),
-  });
-
-  const contatos = useMemo(
-    () => contatosTodos.filter((c) => !(STATUS_SEM_ATIVIDADE as readonly string[]).includes(c.status)),
-    [contatosTodos],
-  );
-  const tarefas = useMemo(() => tarefasTodas.filter((t) => !isTarefaSemAtividade(t.status)), [tarefasTodas]);
-  const oportunidades = useMemo(
-    () => oportunidadesTodas.filter((o) => [...ETAPAS_REUNIAO, ...ETAPAS_PROPOSTA_NEGOCIACAO].includes(o.etapa)),
-    [oportunidadesTodas],
-  );
-  const negocios = useMemo(
-    () => negociosTodos.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status)),
-    [negociosTodos],
-  );
-  const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min"],
-    queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
-  });
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
-  });
-  const { data: contatosMin = [] } = useQuery({
-    queryKey: ["contatos-dropdown-com-empresa"],
-    queryFn: () => fetchAllRows<ContatoMin>("contatos", "id,nome,empresa_id"),
-  });
-
-  const isLoading = lC || lT || lO || lN;
-  const isError = eC || eT || eO || eN;
-  const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
-  const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
-  const contatoMap = useMemo(() => Object.fromEntries(contatosMin.map((c) => [c.id, c.nome])), [contatosMin]);
-
-  const contatoMensagem = useMemo(() => new Map(
-    contatos.map((c) => [c.id, gerarMensagensSugeridasContato({
-      nome: c.nome, idioma: c.idioma, pais: c.pais,
-      empresa: c.empresa_id ? empresaMap[c.empresa_id] : null, observacoes: c.observacoes, cargo: c.cargo,
-    })]),
-  ), [contatos, empresaMap]);
-
-  const abordagensRows: AbordagemLinha[] = useMemo(() => contatos.reduce<AbordagemLinha[]>((acc, c) => {
-    const tipo = getTipoAtividadeContato(c);
-    if (!tipo) return acc;
-    acc.push({
-      contatoId: c.id, contatoNome: c.nome, cargo: c.cargo, area: c.area,
-      statusCadencia: c.status, tipo, acaoRecomendada: getProximaAcaoContato(c),
-      rotuloReagendar: getRotuloReagendarCadencia(c.status),
-      linkedin: c.linkedin,
-      dataPrevista: c.proximo_followup, prioridade: c.prioridade,
-      responsavelId: c.responsavel_id, responsavelNome: respMap[c.responsavel_id ?? ""] ?? "—",
-      empresaId: c.empresa_id, empresaNome: c.empresa_id ? empresaMap[c.empresa_id] ?? "—" : "—",
-      tipoOrdem: DESCRICAO_ATIVIDADE[tipo],
-    });
-    return acc;
-  }, []), [contatos, empresaMap, respMap]);
-
-  const tarefasRows: TarefaLinha[] = useMemo(() => tarefas.map((t) => ({
-    id: t.id, titulo: t.titulo, tipo: t.tipo, contatoId: t.contato_id,
-    contatoNome: t.contato_id ? contatoMap[t.contato_id] ?? null : null, status: t.status,
-    dataPrevista: t.data_vencimento, prioridade: t.prioridade,
-    responsavelId: t.responsavel_id, responsavelNome: respMap[t.responsavel_id ?? ""] ?? "—",
-    empresaId: t.empresa_id, empresaNome: t.empresa_id ? empresaMap[t.empresa_id] ?? "—" : "—",
-    tipoOrdem: t.tipo ?? "Tarefa",
-  })), [tarefas, empresaMap, respMap, contatoMap]);
-
-  const oportunidadesRows: OportunidadeLinha[] = useMemo(() => {
-    const doOportunidades: OportunidadeLinha[] = oportunidades.map((o) => ({
-      id: o.id, origem: "oportunidade", nome: o.nome, etapaOuStatus: o.etapa,
-      valor: null, probabilidade: null, proximoPasso: o.proxima_acao,
-      dataPrevista: o.data_prevista_fechamento, prioridade: null,
-      responsavelId: o.responsavel_id, responsavelNome: respMap[o.responsavel_id ?? ""] ?? "—",
-      empresaId: o.empresa_id, empresaNome: o.empresa_id ? empresaMap[o.empresa_id] ?? "—" : "—",
-      tipoOrdem: o.etapa,
-    }));
-    const doNegocios: OportunidadeLinha[] = negocios.map((n) => ({
-      id: n.id, origem: "negocio", nome: n.nome, etapaOuStatus: n.status,
-      valor: n.valor_total, probabilidade: n.probabilidade, proximoPasso: null,
-      dataPrevista: n.proximo_followup, prioridade: null,
-      responsavelId: n.responsavel_id, responsavelNome: respMap[n.responsavel_id ?? ""] ?? "—",
-      empresaId: n.empresa_id, empresaNome: n.empresa_id ? empresaMap[n.empresa_id] ?? "—" : "—",
-      tipoOrdem: n.status,
-    }));
-    return [...doOportunidades, ...doNegocios];
-  }, [oportunidades, negocios, empresaMap, respMap]);
-
-  // Resumo global (não afetado pelos filtros de UI) — mesma régua usada pelo Dashboard,
-  // garante que os totais aqui sempre batam com os cards que trazem o usuário até aqui.
-  const resumoGlobal = useMemo(() => getResumoAtividades([
-    ...abordagensRows.map((a) => ({ dataPrevista: a.dataPrevista, natureza: "abordagem" as NaturezaAtividade })),
-    ...tarefasRows.map((t) => ({ dataPrevista: t.dataPrevista, natureza: "tarefa" as NaturezaAtividade })),
-    ...oportunidadesRows.map((o) => ({ dataPrevista: o.dataPrevista, natureza: "oportunidade" as NaturezaAtividade })),
-  ]), [abordagensRows, tarefasRows, oportunidadesRows]);
+  const {
+    isLoading, isError, empresas, responsaveis, empresaMap, respMap,
+    abordagensRows, tarefasRows, oportunidadesRows, contatoMensagem, resumoGlobal,
+    reagendarContatoMut, reagendarTarefaMut, concluirTarefaMut,
+  } = useAtividadesData();
 
   const filtrosComuns = { somentePrioridadeAlta, responsavel: fResponsavel, empresaId: fEmpresa };
 
@@ -421,49 +158,6 @@ function AtividadesPage() {
   const abordagensPagina = useMemo(() => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [abordagensExibidas, page]);
   const tarefasPagina = useMemo(() => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [tarefasExibidas, page]);
   const oportunidadesPagina = useMemo(() => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [oportunidadesExibidas, page]);
-
-  const reagendarContatoMut = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) => {
-      const novaData = calcularProximoFollowupPorStatus(status);
-      const { error } = await supabase.from("contatos").update({ proximo_followup: novaData }).eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      toast.success("Follow-up reagendado");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  const reagendarTarefaMut = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("tarefas").update({ data_vencimento: somarDias(hojeISO(), 1) }).eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
-      qc.invalidateQueries({ queryKey: ["tarefas"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      toast.success("Tarefa reagendada");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
-  const concluirTarefaMut = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("tarefas").update({ status: "Concluída", concluida_em: new Date().toISOString() }).eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
-      qc.invalidateQueries({ queryKey: ["tarefas"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
-      toast.success("Tarefa concluída");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   const { title, subtitle } = useMemo(() => {
     if (viewJanela === "hoje") return { title: "Atividades de hoje", subtitle: "Ações comerciais previstas para hoje." };
@@ -601,7 +295,7 @@ function AtividadesPage() {
                   return (
                     <TableRow key={a.contatoId}>
                       <TableCell className="text-sm">
-                        <Link to="/contatos/$id" params={{ id: a.contatoId }} className="hover:underline hover:text-accent font-medium">{a.contatoNome}</Link>
+                        <ContatoNomeLinkedin id={a.contatoId} nome={a.contatoNome} linkedin={a.linkedin} />
                       </TableCell>
                       <TableCell className="text-sm">
                         {a.empresaId ? <Link to="/empresas/$id" params={{ id: a.empresaId }} className="hover:underline hover:text-accent">{a.empresaNome}</Link> : "—"}
@@ -615,9 +309,9 @@ function AtividadesPage() {
                       <TableCell className="text-sm">{a.responsavelNome}</TableCell>
                       <TableCell>
                         <div className="flex gap-1 justify-end flex-wrap">
-                          {a.linkedin && (
+                          {getLinkedinHref(a.linkedin) && (
                             <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn">
-                              <a href={a.linkedin} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /></a>
+                              <a href={getLinkedinHref(a.linkedin)!} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" /></a>
                             </Button>
                           )}
                           {copiarRelevante?.texto && (
@@ -673,7 +367,7 @@ function AtividadesPage() {
                     {t.empresaId ? <Link to="/empresas/$id" params={{ id: t.empresaId }} className="hover:underline hover:text-accent">{t.empresaNome}</Link> : "—"}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {t.contatoId ? <Link to="/contatos/$id" params={{ id: t.contatoId }} className="hover:underline hover:text-accent">{t.contatoNome ?? "Abrir contato"}</Link> : "—"}
+                    {t.contatoId ? <ContatoNomeLinkedin id={t.contatoId} nome={t.contatoNome ?? "Abrir contato"} linkedin={t.contatoLinkedin} /> : "—"}
                   </TableCell>
                   <TableCell className="text-sm">{t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}</TableCell>
                   {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={t.dataPrevista} /></TableCell>}
