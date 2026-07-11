@@ -45,14 +45,15 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
   process.exit(1);
 }
 
-// Confirma que estamos exportando do projeto de origem certo desta migração
-// (mineops-crm) — não bloqueia (backup é só leitura), mas avisa alto se a URL
-// resolvida não bater, para não gerar um backup do projeto errado por engano.
-const ORIGEM_ESPERADA_NESTA_MIGRACAO = "fhsjmfpivwlvamuiwqqd";
-if (!SUPABASE_URL.includes(ORIGEM_ESPERADA_NESTA_MIGRACAO)) {
+// Confirma que estamos exportando do projeto que o CRM usa hoje (CRM EC
+// Projetos, desde a troca de projeto Supabase) — não bloqueia (backup é só
+// leitura), mas avisa alto se a URL resolvida não bater, para não gerar um
+// backup do projeto errado por engano.
+const PROJETO_ESPERADO_HOJE = "biwzcyeziuggvnsvyyks";
+if (!SUPABASE_URL.includes(PROJETO_ESPERADO_HOJE)) {
   console.warn(
-    `AVISO: a URL resolvida não contém o project ref de origem esperado desta migração (${ORIGEM_ESPERADA_NESTA_MIGRACAO} / mineops-crm). ` +
-    "Confirme que OLD_SUPABASE_URL está correta antes de confiar neste backup.",
+    `AVISO: a URL resolvida não contém o project ref esperado hoje (${PROJETO_ESPERADO_HOJE} / CRM EC Projetos). ` +
+    "Confirme que OLD_SUPABASE_URL (ou VITE_SUPABASE_URL) está correta antes de confiar neste backup.",
   );
 }
 

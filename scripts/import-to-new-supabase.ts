@@ -44,7 +44,6 @@
  *   npm run migrate:new-supabase -- --apply                (grava de verdade)
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { normalizarStatusAbordagem } from "../src/lib/crm/situacao";
 
 // ---------------------------------------------------------------------------
 // CLI args
@@ -214,15 +213,6 @@ function validarLinha(tabela: string, row: Row): string | null {
   return null;
 }
 
-/** contatos: reforça a régua oficial de status e zera canais_conversa (não existia no backup). */
-function normalizarContato(row: Row): Row {
-  return {
-    ...row,
-    status: normalizarStatusAbordagem(row.status as string | null),
-    canais_conversa: [],
-  };
-}
-
 async function inserirLote(tabela: string, rows: Row[]): Promise<{ inseridos: number; jaExistiam: number; erros: { motivo: string; amostraId?: unknown }[] }> {
   if (rows.length === 0) return { inseridos: 0, jaExistiam: 0, erros: [] };
   const BATCH = 500;
@@ -266,6 +256,10 @@ async function main() {
       continue;
     }
 
+    // Nenhuma normalização é aplicada aqui de propósito (reproduzir os dados da
+    // origem tal como estão, sem recalcular status nem outros campos) — só a
+    // validação de campos obrigatórios abaixo e a remoção de colunas geradas
+    // (removerColunasGeradas, aplicada em inserirLote).
     const validas: Row[] = [];
     const invalidasMotivos: { motivo: string; amostraId?: unknown }[] = [];
     for (const row of rowsBrutas) {
@@ -274,7 +268,7 @@ async function main() {
         invalidasMotivos.push({ motivo: erro, amostraId: row.id });
         continue;
       }
-      validas.push(tabela === "contatos" ? normalizarContato(row) : row);
+      validas.push(row);
     }
 
     console.log(`"${tabela}": ${rowsBrutas.length} no backup, ${validas.length} válidas, ${invalidasMotivos.length} inválidas`);
