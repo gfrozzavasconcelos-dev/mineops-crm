@@ -1,0 +1,57 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import type { AuthSession as Session, AuthUser as User } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
+
+type AuthState =
+  | { status: "loading"; session: null; user: null }
+  | { status: "anonymous"; session: null; user: null }
+  | { status: "authenticated"; session: Session; user: User };
+
+type AuthContextValue = AuthState & { signOut: () => Promise<void> };
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+/**
+ * Login simples por e-mail/senha (Supabase Auth) — sem perfil de acesso, sem
+ * vínculo com a tabela `responsaveis`, sem RBAC. Decisão do projeto: uma
+ * empresa pequena, todo usuário autenticado tem o mesmo acesso ao CRM.
+ */
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AuthState>({ status: "loading", session: null, user: null });
+
+  useEffect(() => {
+    let ativo = true;
+
+    function aplicarSessao(session: Session | null) {
+      if (!ativo) return;
+      if (!session) {
+        setState({ status: "anonymous", session: null, user: null });
+        return;
+      }
+      setState({ status: "authenticated", session, user: session.user });
+    }
+
+    supabase.auth.getSession().then(({ data }) => aplicarSessao(data.session));
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      aplicarSessao(session);
+    });
+
+    return () => {
+      ativo = false;
+      subscription.subscription.unsubscribe();
+    };
+  }, []);
+
+  async function signOut() {
+    await supabase.auth.signOut();
+    setState({ status: "anonymous", session: null, user: null });
+  }
+
+  return <AuthContext.Provider value={{ ...state, signOut }}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth deve ser usado dentro de <AuthProvider>");
+  return ctx;
+}
