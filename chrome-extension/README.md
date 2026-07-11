@@ -16,32 +16,35 @@ A extensão **não automatiza** nenhuma ação dentro do LinkedIn (não envia
 convite, não envia mensagem, não navega sozinha, não faz scraping em massa) —
 ela só lê o perfil atualmente aberto e fala com o Supabase.
 
-## 2. ⚠️ Pré-requisito de banco de dados (migration criada, ainda NÃO aplicada)
+## 2. Banco de dados: `linkedin_normalizado` e associação de empresa
 
-A tabela `contatos` do CRM **hoje não tem** a coluna que esta extensão precisa
-para localizar contatos com segurança:
+A tabela `contatos` tem a coluna que esta extensão precisa para localizar
+contatos com segurança:
 
 - `linkedin_normalizado` (`text`, aceita `null`) — guarda só o **slug** do
-  perfil do LinkedIn (ex.: `"joao-silva"`, nunca a URL completa). Migration já
-  criada e versionada em
-  `supabase/migrations/20260710150000_contatos_linkedin_normalizado.sql`, mas
-  **ainda não aplicada** no banco (ambiente identificado como remoto — ver
-  relatório da tarefa que criou essa migration para o SQL completo, a análise
-  de duplicidade e o plano de rollback). Índice **não-único** de propósito: já
-  existe 1 duplicidade real nos dados atuais (dois contatos diferentes cujo
-  LinkedIn normaliza para o mesmo slug) — resolver essa duplicidade é
-  pré-requisito antes de qualquer índice único.
+  perfil do LinkedIn (ex.: `"joao-silva"`, nunca a URL completa). Migration em
+  `supabase/migrations/20260710150000_contatos_linkedin_normalizado.sql`,
+  **aplicada e com backfill completo** (2864 de 2866 contatos preenchidos,
+  auditoria de 2026-07-11). A duplicidade histórica documentada nessa
+  migration (1 colisão real, dois contatos diferentes normalizando para o
+  mesmo slug) **foi resolvida** — 0 slugs duplicados confirmados na mesma
+  auditoria. Um índice **único** correspondente (`contatos_linkedin_normalizado_uniq`)
+  foi criado em `supabase/migrations/20260713120000_contatos_linkedin_normalizado_uniq.sql`
+  — fecha no banco o risco de duas chamadas concorrentes de
+  `CREATE_CONTACT_IF_NOT_EXISTS` (duas abas, duas instalações da extensão)
+  criarem contatos duplicados para o mesmo perfil.
 
-**Decisão sobre "empresa" (não é mais uma coluna nova)**: uma revisão anterior
-deste README recomendava criar `contatos.empresa` como texto livre. Reavaliado
-e **descartado** — o CRM já representa empresa via `contatos.empresa_id` (FK
-para `empresas.id`); um campo de texto solto duplicaria essa relação e
-deixaria contatos cadastrados pela extensão invisíveis nas telas/indicadores
-por empresa (Dashboard, `/empresas`). A extensão já foi ajustada para **não
-enviar mais** esse campo no cadastro (ver Seção 6). Resolver/criar o
-`empresa_id` a partir do nome extraído do LinkedIn é uma etapa futura,
-separada, ainda não implementada — a extensão só **mostra** o nome da empresa
-extraído na tela de "Contato não encontrado", sem persisti-lo.
+**Associação com empresa: implementada.** `resolverEmpresaId` em
+`background.js` resolve o `empresa_id` (FK para `empresas.id`) a partir de
+uma das duas escolhas que o usuário confirma no painel antes de cadastrar
+(nunca decide sozinho): vincular a uma empresa já existente (`msg.empresaId`,
+selecionada no `<select>` do painel) ou criar uma nova empresa com o nome
+extraído do LinkedIn (`msg.novaEmpresaNome`, opção "+ Criar nova empresa: …").
+Corrida na criação de empresa (duas chamadas simultâneas com o mesmo nome) é
+tratada pelo índice único existente em `empresas.nome_normalizado`: a segunda
+chamada recebe 409, reconsulta e vincula à empresa já criada pela primeira,
+em vez de criar uma duplicata. Não existe (nem deve existir) uma coluna
+`contatos.empresa` de texto solto — só a FK `empresa_id`.
 
 Até que a migration seja aplicada, a extensão retorna erro do Supabase
 (`SUPABASE_SERVER_ERROR` com mensagem de coluna inexistente) ao tentar
@@ -259,14 +262,25 @@ dependência nova nem chamada de rede/Supabase.
 
 ## 11. Duplicidade de `linkedin_normalizado` e configuração (auditoria final)
 
-`contatos.linkedin_normalizado` **não tem índice único** (ver
-`supabase/migrations/20260710150000_contatos_linkedin_normalizado.sql`) — se
-mais de um contato normalizar para o mesmo slug, o painel nunca escolhe um
-sozinho: entra num estado "Duplicidade encontrada no CRM", lista cada
-contato em conflito com seu próprio "Abrir no CRM" e bloqueia qualquer
-edição (status, prioridade, follow-up, observações) até a duplicidade ser
-resolvida manualmente no CRM. Vale tanto para consulta quanto para cadastro
-(nunca cria um terceiro registro ambíguo).
+Atualização (auditoria de 2026-07-13, ver Seção 2): a coluna agora TEM índice
+único (`contatos_linkedin_normalizado_uniq`, migration
+`20260713120000_...sql`) — a duplicidade histórica foi resolvida. Ainda assim,
+o painel nunca decide sozinho se, por qualquer motivo futuro, mais de um
+contato normalizar para o mesmo slug (ex.: dado corrigido manualmente no
+banco, contornando o índice): entra num estado "Duplicidade encontrada no
+CRM", lista cada contato em conflito com seu próprio "Abrir no CRM" e
+bloqueia qualquer edição (status, prioridade, follow-up, observações) até a
+duplicidade ser resolvida manualmente no CRM. Vale tanto para consulta quanto
+para cadastro (nunca cria um terceiro registro ambíguo) — mantido como
+defesa em profundidade, mesmo com o índice único agora presente.
+
+Corrida entre chamadas concorrentes de `CREATE_CONTACT_IF_NOT_EXISTS` para o
+mesmo perfil (duas abas, duplo clique que escape ao guard de `state.busy`):
+`background.js` agora serializa essas chamadas em memória por slug
+(`operacoesCriacaoEmAndamento`) — a 2ª chamada aguarda e reaproveita o
+resultado da 1ª, nunca tenta criar um 2º registro. Cobre corridas dentro da
+MESMA instalação da extensão; o índice único no banco (acima) cobre o caso
+mais amplo (duas instalações/máquinas diferentes).
 
 `options.html` agora tem três ações: **Salvar configuração**, **Testar
 conexão** (faz uma consulta mínima somente leitura com a configuração
@@ -283,3 +297,52 @@ preencher manualmente. A extração também tenta de novo por até ~2s (bounded,
 cancelável por troca de perfil) antes de desistir, já que o LinkedIn é uma
 SPA e o cabeçalho do perfil pode ainda não ter renderizado no instante da
 primeira tentativa.
+
+## 12. Estratégia resiliente de injeção do content script
+
+O launcher ("EC CRM", botão flutuante) **não depende só da injeção
+declarativa** (`content_scripts` no manifest) para aparecer — há uma camada
+de fallback:
+
+1. **Declarativa** (principal): `manifest.json` injeta `linkedin-utils.js` +
+   `content.js` em toda página `linkedin.com/*` em `document_idle`.
+2. **Verificação ativa pelo service worker**: `ensureLinkedInContentScript(tabId, url)`
+   em `background.js` — envia `{type:"EC_CRM_PING"}` para a aba; se não houver
+   resposta (`chrome.runtime.lastError`), injeta `linkedin-utils.js` +
+   `content.js` programaticamente via `chrome.scripting.executeScript` e
+   confirma com um novo PING. Nunca injeta duas vezes.
+3. Acionada em: `chrome.tabs.onUpdated` (página terminou de carregar),
+   `chrome.tabs.onActivated` (troca de aba), `chrome.runtime.onInstalled` e
+   `chrome.runtime.onStartup` (cobre abas do LinkedIn já abertas antes da
+   extensão ser instalada/atualizada — a injeção declarativa só roda em
+   carregamentos de página *novos*).
+4. **Ícone da extensão**: clicar nele, numa aba de perfil do LinkedIn, chama
+   `ensureLinkedInContentScript` e manda o painel abrir (`EC_CRM_OPEN_PANEL`)
+   — funciona mesmo se as camadas 1–3 falharem por qualquer motivo. Fora do
+   LinkedIn, abre as opções (sem popup separado).
+
+O content script responde `{type:"EC_CRM_PING"}` com
+`{ok:true, version, widgetMounted}` (nunca inclui token/chave). `widgetMounted`
+reflete `document.getElementById(HOST_ID)?.isConnected` — nunca confia só numa
+variável em memória, que ficaria "presa" em `true` se o LinkedIn removesse o
+host da árvore por fora (`garantirWidget()` já detecta esse caso e recria o
+host na próxima chamada).
+
+## 13. Duas extensões da EC Projetos no mesmo navegador
+
+Se **"EC Projetos — Extrator LinkedIn"** (extensão diferente, não faz parte
+deste repositório) estiver instalada ao mesmo tempo que esta
+("MineOps CRM LinkedIn Connector"), **desative a outra durante a
+homologação** — mesmo que as duas sejam tecnicamente isoladas pela própria
+plataforma do Chrome (cada extensão só acessa seu próprio
+`chrome.storage.local`; mensagens trocadas via `chrome.runtime.sendMessage`
+só chegam aos listeners da MESMA extensão que enviou), ter duas extensões
+manipulando o DOM do LinkedIn ao mesmo tempo dificulta isolar de qual delas
+vem um comportamento inesperado durante o diagnóstico.
+
+Precauções já tomadas nesta extensão para minimizar ambiguidade (não porque
+houvesse risco real de colisão técnica, e sim por clareza ao inspecionar):
+todo id de elemento usa o prefixo `mineops-crm-`; toda chave de
+`chrome.storage.local` usa o prefixo `mineops_crm_`; toda mensagem interna
+nova usa o prefixo `EC_CRM_`. Nenhum `CustomEvent` é despachado em
+`window`/`document` (não há esse tipo de acoplamento nesta extensão).
