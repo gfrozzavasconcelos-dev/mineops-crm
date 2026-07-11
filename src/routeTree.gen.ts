@@ -10,12 +10,25 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TarefasRouteImport } from './routes/tarefas'
+import { Route as ResponderamRouteImport } from './routes/responderam'
+import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
 import { Route as OportunidadesRouteImport } from './routes/oportunidades'
 import { Route as ModelosRouteImport } from './routes/modelos'
+import { Route as MensagensEnviadasRouteImport } from './routes/mensagens-enviadas'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as InteracoesRouteImport } from './routes/interacoes'
 import { Route as ImportarRouteImport } from './routes/importar'
+import { Route as EsqueciSenhaRouteImport } from './routes/esqueci-senha'
+import { Route as EmpresasSemConversaRouteImport } from './routes/empresas-sem-conversa'
+import { Route as EmpresasSemContatosRouteImport } from './routes/empresas-sem-contatos'
+import { Route as EmpresasSemAbordagemRouteImport } from './routes/empresas-sem-abordagem'
+import { Route as EmConversaRouteImport } from './routes/em-conversa'
+import { Route as ConvitesEnviadosRouteImport } from './routes/convites-enviados'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
+import { Route as AtividadesHojeRouteImport } from './routes/atividades-hoje'
+import { Route as AtividadesAtrasadasRouteImport } from './routes/atividades-atrasadas'
 import { Route as AtividadesRouteImport } from './routes/atividades'
+import { Route as AltaPrioridadeSemAbordagemRouteImport } from './routes/alta-prioridade-sem-abordagem'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as NegociosIndexRouteImport } from './routes/negocios/index'
 import { Route as EmpresasIndexRouteImport } from './routes/empresas/index'
@@ -29,6 +42,16 @@ const TarefasRoute = TarefasRouteImport.update({
   path: '/tarefas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResponderamRoute = ResponderamRouteImport.update({
+  id: '/responderam',
+  path: '/responderam',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
+  id: '/redefinir-senha',
+  path: '/redefinir-senha',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OportunidadesRoute = OportunidadesRouteImport.update({
   id: '/oportunidades',
   path: '/oportunidades',
@@ -37,6 +60,16 @@ const OportunidadesRoute = OportunidadesRouteImport.update({
 const ModelosRoute = ModelosRouteImport.update({
   id: '/modelos',
   path: '/modelos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MensagensEnviadasRoute = MensagensEnviadasRouteImport.update({
+  id: '/mensagens-enviadas',
+  path: '/mensagens-enviadas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InteracoesRoute = InteracoesRouteImport.update({
@@ -49,9 +82,49 @@ const ImportarRoute = ImportarRouteImport.update({
   path: '/importar',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EsqueciSenhaRoute = EsqueciSenhaRouteImport.update({
+  id: '/esqueci-senha',
+  path: '/esqueci-senha',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EmpresasSemConversaRoute = EmpresasSemConversaRouteImport.update({
+  id: '/empresas-sem-conversa',
+  path: '/empresas-sem-conversa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EmpresasSemContatosRoute = EmpresasSemContatosRouteImport.update({
+  id: '/empresas-sem-contatos',
+  path: '/empresas-sem-contatos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EmpresasSemAbordagemRoute = EmpresasSemAbordagemRouteImport.update({
+  id: '/empresas-sem-abordagem',
+  path: '/empresas-sem-abordagem',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EmConversaRoute = EmConversaRouteImport.update({
+  id: '/em-conversa',
+  path: '/em-conversa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConvitesEnviadosRoute = ConvitesEnviadosRouteImport.update({
+  id: '/convites-enviados',
+  path: '/convites-enviados',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
   id: '/configuracoes',
   path: '/configuracoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AtividadesHojeRoute = AtividadesHojeRouteImport.update({
+  id: '/atividades-hoje',
+  path: '/atividades-hoje',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AtividadesAtrasadasRoute = AtividadesAtrasadasRouteImport.update({
+  id: '/atividades-atrasadas',
+  path: '/atividades-atrasadas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AtividadesRoute = AtividadesRouteImport.update({
@@ -59,6 +132,12 @@ const AtividadesRoute = AtividadesRouteImport.update({
   path: '/atividades',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AltaPrioridadeSemAbordagemRoute =
+  AltaPrioridadeSemAbordagemRouteImport.update({
+    id: '/alta-prioridade-sem-abordagem',
+    path: '/alta-prioridade-sem-abordagem',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -97,12 +176,25 @@ const ContatosIdRoute = ContatosIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
+  '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
+  '/atividades-hoje': typeof AtividadesHojeRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/convites-enviados': typeof ConvitesEnviadosRoute
+  '/em-conversa': typeof EmConversaRoute
+  '/empresas-sem-abordagem': typeof EmpresasSemAbordagemRoute
+  '/empresas-sem-contatos': typeof EmpresasSemContatosRoute
+  '/empresas-sem-conversa': typeof EmpresasSemConversaRoute
+  '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
+  '/login': typeof LoginRoute
+  '/mensagens-enviadas': typeof MensagensEnviadasRoute
   '/modelos': typeof ModelosRoute
   '/oportunidades': typeof OportunidadesRoute
+  '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/responderam': typeof ResponderamRoute
   '/tarefas': typeof TarefasRoute
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
@@ -113,12 +205,25 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
+  '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
+  '/atividades-hoje': typeof AtividadesHojeRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/convites-enviados': typeof ConvitesEnviadosRoute
+  '/em-conversa': typeof EmConversaRoute
+  '/empresas-sem-abordagem': typeof EmpresasSemAbordagemRoute
+  '/empresas-sem-contatos': typeof EmpresasSemContatosRoute
+  '/empresas-sem-conversa': typeof EmpresasSemConversaRoute
+  '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
+  '/login': typeof LoginRoute
+  '/mensagens-enviadas': typeof MensagensEnviadasRoute
   '/modelos': typeof ModelosRoute
   '/oportunidades': typeof OportunidadesRoute
+  '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/responderam': typeof ResponderamRoute
   '/tarefas': typeof TarefasRoute
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
@@ -130,12 +235,25 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
+  '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
+  '/atividades-hoje': typeof AtividadesHojeRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/convites-enviados': typeof ConvitesEnviadosRoute
+  '/em-conversa': typeof EmConversaRoute
+  '/empresas-sem-abordagem': typeof EmpresasSemAbordagemRoute
+  '/empresas-sem-contatos': typeof EmpresasSemContatosRoute
+  '/empresas-sem-conversa': typeof EmpresasSemConversaRoute
+  '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
   '/interacoes': typeof InteracoesRoute
+  '/login': typeof LoginRoute
+  '/mensagens-enviadas': typeof MensagensEnviadasRoute
   '/modelos': typeof ModelosRoute
   '/oportunidades': typeof OportunidadesRoute
+  '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/responderam': typeof ResponderamRoute
   '/tarefas': typeof TarefasRoute
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
@@ -148,12 +266,25 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/alta-prioridade-sem-abordagem'
     | '/atividades'
+    | '/atividades-atrasadas'
+    | '/atividades-hoje'
     | '/configuracoes'
+    | '/convites-enviados'
+    | '/em-conversa'
+    | '/empresas-sem-abordagem'
+    | '/empresas-sem-contatos'
+    | '/empresas-sem-conversa'
+    | '/esqueci-senha'
     | '/importar'
     | '/interacoes'
+    | '/login'
+    | '/mensagens-enviadas'
     | '/modelos'
     | '/oportunidades'
+    | '/redefinir-senha'
+    | '/responderam'
     | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
@@ -164,12 +295,25 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/alta-prioridade-sem-abordagem'
     | '/atividades'
+    | '/atividades-atrasadas'
+    | '/atividades-hoje'
     | '/configuracoes'
+    | '/convites-enviados'
+    | '/em-conversa'
+    | '/empresas-sem-abordagem'
+    | '/empresas-sem-contatos'
+    | '/empresas-sem-conversa'
+    | '/esqueci-senha'
     | '/importar'
     | '/interacoes'
+    | '/login'
+    | '/mensagens-enviadas'
     | '/modelos'
     | '/oportunidades'
+    | '/redefinir-senha'
+    | '/responderam'
     | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
@@ -180,12 +324,25 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/alta-prioridade-sem-abordagem'
     | '/atividades'
+    | '/atividades-atrasadas'
+    | '/atividades-hoje'
     | '/configuracoes'
+    | '/convites-enviados'
+    | '/em-conversa'
+    | '/empresas-sem-abordagem'
+    | '/empresas-sem-contatos'
+    | '/empresas-sem-conversa'
+    | '/esqueci-senha'
     | '/importar'
     | '/interacoes'
+    | '/login'
+    | '/mensagens-enviadas'
     | '/modelos'
     | '/oportunidades'
+    | '/redefinir-senha'
+    | '/responderam'
     | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
@@ -197,12 +354,25 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AltaPrioridadeSemAbordagemRoute: typeof AltaPrioridadeSemAbordagemRoute
   AtividadesRoute: typeof AtividadesRoute
+  AtividadesAtrasadasRoute: typeof AtividadesAtrasadasRoute
+  AtividadesHojeRoute: typeof AtividadesHojeRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
+  ConvitesEnviadosRoute: typeof ConvitesEnviadosRoute
+  EmConversaRoute: typeof EmConversaRoute
+  EmpresasSemAbordagemRoute: typeof EmpresasSemAbordagemRoute
+  EmpresasSemContatosRoute: typeof EmpresasSemContatosRoute
+  EmpresasSemConversaRoute: typeof EmpresasSemConversaRoute
+  EsqueciSenhaRoute: typeof EsqueciSenhaRoute
   ImportarRoute: typeof ImportarRoute
   InteracoesRoute: typeof InteracoesRoute
+  LoginRoute: typeof LoginRoute
+  MensagensEnviadasRoute: typeof MensagensEnviadasRoute
   ModelosRoute: typeof ModelosRoute
   OportunidadesRoute: typeof OportunidadesRoute
+  RedefinirSenhaRoute: typeof RedefinirSenhaRoute
+  ResponderamRoute: typeof ResponderamRoute
   TarefasRoute: typeof TarefasRoute
   ContatosIdRoute: typeof ContatosIdRoute
   EmpresasIdRoute: typeof EmpresasIdRoute
@@ -221,6 +391,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TarefasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/responderam': {
+      id: '/responderam'
+      path: '/responderam'
+      fullPath: '/responderam'
+      preLoaderRoute: typeof ResponderamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/redefinir-senha': {
+      id: '/redefinir-senha'
+      path: '/redefinir-senha'
+      fullPath: '/redefinir-senha'
+      preLoaderRoute: typeof RedefinirSenhaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/oportunidades': {
       id: '/oportunidades'
       path: '/oportunidades'
@@ -233,6 +417,20 @@ declare module '@tanstack/react-router' {
       path: '/modelos'
       fullPath: '/modelos'
       preLoaderRoute: typeof ModelosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mensagens-enviadas': {
+      id: '/mensagens-enviadas'
+      path: '/mensagens-enviadas'
+      fullPath: '/mensagens-enviadas'
+      preLoaderRoute: typeof MensagensEnviadasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/interacoes': {
@@ -249,6 +447,48 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ImportarRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/esqueci-senha': {
+      id: '/esqueci-senha'
+      path: '/esqueci-senha'
+      fullPath: '/esqueci-senha'
+      preLoaderRoute: typeof EsqueciSenhaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/empresas-sem-conversa': {
+      id: '/empresas-sem-conversa'
+      path: '/empresas-sem-conversa'
+      fullPath: '/empresas-sem-conversa'
+      preLoaderRoute: typeof EmpresasSemConversaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/empresas-sem-contatos': {
+      id: '/empresas-sem-contatos'
+      path: '/empresas-sem-contatos'
+      fullPath: '/empresas-sem-contatos'
+      preLoaderRoute: typeof EmpresasSemContatosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/empresas-sem-abordagem': {
+      id: '/empresas-sem-abordagem'
+      path: '/empresas-sem-abordagem'
+      fullPath: '/empresas-sem-abordagem'
+      preLoaderRoute: typeof EmpresasSemAbordagemRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/em-conversa': {
+      id: '/em-conversa'
+      path: '/em-conversa'
+      fullPath: '/em-conversa'
+      preLoaderRoute: typeof EmConversaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/convites-enviados': {
+      id: '/convites-enviados'
+      path: '/convites-enviados'
+      fullPath: '/convites-enviados'
+      preLoaderRoute: typeof ConvitesEnviadosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/configuracoes': {
       id: '/configuracoes'
       path: '/configuracoes'
@@ -256,11 +496,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfiguracoesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/atividades-hoje': {
+      id: '/atividades-hoje'
+      path: '/atividades-hoje'
+      fullPath: '/atividades-hoje'
+      preLoaderRoute: typeof AtividadesHojeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/atividades-atrasadas': {
+      id: '/atividades-atrasadas'
+      path: '/atividades-atrasadas'
+      fullPath: '/atividades-atrasadas'
+      preLoaderRoute: typeof AtividadesAtrasadasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/atividades': {
       id: '/atividades'
       path: '/atividades'
       fullPath: '/atividades'
       preLoaderRoute: typeof AtividadesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/alta-prioridade-sem-abordagem': {
+      id: '/alta-prioridade-sem-abordagem'
+      path: '/alta-prioridade-sem-abordagem'
+      fullPath: '/alta-prioridade-sem-abordagem'
+      preLoaderRoute: typeof AltaPrioridadeSemAbordagemRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/': {
@@ -317,12 +578,25 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AltaPrioridadeSemAbordagemRoute: AltaPrioridadeSemAbordagemRoute,
   AtividadesRoute: AtividadesRoute,
+  AtividadesAtrasadasRoute: AtividadesAtrasadasRoute,
+  AtividadesHojeRoute: AtividadesHojeRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
+  ConvitesEnviadosRoute: ConvitesEnviadosRoute,
+  EmConversaRoute: EmConversaRoute,
+  EmpresasSemAbordagemRoute: EmpresasSemAbordagemRoute,
+  EmpresasSemContatosRoute: EmpresasSemContatosRoute,
+  EmpresasSemConversaRoute: EmpresasSemConversaRoute,
+  EsqueciSenhaRoute: EsqueciSenhaRoute,
   ImportarRoute: ImportarRoute,
   InteracoesRoute: InteracoesRoute,
+  LoginRoute: LoginRoute,
+  MensagensEnviadasRoute: MensagensEnviadasRoute,
   ModelosRoute: ModelosRoute,
   OportunidadesRoute: OportunidadesRoute,
+  RedefinirSenhaRoute: RedefinirSenhaRoute,
+  ResponderamRoute: ResponderamRoute,
   TarefasRoute: TarefasRoute,
   ContatosIdRoute: ContatosIdRoute,
   EmpresasIdRoute: EmpresasIdRoute,

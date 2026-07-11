@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
@@ -15,6 +16,9 @@ import { logSupabaseConnectionOnce } from "../lib/supabase-env-check";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { Toaster } from "@/components/ui/sonner";
+import { AuthProvider } from "@/lib/auth/AuthProvider";
+import { RouteGuard, ROTAS_PUBLICAS } from "@/components/auth/RouteGuard";
+import { UserMenu } from "@/components/auth/UserMenu";
 
 
 
@@ -122,27 +126,42 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const publica = ROTAS_PUBLICAS.has(pathname);
   useEffect(() => {
     logSupabaseConnectionOnce();
   }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <SidebarProvider>
-        <div className="min-h-screen flex w-full bg-background">
-          <AppSidebar />
-          <div className="flex-1 flex flex-col min-w-0">
-            <header className="h-12 flex items-center border-b bg-card px-3 gap-2 sticky top-0 z-10">
-              <SidebarTrigger />
-              <div className="text-sm font-medium text-muted-foreground">CRM SIMUL8 · EC Projetos</div>
-            </header>
-            <main className="flex-1 min-w-0">
+      <AuthProvider>
+        <RouteGuard>
+          {publica ? (
+            <div className="min-h-screen bg-background">
               <Outlet />
-            </main>
-          </div>
-        </div>
+            </div>
+          ) : (
+            <SidebarProvider>
+              <div className="min-h-screen flex w-full bg-background">
+                <AppSidebar />
+                <div className="flex-1 flex flex-col min-w-0">
+                  <header className="h-12 flex items-center justify-between border-b bg-card px-3 gap-2 sticky top-0 z-10">
+                    <div className="flex items-center gap-2">
+                      <SidebarTrigger />
+                      <div className="text-sm font-medium text-muted-foreground">CRM SIMUL8 · EC Projetos</div>
+                    </div>
+                    <UserMenu />
+                  </header>
+                  <main className="flex-1 min-w-0">
+                    <Outlet />
+                  </main>
+                </div>
+              </div>
+            </SidebarProvider>
+          )}
+        </RouteGuard>
         <Toaster richColors position="top-right" />
-      </SidebarProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }
