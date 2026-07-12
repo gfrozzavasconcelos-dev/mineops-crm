@@ -41,6 +41,10 @@ import {
   getProximaAcaoEmpresa,
   agruparContatosEmpresa,
   isEmpresaNaoMapeada,
+  isContatoAindaNaoAbordado,
+  isContatoConectado,
+  isContatoJaAbordado,
+  STATUS_MENSAGEM_OU_ALEM,
 } from "@/lib/crm/situacao";
 import { formatDateBR, formatMoeda, getLinkedinHref } from "@/lib/crm/format";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
@@ -52,6 +56,7 @@ import {
   type PatchRegraFollowup,
 } from "@/lib/crm/atividades";
 import { useAuth } from "@/lib/auth/AuthProvider";
+import { registrarTransicaoStatus } from "@/lib/crm/historico";
 
 export const Route = createFileRoute("/empresas/$id")({
   component: EmpresaDetailPage,
@@ -198,9 +203,8 @@ function EmpresaDetailPage() {
       .sort()[0] ?? null;
   const responsavelNegocios = negocios.find((n) => n.responsavel_id)?.responsavel_id ?? null;
 
-  // Classificação única (agruparContatosEmpresa, situacao.ts) — fonte central dos
-  // 5 grupos/cards desta página; o contador superior usa exatamente estas mesmas
-  // listas (nunca uma régua divergente entre contador e cards).
+  // Classificação única (agruparContatosEmpresa, situacao.ts) — fonte dos 5
+  // BLOCOS DE LISTA desta página (cada contato aparece numa única lista).
   const grupos = useMemo(() => agruparContatosEmpresa(contatos), [contatos]);
   const {
     naoAbordados,
@@ -209,6 +213,24 @@ function EmpresaDetailPage() {
     abordadosEncerrados,
     conversaAtiva: emConversa,
   } = grupos;
+
+  // Cards do topo "Ainda não abordados"/"Conectados"/"Já abordados" — DIMENSÕES
+  // INDEPENDENTES, não uma partição: um contato "Conectado" sem mensagem conta
+  // ao mesmo tempo em "Ainda não abordados" e em "Conectados" (Seção 7/9 da
+  // tarefa de indicadores comerciais). Nunca usar `grupos` (partição exclusiva,
+  // só para os blocos de lista abaixo) para estes 3 números.
+  const cardAindaNaoAbordados = useMemo(
+    () => contatos.filter((c) => isContatoAindaNaoAbordado(c)).length,
+    [contatos],
+  );
+  const cardConectados = useMemo(
+    () => contatos.filter((c) => isContatoConectado(c)).length,
+    [contatos],
+  );
+  const cardJaAbordados = useMemo(
+    () => contatos.filter((c) => isContatoJaAbordado(c)).length,
+    [contatos],
+  );
 
   const proximoFollowup =
     contatos
@@ -285,12 +307,31 @@ function EmpresaDetailPage() {
   // acrescida de "contatos-por-empresa" (a query própria desta página) para o
   // contato reagrupar (agruparContatosEmpresa) sem precisar de reload.
   const fieldMutContato = useMutation({
-    mutationFn: async ({ id: contatoId, patch }: { id: string; patch: Partial<Contato> }) => {
+    mutationFn: async ({
+      id: contatoId,
+      patch,
+      historicoStatusAnterior,
+    }: {
+      id: string;
+      patch: Partial<Contato>;
+      // Presente só quando o patch inclui troca de status — dispara o registro
+      // no histórico de transições (best-effort, nunca bloqueia esta mutation).
+      historicoStatusAnterior?: string;
+    }) => {
       const { error } = await supabase
         .from("contatos")
         .update(patch as never)
         .eq("id", contatoId);
       if (error) throw error;
+      if (historicoStatusAnterior !== undefined && patch.status) {
+        await registrarTransicaoStatus(supabase, {
+          contatoId,
+          empresaId: id,
+          statusAnterior: historicoStatusAnterior,
+          statusNovo: patch.status,
+          origemAlteracao: "pagina_empresa",
+        });
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos-por-empresa", id] });
@@ -306,6 +347,7 @@ function EmpresaDetailPage() {
   const [perdaPendenteContato, setPerdaPendenteContato] = useState<{
     id: string;
     patch: PatchRegraFollowup;
+    statusAnterior: string;
   } | null>(null);
 
   // O CRM não tem perfis de acesso granulares (ver AuthProvider.tsx — decisão de
@@ -325,10 +367,10 @@ function EmpresaDetailPage() {
     if (novoStatus === contato.status) return;
     const patch = aplicarRegraFollowupPorStatus(contato, novoStatus);
     if (novoStatus === "Perdido") {
-      setPerdaPendenteContato({ id: contato.id, patch });
+      setPerdaPendenteContato({ id: contato.id, patch, statusAnterior: contato.status });
       return;
     }
-    fieldMutContato.mutate({ id: contato.id, patch });
+    fieldMutContato.mutate({ id: contato.id, patch, historicoStatusAnterior: contato.status });
   }
 
   const edicaoContatos: EdicaoContatos = {
@@ -506,18 +548,19 @@ function EmpresaDetailPage() {
         />
         <Indicator
           label="Ainda não abordados"
-          value={naoAbordados.length}
-          search={{ empresaId: id, status: "Não abordado,Convite enviado,Não aceitou" }}
+          value={cardAindaNaoAbordados}
+          search={{ empresaId: id, status: "Não abordado,Convite enviado,Conectado,Não aceitou" }}
         />
         <Indicator
           label="Conectados"
-          value={conectados.length}
-          tone={conectados.length > 0 ? "success" : "default"}
+          value={cardConectados}
+          tone={cardConectados > 0 ? "success" : "default"}
           search={{ empresaId: id, status: "Conectado" }}
         />
         <Indicator
           label="Já abordados"
-          value={abordadosAtivos.length + abordadosEncerrados.length}
+          value={cardJaAbordados}
+          search={{ empresaId: id, status: STATUS_MENSAGEM_OU_ALEM.join(",") }}
         />
         <Indicator
           label="Em conversa ativa"
@@ -747,6 +790,7 @@ function EmpresaDetailPage() {
           fieldMutContato.mutate({
             id: perdaPendenteContato.id,
             patch: { ...perdaPendenteContato.patch, motivo_perda: motivo },
+            historicoStatusAnterior: perdaPendenteContato.statusAnterior,
           });
           setPerdaPendenteContato(null);
         }}

@@ -60,7 +60,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   const [fResponsavel, setFResponsavel] = useState("all");
   const [fEmpresa, setFEmpresa] = useState("all");
   const [page, setPage] = useState(1);
-  const [perdaPendente, setPerdaPendente] = useState<{ contatoId: string; statusAtual: string; dataPrimeiraAbordagem: string | null } | null>(null);
+  const [perdaPendente, setPerdaPendente] = useState<{ contatoId: string; statusAtual: string; dataPrimeiraAbordagem: string | null; empresaId: string | null } | null>(null);
 
   const {
     isLoading, isError, empresas, responsaveis, empresaMap, respMap,
@@ -68,15 +68,16 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     reagendarContatoMut, alterarStatusCadenciaMut, reagendarTarefaMut, concluirTarefaMut,
   } = useAtividadesData();
 
-  function mudarStatusCadencia(a: { contatoId: string; statusCadencia: string; dataPrimeiraAbordagem: string | null }, novoStatus: string) {
+  function mudarStatusCadencia(a: { contatoId: string; statusCadencia: string; dataPrimeiraAbordagem: string | null; empresaId: string | null }, novoStatus: string) {
     if (novoStatus === a.statusCadencia) return;
     if (novoStatus === "Perdido") {
-      setPerdaPendente({ contatoId: a.contatoId, statusAtual: a.statusCadencia, dataPrimeiraAbordagem: a.dataPrimeiraAbordagem });
+      setPerdaPendente({ contatoId: a.contatoId, statusAtual: a.statusCadencia, dataPrimeiraAbordagem: a.dataPrimeiraAbordagem, empresaId: a.empresaId });
       return;
     }
     alterarStatusCadenciaMut.mutate({
       id: a.contatoId,
       patch: aplicarRegraFollowupPorStatus({ status: a.statusCadencia, data_primeira_abordagem: a.dataPrimeiraAbordagem }, novoStatus),
+      historico: { statusAnterior: a.statusCadencia, empresaId: a.empresaId ?? null },
     });
   }
 
@@ -385,6 +386,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
               ),
               motivo_perda: motivo,
             },
+            historico: { statusAnterior: perdaPendente.statusAtual, empresaId: perdaPendente.empresaId },
           });
           setPerdaPendente(null);
         }}

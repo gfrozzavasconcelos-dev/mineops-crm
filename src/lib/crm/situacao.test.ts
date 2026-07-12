@@ -1,10 +1,13 @@
 // ---------------------------------------------------------------------------
-// Testes do status "Em conversa" e da revisão de status de abordagem (renomeação
-// de "Mensagem enviada"/"Segunda mensagem enviada" e regra central
-// isContatoEmConversa — considera SOMENTE status de resposta/conversa explícita
-// do próprio contato ("Em conversa", "Respondeu"), nunca vínculo a
-// negócio/oportunidade nem estágios comerciais avançados sem resposta explícita.
-// Esta é a reversão de uma versão anterior que incluía indevidamente esses casos.
+// Testes do status "Em conversa", da revisão de status de abordagem (renomeação
+// de "Mensagem enviada"/"Segunda mensagem enviada") e da régua ÚNICA e ampla de
+// conversa ativa (isConversaAtiva/STATUS_CONVERSA_ATIVA) — usada por TODOS os
+// consumidores (card "Responderam", card "Em conversa ativa" do Dashboard,
+// página /em-conversa, indicadores de empresa). A régua mais estreita que
+// existia antes (STATUS_INDICA_RESPOSTA_EXPLICITA/isContatoEmConversa, só "Em
+// conversa"/"Respondeu", usada apenas pelo Dashboard/em-conversa) foi removida
+// nesta tarefa — unificação pedida explicitamente (nunca duas réguas de
+// conversa ativa divergentes no mesmo produto).
 //
 // Rodar: npx tsx --test src/lib/crm/situacao.test.ts
 // ---------------------------------------------------------------------------
@@ -15,11 +18,9 @@ import {
   STATUS_ABORDAGEM_OFICIAIS,
   STATUS_CONVERSA_ATIVA,
   STATUS_MENSAGEM_OU_ALEM,
-  STATUS_INDICA_RESPOSTA_EXPLICITA,
   normalizarStatusAbordagem,
   isConversaAtiva,
   isContatoEmConversaAtiva,
-  isContatoEmConversa,
   isEmpresaEmConversaAtiva,
   isEmpresaSemAbordagemEmAndamento,
   isEmpresaComAbordagemEmAndamento,
@@ -27,6 +28,10 @@ import {
   isEmpresaSemConversaAtiva,
   isEmpresaNaoMapeada,
   isContatoAbordagemEmAndamento,
+  isContatoAindaNaoAbordado,
+  isContatoConectado,
+  isContatoJaAbordado,
+  isAbordagemEfetiva,
   resolverIdsPorViewAgregada,
   VIEWS_EMPRESA_COM_AGREGACAO,
   agruparContatosEmpresa,
@@ -137,86 +142,134 @@ test("STATUS_MENSAGEM_OU_ALEM usa o nome novo '1º MENSAGEM ENVIADA'", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Regra central isContatoEmConversa() — TESTES DA REVERSÃO da regra "Em conversa".
-// Regra final: SOMENTE "Em conversa" e "Respondeu" (STATUS_INDICA_RESPOSTA_EXPLICITA)
-// contam, nunca vínculo a negócio/oportunidade nem estágio comercial avançado sem
-// resposta explícita do contato.
+// Régua ÚNICA de conversa ativa (isConversaAtiva/STATUS_CONVERSA_ATIVA) — usada
+// agora por TODOS os consumidores (card "Em conversa ativa" do Dashboard,
+// página dedicada /em-conversa, card "Responderam", indicadores de empresa).
+// Unificação desta tarefa: a régua estreita que existia antes (só "Em
+// conversa"/"Respondeu") foi removida — todos os testes abaixo confirmam que
+// os estágios comerciais avançados (Reunião agendada/realizada, Apresentação
+// enviada, E-mail enviado, Follow-up necessário, Oportunidade criada) TAMBÉM
+// contam, em qualquer consumidor.
 // ---------------------------------------------------------------------------
 
-test("1. 'Em conversa' entra em 'Em conversa'", () => {
-  assert.equal(isContatoEmConversa({ status: "Em conversa" }), true);
+test("1. 'Em conversa' conta como conversa ativa", () => {
+  assert.equal(isConversaAtiva("Em conversa"), true);
 });
 
-test("2. 'Respondeu' entra em 'Em conversa'", () => {
-  assert.equal(isContatoEmConversa({ status: "Respondeu" }), true);
+test("2. 'Respondeu' conta como conversa ativa", () => {
+  assert.equal(isConversaAtiva("Respondeu"), true);
 });
 
-test("3. 'Proposta enviada' (estágio de negócio) não entra em 'Em conversa'", () => {
-  assert.equal(isContatoEmConversa({ status: "Proposta enviada" }), false);
+test("3. 'Reunião agendada' conta como conversa ativa (régua única, unificada nesta tarefa)", () => {
+  assert.equal(isConversaAtiva("Reunião agendada"), true);
 });
 
-test("4. 'Em negociação' (estágio de negócio) não entra em 'Em conversa'", () => {
-  assert.equal(isContatoEmConversa({ status: "Em negociação" }), false);
+test("4. 'Reunião realizada' conta como conversa ativa", () => {
+  assert.equal(isConversaAtiva("Reunião realizada"), true);
 });
 
-test("5. Vínculo com negócio não inclui automaticamente em 'Em conversa' — a função não recebe mais esse parâmetro", () => {
-  // isContatoEmConversa agora é de um único argumento — não há como um vínculo a
-  // negócio (ativo ou não) influenciar o resultado; só o status do próprio contato importa.
-  assert.equal(isContatoEmConversa.length, 1);
-  assert.equal(isContatoEmConversa({ status: "Não abordado" }), false);
-  assert.equal(isContatoEmConversa({ status: "Convite enviado" }), false);
+test("5. 'Apresentação enviada' conta como conversa ativa", () => {
+  assert.equal(isConversaAtiva("Apresentação enviada"), true);
 });
 
-test("6. Vínculo com oportunidade não inclui automaticamente em 'Em conversa'", () => {
-  assert.equal(isContatoEmConversa({ status: "Oportunidade criada" }), false);
+test("6. 'Oportunidade criada' conta como conversa ativa", () => {
+  assert.equal(isConversaAtiva("Oportunidade criada"), true);
 });
 
-test("7. Status negativo não entra em 'Em conversa'", () => {
-  assert.equal(isContatoEmConversa({ status: "Sem interesse" }), false);
-  assert.equal(isContatoEmConversa({ status: "Sem fit" }), false);
-  assert.equal(isContatoEmConversa({ status: "Perdido" }), false);
+test("7. Status negativo/encerrado não conta como conversa ativa", () => {
+  assert.equal(isConversaAtiva("Sem interesse"), false);
+  assert.equal(isConversaAtiva("Sem fit"), false);
+  assert.equal(isConversaAtiva("Perdido"), false);
 });
 
-test("8. Um contato nunca é contado duas vezes — filter() sobre lista única deduplicada por id", () => {
+test("8. Status ainda não abordado ('Não abordado', 'Convite enviado') não conta como conversa ativa", () => {
+  assert.equal(isConversaAtiva("Não abordado"), false);
+  assert.equal(isConversaAtiva("Convite enviado"), false);
+});
+
+test("9. '2ª mensagem enviada' sem resposta é abordado, mas não conta como conversa ativa", () => {
+  assert.equal(isConversaAtiva("2º MENSAGEM ENVIADA"), false);
+});
+
+test("9b. Total do card 'Em conversa ativa' (Dashboard) coincide com o total da página dedicada /em-conversa (mesma régua, mesma fonte STATUS_CONVERSA_ATIVA)", () => {
+  const contatos = [
+    { status: "Em conversa" },
+    { status: "Respondeu" },
+    { status: "Reunião agendada" },
+    { status: "Apresentação enviada" },
+    { status: "Não abordado" },
+    { status: "Sem interesse" },
+  ];
+  const totalCard = contatos.filter((c) => isConversaAtiva(c.status)).length;
+  const totalPaginaDedicada = contatos.filter((c) =>
+    (STATUS_CONVERSA_ATIVA as readonly string[]).includes(c.status),
+  ).length;
+  assert.equal(totalCard, totalPaginaDedicada);
+  assert.equal(totalCard, 4);
+});
+
+test("Um contato nunca é contado duas vezes — filter() sobre lista única deduplicada por id", () => {
   const contatos = [
     { id: "c1", status: "Respondeu" },
     { id: "c2", status: "Em conversa" },
     { id: "c1", status: "Respondeu" }, // duplicata acidental (mesmo id)
   ];
-  const idsUnicos = new Set(contatos.filter((c) => isContatoEmConversa(c)).map((c) => c.id));
+  const idsUnicos = new Set(contatos.filter((c) => isConversaAtiva(c.status)).map((c) => c.id));
   assert.equal(idsUnicos.size, 2); // c1 e c2 — a duplicata de c1 não conta duas vezes
 });
 
-test("9. Total do card 'Em conversa ativa' coincide com o total da página dedicada /em-conversa (mesma regra)", () => {
-  const contatos = [
-    { status: "Em conversa" },
-    { status: "Respondeu" },
-    { status: "Proposta enviada" },
-    { status: "Em negociação" },
-    { status: "Reunião agendada" },
-    { status: "Não abordado" },
-    { status: "Sem interesse" },
-  ];
-  const totalCard = contatos.filter((c) => isContatoEmConversa(c)).length;
-  // Página dedicada usa `q.in("status", STATUS_INDICA_RESPOSTA_EXPLICITA)` — mesma régua.
-  const totalPagina = contatos.filter((c) =>
-    (STATUS_INDICA_RESPOSTA_EXPLICITA as readonly string[]).includes(c.status),
-  ).length;
-  assert.equal(totalCard, totalPagina);
-  assert.equal(totalCard, 2); // só "Em conversa" e "Respondeu"
+// ---------------------------------------------------------------------------
+// Cards independentes "Ainda não abordados"/"Conectados"/"Já abordados" —
+// dimensões que podem SE SOBREPOR (nunca uma partição exclusiva). Ver Seção
+// 7/8/9 da tarefa de indicadores comerciais: um contato "Conectado" sem
+// mensagem conta ao mesmo tempo em "Conectados" E em "Ainda não abordados".
+// ---------------------------------------------------------------------------
+
+test("Conectado sem mensagem conta em 'Ainda não abordados'", () => {
+  assert.equal(isContatoAindaNaoAbordado({ status: "Conectado" }), true);
 });
 
-test("Outros estágios comerciais avançados (Reunião realizada, Apresentação enviada, Cliente) também não entram sozinhos", () => {
-  assert.equal(isContatoEmConversa({ status: "Reunião realizada" }), false);
-  assert.equal(isContatoEmConversa({ status: "Apresentação enviada" }), false);
-  assert.equal(isContatoEmConversa({ status: "Cliente" }), false);
+test("Conectado sem mensagem conta em 'Conectados'", () => {
+  assert.equal(isContatoConectado({ status: "Conectado" }), true);
 });
 
-test("STATUS_INDICA_RESPOSTA_EXPLICITA contém somente 'Em conversa' e 'Respondeu'", () => {
-  assert.deepEqual(
-    [...STATUS_INDICA_RESPOSTA_EXPLICITA].sort(),
-    ["Em conversa", "Respondeu"].sort(),
-  );
+test("Conectado sem mensagem NÃO conta em 'Já abordados'", () => {
+  assert.equal(isContatoJaAbordado({ status: "Conectado" }), false);
+});
+
+test("Conectado sem mensagem conta SIMULTANEAMENTE em 'Ainda não abordados' e 'Conectados' (dimensões independentes, não somam ao total)", () => {
+  const contato = { status: "Conectado" };
+  assert.equal(isContatoAindaNaoAbordado(contato), true);
+  assert.equal(isContatoConectado(contato), true);
+});
+
+test("1ª mensagem enviada remove de 'Ainda não abordados'", () => {
+  assert.equal(isContatoAindaNaoAbordado({ status: "1º MENSAGEM ENVIADA" }), false);
+});
+
+test("1ª mensagem enviada inclui em 'Já abordados'", () => {
+  assert.equal(isContatoJaAbordado({ status: "1º MENSAGEM ENVIADA" }), true);
+});
+
+test("'Não abordado'/'Convite enviado'/'Não aceitou' contam em 'Ainda não abordados', nunca em 'Já abordados'", () => {
+  for (const status of ["Não abordado", "Convite enviado", "Não aceitou"]) {
+    assert.equal(isContatoAindaNaoAbordado({ status }), true, `${status} deveria ser ainda-não-abordado`);
+    assert.equal(isContatoJaAbordado({ status }), false, `${status} não deveria ser já-abordado`);
+  }
+});
+
+test("'Ainda não abordados' e 'Já abordados' são complementares — nunca ambos true nem ambos false para o mesmo status", () => {
+  for (const status of STATUS_ABORDAGEM_OFICIAIS) {
+    const c = { status };
+    assert.notEqual(isContatoAindaNaoAbordado(c), isContatoJaAbordado(c), `divergência para "${status}"`);
+    assert.equal(isContatoAindaNaoAbordado(c), !isAbordagemEfetiva(status));
+  }
+});
+
+test("Reunião realizada/Proposta enviada/Negociação (estágios avançados) contam em 'Já abordados'", () => {
+  assert.equal(isContatoJaAbordado({ status: "Reunião realizada" }), true);
+  assert.equal(isContatoJaAbordado({ status: "Apresentação enviada" }), true);
+  assert.equal(isContatoJaAbordado({ status: "Respondeu" }), true);
 });
 
 // ---------------------------------------------------------------------------
@@ -234,12 +287,10 @@ test("/empresas?view=sem-abordagem|nao-mapeadas|sem-conversa-ativa usam os mesmo
   assert.equal(isEmpresaSemConversaAtiva(comConversaAtiva), false);
 });
 
-test("10. Empresas sem conversa ativa usam a mesma regra central isContatoEmConversa() — vínculo a negócio não conta", () => {
-  // Empresa cujo único contato está vinculado a um negócio "Proposta enviada" mas
-  // com status próprio neutro — não conta como "com conversa ativa" nesta reversão.
-  const contatosVinculadoANegocio = [{ status: "Não abordado" }];
-  assert.equal(isEmpresaEmConversaAtiva(contatosVinculadoANegocio), false);
-  assert.equal(isEmpresaSemConversaAtiva(contatosVinculadoANegocio), true);
+test("10. Empresas sem conversa ativa usam a mesma régua central isConversaAtiva() — status neutro não conta", () => {
+  const contatosStatusNeutro = [{ status: "Não abordado" }];
+  assert.equal(isEmpresaEmConversaAtiva(contatosStatusNeutro), false);
+  assert.equal(isEmpresaSemConversaAtiva(contatosStatusNeutro), true);
 });
 
 test("Empresa com contato de status negativo não conta como 'com conversa ativa'", () => {

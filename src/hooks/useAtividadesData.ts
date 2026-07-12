@@ -11,6 +11,7 @@ import {
   type PatchRegraFollowup,
 } from "@/lib/crm/atividades";
 import { toast } from "sonner";
+import { registrarTransicaoStatus } from "@/lib/crm/historico";
 
 export type ContatoRow = {
   id: string; nome: string; empresa_id: string | null; cargo: string; area: string | null;
@@ -234,9 +235,28 @@ export function useAtividadesData() {
   // mesmo conjunto de invalidação (escopo, nunca global) já usado por
   // reagendarContatoMut acima, já que muda os mesmos dados de origem (contatos).
   const alterarStatusCadenciaMut = useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: PatchRegraFollowup & { motivo_perda?: string } }) => {
+    mutationFn: async ({
+      id,
+      patch,
+      historico,
+    }: {
+      id: string;
+      patch: PatchRegraFollowup & { motivo_perda?: string };
+      // Presente sempre que a troca vem da UI (mudarStatusCadencia) — dispara o
+      // registro no histórico de transições (best-effort, nunca bloqueia esta mutation).
+      historico?: { statusAnterior: string; empresaId: string | null };
+    }) => {
       const { error } = await supabase.from("contatos").update(patch as never).eq("id", id);
       if (error) throw error;
+      if (historico && patch.status) {
+        await registrarTransicaoStatus(supabase, {
+          contatoId: id,
+          empresaId: historico.empresaId,
+          statusAnterior: historico.statusAnterior,
+          statusNovo: patch.status,
+          origemAlteracao: "atividades_hoje",
+        });
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["atividades"] });

@@ -211,6 +211,70 @@ export type Database = {
           },
         ]
       }
+      // Adicionado manualmente (migration 20260712160000_historico_transicoes_status.sql
+      // ainda não aplicada/regenerada neste ambiente) — conferir contra o schema real
+      // e regenerar via Supabase CLI assim que a migration for aplicada.
+      historico_transicoes_status: {
+        Row: {
+          contato_id: string
+          created_at: string
+          data_transicao: string
+          empresa_id: string | null
+          id: string
+          observacao: string | null
+          origem_alteracao: string
+          responsavel_id: string | null
+          status_anterior: string | null
+          status_novo: string
+        }
+        Insert: {
+          contato_id: string
+          created_at?: string
+          data_transicao?: string
+          empresa_id?: string | null
+          id?: string
+          observacao?: string | null
+          origem_alteracao?: string
+          responsavel_id?: string | null
+          status_anterior?: string | null
+          status_novo: string
+        }
+        Update: {
+          contato_id?: string
+          created_at?: string
+          data_transicao?: string
+          empresa_id?: string | null
+          id?: string
+          observacao?: string | null
+          origem_alteracao?: string
+          responsavel_id?: string | null
+          status_anterior?: string | null
+          status_novo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "historico_transicoes_status_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_status_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_status_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       interacoes: {
         Row: {
           canal: string | null
@@ -524,6 +588,95 @@ export type Database = {
           },
           {
             foreignKeyName: "oportunidades_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      // Adicionado manualmente (migration 20260712170000_proxima_acao_empresa.sql
+      // ainda não aplicada/regenerada neste ambiente) — conferir contra o schema real
+      // e regenerar via Supabase CLI assim que a migration for aplicada.
+      proxima_acao_empresa: {
+        Row: {
+          atualizado_por: string | null
+          contato_id: string | null
+          created_at: string
+          criado_por: string | null
+          data_prevista: string | null
+          descricao: string
+          empresa_id: string
+          hora: string | null
+          id: string
+          observacoes: string | null
+          origem: string
+          prioridade: string
+          proximo_contato_sugerido_id: string | null
+          responsavel_id: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          atualizado_por?: string | null
+          contato_id?: string | null
+          created_at?: string
+          criado_por?: string | null
+          data_prevista?: string | null
+          descricao: string
+          empresa_id: string
+          hora?: string | null
+          id?: string
+          observacoes?: string | null
+          origem?: string
+          prioridade?: string
+          proximo_contato_sugerido_id?: string | null
+          responsavel_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          atualizado_por?: string | null
+          contato_id?: string | null
+          created_at?: string
+          criado_por?: string | null
+          data_prevista?: string | null
+          descricao?: string
+          empresa_id?: string
+          hora?: string | null
+          id?: string
+          observacoes?: string | null
+          origem?: string
+          prioridade?: string
+          proximo_contato_sugerido_id?: string | null
+          responsavel_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "proxima_acao_empresa_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_proximo_contato_sugerido_id_fkey"
+            columns: ["proximo_contato_sugerido_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_responsavel_id_fkey"
             columns: ["responsavel_id"]
             isOneToOne: false
             referencedRelation: "responsaveis"

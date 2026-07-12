@@ -25,6 +25,7 @@ import { isAbordado, isConversaAtiva, isMotivoPerdaValido } from "@/lib/crm/situ
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
+import { registrarTransicaoStatus } from "@/lib/crm/historico";
 
 export const Route = createFileRoute("/contatos/$id")({
   component: ContatoDetailPage,
@@ -66,7 +67,9 @@ function ContatoDetailPage() {
   const qc = useQueryClient();
   const [openEdit, setOpenEdit] = useState(false);
   const [edit, setEdit] = useState<Partial<Contato> | null>(null);
-  const [perdaPendente, setPerdaPendente] = useState<Partial<Contato> | null>(null);
+  const [perdaPendente, setPerdaPendente] = useState<
+    { patch: Partial<Contato>; statusAnterior: string } | null
+  >(null);
 
   const { data: contato, isLoading, isError, error: contatoError } = useQuery({
     queryKey: ["contato", id],
@@ -138,7 +141,8 @@ function ContatoDetailPage() {
       // Se o status mudou, a régua de follow-up (Convite enviado → +2 dias, Mensagem
       // enviada → +7 dias) prevalece sobre o que estiver digitado no campo de
       // follow-up deste formulário — ver aplicarRegraFollowupPorStatus (atividades.ts).
-      const statusMudou = payload.status !== undefined && payload.status !== contato?.status;
+      const statusAnterior = contato?.status;
+      const statusMudou = payload.status !== undefined && payload.status !== statusAnterior;
       const regra = statusMudou && payload.status ? aplicarRegraFollowupPorStatus(contato ?? {}, payload.status) : null;
       const { error } = await supabase.from("contatos").update({
         status: payload.status, prioridade: payload.prioridade,
@@ -149,6 +153,15 @@ function ContatoDetailPage() {
         motivo_perda: payload.motivo_perda !== undefined ? payload.motivo_perda : contato?.motivo_perda,
       } as never).eq("id", id);
       if (error) throw error;
+      if (statusMudou && payload.status && statusAnterior !== undefined) {
+        await registrarTransicaoStatus(supabase, {
+          contatoId: id,
+          empresaId: contato?.empresa_id ?? null,
+          statusAnterior,
+          statusNovo: payload.status,
+          origemAlteracao: "pagina_contato",
+        });
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
@@ -168,9 +181,21 @@ function ContatoDetailPage() {
   });
 
   const fieldMut = useMutation({
-    mutationFn: async (patch: Partial<Contato>) => {
-      const { error } = await supabase.from("contatos").update(patch as never).eq("id", id);
+    mutationFn: async (
+      patch: Partial<Contato> & { historicoStatusAnterior?: string },
+    ) => {
+      const { historicoStatusAnterior, ...patchReal } = patch;
+      const { error } = await supabase.from("contatos").update(patchReal as never).eq("id", id);
       if (error) throw error;
+      if (historicoStatusAnterior !== undefined && patchReal.status) {
+        await registrarTransicaoStatus(supabase, {
+          contatoId: id,
+          empresaId: contato?.empresa_id ?? null,
+          statusAnterior: historicoStatusAnterior,
+          statusNovo: patchReal.status,
+          origemAlteracao: "pagina_contato",
+        });
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
@@ -414,8 +439,8 @@ function ContatoDetailPage() {
                   options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
                   onSave={(v) => {
                     const patch = aplicarRegraFollowupPorStatus(contato, v);
-                    if (v === "Perdido") setPerdaPendente(patch);
-                    else fieldMut.mutate(patch);
+                    if (v === "Perdido") setPerdaPendente({ patch, statusAnterior: contato.status });
+                    else fieldMut.mutate({ ...patch, historicoStatusAnterior: contato.status });
                   }}
                 />
               </Field>
@@ -557,7 +582,11 @@ function ContatoDetailPage() {
         onCancel={() => setPerdaPendente(null)}
         onConfirm={(motivo) => {
           if (!perdaPendente) return;
-          fieldMut.mutate({ ...perdaPendente, motivo_perda: motivo });
+          fieldMut.mutate({
+            ...perdaPendente.patch,
+            motivo_perda: motivo,
+            historicoStatusAnterior: perdaPendente.statusAnterior,
+          });
           setPerdaPendente(null);
         }}
       />

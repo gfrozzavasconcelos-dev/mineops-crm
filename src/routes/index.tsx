@@ -10,7 +10,7 @@ import {
   AlertTriangle, ChevronRight, ListChecks,
 } from "lucide-react";
 import {
-  isConversaAtiva, isContatoEmConversa, isEmpresaSemConversaAtiva,
+  isConversaAtiva, isEmpresaSemConversaAtiva,
   isEmpresaEmConversaAtiva, isEmpresaSemAbordagemEmAndamento, isEmpresaComAbordagemEmAndamento,
   isEmpresaNaoMapeada, STATUS_MENSAGEM_OU_ALEM,
 } from "@/lib/crm/situacao";
@@ -280,14 +280,17 @@ function Dashboard() {
   const oportunidadesAbertas = oportunidades.filter((o) => ETAPAS_OPORTUNIDADE_ABERTAS(o.etapa)).length;
 
   // "Em conversa ativa" (card) = CONTATOS (nunca empresas, nunca deduplicado por
-  // empresa — 2 contatos da mesma empresa contam como 2) cujo PRÓPRIO status
-  // comprove resposta/conversa explícita ("Em conversa" ou "Respondeu") — regra
-  // central isContatoEmConversa() (situacao.ts), a MESMA usada pela página dedicada
-  // /em-conversa e pelo indicador de empresa "sem conversa ativa" logo abaixo.
-  // Revisão: não considera mais vínculo a negócio/oportunidade nem estágios
-  // comerciais avançados (Reunião agendada, Oportunidade criada, Cliente etc.) —
-  // uma versão anterior desta regra incluía esses casos por engano.
-  const contatosEmConversa = contatos.filter((c) => isContatoEmConversa(c)).length;
+  // empresa — 2 contatos da mesma empresa contam como 2) na régua ÚNICA e ampla
+  // de conversa ativa (isConversaAtiva/STATUS_CONVERSA_ATIVA, situacao.ts) — a
+  // MESMA usada pela página dedicada /em-conversa, pelo card "Contatos em
+  // conversa ativa" da página da Empresa e pelo indicador de empresa "sem
+  // conversa ativa" logo abaixo.
+  // Unificação desta tarefa: antes usava uma régua mais estreita
+  // (isContatoEmConversa, só "Em conversa"/"Respondeu"), divergente da régua
+  // ampla já usada na página da Empresa — removida; este card agora conta MAIS
+  // contatos do que antes (também Reunião agendada/realizada, Apresentação
+  // enviada, E-mail enviado, Follow-up necessário, Oportunidade criada).
+  const contatosEmConversa = contatos.filter((c) => isConversaAtiva(c.status)).length;
 
   const contatosPorEmpresa: Record<string, { status: string }[]> = {};
   contatos.forEach((c) => { if (c.empresa_id) (contatosPorEmpresa[c.empresa_id] ??= []).push(c); });

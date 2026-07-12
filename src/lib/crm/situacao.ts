@@ -146,10 +146,20 @@ export function isStatusAbordagemReconhecido(status: string | null | undefined):
 }
 
 /**
- * Exportadas para uso em filtros server-side (ex.: .in("status", STATUS_CONVERSA_ATIVA)).
- * Usada pelo card/página "Responderam" do Dashboard — regra própria, distinta da
- * régua de "Em conversa" (isContatoEmConversa, mais abaixo), que também considera
- * vínculo a negócio ativo e inclui "Cliente".
+ * Fonte ÚNICA de "conversa ativa" — usada pelo card "Responderam", pelo card
+ * "Em conversa ativa" do Dashboard, pela página dedicada /em-conversa, pelos
+ * indicadores de empresa (isEmpresaEmConversaAtiva) e pela página da Empresa
+ * (agruparContatosEmpresa). Nenhum outro lugar deve comparar strings de status
+ * para decidir "conversa ativa" — sempre importar isConversaAtiva/esta lista.
+ *
+ * Unificação (correção desta tarefa): existia uma segunda régua, mais estreita
+ * (STATUS_INDICA_RESPOSTA_EXPLICITA/isContatoEmConversa, só "Em conversa" e
+ * "Respondeu"), usada exclusivamente pelo card "Em conversa ativa" do Dashboard
+ * e por /em-conversa — removida. O card do Dashboard passa a contar MAIS
+ * contatos do que antes (também Reunião agendada/realizada, Apresentação
+ * enviada, E-mail enviado, Follow-up necessário, Oportunidade criada), mudança
+ * de comportamento deliberada e pedida explicitamente nesta tarefa, para nunca
+ * mais haver duas réguas divergentes de "conversa ativa" no mesmo produto.
  */
 export const STATUS_CONVERSA_ATIVA = [
   "Respondeu",
@@ -196,18 +206,6 @@ export const STATUS_MENSAGEM_OU_ALEM = [
   "Cliente",
 ] as const;
 
-/**
- * Status de CONTATO que comprovam resposta/conversa EXPLÍCITA — deliberadamente
- * restrito a só estes 2 (revisão que corrigiu uma versão anterior desta régua, que
- * incluía indevidamente estágios comerciais avançados como "Reunião agendada",
- * "Oportunidade criada", "Cliente" e vínculo a negócio/oportunidade ativos, mesmo
- * sem o contato ter respondido). "E-mail enviado"/"Follow-up necessário" também
- * ficam de fora: nenhum dos dois comprova por si só que o contato respondeu (fazem
- * parte de STATUS_CONVERSA_ATIVA, uma régua diferente, usada só por "Responderam").
- * Usada por isContatoEmConversa() abaixo.
- */
-export const STATUS_INDICA_RESPOSTA_EXPLICITA = ["Em conversa", "Respondeu"] as const;
-
 export function isAbordado(status: string): boolean {
   return status !== "Não abordado";
 }
@@ -243,27 +241,6 @@ export function isEmpresaSemAtividadeComercial(empresa: { status: string }): boo
  */
 export function isMotivoPerdaValido(motivo: string | null | undefined): boolean {
   return !!motivo && motivo.trim().length > 0;
-}
-
-/**
- * Regra CENTRAL de "Em conversa" — única fonte usada pelo card "Em conversa ativa",
- * pela página dedicada /em-conversa, pelos indicadores de empresa com/sem conversa
- * ativa e por qualquer outro local que dependa dessa classificação (não duplicar
- * esta lógica em outro arquivo).
- *
- * Um contato só é "em conversa" quando o PRÓPRIO status comprova resposta/conversa
- * real (STATUS_INDICA_RESPOSTA_EXPLICITA: "Em conversa" ou "Respondeu"). Nunca por
- * inferência: vínculo a negócio ativo, vínculo a oportunidade, estágio comercial
- * avançado ("Reunião agendada", "Oportunidade criada", "Proposta enviada", "Em
- * negociação", "Cliente" etc.) NÃO fazem um contato entrar aqui sozinhos — esses
- * estágios continuam existindo e visíveis na tabela, só não alimentam este
- * indicador (revisão que corrigiu uma versão anterior desta função). Um status
- * negativo do próprio contato sempre vence. Esta função NUNCA altera
- * `contato.status` — só classifica; o estágio detalhado continua intacto na tabela.
- */
-export function isContatoEmConversa(contato: { status: string }): boolean {
-  if (isEncerrado(contato.status)) return false;
-  return (STATUS_INDICA_RESPOSTA_EXPLICITA as readonly string[]).includes(contato.status);
 }
 
 export type SituacaoEmpresa =
@@ -387,13 +364,6 @@ export function isEmpresaSemContatos(contatosDaEmpresa: { status: string }[]): b
  * página da Empresa (ver agruparContatosEmpresa) — fonte única, nenhuma régua
  * divergente entre página da Empresa, Dashboard e listagens filtradas.
  *
- * Correção desta tarefa: antes desta função usava a régua mais estreita
- * isContatoEmConversa() (só "Em conversa"/"Respondeu"), divergindo do card da
- * página da Empresa (que já usava a régua ampla). Passa a contar aqui também
- * E-mail enviado/Apresentação enviada/Follow-up necessário/Reunião agendada/
- * Reunião realizada/Oportunidade criada — aumenta quem entra em "empresas em
- * conversa ativa" e reduz quem entra em "empresas sem conversa ativa" em
- * relação ao comportamento anterior (mudança deliberada, pedida nesta tarefa).
  * Não considera o campo `status` da empresa nem vínculo a negócio/oportunidade
  * (ver situacaoEmpresa(), régua diferente usada para o badge de "situação da
  * abordagem").
@@ -543,6 +513,55 @@ export function isContatoAbordagemEmAndamento(status: string): boolean {
   return !isContatoSemAtividadeComercial(status);
 }
 
+/**
+ * "Abordagem comercial efetiva" — houve pelo menos uma ação de contato real
+ * (mensagem, e-mail, ligação, resposta etc.), não apenas aceite de conexão.
+ * Mesma lista de STATUS_MENSAGEM_OU_ALEM, com nome que expressa a regra de
+ * negócio (não "o que vem depois de Convite enviado/Conectado na régua").
+ *
+ * Fonte única para os cards independentes "Ainda não abordados"/"Já
+ * abordados" (dimensões próprias, que podem se sobrepor a "Conectados" — ver
+ * isContatoConectado abaixo — nunca uma partição exclusiva com ele).
+ */
+export function isAbordagemEfetiva(status: string): boolean {
+  return (STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(status);
+}
+
+/**
+ * Card "Já abordados" — conta todo contato com pelo menos uma abordagem
+ * comercial efetiva (1ª/2ª mensagem, e-mail, resposta, reunião, apresentação,
+ * proposta, negociação, e também os desfechos que só acontecem depois de uma
+ * abordagem: Sem interesse/Sem fit/Perdido/Cliente). Nunca conta contato só
+ * conectado sem mensagem — "Conectado" não está em STATUS_MENSAGEM_OU_ALEM.
+ */
+export function isContatoJaAbordado(contato: { status: string }): boolean {
+  return isAbordagemEfetiva(contato.status);
+}
+
+/**
+ * Card "Ainda não abordados" — conta todo contato SEM nenhuma abordagem
+ * comercial efetiva ainda, incluindo quem já aceitou a conexão ("Conectado")
+ * mas não recebeu nenhuma mensagem. Diferente de isContatoNaoAbordado (que
+ * só exclui o status literal "Não abordado" e por isso já tratava "Conectado"
+ * como "abordado" — regra usada em situacaoEmpresa()/contatosStats() para uma
+ * finalidade diferente, mantida como está). Um contato "Conectado" conta
+ * simultaneamente aqui E em isContatoConectado — são dimensões
+ * independentes, nunca uma partição exclusiva (ver Seção 7/9 da tarefa).
+ */
+export function isContatoAindaNaoAbordado(contato: { status: string }): boolean {
+  return !isAbordagemEfetiva(contato.status);
+}
+
+/**
+ * Card "Conectados" — status literal "Conectado" (conexão aceita), independente
+ * de já ter recebido mensagem ou não. Dimensão própria: um contato "Conectado"
+ * sem mensagem conta aqui E em isContatoAindaNaoAbordado ao mesmo tempo — os
+ * cards não somam para o total de contatos, cada um mede uma coisa diferente.
+ */
+export function isContatoConectado(contato: { status: string }): boolean {
+  return contato.status === "Conectado";
+}
+
 export type GruposContatosEmpresa<T> = {
   naoAbordados: T[];
   conectados: T[];
@@ -552,9 +571,20 @@ export type GruposContatosEmpresa<T> = {
 };
 
 /**
- * Classificação ÚNICA e centralizada dos contatos de uma empresa nos grupos
- * exibidos na página da Empresa (contador superior + cards) — fonte única, não
- * duplicar esta lógica em outro componente/página.
+ * Classificação dos contatos de uma empresa nos 5 BLOCOS DE LISTA exibidos na
+ * página da Empresa (cada contato aparece numa única lista, para a página não
+ * repetir o mesmo contato em duas seções) — fonte única, não duplicar esta
+ * lógica em outro componente/página.
+ *
+ * Os NÚMEROS dos cards do topo da página NÃO usam mais o tamanho destes
+ * grupos para "Ainda não abordados"/"Conectados"/"Já abordados" — esses 3
+ * cards são dimensões independentes que podem se sobrepor (ver
+ * isContatoAindaNaoAbordado/isContatoConectado/isContatoJaAbordado acima;
+ * Seção 7/9 da tarefa: um contato "Conectado" sem mensagem conta ao mesmo
+ * tempo em "Conectados" E em "Ainda não abordados"). Esta função continua
+ * sendo a fonte única só para QUAL BLOCO DE LISTA exibir cada contato — nunca
+ * para os contadores desses 3 cards especificamente. "conversaAtiva" nos
+ * cards ainda usa exatamente este grupo (sem divergência).
  *
  * Partição COMPLETA e SEM sobreposição de STATUS_ABORDAGEM_OFICIAIS, nesta ordem
  * de prioridade (cada contato cai em exatamente um grupo):
