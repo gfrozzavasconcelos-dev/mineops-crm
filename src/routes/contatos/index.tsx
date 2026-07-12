@@ -90,6 +90,7 @@ import {
 } from "@/lib/crm/atividades";
 import { ContatoDialog } from "./ContatoDialog";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { OptionalFilters } from "@/components/OptionalFilters";
 import {
   FilterableColumnHeader,
   SelectFilterList,
@@ -336,6 +337,12 @@ function ContatosPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Rascunho do painel "Filtros adicionais" (Senioridade/Canal) — só grava em
+  // `search` (URL) ao clicar Aplicar; sincronizado a partir do estado real
+  // sempre que o painel abre, para "Cancelar" simplesmente descartar sem efeito.
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftNivel, setDraftNivel] = useState(fSen);
+  const [draftCanal, setDraftCanal] = useState(fCanal);
 
   // Qualquer alteração de filtro/aba volta para a página 1.
   useEffect(() => {
@@ -991,128 +998,71 @@ function ContatosPage() {
         </TabsList>
       </Tabs>
 
-      <Card className="p-2.5 mb-3">
-        <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-9 gap-2">
-          <DebouncedSearchInput
-            className="md:col-span-2 lg:col-span-2"
-            placeholder="Buscar nome, cargo, empresa…"
-            value={buscaDebounced}
-            onDebouncedChange={(v) => setFiltro({ q: v.trim() ? v : undefined })}
-          />
-          {/* Empresa/Status/Prioridade/Área/Responsável: filtros cumulativos — o select
-              funciona como "adicionar/remover uma opção" (nunca substitui a seleção
-              atual); o conjunto completo aparece nos chips abaixo e no popover da coluna
-              correspondente, sempre lendo/escrevendo o MESMO estado (fXList/toggleFiltroLista). */}
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("empresaId", fEmpresaList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fEmpresaList.length > 0 ? `Empresa (${fEmpresaList.length})` : "Empresa"} />
-            </SelectTrigger>
-            <SelectContent>
-              {empresas.map((e) => (
-                <SelectItem key={e.id} value={e.id}>
-                  {fEmpresaList.includes(e.id) ? "✓ " : ""}{e.nome}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("status", fStatusList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fStatusList.length > 0 ? `Status (${fStatusList.length})` : "Status"} />
-            </SelectTrigger>
-            <SelectContent>
-              {STATUS_CONTATO.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {fStatusList.includes(s) ? "✓ " : ""}{s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("prioridade", fPrioList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fPrioList.length > 0 ? `Prioridade (${fPrioList.length})` : "Prioridade"} />
-            </SelectTrigger>
-            <SelectContent>
-              {PRIORIDADE_CONTATO.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {fPrioList.includes(s) ? "✓ " : ""}{s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("area", fAreaList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fAreaList.length > 0 ? `Área (${fAreaList.length})` : "Área"} />
-            </SelectTrigger>
-            <SelectContent>
-              {AREAS.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {fAreaList.includes(s) ? "✓ " : ""}{s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={fSen}
-            onValueChange={(v) => setFiltro({ nivel: v === "all" ? undefined : v })}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Senioridade" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas</SelectItem>
-              {SENIORIDADES.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fRespList.length > 0 ? `Responsável (${fRespList.length})` : "Responsável"} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">{fRespList.includes("none") ? "✓ " : ""}Sem responsável</SelectItem>
-              {responsaveis.map((r) => (
-                <SelectItem key={r.id} value={r.id}>
-                  {fRespList.includes(r.id) ? "✓ " : ""}{r.nome}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={fCanal}
-            onValueChange={(v) => setFiltro({ canal: v === "all" ? undefined : v })}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Canal" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos os canais</SelectItem>
-              {CANAIS_CONVERSA.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </Card>
+      {/* Empresa/Status/Prioridade/Área/Responsável saíram da faixa fixa: já são
+          filtráveis pelo cabeçalho de cada coluna (FilterableColumnHeader, abaixo) e
+          aparecem como chip quando ativos (achado da auditoria de interface
+          executiva). Senioridade e Canal não têm equivalente em coluna/aba — ficam
+          em "Filtros adicionais", não removidos. LinkedIn e Próx. follow-up
+          continuam só no cabeçalho da coluna, como já era. */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <DebouncedSearchInput
+          className="max-w-sm"
+          placeholder="Buscar nome, cargo, empresa…"
+          value={buscaDebounced}
+          onDebouncedChange={(v) => setFiltro({ q: v.trim() ? v : undefined })}
+        />
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) {
+              setDraftNivel(fSen);
+              setDraftCanal(fCanal);
+            }
+            setOptFiltersOpen(o);
+          }}
+          activeCount={(fSen !== "all" ? 1 : 0) + (fCanal !== "all" ? 1 : 0)}
+          onApply={() =>
+            setFiltro({
+              nivel: draftNivel === "all" ? undefined : draftNivel,
+              canal: draftCanal === "all" ? undefined : draftCanal,
+            })
+          }
+          onClear={() => setFiltro({ nivel: undefined, canal: undefined })}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-senioridade">Senioridade</Label>
+            <Select value={draftNivel} onValueChange={setDraftNivel}>
+              <SelectTrigger id="opt-filtro-senioridade">
+                <SelectValue placeholder="Senioridade" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas</SelectItem>
+                {SENIORIDADES.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-canal">Canal</Label>
+            <Select value={draftCanal} onValueChange={setDraftCanal}>
+              <SelectTrigger id="opt-filtro-canal">
+                <SelectValue placeholder="Canal" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos os canais</SelectItem>
+                {CANAIS_CONVERSA.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+      </div>
 
       <BulkActionBar
         count={selected.size}

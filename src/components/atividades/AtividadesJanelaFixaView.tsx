@@ -18,6 +18,9 @@ import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto } from "./atividadesHelpers";
+import { OptionalFilters } from "@/components/OptionalFilters";
+import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
+import { Label } from "@/components/ui/label";
 
 const PAGE_SIZE = 25;
 
@@ -60,6 +63,10 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   const [fResponsavel, setFResponsavel] = useState("all");
   const [fEmpresa, setFEmpresa] = useState("all");
   const [page, setPage] = useState(1);
+  // Rascunho do painel "Filtros adicionais" — só grava em fResponsavel/fEmpresa ao Aplicar.
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftResponsavel, setDraftResponsavel] = useState(fResponsavel);
+  const [draftEmpresa, setDraftEmpresa] = useState(fEmpresa);
   const [perdaPendente, setPerdaPendente] = useState<{ contatoId: string; statusAtual: string; dataPrimeiraAbordagem: string | null; empresaId: string | null } | null>(null);
 
   const {
@@ -131,30 +138,69 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
         </TabsList>
       </Tabs>
 
-      <Card className="p-2.5 mb-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-          <Button
-            variant={somentePrioridadeAlta ? "default" : "outline"}
-            onClick={() => setSomentePrioridadeAlta((v) => !v)}
-          >
-            Alta prioridade
-          </Button>
-          <Select value={fResponsavel} onValueChange={setFResponsavel}>
-            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos os responsáveis</SelectItem>
-              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={fEmpresa} onValueChange={setFEmpresa}>
-            <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas as empresas</SelectItem>
-              {empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-      </Card>
+      {/* Responsável/Empresa não têm equivalente em aba/categoria/coluna aqui — ficam
+          em "Filtros adicionais". "Alta prioridade" continua um toggle compacto e
+          visível (não é uma faixa de selects, é 1 controle binário isolado). */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <Button
+          variant={somentePrioridadeAlta ? "default" : "outline"}
+          onClick={() => setSomentePrioridadeAlta((v) => !v)}
+        >
+          Alta prioridade
+        </Button>
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) {
+              setDraftResponsavel(fResponsavel);
+              setDraftEmpresa(fEmpresa);
+            }
+            setOptFiltersOpen(o);
+          }}
+          activeCount={(fResponsavel !== "all" ? 1 : 0) + (fEmpresa !== "all" ? 1 : 0)}
+          onApply={() => {
+            setFResponsavel(draftResponsavel);
+            setFEmpresa(draftEmpresa);
+          }}
+          onClear={() => {
+            setFResponsavel("all");
+            setFEmpresa("all");
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-resp-atividade">Responsável</Label>
+            <Select value={draftResponsavel} onValueChange={setDraftResponsavel}>
+              <SelectTrigger id="opt-filtro-resp-atividade"><SelectValue placeholder="Responsável" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos os responsáveis</SelectItem>
+                {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-empresa-atividade">Empresa</Label>
+            <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
+              <SelectTrigger id="opt-filtro-empresa-atividade"><SelectValue placeholder="Empresa" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas as empresas</SelectItem>
+                {empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+        {fResponsavel !== "all" && (
+          <ActiveFilterChip
+            label={`Responsável: ${responsaveis.find((r) => r.id === fResponsavel)?.nome ?? "—"}`}
+            onRemove={() => setFResponsavel("all")}
+          />
+        )}
+        {fEmpresa !== "all" && (
+          <ActiveFilterChip
+            label={`Empresa: ${empresas.find((e) => e.id === fEmpresa)?.nome ?? "—"}`}
+            onRemove={() => setFEmpresa("all")}
+          />
+        )}
+      </div>
 
       {natureza === "abordagens" && (
         <>

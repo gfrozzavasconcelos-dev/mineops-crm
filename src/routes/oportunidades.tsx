@@ -25,6 +25,8 @@ import { isMotivoPerdaValido } from "@/lib/crm/situacao";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import { OptionalFilters } from "@/components/OptionalFilters";
+import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 
 const ETAPAS_FINAIS = ["Ganho", "Perdido"];
 
@@ -58,6 +60,8 @@ function OpsPage() {
   const [editing, setEditing] = useState<Partial<Op> | null>(null);
   const [toDelete, setToDelete] = useState<Op | null>(null);
   const [fResp, setFResp] = useState("all");
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftResp, setDraftResp] = useState(fResp);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverEtapa, setDragOverEtapa] = useState<string | null>(null);
   const [perdaPendente, setPerdaPendente] = useState<string | null>(null);
@@ -209,12 +213,35 @@ function OpsPage() {
           </>
         } />
 
-      <Card className="p-2.5 mb-3 w-full md:w-64">
-        <Select value={fResp} onValueChange={setFResp}>
-          <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
-        </Select>
-      </Card>
+      {/* Responsável não tem equivalente em coluna do Kanban — fica em um botão
+          compacto, sem ocupar uma faixa inteira acima do Kanban (auditoria de
+          interface executiva). */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) setDraftResp(fResp);
+            setOptFiltersOpen(o);
+          }}
+          activeCount={fResp !== "all" ? 1 : 0}
+          onApply={() => setFResp(draftResp)}
+          onClear={() => setFResp("all")}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-resp-oportunidade">Responsável</Label>
+            <Select value={draftResp} onValueChange={setDraftResp}>
+              <SelectTrigger id="opt-filtro-resp-oportunidade"><SelectValue placeholder="Responsável" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+        {fResp !== "all" && (
+          <ActiveFilterChip
+            label={`Responsável: ${responsaveis.find((r) => r.id === fResp)?.nome ?? "—"}`}
+            onRemove={() => setFResp("all")}
+          />
+        )}
+      </div>
 
       {totalEtapasNormalizadas > 0 && (
         <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40 mb-3">

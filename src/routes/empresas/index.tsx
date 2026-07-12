@@ -10,13 +10,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCell,
@@ -735,81 +728,17 @@ function EmpresasPage() {
         </TabsList>
       </Tabs>
 
-      <Card className="p-3 mb-4">
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-2">
-          <DebouncedSearchInput
-            className="md:col-span-2"
-            placeholder="Buscar empresa…"
-            value={buscaDebounced}
-            onDebouncedChange={(v) => setFiltro({ q: v.trim() ? v : undefined })}
-          />
-          {/* Status/Segmento/Prioridade/Responsável: filtros cumulativos — o select
-              funciona como "adicionar/remover uma opção" (nunca substitui a seleção
-              atual); o conjunto completo aparece nos chips abaixo e no popover da coluna
-              correspondente, sempre lendo/escrevendo o MESMO estado (fXList/toggleFiltroLista). */}
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("status", fStatusList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fStatusList.length > 0 ? `Status (${fStatusList.length})` : "Status"} />
-            </SelectTrigger>
-            <SelectContent>
-              {STATUS_EMPRESA.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {fStatusList.includes(s) ? "✓ " : ""}{s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("segmento", fSegmentoList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fSegmentoList.length > 0 ? `Segmento (${fSegmentoList.length})` : "Segmento"} />
-            </SelectTrigger>
-            <SelectContent>
-              {SEGMENTOS.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {fSegmentoList.includes(s) ? "✓ " : ""}{s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("prioridade", fPrioridadeList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fPrioridadeList.length > 0 ? `Prioridade (${fPrioridadeList.length})` : "Prioridade"} />
-            </SelectTrigger>
-            <SelectContent>
-              {PRIORIDADE_EMPRESA.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {fPrioridadeList.includes(s) ? "✓ " : ""}{s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value=""
-            onValueChange={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder={fRespList.length > 0 ? `Responsável (${fRespList.length})` : "Responsável"} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">{fRespList.includes("none") ? "✓ " : ""}Sem responsável</SelectItem>
-              {responsaveis.map((r) => (
-                <SelectItem key={r.id} value={r.id}>
-                  {fRespList.includes(r.id) ? "✓ " : ""}{r.nome}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </Card>
+      {/* Status/Segmento/Prioridade/Responsável saíram da faixa fixa: já são
+          filtráveis pelo cabeçalho de cada coluna (FilterableColumnHeader, abaixo)
+          e aparecem como chip quando ativos — manter aqui era uma duplicação exata
+          do mesmo estado (achado da auditoria de interface executiva). */}
+      <div className="mb-4 max-w-sm">
+        <DebouncedSearchInput
+          placeholder="Buscar empresa…"
+          value={buscaDebounced}
+          onDebouncedChange={(v) => setFiltro({ q: v.trim() ? v : undefined })}
+        />
+      </div>
 
       <BulkActionBar
         count={selected.size}

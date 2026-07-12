@@ -28,6 +28,9 @@ import { Plus, Pencil, Check, Trash2, CheckCircle2, X } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { classificarTarefaPorData, removerFlagsClienteTarefa } from "@/lib/crm/atividades";
+import { OptionalFilters } from "@/components/OptionalFilters";
+import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
+import { SortableHeader, proximoEstadoOrdenacao, type SortDirection } from "@/components/SortableHeader";
 
 export const Route = createFileRoute("/tarefas")({
   component: TarefasPage,
@@ -56,6 +59,10 @@ type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 
 const EMPTY: Partial<Tarefa> = { titulo: "", tipo: "Fazer follow-up", prioridade: "Média", status: "Aberta", contatos: [] };
+// Ordem de importância comercial (não alfabética) para ordenar as colunas
+// Prioridade/Status por clique — mesma lista oficial usada nos selects.
+const PRIORIDADE_RANK: Record<string, number> = Object.fromEntries(PRIORIDADE_EMPRESA.map((p, i) => [p, i]));
+const STATUS_RANK: Record<string, number> = Object.fromEntries(STATUS_TAREFA.map((s, i) => [s, i]));
 
 type TarefaView = "todas" | "hoje-atrasadas" | "atrasadas" | "hoje" | "futuras" | "concluidas";
 const VIEWS: { key: TarefaView; label: string }[] = [
@@ -99,6 +106,23 @@ function TarefasPage() {
   const [fResp, setFResp] = useState("all");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Rascunho do painel "Filtros adicionais" — Empresa/Prioridade/Responsável não
+  // têm equivalente em coluna (ordenar ≠ filtrar por um valor exato) nem em aba.
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftEmpresa, setDraftEmpresa] = useState(fEmpresa);
+  const [draftPrioridade, setDraftPrioridade] = useState(fPrioridade);
+  const [draftResp, setDraftResp] = useState(fResp);
+  // Ordenação por coluna (Vencimento/Status/Prioridade/Responsável) — client-side,
+  // só sobre a página atual já carregada (nunca dispara nova consulta); a
+  // paginação/ordem do servidor por data_vencimento continua garantindo que cada
+  // página traga sempre o mesmo conjunto de linhas.
+  const [sortField, setSortField] = useState<"data_vencimento" | "status" | "prioridade" | "responsavel_id" | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>(null);
+  function handleSort(campo: NonNullable<typeof sortField>) {
+    const next = proximoEstadoOrdenacao(campo, sortField, sortDir);
+    setSortField(next.campo as typeof sortField);
+    setSortDir(next.direcao);
+  }
 
   const { data: empresas = [] } = useQuery({
     // Chave compartilhada com Contatos/Negócios — mesmo select (id+nome). Era
@@ -233,6 +257,26 @@ function TarefasPage() {
     const flags = classificarTarefaPorData(t, hoje);
     return { ...t, _vencida: flags.vencida, _hoje: flags.hoje, _futura: flags.futura, _concluida: flags.concluida };
   }), [tarefasPage, hoje]);
+  const pagedOrdenada = useMemo(() => {
+    if (!sortField) return paged;
+    const arr = [...paged];
+    const mul = sortDir === "desc" ? -1 : 1;
+    arr.sort((a, b) => {
+      switch (sortField) {
+        case "data_vencimento":
+          return mul * (a.data_vencimento ?? "9999").localeCompare(b.data_vencimento ?? "9999");
+        case "prioridade":
+          return mul * ((PRIORIDADE_RANK[a.prioridade] ?? 99) - (PRIORIDADE_RANK[b.prioridade] ?? 99));
+        case "status":
+          return mul * ((STATUS_RANK[a.status] ?? 99) - (STATUS_RANK[b.status] ?? 99));
+        case "responsavel_id":
+          return mul * (rMap[a.responsavel_id ?? ""] ?? "").localeCompare(rMap[b.responsavel_id ?? ""] ?? "");
+        default:
+          return 0;
+      }
+    });
+    return arr;
+  }, [paged, sortField, sortDir, rMap]);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   // Corrige a página se um filtro reduziu o total abaixo da página atual.
   useEffect(() => {
@@ -369,22 +413,58 @@ function TarefasPage() {
         </TabsList>
       </Tabs>
 
-      <Card className="p-2.5 mb-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-          <Select value={fEmpresa} onValueChange={setFEmpresa}>
-            <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fPrioridade} onValueChange={setFPrioridade}>
-            <SelectTrigger><SelectValue placeholder="Prioridade" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todas prioridades</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fResp} onValueChange={setFResp}>
-            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-      </Card>
+      {/* Empresa/Prioridade/Responsável não têm equivalente em coluna/aba — ordenar
+          uma coluna não substitui filtrar por um valor exato (auditoria de
+          interface executiva). Ficam em "Filtros adicionais", não removidos. */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) {
+              setDraftEmpresa(fEmpresa);
+              setDraftPrioridade(fPrioridade);
+              setDraftResp(fResp);
+            }
+            setOptFiltersOpen(o);
+          }}
+          activeCount={[fEmpresa, fPrioridade, fResp].filter((v) => v !== "all").length}
+          onApply={() => {
+            setFEmpresa(draftEmpresa);
+            setFPrioridade(draftPrioridade);
+            setFResp(draftResp);
+          }}
+          onClear={() => {
+            setFEmpresa("all");
+            setFPrioridade("all");
+            setFResp("all");
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-empresa-tarefa">Empresa</Label>
+            <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
+              <SelectTrigger id="opt-filtro-empresa-tarefa"><SelectValue placeholder="Empresa" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-prioridade-tarefa">Prioridade</Label>
+            <Select value={draftPrioridade} onValueChange={setDraftPrioridade}>
+              <SelectTrigger id="opt-filtro-prioridade-tarefa"><SelectValue placeholder="Prioridade" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todas prioridades</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-resp-tarefa">Responsável</Label>
+            <Select value={draftResp} onValueChange={setDraftResp}>
+              <SelectTrigger id="opt-filtro-resp-tarefa"><SelectValue placeholder="Responsável" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+        {fEmpresa !== "all" && <ActiveFilterChip label={`Empresa: ${eMap[fEmpresa] ?? "—"}`} onRemove={() => setFEmpresa("all")} />}
+        {fPrioridade !== "all" && <ActiveFilterChip label={`Prioridade: ${fPrioridade}`} onRemove={() => setFPrioridade("all")} />}
+        {fResp !== "all" && <ActiveFilterChip label={`Responsável: ${rMap[fResp] ?? "—"}`} onRemove={() => setFResp("all")} />}
+      </div>
 
       <BulkActionBar
         count={selected.size}
@@ -402,10 +482,30 @@ function TarefasPage() {
               <TableHead>Tarefa</TableHead>
               <TableHead>Tipo</TableHead>
               <TableHead>Contato / Empresa</TableHead>
-              <TableHead>Vencimento</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Prioridade</TableHead>
-              <TableHead>Responsável</TableHead>
+              <SortableHeader
+                label="Vencimento"
+                active={sortField === "data_vencimento"}
+                direction={sortField === "data_vencimento" ? sortDir : null}
+                onSort={() => handleSort("data_vencimento")}
+              />
+              <SortableHeader
+                label="Status"
+                active={sortField === "status"}
+                direction={sortField === "status" ? sortDir : null}
+                onSort={() => handleSort("status")}
+              />
+              <SortableHeader
+                label="Prioridade"
+                active={sortField === "prioridade"}
+                direction={sortField === "prioridade" ? sortDir : null}
+                onSort={() => handleSort("prioridade")}
+              />
+              <SortableHeader
+                label="Responsável"
+                active={sortField === "responsavel_id"}
+                direction={sortField === "responsavel_id" ? sortDir : null}
+                onSort={() => handleSort("responsavel_id")}
+              />
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
@@ -421,7 +521,7 @@ function TarefasPage() {
                 />
               </TableCell></TableRow>
             )}
-            {paged.map((t) => (
+            {pagedOrdenada.map((t) => (
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
                 <TableCell><Checkbox checked={selected.has(t.id)} onCheckedChange={() => toggleOne(t.id)} /></TableCell>
                 <TableCell>

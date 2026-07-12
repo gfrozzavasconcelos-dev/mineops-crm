@@ -28,6 +28,8 @@ import {
   statusPermitidosPorView, calcularStatsNegocios,
 } from "@/lib/crm/negocios";
 import { NegocioDialog } from "./NegocioDialog";
+import { OptionalFilters } from "@/components/OptionalFilters";
+import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 
 type NegociosSearch = {
   view?: NegocioView; empresaId?: string; status?: string; responsavel?: string;
@@ -86,6 +88,13 @@ function NegociosPage() {
   const [editing, setEditing] = useState<NegocioForm | null>(null);
   const [toDelete, setToDelete] = useState<Negocio | null>(null);
   const [page, setPage] = useState(1);
+  // Rascunho do painel "Filtros adicionais" — só grava em fEmpresa/fStatus/
+  // fTipoVenda/fResp ao Aplicar (mesmo estado local de sempre, só reposicionado).
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftEmpresa, setDraftEmpresa] = useState(fEmpresa);
+  const [draftStatus, setDraftStatus] = useState(fStatus);
+  const [draftTipoVenda, setDraftTipoVenda] = useState(fTipoVenda);
+  const [draftResp, setDraftResp] = useState(fResp);
 
   // Reage a navegações que alterem a URL (cards clicados, links vindos de /empresas) —
   // não reescreve a URL a cada mudança manual de filtro, então os selects funcionam
@@ -371,32 +380,82 @@ function NegociosPage() {
         <Indicator label="Valor ponderado" value={formatMoeda(stats.valorPonderado)} view="valor-ponderado" currentView={view} />
       </div>
 
-      <Card className="p-2.5 mb-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2">
-          <DebouncedSearchInput
-            className="lg:col-span-1"
-            placeholder="Buscar negócio…"
-            value={buscaDebounced}
-            onDebouncedChange={setBuscaDebounced}
+      {/* Empresa/Status/TipoVenda/Responsável não têm equivalente completo nos 6
+          indicadores (que cobrem só recortes curados de status) — ficam em
+          "Filtros adicionais", preservando exatamente o mesmo estado local que já
+          existia (fEmpresa/fStatus/fTipoVenda/fResp), sem mudar como sincronizam
+          com a URL (auditoria de interface executiva). */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <DebouncedSearchInput
+          className="max-w-sm"
+          placeholder="Buscar negócio…"
+          value={buscaDebounced}
+          onDebouncedChange={setBuscaDebounced}
+        />
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) {
+              setDraftEmpresa(fEmpresa);
+              setDraftStatus(fStatus);
+              setDraftTipoVenda(fTipoVenda);
+              setDraftResp(fResp);
+            }
+            setOptFiltersOpen(o);
+          }}
+          activeCount={[fEmpresa, fStatus, fTipoVenda, fResp].filter((v) => v !== "all").length}
+          onApply={() => {
+            setFEmpresa(draftEmpresa);
+            setFStatus(draftStatus);
+            setFTipoVenda(draftTipoVenda);
+            setFResp(draftResp);
+          }}
+          onClear={() => {
+            setFEmpresa("all");
+            setFStatus("all");
+            setFTipoVenda("all");
+            setFResp("all");
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-empresa-negocio">Empresa</Label>
+            <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
+              <SelectTrigger id="opt-filtro-empresa-negocio"><SelectValue placeholder="Empresa" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-status-negocio">Status</Label>
+            <Select value={draftStatus} onValueChange={setDraftStatus}>
+              <SelectTrigger id="opt-filtro-status-negocio"><SelectValue placeholder="Status" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos status</SelectItem>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-tipovenda-negocio">Tipo de venda</Label>
+            <Select value={draftTipoVenda} onValueChange={setDraftTipoVenda}>
+              <SelectTrigger id="opt-filtro-tipovenda-negocio"><SelectValue placeholder="Tipo de venda" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos tipos</SelectItem>{TIPO_VENDA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-resp-negocio">Responsável</Label>
+            <Select value={draftResp} onValueChange={setDraftResp}>
+              <SelectTrigger id="opt-filtro-resp-negocio"><SelectValue placeholder="Responsável" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+        {fEmpresa !== "all" && <ActiveFilterChip label={`Empresa: ${empresaMap[fEmpresa] ?? "—"}`} onRemove={() => setFEmpresa("all")} />}
+        {fStatus !== "all" && <ActiveFilterChip label={`Status: ${fStatus}`} onRemove={() => setFStatus("all")} />}
+        {fTipoVenda !== "all" && <ActiveFilterChip label={`Tipo: ${fTipoVenda}`} onRemove={() => setFTipoVenda("all")} />}
+        {fResp !== "all" && (
+          <ActiveFilterChip
+            label={`Responsável: ${responsaveis.find((r) => r.id === fResp)?.nome ?? "—"}`}
+            onRemove={() => setFResp("all")}
           />
-          <Select value={fEmpresa} onValueChange={setFEmpresa}>
-            <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fStatus} onValueChange={setFStatus}>
-            <SelectTrigger><SelectValue placeholder="Status" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos status</SelectItem>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fTipoVenda} onValueChange={setFTipoVenda}>
-            <SelectTrigger><SelectValue placeholder="Tipo de venda" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos tipos</SelectItem>{TIPO_VENDA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fResp} onValueChange={setFResp}>
-            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-      </Card>
+        )}
+      </div>
 
       <Card>
         <Table>

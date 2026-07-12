@@ -27,6 +27,8 @@ import { formatDateBR, sanitizeSearchText, escapeIlike } from "@/lib/crm/format"
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { OptionalFilters } from "@/components/OptionalFilters";
+import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 
 export const Route = createFileRoute("/interacoes")({ component: InteracoesPage });
 
@@ -59,6 +61,10 @@ function InteracoesPage() {
   const [fResp, setFResp] = useState("all");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Rascunho do painel "Filtros adicionais" — só grava em fCanal/fResp ao Aplicar.
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftCanal, setDraftCanal] = useState(fCanal);
+  const [draftResp, setDraftResp] = useState(fResp);
 
   useEffect(() => {
     setPage(1);
@@ -280,24 +286,61 @@ function InteracoesPage() {
             <InteracaoDialog value={editing} onChange={setEditing} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
-      <Card className="p-2.5 mb-3">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-          <DebouncedSearchInput
-            className="md:col-span-2"
-            placeholder="Buscar…"
-            value={buscaDebounced}
-            onDebouncedChange={setBuscaDebounced}
-          />
-          <Select value={fCanal} onValueChange={setFCanal}>
-            <SelectTrigger><SelectValue placeholder="Canal" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos canais</SelectItem>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fResp} onValueChange={setFResp}>
-            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-      </Card>
+      {/* Canal e Responsável não têm equivalente em coluna/aba nesta página (auditoria
+          de interface executiva) — ficam em "Filtros adicionais" em vez de sumir. */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <DebouncedSearchInput
+          className="max-w-sm"
+          placeholder="Buscar…"
+          value={buscaDebounced}
+          onDebouncedChange={setBuscaDebounced}
+        />
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) {
+              setDraftCanal(fCanal);
+              setDraftResp(fResp);
+            }
+            setOptFiltersOpen(o);
+          }}
+          activeCount={(fCanal !== "all" ? 1 : 0) + (fResp !== "all" ? 1 : 0)}
+          onApply={() => {
+            setFCanal(draftCanal);
+            setFResp(draftResp);
+          }}
+          onClear={() => {
+            setFCanal("all");
+            setFResp("all");
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-canal-interacao">Canal</Label>
+            <Select value={draftCanal} onValueChange={setDraftCanal}>
+              <SelectTrigger id="opt-filtro-canal-interacao"><SelectValue placeholder="Canal" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos canais</SelectItem>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-resp-interacao">Responsável</Label>
+            <Select value={draftResp} onValueChange={setDraftResp}>
+              <SelectTrigger id="opt-filtro-resp-interacao"><SelectValue placeholder="Responsável" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+        {(fCanal !== "all" || fResp !== "all") && (
+          <>
+            {fCanal !== "all" && <ActiveFilterChip label={`Canal: ${fCanal}`} onRemove={() => setFCanal("all")} />}
+            {fResp !== "all" && (
+              <ActiveFilterChip
+                label={`Responsável: ${responsaveis.find((r) => r.id === fResp)?.nome ?? "—"}`}
+                onRemove={() => setFResp("all")}
+              />
+            )}
+          </>
+        )}
+      </div>
 
       <BulkActionBar
         count={selected.size}

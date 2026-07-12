@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
-  LayoutDashboard, Building2, Users, MessageSquare, CheckSquare,
+  LayoutDashboard, TrendingUp, Building2, Users, MessageSquare, CheckSquare,
   Target, Briefcase, FileText, Upload, Settings,
 } from "lucide-react";
 import {
@@ -10,6 +10,7 @@ import {
 
 const items = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
+  { title: "Indicadores Comerciais", url: "/indicadores-comerciais", icon: TrendingUp },
   { title: "Empresas", url: "/empresas", icon: Building2 },
   { title: "Contatos", url: "/contatos", icon: Users },
   { title: "Interações", url: "/interacoes", icon: MessageSquare },

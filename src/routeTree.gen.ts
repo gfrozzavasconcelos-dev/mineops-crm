@@ -17,6 +17,7 @@ import { Route as ModelosRouteImport } from './routes/modelos'
 import { Route as MensagensEnviadasRouteImport } from './routes/mensagens-enviadas'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as InteracoesRouteImport } from './routes/interacoes'
+import { Route as IndicadoresComerciaisRouteImport } from './routes/indicadores-comerciais'
 import { Route as ImportarRouteImport } from './routes/importar'
 import { Route as EsqueciSenhaRouteImport } from './routes/esqueci-senha'
 import { Route as EmConversaRouteImport } from './routes/em-conversa'
@@ -73,6 +74,11 @@ const LoginRoute = LoginRouteImport.update({
 const InteracoesRoute = InteracoesRouteImport.update({
   id: '/interacoes',
   path: '/interacoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndicadoresComerciaisRoute = IndicadoresComerciaisRouteImport.update({
+  id: '/indicadores-comerciais',
+  path: '/indicadores-comerciais',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ImportarRoute = ImportarRouteImport.update({
@@ -174,6 +180,7 @@ export interface FileRoutesByFullPath {
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
+  '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
   '/login': typeof LoginRoute
   '/mensagens-enviadas': typeof MensagensEnviadasRoute
@@ -201,6 +208,7 @@ export interface FileRoutesByTo {
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
+  '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
   '/login': typeof LoginRoute
   '/mensagens-enviadas': typeof MensagensEnviadasRoute
@@ -229,6 +237,7 @@ export interface FileRoutesById {
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
+  '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
   '/login': typeof LoginRoute
   '/mensagens-enviadas': typeof MensagensEnviadasRoute
@@ -258,6 +267,7 @@ export interface FileRouteTypes {
     | '/em-conversa'
     | '/esqueci-senha'
     | '/importar'
+    | '/indicadores-comerciais'
     | '/interacoes'
     | '/login'
     | '/mensagens-enviadas'
@@ -285,6 +295,7 @@ export interface FileRouteTypes {
     | '/em-conversa'
     | '/esqueci-senha'
     | '/importar'
+    | '/indicadores-comerciais'
     | '/interacoes'
     | '/login'
     | '/mensagens-enviadas'
@@ -312,6 +323,7 @@ export interface FileRouteTypes {
     | '/em-conversa'
     | '/esqueci-senha'
     | '/importar'
+    | '/indicadores-comerciais'
     | '/interacoes'
     | '/login'
     | '/mensagens-enviadas'
@@ -340,6 +352,7 @@ export interface RootRouteChildren {
   EmConversaRoute: typeof EmConversaRoute
   EsqueciSenhaRoute: typeof EsqueciSenhaRoute
   ImportarRoute: typeof ImportarRoute
+  IndicadoresComerciaisRoute: typeof IndicadoresComerciaisRoute
   InteracoesRoute: typeof InteracoesRoute
   LoginRoute: typeof LoginRoute
   MensagensEnviadasRoute: typeof MensagensEnviadasRoute
@@ -412,6 +425,13 @@ declare module '@tanstack/react-router' {
       path: '/interacoes'
       fullPath: '/interacoes'
       preLoaderRoute: typeof InteracoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/indicadores-comerciais': {
+      id: '/indicadores-comerciais'
+      path: '/indicadores-comerciais'
+      fullPath: '/indicadores-comerciais'
+      preLoaderRoute: typeof IndicadoresComerciaisRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/importar': {
@@ -548,6 +568,7 @@ const rootRouteChildren: RootRouteChildren = {
   EmConversaRoute: EmConversaRoute,
   EsqueciSenhaRoute: EsqueciSenhaRoute,
   ImportarRoute: ImportarRoute,
+  IndicadoresComerciaisRoute: IndicadoresComerciaisRoute,
   InteracoesRoute: InteracoesRoute,
   LoginRoute: LoginRoute,
   MensagensEnviadasRoute: MensagensEnviadasRoute,
