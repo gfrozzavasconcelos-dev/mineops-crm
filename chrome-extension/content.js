@@ -20,6 +20,9 @@
 //  - LAUNCHER: criação/montagem do botão flutuante "CRM" no documento.
 //  - PANEL: abertura/fechamento/render do painel e seu estado persistido.
 //  - BACKGROUND: mensagens indo/vindo do service worker.
+//  - EXTRACTION: extração de nome/cargo/empresa do cabeçalho do perfil —
+//    registra campo encontrado ou não, estratégia/seletor usado e o motivo de
+//    rejeitar cada candidato a empresa. Nunca registra token ou credencial.
 // ---------------------------------------------------------------------------
 const DIAGNOSTICO = true;
 function logDiag(categoria, ...args) {
@@ -157,56 +160,279 @@ function aplicarErro(resp) {
 }
 
 // ---------------------------------------------------------------------------
-// Extração defensiva dos dados visíveis do perfil atual
+// Extração defensiva dos dados visíveis do perfil atual — nome, cargo/
+// descrição e empresa. Fonte única: a <section> do cabeçalho principal
+// ("top card") do perfil — nunca anúncios, "Mais perfis para você", janela de
+// mensagens, publicações/repostagens ou a seção "Sobre".
+//
+// O LinkedIn atual não usa mais <h1> nem classes CSS estáveis para o nome
+// (são tokens de build, ex.: "e6590096", trocam entre sessões) — por isso a
+// extração abaixo nunca depende de classe como estratégia única: usa
+// hierarquia de tags, posição visual (getBoundingClientRect) e href.
 // ---------------------------------------------------------------------------
 function limparEspacos(texto) {
   return (texto || "").replace(/\s+/g, " ").trim();
 }
 
-function extrairTexto(seletores) {
-  for (const sel of seletores) {
-    try {
-      const el = document.querySelector(sel);
-      const texto = el && el.textContent;
-      if (texto && texto.trim()) return texto.trim();
-    } catch {
-      // seletor inválido/indisponível nesta versão do LinkedIn — tenta o próximo
-    }
-  }
-  return "";
+// Grau de conexão ("1º", "· 2º", "3º •") — hoje já vem em elemento próprio,
+// separado do nome, mas alguma variação de marcação do LinkedIn pode ainda
+// embuti-lo no textContent do heading; removido defensivamente.
+function removerGrauConexao(texto) {
+  return limparEspacos((texto || "").replace(/[•·]?\s*\d+\s*[ºªo°]\s*[•·]?/gi, ""));
 }
 
-function extrairEmpresa() {
-  const seletoresLink = [
-    ".pv-text-details__right-panel a[href*='/company/']",
-    "a[data-field='experience_company_logo']",
-    "main a[href*='/company/']",
-  ];
-  for (const sel of seletoresLink) {
-    try {
-      const el = document.querySelector(sel);
-      const texto = (el && (el.getAttribute("aria-label") || el.textContent)) || "";
-      if (texto.trim()) return texto.trim();
-    } catch {
-      // segue tentando o próximo seletor
+const PALAVRAS_RUIDO_CABECALHO = new Set([
+  "dados de contato",
+  "contact info",
+  "conectar",
+  "connect",
+  "seguir",
+  "follow",
+  "seguindo",
+  "following",
+  "enviar mensagem",
+  "message",
+  "mais",
+  "more",
+  "perfil aprimorado com premium",
+]);
+const PADRAO_CONTADOR_SOCIAL = /(conex[aã]o|conex[oõ]es|seguidor|following|connections?|followers?)/i;
+const PADRAO_GRAU_CONEXAO_ISOLADO = /^[•·]?\s*\d+\s*[ºªo°]\s*[•·]?\s*$/;
+
+// Boilerplate do cabeçalho que nunca pode ser confundido com cargo/empresa:
+// contadores de conexão/seguidores, marcador de grau isolado, botões de ação
+// ("Conectar", "Seguir"...) e o selo "Perfil aprimorado com Premium".
+function pareceRuidoDeCabecalho(texto) {
+  const t = texto.toLowerCase();
+  if (PALAVRAS_RUIDO_CABECALHO.has(t)) return true;
+  if (PADRAO_GRAU_CONEXAO_ISOLADO.test(texto)) return true;
+  if (PADRAO_CONTADOR_SOCIAL.test(texto)) return true;
+  if (/^\d+$/.test(texto)) return true;
+  if (texto === "·" || texto === "•") return true;
+  return false;
+}
+
+const PALAVRAS_INSTITUICAO_DE_ENSINO = [
+  "university",
+  "universidade",
+  "faculdade",
+  "college",
+  "colégio",
+  "colegio",
+  "instituto",
+  "institute",
+  "school",
+  "escola",
+  "fundação getúlio vargas",
+  "fundacao getulio vargas",
+  " fgv",
+  "academ",
+  "polytechnic",
+  "politécnic",
+  "politecnic",
+];
+
+// Nunca usar instituição de ensino como empresa — cobre universidades,
+// faculdades, colégios, institutos e cursos/certificações mencionados no
+// cabeçalho (ex.: "Fundação Getúlio Vargas").
+function pareceInstituicaoDeEnsino(texto) {
+  const t = ` ${texto.toLowerCase()} `;
+  return PALAVRAS_INSTITUICAO_DE_ENSINO.some((palavra) => t.includes(palavra));
+}
+
+// O nome do perfil é o heading (<h1> ou <h2> — o LinkedIn atual não usa mais
+// <h1>) mais alto (menor "top") de fato visível dentro de <main>: sempre
+// aparece antes de qualquer heading de seção ("Destaques", "Sobre",
+// "Atividades" etc.), que ficam mais abaixo na página.
+function acharHeadingDoNome() {
+  const raiz = document.querySelector("main") || document.body;
+  if (!raiz) return null;
+  const candidatos = [...raiz.querySelectorAll("h1"), ...raiz.querySelectorAll("h2")].filter(
+    (el) => limparEspacos(el.textContent) && el.getBoundingClientRect().top > 0,
+  );
+  if (!candidatos.length) return null;
+  candidatos.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+  return candidatos[0];
+}
+
+// Sobe da heading do nome até a <section> que contém o cabeçalho completo —
+// fronteira que exclui, por construção, anúncios, "Mais perfis para você",
+// janela de mensagens e publicações/repostagens (todos ficam fora dela).
+function acharSecaoDoCabecalho(headingNome) {
+  return headingNome.closest("section") || headingNome.parentElement;
+}
+
+// true se o elemento (ou algum ancestral, até a section) for um <a> cujo
+// href aponte para empresa/vitrine/instituição de ensino — usado para
+// remover esses badges do universo geral de candidatos ANTES de escolher o
+// cargo. Sem isso, um badge de empresa/escola com texto mais longo que uma
+// descrição curta poderia "roubar" a vaga de cargo (heurística do texto mais
+// longo) e, pior, deixar a descrição real sobrando como candidata a empresa
+// — cargo e empresa nunca podem depender do sucesso um do outro.
+function estaDentroDeLinkDeBadge(el, secao) {
+  let atual = el;
+  while (atual && atual !== secao) {
+    if (atual.tagName === "A") {
+      const href = atual.getAttribute("href") || "";
+      if (/\/(company|showcase|school|education)\//i.test(href)) return true;
+    }
+    atual = atual.parentElement;
+  }
+  return false;
+}
+
+// Todo elemento-folha (sem filhos) com texto e posição visível dentro da
+// section do cabeçalho, exceto os que já pertencem a um link reconhecido de
+// empresa/vitrine/instituição de ensino (esses são tratados só pela busca de
+// href em extrairEmpresa) e exceto os que casam com palavra-chave de
+// instituição de ensino (nunca podem ser cargo NEM empresa) — universo de
+// candidatos para cargo/empresa.
+//
+// A exclusão por palavra-chave acontece AQUI, antes de escolher o cargo —
+// achado real (perfil de Satya Nadella): o badge de escola "The University of
+// Chicago Booth School of Business" (52 caracteres, sem href) é mais longo
+// que o cargo real "Chairman and CEO at Microsoft" (30 caracteres) e venceria
+// a heurística de "texto mais longo" se não fosse removido antes.
+function coletarCandidatosDoCabecalho(secao, headingNome, nomeLimpo) {
+  const vistos = new Set();
+  const candidatos = [];
+  for (const el of secao.querySelectorAll("*")) {
+    if (el.children && el.children.length > 0) continue;
+    if (el === headingNome) continue;
+    if (estaDentroDeLinkDeBadge(el, secao)) continue;
+    const texto = limparEspacos(el.textContent);
+    if (!texto || texto === nomeLimpo) continue;
+    if (pareceRuidoDeCabecalho(texto)) continue;
+    if (pareceInstituicaoDeEnsino(texto)) continue;
+    const top = el.getBoundingClientRect().top;
+    if (top <= 0) continue;
+    if (vistos.has(texto)) continue;
+    vistos.add(texto);
+    candidatos.push({ el, texto, top });
+  }
+  return candidatos;
+}
+
+// O link "Dados de contato" (abre um overlay, mesmo com a UI em qualquer
+// idioma) fica sempre na mesma linha visual da localização do perfil — usar
+// sua posição para excluir a localização (e tudo que vem depois: contador de
+// conexões/seguidores, botões de ação, "Perfil aprimorado com Premium") é
+// mais robusto do que tentar reconhecer nomes de cidade/país por texto.
+function acharTopoDaLinhaDeLocalizacao(secao) {
+  for (const a of secao.querySelectorAll("a")) {
+    const href = a.getAttribute("href") || "";
+    if (href.includes("/overlay/contact-info/")) return a.getBoundingClientRect().top;
+  }
+  return null;
+}
+
+// Cargo/descrição = o texto mais longo entre os candidatos restantes — na
+// prática é sempre a linha logo abaixo do nome, preservada por completo
+// (inclusive separadores "|"), nunca truncada.
+function extrairCargo(candidatos) {
+  let escolhido = null;
+  for (const cand of candidatos) {
+    if (!escolhido || cand.texto.length > escolhido.texto.length) escolhido = cand;
+  }
+  return escolhido;
+}
+
+// Textos de <a> do cabeçalho cujo href aponta para instituição de ensino
+// (/school/ ou /education/) — nunca podem ser retornados como empresa, mesmo
+// que passem pelo filtro de palavras-chave (ex.: nome de escola sem essas
+// palavras no texto visível).
+function textosDeInstituicaoPorHref(secao) {
+  const textos = new Set();
+  for (const a of secao.querySelectorAll("a")) {
+    const href = a.getAttribute("href") || "";
+    if (/\/(school|education)\//i.test(href)) {
+      const texto = limparEspacos(a.textContent);
+      if (texto) textos.add(texto);
     }
   }
+  return textos;
+}
+
+// Empresa — prioridade explícita: 1) link /company/ no cabeçalho; 2) link
+// /showcase/; 3) badge validado do cabeçalho (texto curto, sem palavra de
+// instituição de ensino e sem href de /school//education/). Nunca inventa
+// empresa: se nada passar a validação, o campo fica vazio para o usuário
+// preencher manualmente.
+function extrairEmpresa(secao, candidatosSemCargo) {
+  const links = [...secao.querySelectorAll("a")];
+  const linkCompany = links.find((a) => (a.getAttribute("href") || "").includes("/company/"));
+  const linkShowcase = links.find((a) => (a.getAttribute("href") || "").includes("/showcase/"));
+  for (const link of [linkCompany, linkShowcase]) {
+    if (!link) continue;
+    const texto = limparEspacos(link.getAttribute("aria-label") || link.textContent);
+    if (texto && !pareceInstituicaoDeEnsino(texto)) {
+      logDiag("EXTRACTION", "empresa via link /company|showcase/ do cabeçalho", texto);
+      return texto;
+    }
+    logDiag(
+      "EXTRACTION",
+      "candidato a empresa rejeitado (link /company|showcase/ mas texto parece instituição de ensino)",
+      texto,
+    );
+  }
+
+  const textosInstituicao = textosDeInstituicaoPorHref(secao);
+  const badges = [...candidatosSemCargo].sort((a, b) => a.top - b.top);
+  for (const badge of badges) {
+    if (badge.texto.length > 100) continue; // longo demais para ser nome de empresa/instituição
+    if (textosInstituicao.has(badge.texto)) {
+      logDiag("EXTRACTION", "candidato a empresa rejeitado (href de /school//education/)", badge.texto);
+      continue;
+    }
+    if (pareceInstituicaoDeEnsino(badge.texto)) {
+      logDiag("EXTRACTION", "candidato a empresa rejeitado (palavra-chave de instituição de ensino)", badge.texto);
+      continue;
+    }
+    logDiag("EXTRACTION", "empresa via badge validado do cabeçalho", badge.texto);
+    return badge.texto;
+  }
+  logDiag("EXTRACTION", "nenhuma empresa identificável com segurança no cabeçalho — campo deixado vazio");
   return "";
 }
 
 function extractLinkedinProfileData() {
-  const nome = extrairTexto([
-    "h1.text-heading-xlarge",
-    "h1[class*='text-heading-xlarge']",
-    ".pv-text-details__left-panel h1",
-    "main h1",
-  ]);
-  const cargo = extrairTexto([
-    ".text-body-medium.break-words",
-    ".pv-text-details__left-panel .text-body-medium",
-    "[class*='text-body-medium'][class*='break-words']",
-  ]);
-  const empresa = extrairEmpresa();
+  const headingNome = acharHeadingDoNome();
+  if (!headingNome) {
+    logDiag(
+      "EXTRACTION",
+      "nenhum heading de nome encontrado em <main> — DOM ainda não carregou ou LinkedIn mudou a estrutura",
+    );
+    return { nome: "", cargo: "", empresa: "" };
+  }
+  const nome = removerGrauConexao(limparEspacos(headingNome.textContent));
+  logDiag("EXTRACTION", nome ? "nome via heading mais alto de <main>" : "heading de nome encontrado mas sem texto", nome);
+
+  const secao = acharSecaoDoCabecalho(headingNome);
+  if (!secao) {
+    logDiag("EXTRACTION", "não foi possível delimitar a section do cabeçalho — cargo/empresa ficam vazios");
+    return { nome, cargo: "", empresa: "" };
+  }
+
+  let candidatos = coletarCandidatosDoCabecalho(secao, headingNome, nome);
+  const localizacaoTop = acharTopoDaLinhaDeLocalizacao(secao);
+  if (localizacaoTop !== null) {
+    const TOLERANCIA_PX = 4;
+    // mantém só o que está estritamente ACIMA da linha de localização/"Dados
+    // de contato" — remove a própria localização e tudo que vem depois.
+    candidatos = candidatos.filter((c) => c.top < localizacaoTop - TOLERANCIA_PX);
+  }
+
+  const cargoCand = extrairCargo(candidatos);
+  const cargo = cargoCand ? cargoCand.texto : "";
+  logDiag(
+    "EXTRACTION",
+    cargoCand ? "cargo via texto mais longo do cabeçalho" : "nenhum texto de cargo encontrado no cabeçalho",
+    cargo,
+  );
+
+  const candidatosSemCargo = candidatos.filter((c) => c !== cargoCand);
+  const empresa = extrairEmpresa(secao, candidatosSemCargo);
+
   return {
     nome: limparEspacos(nome),
     cargo: limparEspacos(cargo),

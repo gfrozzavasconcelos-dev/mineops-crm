@@ -874,3 +874,400 @@ test("nenhuma chave de chrome.storage usada por content.js tem o prefixo genéri
     assert.match(declaracao, /"mineops_/, `chave de storage deveria começar com "mineops_": ${declaracao}`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// extractLinkedinProfileData() — extração de nome/cargo/empresa do cabeçalho
+// real do perfil. O LinkedIn atual não usa <h1> nem classes CSS estáveis
+// (ver content.js), então os fakes abaixo simulam apenas o que a extração de
+// verdade usa: tagName, textContent, children, getAttribute, closest,
+// querySelector(All) e getBoundingClientRect().top — o suficiente para
+// reproduzir fielmente a árvore observada em perfis reais (Satya Nadella,
+// Júlio César Pio Fernandes, Rudolfo Zillmann), sem precisar de um DOM real.
+// ---------------------------------------------------------------------------
+function noFake({ tag, texto = "", top = 10, attrs = {}, filhos = [] }) {
+  const el = {
+    tagName: tag.toUpperCase(),
+    children: filhos,
+    parentElement: null,
+    getAttribute(nome) {
+      return attrs[nome] ?? null;
+    },
+    getBoundingClientRect() {
+      return { top };
+    },
+    get textContent() {
+      return filhos.length === 0 ? texto : filhos.map((f) => f.textContent).join("");
+    },
+  };
+  el.querySelectorAll = (sel) => coletarDescendentesFake(el).filter((d) => casaSeletorFake(d, sel));
+  el.querySelector = (sel) => el.querySelectorAll(sel)[0] || null;
+  el.closest = (sel) => {
+    let atual = el;
+    while (atual) {
+      if (casaSeletorFake(atual, sel)) return atual;
+      atual = atual.parentElement;
+    }
+    return null;
+  };
+  filhos.forEach((f) => {
+    f.parentElement = el;
+  });
+  return el;
+}
+
+function coletarDescendentesFake(el) {
+  const resultado = [];
+  for (const filho of el.children) {
+    resultado.push(filho);
+    resultado.push(...coletarDescendentesFake(filho));
+  }
+  return resultado;
+}
+
+function casaSeletorFake(el, sel) {
+  return sel === "*" || el.tagName === sel.toUpperCase();
+}
+
+// Badge de empresa/instituição de ensino — com href, vem embrulhado num <a>
+// (como um link real /company//showcase//school//education/); sem href, é um
+// <span> solto (como os badges reais do cabeçalho do LinkedIn, que não são
+// links).
+function badgeFake({ texto, top, href }) {
+  if (!href) return noFake({ tag: "span", texto, top });
+  return noFake({
+    tag: "a",
+    top,
+    attrs: { href },
+    filhos: [noFake({ tag: "span", texto, top })],
+  });
+}
+
+// Replica a estrutura real de uma <section> de cabeçalho ("top card") de
+// perfil do LinkedIn, com todos os elementos observados nos 3 perfis reais
+// investigados (nome, grau de conexão, cargo, badges de empresa/escola,
+// "Dados de contato", localização, contador de conexões, botões de ação).
+// Cada teste customiza só o que precisa; o resto fica no padrão observado.
+function montarSecaoCabecalho({
+  nome = "Fulano de Tal",
+  nomeTop = 10,
+  headline = "Cargo de Teste",
+  headlineTop = 40,
+  empresaBadge = null,
+  escolaBadge = null,
+  localizacao = "Brasil",
+  localizacaoTop = 60,
+  comLinkDadosContato = true,
+  comContadorConexoes = true,
+  comBotoesAcao = true,
+} = {}) {
+  const filhos = [noFake({ tag: "h2", texto: nome, top: nomeTop })];
+  if (headline !== null) filhos.push(noFake({ tag: "p", texto: headline, top: headlineTop }));
+  if (empresaBadge) filhos.push(badgeFake(empresaBadge));
+  if (escolaBadge) filhos.push(badgeFake(escolaBadge));
+  if (comLinkDadosContato) {
+    filhos.push(
+      noFake({
+        tag: "a",
+        texto: "Dados de contato",
+        top: localizacaoTop,
+        attrs: { href: "https://www.linkedin.com/in/fulano/overlay/contact-info/" },
+      }),
+    );
+  }
+  if (localizacao) filhos.push(noFake({ tag: "p", texto: localizacao, top: localizacaoTop }));
+  if (comContadorConexoes) {
+    filhos.push(noFake({ tag: "p", texto: "186", top: localizacaoTop + 25 }));
+    filhos.push(noFake({ tag: "p", texto: "conexões", top: localizacaoTop + 25 }));
+  }
+  if (comBotoesAcao) {
+    filhos.push(noFake({ tag: "span", texto: "Seguir", top: localizacaoTop + 60 }));
+    filhos.push(noFake({ tag: "span", texto: "Enviar mensagem", top: localizacaoTop + 60 }));
+  }
+  return noFake({ tag: "section", top: nomeTop, filhos });
+}
+
+// Instala o <main> fake como document.querySelector("main") — outros
+// seletores continuam retornando null (mesmo padrão seguro do sandbox base).
+function instalarMainFake(sandbox, mainFilhos) {
+  const main = noFake({ tag: "main", top: 0, filhos: mainFilhos });
+  sandbox.document.querySelector = (sel) => (sel === "main" ? main : null);
+}
+
+// 1. Perfil com nome acentuado — grau de conexão embutido no próprio heading
+// (variante de marcação defensiva; o caso comum, grau em elemento separado,
+// já é exercitado por todo teste abaixo que usa montarSecaoCabecalho).
+test("extractLinkedinProfileData: nome com acentos é preservado e o grau de conexão embutido no heading é removido", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho({ nome: "José António Conceição-Löf · 2º" });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.nome, "José António Conceição-Löf");
+});
+
+// 2. Descrição profissional longa — texto completo preservado, "|" inclusos,
+// nunca truncado a um cargo curto.
+test("extractLinkedinProfileData: cargo/descrição longa com múltiplos '|' é capturada por completo, sem truncar", () => {
+  const sandbox = carregarSandbox();
+  const headlineLongo =
+    "Ajudo empresas a transportar cargas críticas com segurança e previsibilidade no Brasil | Project Cargo & Heavy Lift | +30 anos em logística complexa";
+  const secao = montarSecaoCabecalho({ nome: "Júlio César Pio Fernandes", headline: headlineLongo });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.cargo, headlineLongo);
+});
+
+// 3. Empresa com link /company/ no cabeçalho.
+test("extractLinkedinProfileData: empresa via link /company/ no cabeçalho", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho({
+    empresaBadge: { texto: "ACME Mineração S.A.", top: 35, href: "https://www.linkedin.com/company/acme-mineracao/" },
+  });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.empresa, "ACME Mineração S.A.");
+});
+
+// 4. Empresa com link /showcase/ no cabeçalho.
+test("extractLinkedinProfileData: empresa via link /showcase/ no cabeçalho", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho({
+    empresaBadge: { texto: "ACME Divisão Mineração", top: 35, href: "https://www.linkedin.com/showcase/acme-mineracao/" },
+  });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.empresa, "ACME Divisão Mineração");
+});
+
+// 5. Empresa e instituição de ensino simultaneamente no cabeçalho (caso real:
+// Júlio César Pio Fernandes — Hansa Meyer + Fundação Getúlio Vargas) — só a
+// empresa pode ser retornada.
+test("extractLinkedinProfileData: empresa e escola presentes ao mesmo tempo — retorna só a empresa, nunca a escola", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho({
+    nome: "Júlio César Pio Fernandes",
+    empresaBadge: {
+      texto: "Hansa Meyer Global Transport Brasil",
+      top: 30,
+      href: "https://www.linkedin.com/company/hansa-meyer-global/",
+    },
+    escolaBadge: {
+      texto: "Fundação Getúlio Vargas",
+      top: 33,
+      href: "https://www.linkedin.com/school/fundacao-getulio-vargas/",
+    },
+  });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.empresa, "Hansa Meyer Global Transport Brasil");
+  assert.notEqual(dados.empresa, "Fundação Getúlio Vargas");
+});
+
+// 6. Somente instituição de ensino no cabeçalho (sem nenhuma empresa) — campo
+// empresa deve ficar vazio, nunca preenchido com a escola.
+test("extractLinkedinProfileData: só há instituição de ensino no cabeçalho — empresa fica vazia", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho({
+    escolaBadge: {
+      texto: "Fundação Getúlio Vargas",
+      top: 33,
+      href: "https://www.linkedin.com/school/fundacao-getulio-vargas/",
+    },
+  });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.empresa, "");
+});
+
+// 7. Ausência de empresa (nenhum badge no cabeçalho, só nome+cargo) — nunca
+// inventa uma empresa.
+test("extractLinkedinProfileData: nenhuma empresa identificável — campo fica vazio para preenchimento manual", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho(); // sem empresaBadge/escolaBadge
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.empresa, "");
+  assert.ok(dados.nome, "nome deveria continuar sendo extraído normalmente");
+});
+
+// 8. Links laterais de OUTRA pessoa (ex.: "Mais perfis para você") fora da
+// section do cabeçalho — nunca podem contaminar nome/empresa do perfil atual.
+test("extractLinkedinProfileData: cartão de outra pessoa fora do cabeçalho (sidebar) é ignorado por completo", () => {
+  const sandbox = carregarSandbox();
+  const secaoReal = montarSecaoCabecalho({
+    nome: "Rudolfo Zillmann",
+    empresaBadge: {
+      texto: "Hansa Meyer Global do Brasil Transportes Internacionais Ltda",
+      top: 15,
+      href: "https://www.linkedin.com/company/hansa-meyer-do-brasil/",
+    },
+  });
+  const cartaoOutraPessoa = noFake({
+    tag: "div",
+    top: 500,
+    filhos: [
+      noFake({ tag: "span", texto: "Maria Concorrente", top: 500 }),
+      badgeFake({
+        texto: "Empresa De Outra Pessoa",
+        top: 505,
+        href: "https://www.linkedin.com/company/empresa-de-outra-pessoa/",
+      }),
+    ],
+  });
+  instalarMainFake(sandbox, [secaoReal, cartaoOutraPessoa]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.nome, "Rudolfo Zillmann");
+  assert.equal(dados.empresa, "Hansa Meyer Global do Brasil Transportes Internacionais Ltda");
+  assert.doesNotMatch(dados.empresa, /Outra Pessoa/);
+  assert.doesNotMatch(dados.nome, /Maria Concorrente/);
+});
+
+// 9. Anúncio (banner) fora da section do cabeçalho, inclusive posicionado
+// ANTES do cabeçalho no documento — não pode ser escolhido como nome (mesmo
+// sem heading) nem como empresa (link /company/ fora do escopo da section).
+test("extractLinkedinProfileData: anúncio lateral/banner fora do cabeçalho é ignorado por completo", () => {
+  const sandbox = carregarSandbox();
+  const anuncio = noFake({
+    tag: "div",
+    top: 0,
+    filhos: [
+      noFake({ tag: "span", texto: "Anuncie sua empresa aqui", top: 0 }),
+      badgeFake({
+        texto: "Patrocinador Anúncio LTDA",
+        top: 2,
+        href: "https://www.linkedin.com/company/patrocinador-anuncio/",
+      }),
+    ],
+  });
+  const secaoReal = montarSecaoCabecalho({ nome: "Fulano de Tal", nomeTop: 50 });
+  instalarMainFake(sandbox, [anuncio, secaoReal]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.nome, "Fulano de Tal");
+  assert.doesNotMatch(dados.empresa, /Patrocinador/);
+});
+
+// 10. URL com query string e hash — normalizeLinkedinUrl (usado por
+// consultarContatoAtual junto com a extração) remove ambos e a barra final.
+test("normalizeLinkedinUrl: remove query string, hash e barra final, mantendo só a URL canônica", () => {
+  const sandbox = carregarSandbox();
+  const normalizado = sandbox.normalizeLinkedinUrl(
+    "https://www.linkedin.com/in/jpiofernandes/?trk=nav_responsive#alguma-ancora",
+  );
+  assert.equal(normalizado, "https://www.linkedin.com/in/jpiofernandes");
+});
+
+// 11. Troca rápida de perfil — duas chamadas seguidas de
+// extractLinkedinProfileData(), cada uma com o document de um perfil
+// diferente, nunca podem se misturar (a função não guarda estado entre
+// chamadas; cada troca de perfil re-lê o DOM vigente do zero).
+test("extractLinkedinProfileData: troca rápida de perfil — cada chamada reflete só o document vigente, sem misturar dados", () => {
+  const sandbox = carregarSandbox();
+
+  instalarMainFake(sandbox, [
+    montarSecaoCabecalho({
+      nome: "Perfil A",
+      empresaBadge: { texto: "Empresa A", top: 30, href: "https://www.linkedin.com/company/empresa-a/" },
+    }),
+  ]);
+  const dadosA = sandbox.extractLinkedinProfileData();
+  assert.equal(dadosA.nome, "Perfil A");
+  assert.equal(dadosA.empresa, "Empresa A");
+
+  instalarMainFake(sandbox, [
+    montarSecaoCabecalho({
+      nome: "Perfil B",
+      empresaBadge: { texto: "Empresa B", top: 30, href: "https://www.linkedin.com/company/empresa-b/" },
+    }),
+  ]);
+  const dadosB = sandbox.extractLinkedinProfileData();
+  assert.equal(dadosB.nome, "Perfil B");
+  assert.equal(dadosB.empresa, "Empresa B");
+  assert.notEqual(dadosB.nome, dadosA.nome);
+  assert.notEqual(dadosB.empresa, dadosA.empresa);
+});
+
+// 12. DOM parcialmente carregado (SPA ainda renderizando: só o nome já
+// existe, sem cargo/badges/localização) — nunca lança, retorna o que já
+// existe e deixa o resto vazio (tentarCompletarExtracao tenta de novo depois).
+test("extractLinkedinProfileData: DOM parcialmente carregado (só o nome já renderizou) não lança e retorna parcial", () => {
+  const sandbox = carregarSandbox();
+  const secaoParcial = noFake({
+    tag: "section",
+    top: 10,
+    filhos: [noFake({ tag: "h2", texto: "Fulano Carregando", top: 10 })],
+  });
+  instalarMainFake(sandbox, [secaoParcial]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.nome, "Fulano Carregando");
+  assert.equal(dados.cargo, "");
+  assert.equal(dados.empresa, "");
+});
+
+// 13. Garantia dedicada: um href de /school/ nunca é tratado como empresa,
+// mesmo quando o texto visível não contém nenhuma palavra-chave óbvia de
+// instituição de ensino (isola a defesa por href da defesa por palavra-chave).
+test("extractLinkedinProfileData: href de /school/ nunca é tratado como empresa, mesmo sem palavra-chave de ensino no texto", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho({
+    escolaBadge: {
+      texto: "Grupo Zenith de Ensino Superior",
+      top: 33,
+      href: "https://www.linkedin.com/school/grupo-zenith/",
+    },
+  });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.empresa, "");
+});
+
+// 14. Garantia dedicada: cargo nunca é confundido com localização, mesmo
+// quando a localização tem um texto mais longo que o cargo real (o que
+// quebraria uma heurística ingênua de "pegar o texto mais longo" sem excluir
+// a localização primeiro).
+test("extractLinkedinProfileData: cargo curto nunca é substituído pela localização, mesmo sendo mais longa", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho({
+    headline: "CEO",
+    localizacao: "Belo Horizonte, Minas Gerais, Brasil",
+  });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.cargo, "CEO");
+  assert.doesNotMatch(dados.cargo, /Belo Horizonte/);
+});
+
+// Regressão real encontrada na validação manual (perfil de Satya Nadella,
+// linkedin.com/in/satyanadella): o badge de escola "The University of
+// Chicago Booth School of Business" (52 caracteres, sem href) é mais longo
+// que o cargo real "Chairman and CEO at Microsoft" (30 caracteres) — sem
+// excluir candidatos por palavra-chave de instituição de ensino ANTES de
+// escolher o cargo, a heurística de "texto mais longo" pegava a escola como
+// cargo. Fixture replica a estrutura real (badge de escola sem link, mais
+// longo que o headline).
+test("extractLinkedinProfileData: badge de escola sem link mas MAIS LONGO que o cargo real nunca vence a vaga de cargo (regressão: perfil real de Satya Nadella)", () => {
+  const sandbox = carregarSandbox();
+  const secao = montarSecaoCabecalho({
+    nome: "Satya Nadella",
+    headline: "Chairman and CEO at Microsoft",
+    headlineTop: 40,
+    empresaBadge: { texto: "Microsoft", top: 37 }, // badge sem link, como no perfil real
+    escolaBadge: { texto: "The University of Chicago Booth School of Business", top: 41 }, // sem link, mais longo que o cargo
+    localizacaoTop: 60,
+  });
+  instalarMainFake(sandbox, [secao]);
+
+  const dados = sandbox.extractLinkedinProfileData();
+  assert.equal(dados.cargo, "Chairman and CEO at Microsoft");
+  assert.equal(dados.empresa, "Microsoft");
+});
