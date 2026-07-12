@@ -5,6 +5,17 @@
 // ---------------------------------------------------------------------------
 importScripts("linkedin-utils.js");
 
+// ---------------------------------------------------------------------------
+// Diagnóstico (auditoria "extensão não aparece no LinkedIn") — mesmo
+// interruptor/formato de content.js (chrome-extension/content.js), com um
+// prefixo de categoria próprio para diferenciar logs do service worker dos
+// do content script no console do usuário.
+// ---------------------------------------------------------------------------
+const DIAGNOSTICO = true;
+function logDiag(categoria, ...args) {
+  if (DIAGNOSTICO) console.log(`[EC-CRM-EXT][${categoria}]`, ...args);
+}
+
 // Configuração oficial padrão — a extensão funciona imediatamente após ser
 // carregada em chrome://extensions, sem exigir preenchimento manual em
 // options.html. A chave é a publicável/anon (nunca service_role/secret) —
@@ -18,10 +29,26 @@ const DEFAULT_CONFIG = {
   crmUrl: "http://localhost:8080",
 };
 
-const STORAGE_KEY_URL = "crm_supabase_url";
-const STORAGE_KEY_KEY = "crm_supabase_key";
-const STORAGE_KEY_LOGS = "crm_extension_logs";
-const STORAGE_KEY_CRM_APP_URL = "crm_app_url";
+// Prefixo "mineops_" — nota técnica: chrome.storage.local já é isolado por
+// extensão pela própria plataforma (cada extensão só acessa o SEU PRÓPRIO
+// storage; não existe colisão real de leitura/escrita entre esta extensão e
+// "EC Projetos — Extrator LinkedIn", mesmo que as duas usem nomes de chave
+// parecidos). O prefixo aqui é por clareza/depuração — quem inspecionar o
+// storage desta extensão via DevTools ("Application > Storage") não deveria
+// ter dúvida de qual chave pertence a qual extensão só pelo nome.
+const STORAGE_KEY_URL = "mineops_crm_supabase_url";
+const STORAGE_KEY_KEY = "mineops_crm_supabase_key";
+const STORAGE_KEY_LOGS = "mineops_crm_extension_logs";
+const STORAGE_KEY_CRM_APP_URL = "mineops_crm_app_url";
+const STORAGE_KEY_PANEL_OPEN = "mineops_crm_panel_open";
+
+// Chaves antigas (pré-renomeação) — só para LER uma configuração já salva por
+// uma instalação anterior desta MESMA extensão, uma única vez, como
+// fallback. Nunca escritas de novo a partir desta versão (handleSaveConfig
+// sempre grava nas chaves novas). Nenhum dado é perdido na troca.
+const STORAGE_KEY_URL_LEGADO = "crm_supabase_url";
+const STORAGE_KEY_KEY_LEGADO = "crm_supabase_key";
+const STORAGE_KEY_CRM_APP_URL_LEGADO = "crm_app_url";
 
 // Projetos Supabase antigos/descontinuados (auditoria desta tarefa) — uma
 // configuração salva ANTES da migração de projeto continua no
@@ -66,15 +93,25 @@ async function getConfig() {
     STORAGE_KEY_URL,
     STORAGE_KEY_KEY,
     STORAGE_KEY_CRM_APP_URL,
+    STORAGE_KEY_URL_LEGADO,
+    STORAGE_KEY_KEY_LEGADO,
+    STORAGE_KEY_CRM_APP_URL_LEGADO,
   ]);
+  // Lê a chave nova; se nunca foi salva nesta instalação, usa o valor salvo
+  // sob o nome ANTIGO (renomeação desta auditoria — ver comentário acima das
+  // constantes) — nunca perde uma configuração já feita pelo usuário antes da
+  // troca de nome. handleSaveConfig só grava mais no nome novo a partir daqui.
+  const urlBruta = stored[STORAGE_KEY_URL] ?? stored[STORAGE_KEY_URL_LEGADO];
+  const keyBruta = stored[STORAGE_KEY_KEY] ?? stored[STORAGE_KEY_KEY_LEGADO];
+  const crmAppUrlBruta = stored[STORAGE_KEY_CRM_APP_URL] ?? stored[STORAGE_KEY_CRM_APP_URL_LEGADO];
   // Config salva apontando para um projeto Supabase antigo/proibido nunca é
   // usada — trata como se nada tivesse sido salvo (cai no default oficial).
   // Nunca usar projeto antigo é requisito de segurança desta auditoria.
-  const urlSalva = ehHostSupabaseProibido(stored[STORAGE_KEY_URL]) ? "" : stored[STORAGE_KEY_URL];
+  const urlSalva = ehHostSupabaseProibido(urlBruta) ? "" : urlBruta;
   return {
     url: (urlSalva || DEFAULT_CONFIG.supabaseUrl || "").trim(),
-    key: (stored[STORAGE_KEY_KEY] || DEFAULT_CONFIG.supabaseAnonKey || "").trim(),
-    crmAppUrl: (stored[STORAGE_KEY_CRM_APP_URL] || DEFAULT_CONFIG.crmUrl || "").trim(),
+    key: (keyBruta || DEFAULT_CONFIG.supabaseAnonKey || "").trim(),
+    crmAppUrl: (crmAppUrlBruta || DEFAULT_CONFIG.crmUrl || "").trim(),
   };
 }
 
@@ -137,7 +174,17 @@ async function handleSaveConfig(msg) {
  * a usar DEFAULT_CONFIG (mesmo efeito de uma instalação nova). Não afeta os
  * logs locais (STORAGE_KEY_LOGS). */
 async function handleResetConfig() {
-  await chrome.storage.local.remove([STORAGE_KEY_URL, STORAGE_KEY_KEY, STORAGE_KEY_CRM_APP_URL]);
+  // Remove também as chaves LEGADO — sem isso, getConfig() voltaria a usar um
+  // override antigo salvo antes da renomeação, e "Restaurar configuração
+  // oficial" pareceria não fazer nada.
+  await chrome.storage.local.remove([
+    STORAGE_KEY_URL,
+    STORAGE_KEY_KEY,
+    STORAGE_KEY_CRM_APP_URL,
+    STORAGE_KEY_URL_LEGADO,
+    STORAGE_KEY_KEY_LEGADO,
+    STORAGE_KEY_CRM_APP_URL_LEGADO,
+  ]);
   return { ok: true, message: "Configuração oficial restaurada." };
 }
 
@@ -274,19 +321,30 @@ async function supabaseRequest(path, { method = "GET", body } = {}) {
   const mensagemSupabase =
     corpoErro?.message || corpoErro?.error_description || corpoErro?.error || null;
 
+  // 404 é um código PRÓPRIO (SUPABASE_NOT_FOUND) — nunca o mesmo código de
+  // "extensão sem URL configurada" (SUPABASE_NOT_CONFIGURED, retornado antes
+  // desta função nem chamar fetch). Achado desta auditoria: os dois já
+  // dividiam o mesmo código, e content.js trata SUPABASE_NOT_CONFIGURED como
+  // erro de permissão ("Verifique RLS/chave") — um 404 real (projeto/URL
+  // errado, tabela ausente neste projeto) mostraria essa mensagem enganosa em
+  // vez de apontar para a causa certa.
   const codeMap = {
     401: "SUPABASE_UNAUTHORIZED",
     403: "SUPABASE_FORBIDDEN_RLS",
-    404: "SUPABASE_NOT_CONFIGURED",
+    404: "SUPABASE_NOT_FOUND",
     409: "SUPABASE_CONFLICT",
     429: "SUPABASE_RATE_LIMIT",
   };
   const code = codeMap[resp.status] || "SUPABASE_SERVER_ERROR";
+  const mensagemPadrao =
+    resp.status === 404
+      ? "Recurso não encontrado no Supabase (404) — confirme se a URL do projeto configurada está correta."
+      : `Erro HTTP ${resp.status} ao falar com o Supabase.`;
   return {
     ok: false,
     code,
     status: resp.status,
-    message: mensagemSupabase || `Erro HTTP ${resp.status} ao falar com o Supabase.`,
+    message: mensagemSupabase || mensagemPadrao,
   };
 }
 
@@ -390,6 +448,21 @@ async function resolverEmpresaId(msg) {
   return resp;
 }
 
+// Duas abas do mesmo navegador (ou um duplo clique que escape ao guard de
+// state.busy do content.js) podem chamar CREATE_CONTACT_IF_NOT_EXISTS quase ao
+// mesmo tempo para o MESMO perfil, antes do primeiro INSERT terminar.
+// `contatos.linkedin_normalizado` NÃO tem índice único no banco (ver README,
+// Seção 2/11 — já existe pelo menos 1 duplicidade real nos dados atuais,
+// bloqueando esse índice por ora), então o banco por si só não impede um
+// segundo INSERT nesse intervalo — a checagem "já existe?" de cada chamada
+// passaria, e as duas criariam um contato cada, duplicando o registro
+// (achado desta auditoria, categoria CRÍTICO: risco real de duplicidade).
+// Este mapa em memória é compartilhado por TODAS as abas, porque o service
+// worker é único por instalação da extensão — serializa chamadas concorrentes
+// para o MESMO slug: a segunda chamada aguarda e reaproveita o resultado da
+// primeira, em vez de tentar criar um segundo registro.
+const operacoesCriacaoEmAndamento = new Map();
+
 async function handleCreateContact(msg) {
   const normalized = normalizeLinkedinUrl(msg.linkedinUrl);
   if (!normalized) {
@@ -400,6 +473,19 @@ async function handleCreateContact(msg) {
     };
   }
   const slug = extrairSlugLinkedin(normalized);
+  if (operacoesCriacaoEmAndamento.has(slug)) {
+    return operacoesCriacaoEmAndamento.get(slug);
+  }
+  const operacao = handleCreateContactPayload(msg, normalized, slug);
+  operacoesCriacaoEmAndamento.set(slug, operacao);
+  try {
+    return await operacao;
+  } finally {
+    operacoesCriacaoEmAndamento.delete(slug);
+  }
+}
+
+async function handleCreateContactPayload(msg, normalized, slug) {
   const nome = (msg.nome || "").trim();
   if (!nome) {
     return {
@@ -881,7 +967,154 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return true; // resposta assíncrona
 });
 
-// Ícone da extensão sem popup: clique abre a página de opções diretamente.
-chrome.action.onClicked.addListener(() => {
-  chrome.runtime.openOptionsPage();
+// ---------------------------------------------------------------------------
+// Injeção programática de fallback (auditoria "extensão não aparece no
+// LinkedIn") — a injeção declarativa (content_scripts no manifest) continua
+// sendo o caminho principal; isto aqui cobre os casos em que ela não rodou
+// por algum motivo (extensão instalada/atualizada com a aba já aberta,
+// content script que travou antes de terminar de carregar, etc.). NUNCA
+// injeta duas vezes: sempre confirma com um PING antes.
+// ---------------------------------------------------------------------------
+
+/** Envia {type:"EC_CRM_PING"} para o content script da aba — resolve
+ * {ok:false} (nunca rejeita) se não houver receptor (chrome.runtime.lastError)
+ * ou se a aba não responder, nunca lança para quem chama. */
+function pingTab(tabId) {
+  return new Promise((resolve) => {
+    try {
+      chrome.tabs.sendMessage(tabId, { type: "EC_CRM_PING" }, (resposta) => {
+        if (chrome.runtime.lastError || !resposta) {
+          resolve({ ok: false });
+          return;
+        }
+        resolve(resposta);
+      });
+    } catch {
+      resolve({ ok: false });
+    }
+  });
+}
+
+/**
+ * Garante que o content script da MineOps está ativo na aba `tabId` (URL já
+ * confirmada como perfil de pessoa do LinkedIn) — PING primeiro; só injeta
+ * programaticamente (chrome.scripting) se não houver resposta. A injeção
+ * DECLARATIVA (content_scripts do manifest, incluindo "css": ["panel.css"])
+ * só roda em carregamentos de página novos — a injeção programática abaixo
+ * cobre abas que já estavam abertas antes da extensão iniciar/atualizar, e
+ * por isso insere o CSS explicitamente também (chrome.scripting.insertCSS):
+ * diferente da injeção declarativa, executeScript() NUNCA aplica o "css" do
+ * manifest sozinho — sem este insertCSS, o botão injetado programaticamente
+ * apareceria sem nenhum estilo (mesma classe de bug corrigida nesta tarefa
+ * para o caminho declarativo).
+ */
+async function ensureLinkedInContentScript(tabId, url) {
+  const normalized = normalizeLinkedinUrl(url);
+  if (!normalized) {
+    logDiag("BACKGROUND", "URL não é perfil de pessoa do LinkedIn — não injeta", url);
+    return { ok: false, code: "PROFILE_INVALID" };
+  }
+
+  const primeiroPing = await pingTab(tabId);
+  if (primeiroPing.ok) {
+    logDiag("BACKGROUND", "content script já ativo nesta aba — nenhuma injeção necessária", tabId);
+    return { ok: true, jaAtivo: true };
+  }
+
+  logDiag("BACKGROUND", "sem resposta ao PING — injetando programaticamente", tabId);
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId }, files: ["panel.css"] });
+  } catch (err) {
+    // Nunca bloqueia a injeção do JS por isto — sem CSS o botão ainda aparece
+    // (só sem estilo), o que já é infinitamente melhor que não aparecer.
+    logDiag("BACKGROUND", "falha ao injetar panel.css via chrome.scripting.insertCSS (seguindo sem CSS)", err && err.message);
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["linkedin-utils.js", "content.js"],
+    });
+  } catch (err) {
+    logDiag("BACKGROUND", "falha ao injetar via chrome.scripting.executeScript", err && err.message);
+    return { ok: false, code: "INJECT_FAILED", message: String(err && err.message ? err.message : err) };
+  }
+
+  const segundoPing = await pingTab(tabId);
+  if (segundoPing.ok) {
+    logDiag("BACKGROUND", "injeção programática confirmada por PING", tabId);
+    return { ok: true, jaAtivo: false, injetado: true };
+  }
+  logDiag("BACKGROUND", "injeção programática executou, mas a aba não respondeu ao PING", tabId);
+  return { ok: false, code: "INJECT_NO_RESPONSE" };
+}
+
+/** Varre as abas do LinkedIn já abertas (chamado em onInstalled/onStartup —
+ * a injeção declarativa só roda em NOVOS carregamentos de página, nunca em
+ * abas já abertas antes da extensão ser instalada/atualizada). */
+async function ensureAllOpenLinkedinTabs() {
+  try {
+    const abas = await chrome.tabs.query({
+      url: ["https://www.linkedin.com/*", "https://*.linkedin.com/*"],
+    });
+    logDiag("BACKGROUND", `${abas.length} aba(s) do LinkedIn já aberta(s) — verificando cada uma`);
+    for (const aba of abas) {
+      if (aba.id != null && aba.url) ensureLinkedInContentScript(aba.id, aba.url);
+    }
+  } catch (err) {
+    logDiag("BACKGROUND", "falha ao enumerar abas do LinkedIn", err && err.message);
+  }
+}
+
+// Página termina de carregar (F5, navegação completa por URL nova, etc.).
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === "complete" && tab && tab.url) {
+    ensureLinkedInContentScript(tabId, tab.url);
+  }
+});
+
+// Usuário troca de aba — cobre o caso de uma aba do LinkedIn que já estava
+// aberta (e cujo content script pode ter falhado ao iniciar) ganhar foco.
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab && tab.url) ensureLinkedInContentScript(tabId, tab.url);
+  } catch (err) {
+    logDiag("BACKGROUND", "onActivated: falha ao ler a aba", err && err.message);
+  }
+});
+
+// Extensão instalada/atualizada, ou navegador reiniciado com abas do
+// LinkedIn já abertas — a injeção declarativa do manifest só roda em
+// carregamentos de página NOVOS a partir daqui, nunca retroativamente.
+chrome.runtime.onInstalled.addListener(() => {
+  logDiag("BACKGROUND", "onInstalled");
+  ensureAllOpenLinkedinTabs();
+});
+chrome.runtime.onStartup.addListener(() => {
+  logDiag("BACKGROUND", "onStartup");
+  ensureAllOpenLinkedinTabs();
+});
+
+// Ícone da extensão: numa aba de perfil do LinkedIn, garante o content script
+// e pede para abrir o painel — dá ao usuário uma forma manual de abrir a
+// interface mesmo se a injeção automática (declarativa + fallback) falhar.
+// Fora do LinkedIn (ou aba sem URL acessível), abre as opções — mesmo
+// comportamento de antes nesse caso, sem popup separado.
+chrome.action.onClicked.addListener(async (tab) => {
+  if (!tab || !tab.id || !tab.url || !normalizeLinkedinUrl(tab.url)) {
+    logDiag("BACKGROUND", "clique no ícone fora de um perfil do LinkedIn — abrindo opções");
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+  const resultado = await ensureLinkedInContentScript(tab.id, tab.url);
+  if (!resultado.ok) {
+    logDiag("BACKGROUND", "clique no ícone: não foi possível garantir o content script", resultado);
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+  chrome.tabs.sendMessage(tab.id, { type: "EC_CRM_OPEN_PANEL" }, () => {
+    if (chrome.runtime.lastError) {
+      logDiag("BACKGROUND", "clique no ícone: falha ao pedir abertura do painel", chrome.runtime.lastError.message);
+    }
+  });
 });

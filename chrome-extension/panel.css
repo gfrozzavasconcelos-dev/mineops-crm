@@ -3,9 +3,15 @@
 #mineops-crm-widget {
   all: initial;
   position: fixed;
-  bottom: 24px;
+  /* 96px (não 24px) — o LinkedIn também ancora seu próprio launcher de
+     mensagens no canto inferior direito; esta folga evita sobreposição na
+     maioria dos layouts. Não verificado ao vivo nesta sessão (sem acesso a
+     um LinkedIn real) — ajustar se, na validação manual, ainda houver
+     sobreposição. */
+  bottom: 96px;
   right: 24px;
   z-index: 999999;
+  pointer-events: auto;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
@@ -95,6 +101,15 @@
 #mineops-crm-panel-body {
   padding: 12px 14px 16px;
   font-size: 12.5px;
+}
+
+#mineops-crm-diagnostico {
+  font-size: 10px;
+  color: #9ca3af;
+  background: #f8f9fb;
+  padding: 4px 14px;
+  border-bottom: 1px solid #eef0f3;
+  overflow-wrap: anywhere;
 }
 
 .mineops-crm-feedback {

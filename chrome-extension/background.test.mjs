@@ -24,16 +24,40 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const linkedinUtilsSource = readFileSync(path.join(__dirname, "linkedin-utils.js"), "utf8");
 const backgroundSource = readFileSync(path.join(__dirname, "background.js"), "utf8");
 
-function carregarSandbox() {
+function carregarSandbox({ onActionClicked } = {}) {
+  // onActionClicked (opcional): captura a função registrada por
+  // chrome.action.onClicked.addListener no momento em que background.js
+  // carrega — precisa ser passado ANTES de vm.runInContext rodar o arquivo
+  // (top-level lets/consts não podem ser redeclarados rodando o mesmo source
+  // 2x no mesmo contexto, então nunca recarregamos o módulo depois).
   const sandbox = {
     URL: globalThis.URL,
     // background.js roda como service worker MV3 de verdade — aqui só
     // precisamos que carregar o arquivo não lance exceção; nenhuma destas
     // chamadas é exercitada pelos testes abaixo (só inspecionam constantes).
     chrome: {
-      runtime: { onMessage: { addListener: () => {} } },
-      action: { onClicked: { addListener: () => {} } },
+      runtime: {
+        onMessage: { addListener: () => {} },
+        onInstalled: { addListener: () => {} },
+        onStartup: { addListener: () => {} },
+      },
+      action: {
+        onClicked: {
+          addListener: onActionClicked || (() => {}),
+        },
+      },
       storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+      tabs: {
+        onUpdated: { addListener: () => {} },
+        onActivated: { addListener: () => {} },
+        sendMessage: (_tabId, _msg, cb) => cb && cb(undefined),
+        get: async () => ({}),
+        query: async () => [],
+      },
+      scripting: {
+        executeScript: async () => [],
+        insertCSS: async () => {},
+      },
     },
     importScripts: () => {
       vm.runInContext(linkedinUtilsSource, sandbox, { filename: "linkedin-utils.js" });
@@ -215,7 +239,10 @@ test("RESET_EXTENSION_CONFIG limpa a configuração salva (options.html: botão 
   };
   const resp = await sandbox.handleMessage({ type: "RESET_EXTENSION_CONFIG" });
   assert.equal(resp.ok, true);
-  assert.ok(Array.isArray(removidos) && removidos.length === 3);
+  // 6 chaves: as 3 atuais (mineops_...) + as 3 legado (pré-renomeação) — sem
+  // remover as legado também, getConfig() voltaria a usar um override antigo
+  // salvo antes da troca de nome (ver comentário em handleResetConfig).
+  assert.ok(Array.isArray(removidos) && removidos.length === 6);
 });
 
 test("TEST_SUPABASE_CONNECTION faz uma consulta mínima somente leitura (options.html: botão Testar conexão)", async () => {
@@ -294,10 +321,359 @@ test("handleCreateContact: bloqueia cadastro quando já há duplicidade (nunca c
   assert.equal(resp.code, "CONTACT_DUPLICATE");
 });
 
+// ---------------------------------------------------------------------------
+// Auditoria (fluxo LinkedIn -> CRM): corrida entre chamadas concorrentes de
+// CREATE_CONTACT_IF_NOT_EXISTS para o MESMO perfil (duas abas, ou um clique
+// duplo que escape ao guard de state.busy do content.js) — achado CRÍTICO
+// desta auditoria, já que contatos.linkedin_normalizado não tem índice único
+// no banco (ver README). Corrigido com um mapa em memória (por slug) em
+// background.js.
+// ---------------------------------------------------------------------------
+
+test("handleCreateContact: duas chamadas quase simultâneas para o MESMO slug nunca criam dois contatos (guard de corrida)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasPost = 0;
+  sandbox.fetch = async (url, opts) => {
+    const metodo = (opts && opts.method) || "GET";
+    if (metodo === "GET") return { ok: true, status: 200, json: async () => [] };
+    if (metodo === "POST" && String(url).includes("/rest/v1/contatos")) {
+      chamadasPost++;
+      // INSERT deliberadamente lento — dá tempo da 2ª chamada chegar antes da 1ª terminar.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return {
+        ok: true,
+        status: 201,
+        json: async () => [{ id: "novo-1", nome: "Fulano", linkedin_normalizado: "fulano-teste" }],
+      };
+    }
+    throw new Error(`fetch inesperado: ${url} ${metodo}`);
+  };
+
+  const msg = { nome: "Fulano", linkedinUrl: "https://www.linkedin.com/in/fulano-teste" };
+  const [r1, r2] = await Promise.all([
+    sandbox.handleCreateContact(msg),
+    sandbox.handleCreateContact(msg),
+  ]);
+
+  assert.equal(chamadasPost, 1, "só deveria haver 1 INSERT, mesmo com 2 chamadas concorrentes");
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(r1.contact.id, "novo-1");
+  assert.equal(r2.contact.id, "novo-1", "a 2ª chamada deve reaproveitar o resultado da 1ª, nunca criar um 2º registro");
+});
+
+test("handleCreateContact: chamadas concorrentes para slugs DIFERENTES não se bloqueiam entre si", async () => {
+  const sandbox = carregarSandbox();
+  const posts = [];
+  sandbox.fetch = async (url, opts) => {
+    const metodo = (opts && opts.method) || "GET";
+    if (metodo === "GET") return { ok: true, status: 200, json: async () => [] };
+    if (metodo === "POST") {
+      posts.push(String(url));
+      const meuId = `id-${posts.length}`; // capturado JÁ (antes do delay), nunca relido depois
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { ok: true, status: 201, json: async () => [{ id: meuId }] };
+    }
+    throw new Error("fetch inesperado");
+  };
+  const [r1, r2] = await Promise.all([
+    sandbox.handleCreateContact({ nome: "A", linkedinUrl: "https://www.linkedin.com/in/pessoa-a" }),
+    sandbox.handleCreateContact({ nome: "B", linkedinUrl: "https://www.linkedin.com/in/pessoa-b" }),
+  ]);
+  assert.equal(posts.length, 2, "slugs diferentes devem gerar 2 INSERTs independentes");
+  assert.notEqual(r1.contact.id, r2.contact.id);
+});
+
+test("handleCreateContact: o guard libera o slug após concluir (uma chamada seguinte, não concorrente, roda normalmente)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasPost = 0;
+  sandbox.fetch = async (url, opts) => {
+    const metodo = (opts && opts.method) || "GET";
+    if (metodo === "GET") return { ok: true, status: 200, json: async () => [] };
+    if (metodo === "POST") {
+      chamadasPost++;
+      return { ok: true, status: 201, json: async () => [{ id: `id-${chamadasPost}` }] };
+    }
+    throw new Error("fetch inesperado");
+  };
+  const msg = { nome: "A", linkedinUrl: "https://www.linkedin.com/in/pessoa-c" };
+  await sandbox.handleCreateContact(msg);
+  await sandbox.handleCreateContact(msg);
+  assert.equal(chamadasPost, 2, "depois que a 1ª operação termina, o slug não deveria ficar bloqueado para sempre");
+});
+
+// ---------------------------------------------------------------------------
+// Auditoria (tratamento de erros): 404 do Supabase tinha o MESMO código de
+// "extensão sem URL configurada" (SUPABASE_NOT_CONFIGURED) — content.js trata
+// esse código como erro de permissão ("Verifique RLS/chave"), uma mensagem
+// enganosa para quem na verdade tem a URL/projeto errado configurado.
+// ---------------------------------------------------------------------------
+
+test("supabaseRequest: 404 vira SUPABASE_NOT_FOUND, nunca o código de 'extensão não configurada'", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({
+    ok: false,
+    status: 404,
+    json: async () => {
+      throw new Error("sem corpo");
+    },
+  });
+  const resp = await sandbox.supabaseRequest("empresas?select=id&limit=1");
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "SUPABASE_NOT_FOUND");
+  assert.notEqual(resp.code, "SUPABASE_NOT_CONFIGURED");
+  assert.match(resp.message, /404/);
+});
+
 test("logExtensionEvent nunca recebe a chave do Supabase em nenhuma chamada do arquivo", () => {
   const chamadas = backgroundSource.match(/logExtensionEvent\(\{[\s\S]*?\}\);/g) || [];
   assert.ok(chamadas.length > 5, "deveria haver várias chamadas a logExtensionEvent no arquivo");
   for (const chamada of chamadas) {
     assert.ok(!/\bkey\b/i.test(chamada), `logExtensionEvent não deveria incluir "key": ${chamada}`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Injeção programática de fallback (auditoria "launcher não aparece no
+// LinkedIn", estratégia resiliente) — ensureLinkedInContentScript nunca
+// injeta duas vezes (PING primeiro), e só injeta linkedin-utils.js +
+// content.js na ordem certa quando não há resposta.
+// ---------------------------------------------------------------------------
+
+test("ensureLinkedInContentScript: PING respondido -> não injeta nada (content script já ativo)", async () => {
+  const sandbox = carregarSandbox();
+  let executeScriptChamado = false;
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => cb({ ok: true, widgetMounted: true });
+  sandbox.chrome.scripting.executeScript = async () => {
+    executeScriptChamado = true;
+    return [];
+  };
+
+  const resultado = await sandbox.ensureLinkedInContentScript(1, "https://www.linkedin.com/in/joao-silva/");
+
+  assert.equal(resultado.ok, true);
+  assert.equal(resultado.jaAtivo, true);
+  assert.equal(executeScriptChamado, false, "não deveria injetar quando o PING já respondeu");
+});
+
+test("ensureLinkedInContentScript: sem resposta ao PING -> injeta linkedin-utils.js e content.js, NESSA ordem", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasPing = 0;
+  let arquivosInjetados = null;
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => {
+    chamadasPing++;
+    // 1ª chamada (antes de injetar): sem receptor. 2ª chamada (depois de
+    // injetar): já responde — confirma que a injeção "funcionou".
+    if (chamadasPing === 1) cb(undefined);
+    else cb({ ok: true, widgetMounted: true });
+  };
+  sandbox.chrome.scripting.executeScript = async ({ target, files }) => {
+    arquivosInjetados = files;
+    assert.equal(target.tabId, 42);
+    return [];
+  };
+
+  const resultado = await sandbox.ensureLinkedInContentScript(42, "https://www.linkedin.com/in/joao-silva/");
+
+  assert.equal(resultado.ok, true);
+  assert.equal(resultado.injetado, true);
+  // Objetos criados DENTRO do vm.createContext têm um Array/Object diferente
+  // do realm externo — assert.deepEqual falha por identidade de protótipo
+  // mesmo com valores iguais; comparação campo a campo evita esse falso negativo.
+  assert.equal(arquivosInjetados.length, 2);
+  assert.equal(arquivosInjetados[0], "linkedin-utils.js");
+  assert.equal(arquivosInjetados[1], "content.js");
+  assert.equal(chamadasPing, 2, "deveria confirmar com um 2º PING depois de injetar");
+});
+
+test("ensureLinkedInContentScript: injeta panel.css via chrome.scripting.insertCSS antes do executeScript (restauração desta tarefa — sem Shadow DOM, o CSS declarativo do manifest não se aplica a uma injeção programática)", async () => {
+  const sandbox = carregarSandbox();
+  let cssInjetado = null;
+  let jsInjetadoAntesDoCss = false;
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => cb(undefined);
+  sandbox.chrome.scripting.insertCSS = async ({ target, files }) => {
+    cssInjetado = files;
+    assert.equal(target.tabId, 1);
+  };
+  sandbox.chrome.scripting.executeScript = async () => {
+    if (cssInjetado === null) jsInjetadoAntesDoCss = true;
+    return [];
+  };
+  await sandbox.ensureLinkedInContentScript(1, "https://www.linkedin.com/in/joao-silva/");
+  assert.deepEqual([...cssInjetado], ["panel.css"]);
+  assert.equal(jsInjetadoAntesDoCss, false, "CSS deveria ser injetado antes do JS");
+});
+
+test("ensureLinkedInContentScript: falha ao injetar panel.css (insertCSS lança) não impede a injeção do JS nem o sucesso final", async () => {
+  const sandbox = carregarSandbox();
+  let arquivosInjetados = null;
+  let chamadasPing = 0;
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => {
+    chamadasPing++;
+    // 1ª chamada (antes de injetar): sem receptor. 2ª (depois de injetar): responde.
+    if (chamadasPing === 1) cb(undefined);
+    else cb({ ok: true, widgetMounted: true });
+  };
+  sandbox.chrome.scripting.insertCSS = async () => {
+    throw new Error("falha simulada ao injetar CSS");
+  };
+  sandbox.chrome.scripting.executeScript = async ({ files }) => {
+    arquivosInjetados = files;
+    return [];
+  };
+  const resultado = await sandbox.ensureLinkedInContentScript(1, "https://www.linkedin.com/in/joao-silva/");
+  assert.equal(resultado.ok, true, "a falha de CSS não deveria impedir o sucesso da injeção do JS");
+  assert.equal(arquivosInjetados.length, 2, "o JS deveria continuar sendo injetado mesmo com falha no CSS");
+});
+
+test("ensureLinkedInContentScript: URL que não é perfil de pessoa -> não injeta, retorna PROFILE_INVALID", async () => {
+  const sandbox = carregarSandbox();
+  let executeScriptChamado = false;
+  sandbox.chrome.scripting.executeScript = async () => {
+    executeScriptChamado = true;
+    return [];
+  };
+  const resultado = await sandbox.ensureLinkedInContentScript(1, "https://www.linkedin.com/company/acme/");
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.code, "PROFILE_INVALID");
+  assert.equal(executeScriptChamado, false);
+});
+
+test("ensureLinkedInContentScript: injeção executada mas aba não responde ao 2º PING -> INJECT_NO_RESPONSE (nunca finge sucesso)", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => cb(undefined); // nunca responde, nem antes nem depois
+  sandbox.chrome.scripting.executeScript = async () => [];
+  const resultado = await sandbox.ensureLinkedInContentScript(1, "https://www.linkedin.com/in/joao-silva/");
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.code, "INJECT_NO_RESPONSE");
+});
+
+test("ensureLinkedInContentScript: chrome.scripting.executeScript lançando não propaga — retorna INJECT_FAILED", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => cb(undefined);
+  sandbox.chrome.scripting.executeScript = async () => {
+    throw new Error("aba fechada durante a injeção");
+  };
+  const resultado = await sandbox.ensureLinkedInContentScript(1, "https://www.linkedin.com/in/joao-silva/");
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.code, "INJECT_FAILED");
+});
+
+test("pingTab: chrome.runtime.lastError (sem receptor) resolve {ok:false}, nunca rejeita", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => {
+    sandbox.chrome.runtime.lastError = { message: "Could not establish connection." };
+    cb(undefined);
+    sandbox.chrome.runtime.lastError = undefined;
+  };
+  const resultado = await sandbox.pingTab(1);
+  assert.equal(resultado.ok, false);
+});
+
+test("roteamento de eventos: onUpdated/onActivated/onInstalled/onStartup/action.onClicked estão todos registrados", () => {
+  assert.match(backgroundSource, /chrome\.tabs\.onUpdated\.addListener/);
+  assert.match(backgroundSource, /chrome\.tabs\.onActivated\.addListener/);
+  assert.match(backgroundSource, /chrome\.runtime\.onInstalled\.addListener/);
+  assert.match(backgroundSource, /chrome\.runtime\.onStartup\.addListener/);
+  assert.match(backgroundSource, /chrome\.action\.onClicked\.addListener/);
+});
+
+test("ensureAllOpenLinkedinTabs: consulta só abas do LinkedIn (nunca chrome.tabs.query sem filtro de URL)", async () => {
+  const sandbox = carregarSandbox();
+  let filtroUsado = null;
+  sandbox.chrome.tabs.query = async (filtro) => {
+    filtroUsado = filtro;
+    return [{ id: 1, url: "https://www.linkedin.com/in/joao-silva/" }];
+  };
+  let ensureChamadoCom = null;
+  sandbox.ensureLinkedInContentScript = async (tabId, url) => {
+    ensureChamadoCom = { tabId, url };
+    return { ok: true };
+  };
+  await sandbox.ensureAllOpenLinkedinTabs();
+  assert.ok(filtroUsado && filtroUsado.url, "chrome.tabs.query deveria filtrar por URL do LinkedIn");
+  assert.deepEqual(ensureChamadoCom, { tabId: 1, url: "https://www.linkedin.com/in/joao-silva/" });
+});
+
+test("ensureAllOpenLinkedinTabs: chrome.tabs.query lançando não propaga (nunca derruba onInstalled/onStartup)", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.tabs.query = async () => {
+    throw new Error("permissão negada");
+  };
+  await assert.doesNotReject(() => sandbox.ensureAllOpenLinkedinTabs());
+});
+
+test("chrome.action.onClicked: aba do LinkedIn -> garante o content script e pede abertura do painel (EC_CRM_OPEN_PANEL)", async () => {
+  let listenerRegistrado = null;
+  let mensagensEnviadas = [];
+  let abriuOpcoes = false;
+  const sandbox = carregarSandbox({
+    onActionClicked: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  sandbox.chrome.tabs.sendMessage = (_tabId, msg, cb) => {
+    mensagensEnviadas.push(msg.type);
+    if (msg.type === "EC_CRM_PING") cb({ ok: true, widgetMounted: true });
+    else cb({ ok: true });
+  };
+  sandbox.chrome.runtime.openOptionsPage = () => {
+    abriuOpcoes = true;
+  };
+
+  assert.ok(typeof listenerRegistrado === "function", "deveria ter capturado o listener registrado no carregamento do módulo");
+  await listenerRegistrado({ id: 7, url: "https://www.linkedin.com/in/joao-silva/" });
+
+  assert.ok(mensagensEnviadas.includes("EC_CRM_PING"));
+  assert.ok(mensagensEnviadas.includes("EC_CRM_OPEN_PANEL"));
+  assert.equal(abriuOpcoes, false);
+});
+
+test("chrome.action.onClicked: aba fora do LinkedIn -> abre as opções, nunca tenta injetar/enviar mensagem", async () => {
+  let listenerRegistrado = null;
+  let abriuOpcoes = false;
+  let sendMessageChamado = false;
+  const sandbox = carregarSandbox({
+    onActionClicked: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  sandbox.chrome.runtime.openOptionsPage = () => {
+    abriuOpcoes = true;
+  };
+  sandbox.chrome.tabs.sendMessage = () => {
+    sendMessageChamado = true;
+  };
+
+  await listenerRegistrado({ id: 7, url: "https://www.linkedin.com/feed/" });
+
+  assert.equal(abriuOpcoes, true);
+  assert.equal(sendMessageChamado, false);
+});
+
+test("chaves de storage usam o prefixo mineops_ (evita ambiguidade com a extensão 'EC Projetos — Extrator LinkedIn' instalada no mesmo navegador)", () => {
+  assert.match(backgroundSource, /STORAGE_KEY_URL = "mineops_crm_supabase_url"/);
+  assert.match(backgroundSource, /STORAGE_KEY_KEY = "mineops_crm_supabase_key"/);
+  assert.match(backgroundSource, /STORAGE_KEY_LOGS = "mineops_crm_extension_logs"/);
+});
+
+test("getConfig() usa a chave nova quando presente, mesmo com um valor legado também salvo", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.storage.local.get = async () => ({
+    mineops_crm_supabase_url: "https://novo-projeto.supabase.co",
+    crm_supabase_url: "https://projeto-antigo.supabase.co",
+  });
+  const config = await sandbox.getConfig();
+  assert.equal(config.url, "https://novo-projeto.supabase.co");
+});
+
+test("getConfig() cai no valor LEGADO quando a chave nova nunca foi salva nesta instalação (nunca perde configuração já feita antes da renomeação)", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.storage.local.get = async () => ({
+    crm_supabase_url: "https://projeto-configurado-antes.supabase.co",
+    crm_supabase_key: "sb_publishable_antiga",
+  });
+  const config = await sandbox.getConfig();
+  assert.equal(config.url, "https://projeto-configurado-antes.supabase.co");
+  assert.equal(config.key, "sb_publishable_antiga");
 });

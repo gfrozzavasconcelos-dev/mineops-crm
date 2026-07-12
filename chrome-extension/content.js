@@ -4,6 +4,29 @@
 // background.js. Depende de linkedin-utils.js (carregado antes, no manifest).
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Diagnóstico (restauração do launcher/painel — "extensão não aparece em
+// nenhum perfil do LinkedIn") — desligar (DIAGNOSTICO = false) antes de
+// distribuir/publicar a extensão. Fica ligado em desenvolvimento de
+// propósito: esta extensão não passa por nenhum passo de build/bundling (é
+// carregada como está, via "Carregar sem compactação"), então não há como
+// injetar uma flag de ambiente diferente entre dev e produção — este é o
+// único interruptor.
+//
+// Categorias (mesmo prefixo [EC-CRM-EXT] usado pelo service worker,
+// background.js, para filtrar os dois consoles — página + service worker —
+// pela mesma string ao investigar um problema):
+//  - BOOT: carregamento/inicialização do content script e navegação SPA.
+//  - LAUNCHER: criação/montagem do botão flutuante "CRM" no documento.
+//  - PANEL: abertura/fechamento/render do painel e seu estado persistido.
+//  - BACKGROUND: mensagens indo/vindo do service worker.
+// ---------------------------------------------------------------------------
+const DIAGNOSTICO = true;
+function logDiag(categoria, ...args) {
+  if (DIAGNOSTICO) console.log(`[EC-CRM-EXT][${categoria}]`, ...args);
+}
+logDiag("BOOT", "content script carregado", { url: location.href, readyState: document.readyState });
+
 const FEEDBACK = {
   consultando: "Consultando CRM...",
   encontrado: "Contato encontrado no CRM.",
@@ -27,6 +50,10 @@ const CODES_PERMISSAO = new Set([
   "SUPABASE_NOT_CONFIGURED",
 ]);
 const CODES_CONEXAO = new Set(["NETWORK_ERROR", "TIMEOUT"]);
+// Subconjunto de CODES_PERMISSAO que significa especificamente "Supabase/CRM
+// não configurado" (URL/chave ausentes) — diferente de RLS/401 (configurado,
+// mas acesso negado). Usado só pelo diagnóstico visível no painel (Seção 7).
+const CODES_NAO_CONFIGURADO = new Set(["SUPABASE_NOT_CONFIGURED", "SUPABASE_KEY_MISSING"]);
 
 // Valor especial do seletor de empresa que representa "criar uma nova empresa
 // com o nome detectado" — nunca colide com um UUID real.
@@ -63,6 +90,15 @@ const state = {
   // partir daí a extração em segundo plano (tentarCompletarExtracao) nunca
   // mais sobrescreve o campo, mesmo que ache um valor "melhor" depois.
   extractionEditadoManualmente: false,
+  // Diagnóstico (Seção 10): null = ainda não tentou nenhuma mensagem;
+  // true/false = resultado da ÚLTIMA tentativa de falar com background.js
+  // (chrome.runtime.lastError) — nunca confunde "background inacessível" com
+  // "Supabase/CRM retornou erro" (esse segundo caso já é tratado por resp.ok).
+  backgroundAcessivel: null,
+  // null = ainda não sabe; false só quando um erro SUPABASE_NOT_CONFIGURED/
+  // SUPABASE_KEY_MISSING já apareceu; true assim que qualquer resposta ok:true
+  // chegar (prova que URL+chave estão configuradas e funcionando).
+  crmConfigurado: null,
 };
 
 let widgetRoot = null;
@@ -81,14 +117,22 @@ function enviarMensagem(msg) {
     try {
       chrome.runtime.sendMessage(msg, (resposta) => {
         if (chrome.runtime.lastError) {
+          state.backgroundAcessivel = false;
+          logDiag("BACKGROUND", "sendMessage lastError", msg.type, chrome.runtime.lastError.message);
           resolve({ ok: false, code: "NETWORK_ERROR", message: chrome.runtime.lastError.message });
           return;
         }
+        state.backgroundAcessivel = true;
+        // Uma resposta ok:true só é possível se o Supabase estiver configurado
+        // e respondendo — prova positiva, sem precisar de uma mensagem dedicada.
+        if (resposta && resposta.ok) state.crmConfigurado = true;
         resolve(
           resposta || { ok: false, code: "NETWORK_ERROR", message: "Sem resposta do background." },
         );
       });
     } catch (err) {
+      state.backgroundAcessivel = false;
+      logDiag("BACKGROUND", "enviarMensagem lançou antes de chamar sendMessage", msg.type, err);
       resolve({
         ok: false,
         code: "NETWORK_ERROR",
@@ -109,6 +153,7 @@ function aplicarErro(resp) {
   state.phase = "error";
   state.message = mensagemDeErro(resp);
   state.errorDetail = resp ? `${resp.code || "ERRO"}: ${resp.message || "sem detalhe"}` : null;
+  if (resp && CODES_NAO_CONFIGURADO.has(resp.code)) state.crmConfigurado = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -172,50 +217,48 @@ function extractLinkedinProfileData() {
 // ---------------------------------------------------------------------------
 // Widget (botão flutuante + painel) — criado uma vez, atualizado por render()
 // ---------------------------------------------------------------------------
-// Host único da extensão — nunca um segundo elemento, nunca um atributo em
-// html/head/body. Tudo daqui pra frente (botão + painel) vive dentro de um
-// Shadow DOM (mode "open"): o CSS do LinkedIn nunca alcança o painel, e o
-// CSS do painel (panel.css, carregado via carregarEstiloPainel) nunca vaza
-// para a página hospedeira — nenhum <link>/<style> é injetado no <head> real.
-const HOST_ID = "mineops-crm-extension-root";
-
-function carregarEstiloPainel(shadowRoot) {
-  // fetch(chrome.runtime.getURL(...)) roda no mundo isolado do content script
-  // (recurso da própria extensão) — não depende de web_accessible_resources
-  // nem de injeção via content_scripts.css no manifest. Best-effort: se falhar
-  // ou `fetch` não existir neste ambiente, o painel continua funcional, só
-  // sem o CSS aplicado (nunca trava extração/consulta/cadastro por isso).
-  if (typeof fetch !== "function" || !chrome.runtime || !chrome.runtime.getURL) return;
-  fetch(chrome.runtime.getURL("panel.css"))
-    .then((resp) => resp.text())
-    .then((texto) => {
-      const style = document.createElement("style");
-      style.textContent = texto;
-      shadowRoot.appendChild(style);
-    })
-    .catch(() => {});
-}
-
+// CAUSA RAIZ DA REGRESSÃO (restauração desta tarefa): uma versão anterior
+// passou a montar o botão/painel dentro de um Shadow DOM, com o CSS
+// carregado de forma ASSÍNCRONA via fetch(chrome.runtime.getURL("panel.css"))
+// dentro de carregarEstiloPainel(). Isso troca a entrega de CSS síncrona e
+// garantida (content_scripts.css do manifest, aplicada pelo próprio Chrome
+// antes do content script rodar) por uma corrida: o elemento é criado e
+// anexado ao <body> sem NENHUM estilo até essa promise resolver — sem
+// position:fixed/z-index, o botão renderiza como um <div> comum no fluxo
+// normal da página, no fim de um <body> do LinkedIn (tipicamente muito
+// longo), o que na prática equivale a "nenhum botão aparece". Restaurado
+// para o mecanismo comprovado: elemento único no DOM normal (nunca Shadow
+// DOM), estilizado pelo content_scripts.css declarado no manifest (ver
+// manifest.json) — aplicado pelo Chrome de forma síncrona, sem depender de
+// fetch/rede/timing. Único elemento da extensão no documento — nunca um
+// segundo elemento, nunca um atributo em html/head/body.
 function garantirWidget() {
-  if (widgetRoot) return widgetRoot;
+  if (widgetRoot) {
+    // Confirma que o widget ainda está de verdade no documento antes de
+    // reaproveitar — o LinkedIn (SPA) pode, em transições raras, substituir
+    // todo o conteúdo de <body> e levar o widget junto. Sem esta checagem,
+    // widgetRoot continuaria "preenchido" em memória (órfão, fora do DOM) e o
+    // widget desapareceria para sempre, sem nenhum sinal.
+    const aindaPresente =
+      typeof document.getElementById === "function" && document.getElementById("mineops-crm-widget");
+    if (aindaPresente) return widgetRoot;
+    logDiag("LAUNCHER", "garantirWidget(): widget anterior não está mais no documento — recriando");
+    widgetRoot = null;
+  }
+  logDiag("LAUNCHER", "garantirWidget(): criando botão CRM");
 
   // Defensivo (reinjeção acidental do content script, ex.: extensão recarregada
-  // sem refresh da página): nunca deixa dois hosts, mesmo que widgetRoot em
+  // sem refresh da página): nunca deixa dois widgets, mesmo que widgetRoot em
   // memória tenha se perdido por algum motivo.
   if (typeof document.getElementById === "function") {
-    const antigo = document.getElementById(HOST_ID);
+    const antigo = document.getElementById("mineops-crm-widget");
     if (antigo && typeof antigo.remove === "function") antigo.remove();
   }
-
-  const host = document.createElement("div");
-  host.id = HOST_ID;
-  const shadow = host.attachShadow({ mode: "open" });
-  carregarEstiloPainel(shadow);
 
   const root = document.createElement("div");
   root.id = "mineops-crm-widget";
   root.innerHTML = `
-    <button id="mineops-crm-toggle" type="button" aria-label="Abrir MineOps CRM">CRM</button>
+    <button id="mineops-crm-toggle" type="button" aria-label="Abrir MineOps CRM" title="MineOps CRM — abrir painel">CRM</button>
     <div id="mineops-crm-panel" hidden>
       <div id="mineops-crm-panel-header">
         <span>MineOps CRM</span>
@@ -224,12 +267,12 @@ function garantirWidget() {
           <button id="mineops-crm-close" type="button" aria-label="Fechar">&times;</button>
         </div>
       </div>
+      ${DIAGNOSTICO ? '<div id="mineops-crm-diagnostico"></div>' : ""}
       <div id="mineops-crm-panel-body"></div>
     </div>
   `;
-  shadow.appendChild(root);
-  // Nunca document.documentElement — o host é filho de <body>, não de <html>.
-  document.body.appendChild(host);
+  // Nunca document.documentElement — o widget é filho de <body>, não de <html>.
+  document.body.appendChild(root);
   widgetRoot = root;
 
   root.querySelector("#mineops-crm-toggle").addEventListener("click", onToggleClick);
@@ -242,7 +285,88 @@ function garantirWidget() {
   root.querySelector("#mineops-crm-panel-body").addEventListener("change", onPanelBodyChange);
   root.querySelector("#mineops-crm-panel-body").addEventListener("input", onPanelBodyInput);
 
+  logDiag("LAUNCHER", "garantirWidget(): botão CRM criado e anexado a document.body");
   return root;
+}
+
+/**
+ * Último recurso: se a inicialização (ou qualquer chamada posterior de
+ * garantirWidget/onLocationChange) lançar uma exceção não tratada, mostra um
+ * aviso minimalista — sem depender de Shadow DOM, panel.css ou de qualquer
+ * outra parte de garantirWidget, já que qualquer uma delas pode ser a própria
+ * causa da falha — em vez de a extensão simplesmente não aparecer sem
+ * nenhum sinal (achado central desta auditoria).
+ */
+function montarPainelDeErroFatal(err) {
+  console.error("[EC-CRM-EXT] erro fatal na extensão", err);
+  try {
+    if (document.getElementById("mineops-crm-erro-fatal")) return;
+    const aviso = document.createElement("div");
+    aviso.id = "mineops-crm-erro-fatal";
+    aviso.setAttribute(
+      "style",
+      [
+        "position:fixed",
+        "bottom:16px",
+        "right:16px",
+        "z-index:2147483647",
+        "background:#b42318",
+        "color:#fff",
+        "padding:8px 12px",
+        "border-radius:8px",
+        "font:12px/1.4 -apple-system,Segoe UI,Arial,sans-serif",
+        "max-width:280px",
+        "box-shadow:0 2px 8px rgba(0,0,0,.35)",
+      ].join(";"),
+    );
+    aviso.textContent =
+      "MineOps CRM: erro ao carregar a extensão nesta página. Veja o console (prefixo [EC-CRM-EXT]).";
+    document.body.appendChild(aviso);
+  } catch (fallbackErr) {
+    // Não há mais nenhum recurso seguro a tentar — só registra e desiste.
+    console.error("[EC-CRM-EXT] falha até no painel de erro mínimo", fallbackErr);
+  }
+}
+
+/** Atualiza a linha de diagnóstico visível no painel (Seção 10) — nunca lança
+ * (widgetRoot pode não existir ainda), nunca expõe credenciais. */
+const ROTULO_EXTRACAO_POR_FASE = {
+  idle: "aguardando",
+  loading: "aguardando",
+  not_found: "sucesso (contato não encontrado)",
+  found: "sucesso (contato encontrado)",
+  duplicate: "sucesso (duplicidade)",
+  error: "erro",
+};
+
+function atualizarDiagnostico() {
+  if (!DIAGNOSTICO || !widgetRoot) return;
+  const el = widgetRoot.querySelector("#mineops-crm-diagnostico");
+  if (!el) return;
+  const rotuloTriState = (valor) => (valor === null ? "ainda não sabe" : valor ? "sim" : "não");
+  const itens = [
+    `Content script: ativo`,
+    `URL: ${state.currentUrl ? "suportada" : "não suportada"}`,
+    `Background: ${rotuloTriState(state.backgroundAcessivel)}`,
+    `CRM configurado: ${rotuloTriState(state.crmConfigurado)}`,
+    `Extração: ${ROTULO_EXTRACAO_POR_FASE[state.phase] || state.phase}`,
+    `Widget montado: ${rotuloTriState(estaWidgetMontado())}`,
+  ];
+  el.textContent = `[diagnóstico] ${itens.join(" · ")}`;
+}
+
+// Chave própria da MineOps (ver mesmo cuidado de nomenclatura em background.js)
+// — só guarda um booleano trivial (aberto/fechado), nunca dado sensível.
+const STORAGE_KEY_PANEL_OPEN = "mineops_crm_panel_open";
+
+function persistirPanelOpen(open) {
+  // Best-effort: nunca bloqueia a UI por isto, nunca lança se chrome.storage
+  // não existir por algum motivo (ex.: contexto de teste/sandbox).
+  try {
+    chrome.storage?.local?.set?.({ [STORAGE_KEY_PANEL_OPEN]: open });
+  } catch (err) {
+    logDiag("PANEL", "falha ao persistir estado do painel (não crítico)", err);
+  }
 }
 
 function setPanelOpen(open) {
@@ -251,6 +375,22 @@ function setPanelOpen(open) {
   const painel = widgetRoot && widgetRoot.querySelector("#mineops-crm-panel");
   if (painel) painel.hidden = !open;
   aplicarClasseMinimizado();
+  persistirPanelOpen(open);
+}
+
+/** Restaura, ao iniciar, se o painel estava aberto na última vez (best-effort,
+ * nunca bloqueia a criação do widget — chamado depois de garantirWidget()). */
+function restaurarPanelOpen() {
+  try {
+    chrome.storage?.local?.get?.([STORAGE_KEY_PANEL_OPEN], (res) => {
+      if (res && res[STORAGE_KEY_PANEL_OPEN]) {
+        setPanelOpen(true);
+        if (state.phase === "idle") consultarContatoAtual();
+      }
+    });
+  } catch (err) {
+    logDiag("PANEL", "falha ao restaurar estado do painel (não crítico)", err);
+  }
 }
 
 function onMinimizarClick() {
@@ -525,6 +665,7 @@ function renderErro() {
 }
 
 function renderPanel() {
+  atualizarDiagnostico();
   const corpo = widgetRoot && widgetRoot.querySelector("#mineops-crm-panel-body");
   if (!corpo) return;
 
@@ -686,7 +827,19 @@ async function consultarContatoAtual() {
     state.phase = "not_found";
     state.contact = null;
     state.extractionEditadoManualmente = false;
-    state.extracted = { ...extractLinkedinProfileData(), linkedinUrl };
+    // Uma exceção aqui (ex.: DOM do LinkedIn mudou de um jeito inesperado) nunca
+    // deve impedir o painel de mostrar o formulário de cadastro (com campos
+    // vazios, editáveis manualmente) — sem este try/catch, o erro vazaria como
+    // uma promise rejeitada sem handler (consultarContatoAtual é chamado sem
+    // await/catch em onLocationChange), sem nenhum sinal visível ao usuário.
+    let dadosExtraidos;
+    try {
+      dadosExtraidos = extractLinkedinProfileData();
+    } catch (err) {
+      logDiag("PANEL", "extractLinkedinProfileData() lançou — seguindo com campos vazios", err);
+      dadosExtraidos = { nome: "", cargo: "", empresa: "" };
+    }
+    state.extracted = { ...dadosExtraidos, linkedinUrl };
     state.empresaEscolha = "";
     state.prioridadeEscolha = "Média";
     state.observacoesNovoContato = "";
@@ -722,7 +875,13 @@ async function tentarCompletarExtracao(minhaGeracao) {
     if (state.phase !== "not_found" || state.extractionEditadoManualmente) return;
     if (state.extracted && state.extracted.nome) return;
 
-    const dados = extractLinkedinProfileData();
+    let dados;
+    try {
+      dados = extractLinkedinProfileData();
+    } catch (err) {
+      logDiag("PANEL", "tentarCompletarExtracao: extractLinkedinProfileData() lançou, tentando de novo", err);
+      continue;
+    }
     if (!dados.nome && !dados.cargo && !dados.empresa) continue;
 
     if (state.extracted) {
@@ -956,18 +1115,26 @@ function atualizarVisibilidadeBotao(ehPerfilValido) {
 }
 
 function onLocationChange() {
-  const normalizado = normalizeLinkedinUrl(location.href);
-  const mudouUrl = normalizado !== state.currentUrl;
-  state.currentUrl = normalizado;
+  // Chamado no carregamento inicial, a cada 800ms (iniciarObservacaoSpa) e em
+  // popstate — nunca deixa uma exceção aqui derrubar a extensão silenciosamente
+  // (ela continuaria "rodando" mas nunca mais atualizaria nada, sem nenhum sinal).
+  try {
+    const normalizado = normalizeLinkedinUrl(location.href);
+    const mudouUrl = normalizado !== state.currentUrl;
+    state.currentUrl = normalizado;
+    logDiag("BOOT", "onLocationChange", { url: location.href, normalizado, mudouUrl });
 
-  atualizarVisibilidadeBotao(Boolean(normalizado));
-  if (!normalizado) return;
+    atualizarVisibilidadeBotao(Boolean(normalizado));
+    if (!normalizado) return;
 
-  if (mudouUrl) {
-    resetarEstadoParaNovoPerfil();
-    renderPanel();
-    // Se o painel já estava aberto ao navegar para outro perfil, consulta de novo.
-    if (state.panelOpen) consultarContatoAtual();
+    if (mudouUrl) {
+      resetarEstadoParaNovoPerfil();
+      renderPanel();
+      // Se o painel já estava aberto ao navegar para outro perfil, consulta de novo.
+      if (state.panelOpen) consultarContatoAtual();
+    }
+  } catch (err) {
+    montarPainelDeErroFatal(err);
   }
 }
 
@@ -984,6 +1151,7 @@ function iniciarObservacaoSpa() {
 function iniciar() {
   garantirWidget();
   onLocationChange();
+  restaurarPanelOpen();
   iniciarObservacaoSpa();
   // Detecção instantânea de navegação por back/forward do navegador — o
   // polling de 800ms acima continua como rede de segurança para a navegação
@@ -993,8 +1161,72 @@ function iniciar() {
   window.addEventListener("popstate", onLocationChange);
 }
 
+/**
+ * Ponto de entrada real do arquivo — nunca chama iniciar() diretamente sem
+ * try/catch. REGRA OBRIGATÓRIA desta auditoria: uma exceção não tratada em
+ * qualquer parte da inicialização (garantirWidget, onLocationChange,
+ * iniciarObservacaoSpa) não pode resultar em "a extensão simplesmente não
+ * aparece, sem nenhum sinal" — sempre um log no console e, se possível, um
+ * aviso mínimo na própria página.
+ */
+/** true só quando o widget existe no documento E está de fato conectado à
+ * árvore (isConnected) — nunca confunde "widgetRoot está preenchido em
+ * memória" com "está de verdade visível no DOM" (mesma distinção do fix de
+ * garantirWidget, ver acima). */
+function estaWidgetMontado() {
+  const host = document.getElementById("mineops-crm-widget");
+  return Boolean(host && host.isConnected);
+}
+
+// ---------------------------------------------------------------------------
+// Mensagens RECEBIDAS do background (direção contrária de enviarMensagem) —
+// o service worker usa isto para confirmar que o content script está ativo
+// antes de decidir se precisa reinjetar (EC_CRM_PING) e para abrir o painel
+// a partir do clique no ícone da extensão (EC_CRM_OPEN_PANEL). Nunca expõe
+// nada sensível na resposta.
+// ---------------------------------------------------------------------------
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (!msg || typeof msg.type !== "string") return undefined;
+
+  if (msg.type === "EC_CRM_PING") {
+    const resposta = {
+      ok: true,
+      version: (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || null,
+      widgetMounted: estaWidgetMontado(),
+    };
+    logDiag("BACKGROUND", "PING recebido do background", resposta);
+    sendResponse(resposta);
+    return undefined;
+  }
+
+  if (msg.type === "EC_CRM_OPEN_PANEL") {
+    logDiag("PANEL", "EC_CRM_OPEN_PANEL recebido (clique no ícone da extensão)");
+    garantirWidget();
+    setPanelOpen(true);
+    garantirEmpresasCarregadas();
+    garantirCrmAppUrlCarregada();
+    if (state.phase === "idle") consultarContatoAtual();
+    sendResponse({ ok: true });
+    return undefined;
+  }
+
+  return undefined;
+});
+
+function iniciarComDiagnostico() {
+  logDiag("BOOT", "iniciar(): chamando");
+  try {
+    iniciar();
+    logDiag("BOOT", "iniciar(): concluído sem erro");
+  } catch (err) {
+    montarPainelDeErroFatal(err);
+  }
+}
+
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", iniciar);
+  logDiag("BOOT", "document.readyState = loading — aguardando DOMContentLoaded");
+  document.addEventListener("DOMContentLoaded", iniciarComDiagnostico);
 } else {
-  iniciar();
+  logDiag("BOOT", "document.readyState =", document.readyState, "— iniciando imediatamente");
+  iniciarComDiagnostico();
 }

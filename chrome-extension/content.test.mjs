@@ -28,21 +28,30 @@ const contentSource = readFileSync(path.join(__dirname, "content.js"), "utf8");
 
 // Elemento fake genérico o bastante para os poucos métodos que garantirWidget()
 // usa em cadeia (addEventListener, querySelector aninhado, classList, innerHTML).
-function elementoFake() {
+// `registro` (opcional) é o mesmo Map usado por document.getElementById/
+// appendChild do sandbox — permite que remove() desfaça o registro pelo id
+// vigente no momento da chamada (o id só é setado DEPOIS de createElement).
+function elementoFake(registro) {
   const el = {
+    id: "",
     innerHTML: "",
     style: {},
     hidden: false,
     disabled: false,
     textContent: "",
+    // Simplificação aceitável para este fake: um elemento criado por este
+    // helper é considerado "conectado" até remove() ser chamado (real
+    // isConnected depende de estar de fato na árvore do documento, mas aqui
+    // registro/getElementById já é a fonte de verdade sobre isso).
+    isConnected: true,
     classList: { toggle: () => {} },
     addEventListener: () => {},
-    querySelector: () => elementoFake(),
+    querySelector: () => elementoFake(registro),
     appendChild: () => {},
-    remove: () => {},
-    // Shadow root fake — suficiente para carregarEstiloPainel/garantirWidget
-    // (attachShadow + appendChild de <style>/<div>).
-    attachShadow: () => elementoFake(),
+    remove: () => {
+      el.isConnected = false;
+      if (registro && el.id) registro.delete(el.id);
+    },
   };
   return el;
 }
@@ -50,19 +59,38 @@ function elementoFake() {
 function carregarSandbox({
   href = "https://www.linkedin.com/in/joao-silva",
   sendMessageImpl,
+  readyState = "loading", // iniciar() nunca roda de verdade neste teste, por padrão
+  addEventListenerImpl,
+  appendChildImpl,
+  onRuntimeMessage, // captura o listener de chrome.runtime.onMessage.addListener (PING/OPEN_PANEL)
 } = {}) {
+  // Registro simples de elementos anexados a document.body, por id — permite
+  // que getElementById reflita de verdade o que foi (ou não) anexado, sem
+  // precisar de um DOM real. Sem isso, garantirWidget() (que agora confirma
+  // via getElementById se o host anterior ainda está no documento antes de
+  // reaproveitá-lo — ver content.js) recriaria o host em toda chamada
+  // seguinte, mesmo quando não deveria.
+  const registroPorId = new Map();
+  const contadores = { appendsBody: 0 };
   const sandbox = {
     URL: globalThis.URL,
     location: { href },
     document: {
-      readyState: "loading", // iniciar() nunca roda de verdade neste teste
-      addEventListener: () => {},
-      createElement: () => elementoFake(),
-      getElementById: () => null, // nenhum host órfão por padrão
-      body: { appendChild: () => {} },
+      readyState,
+      addEventListener: addEventListenerImpl || (() => {}),
+      createElement: () => elementoFake(registroPorId),
+      getElementById: (id) => registroPorId.get(id) || null,
+      body: {
+        appendChild: (el) => {
+          contadores.appendsBody++;
+          if (el && el.id) registroPorId.set(el.id, el);
+          if (appendChildImpl) appendChildImpl(el);
+        },
+      },
       documentElement: { appendChild: () => {} },
       querySelector: () => null, // extração sem override: comportamento seguro (nada encontrado)
     },
+    __contadores: contadores,
     window: { addEventListener: () => {} },
     chrome: {
       runtime: {
@@ -72,7 +100,10 @@ function carregarSandbox({
             cb({ ok: false, code: "NETWORK_ERROR", message: "stub sem implementação" })),
         lastError: undefined,
         openOptionsPage: () => {},
+        onMessage: { addListener: onRuntimeMessage || (() => {}) },
+        getManifest: () => ({ version: "1.0.0" }),
       },
+      storage: { local: { get: () => {}, set: () => {} } },
     },
     setInterval: () => 0,
     clearInterval: () => {},
@@ -394,17 +425,23 @@ test("salvarObservacoesContatoAtual: clique duplo imediato gera só 1 mensagem",
 
 test("garantirWidget: chamado duas vezes não duplica o painel (mesma raiz, um único appendChild em body)", () => {
   const sandbox = carregarSandbox();
-  let appends = 0;
-  sandbox.document.body = {
-    appendChild: () => {
-      appends++;
-    },
-  };
   const r1 = sandbox.garantirWidget();
   const r2 = sandbox.garantirWidget();
 
-  assert.equal(appends, 1);
+  assert.equal(sandbox.__contadores.appendsBody, 1);
   assert.equal(r1, r2);
+});
+
+test("garantirWidget: host removido do documento (ex.: LinkedIn substituiu o <body>) é recriado na próxima chamada", () => {
+  const sandbox = carregarSandbox();
+  const r1 = sandbox.garantirWidget();
+  // Simula o host tendo sido removido do documento por fora (nunca via
+  // garantirWidget) — getElementById para de encontrá-lo a partir daqui.
+  sandbox.document.getElementById("mineops-crm-widget").remove();
+  const r2 = sandbox.garantirWidget();
+
+  assert.equal(sandbox.__contadores.appendsBody, 2, "deveria recriar o host quando ele não está mais no documento");
+  assert.notEqual(r1, r2);
 });
 
 test("garantirWidget: nunca anexa em document.documentElement (só em document.body)", () => {
@@ -419,32 +456,28 @@ test("garantirWidget: nunca anexa em document.documentElement (só em document.b
   assert.equal(appendsNoHtml, 0);
 });
 
-test("garantirWidget: cria o host com o id mineops-crm-extension-root e usa Shadow DOM (attachShadow)", () => {
+test("garantirWidget: cria o widget diretamente no DOM normal (nunca Shadow DOM) com o id mineops-crm-widget", () => {
+  // Regressão desta restauração: uma versão anterior envolvia o botão/painel
+  // num Shadow DOM (attachShadow) estilizado por fetch assíncrono — o botão
+  // deve ser um elemento comum, anexado direto a document.body, estilizado
+  // de forma síncrona pelo content_scripts.css do manifest (ver manifest.json).
   const sandbox = carregarSandbox();
   let hostCriado = null;
-  let shadowAnexado = false;
-  sandbox.document.createElement = () => ({
-    ...elementoFake(),
-    attachShadow: () => {
-      shadowAnexado = true;
-      return elementoFake();
-    },
-  });
   sandbox.document.body = {
     appendChild: (el) => {
       hostCriado = el;
     },
   };
   sandbox.garantirWidget();
-  assert.equal(hostCriado.id, "mineops-crm-extension-root");
-  assert.equal(shadowAnexado, true);
+  assert.equal(hostCriado.id, "mineops-crm-widget");
+  assert.equal(typeof hostCriado.attachShadow, "undefined", "não deveria usar Shadow DOM");
 });
 
-test("garantirWidget: remove um host órfão (mesmo id) antes de criar um novo, se existir", () => {
+test("garantirWidget: remove um widget órfão (mesmo id) antes de criar um novo, se existir", () => {
   const sandbox = carregarSandbox();
   let removido = false;
   sandbox.document.getElementById = (id) => {
-    if (id !== "mineops-crm-extension-root") return null;
+    if (id !== "mineops-crm-widget") return null;
     return {
       remove: () => {
         removido = true;
@@ -512,4 +545,332 @@ test("tentarCompletarExtracao: nunca sobrescreve uma edição manual do usuário
   await sandbox.tentarCompletarExtracao(0);
 
   assert.equal(sandbox.state.extracted.nome, "");
+});
+
+// ---------------------------------------------------------------------------
+// Auditoria: "a extensão não aparece em nenhum perfil do LinkedIn". Testes de
+// resiliência da inicialização — o widget precisa aparecer mesmo com erro de
+// extração/background, e a inicialização não pode falhar silenciosamente.
+// ---------------------------------------------------------------------------
+
+test("iniciar(): cria o widget de forma síncrona, sem depender de nenhuma extração/consulta ter terminado", () => {
+  const sandbox = carregarSandbox();
+  sandbox.iniciar();
+  // garantirWidget() já rodou dentro de iniciar() (host anexado a document.body)
+  // mesmo sem nenhum await e sem o painel ter sido aberto (nenhuma consulta ao
+  // CRM foi disparada, já que state.panelOpen começa false). onLocationChange()
+  // chama garantirWidget() de novo (via atualizarVisibilidadeBotao) — deveria
+  // reaproveitar o mesmo host, nunca criar um 2º.
+  assert.equal(sandbox.__contadores.appendsBody, 1);
+});
+
+test("consultarContatoAtual: extractLinkedinProfileData() lançando não impede a fase 'not_found' de aparecer", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, found: false }),
+  });
+  sandbox.extractLinkedinProfileData = () => {
+    throw new Error("DOM do LinkedIn mudou de um jeito inesperado");
+  };
+  await sandbox.consultarContatoAtual();
+
+  assert.equal(sandbox.state.phase, "not_found");
+  assert.equal(sandbox.state.extracted.nome, "");
+  assert.equal(sandbox.state.extracted.cargo, "");
+  assert.equal(sandbox.state.extracted.empresa, "");
+});
+
+test("consultarContatoAtual: erro de extração não remove o botão CRM do documento (widget continua montado)", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, found: false }),
+  });
+  sandbox.iniciar(); // botão já montado antes de qualquer consulta, como no fluxo real
+  sandbox.extractLinkedinProfileData = () => {
+    throw new Error("DOM do LinkedIn mudou de um jeito inesperado");
+  };
+  await sandbox.consultarContatoAtual();
+
+  assert.equal(sandbox.__contadores.appendsBody, 1, "nenhum 2º host deveria ter sido criado");
+  assert.equal(sandbox.estaWidgetMontado(), true, "o botão CRM deveria continuar no documento mesmo com erro de extração");
+});
+
+test("navegação SPA (troca de perfil sem reload): o botão CRM permanece o mesmo elemento único, nunca duplica", async () => {
+  const sandbox = carregarSandbox({
+    href: "https://www.linkedin.com/in/joao-silva",
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, found: false }),
+  });
+  sandbox.iniciar();
+  assert.equal(sandbox.__contadores.appendsBody, 1);
+
+  // Simula 3 navegações SPA seguidas (LinkedIn nunca recarrega a página) —
+  // cada troca de perfil dispara onLocationChange, mas garantirWidget()
+  // sempre reaproveita o mesmo elemento já presente no documento.
+  for (const slug of ["maria-souza", "carlos-lima", "joao-silva"]) {
+    sandbox.location.href = `https://www.linkedin.com/in/${slug}`;
+    await sandbox.onLocationChange();
+  }
+
+  assert.equal(sandbox.__contadores.appendsBody, 1, "nunca deveria criar um 2º botão ao longo de várias navegações SPA");
+  assert.equal(sandbox.estaWidgetMontado(), true);
+});
+
+test("onLocationChange: falha do background (NETWORK_ERROR) na consulta automática não impede o widget de já existir", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: false, code: "NETWORK_ERROR", message: "sem rede" }),
+  });
+  sandbox.iniciar();
+  sandbox.state.panelOpen = true; // simula painel já aberto ao navegar
+  await sandbox.onLocationChange();
+
+  assert.equal(sandbox.__contadores.appendsBody, 1, "o widget deveria continuar existindo (nenhum 2º host criado) mesmo com o background falhando");
+});
+
+test("onLocationChange: nunca lança mesmo se normalizeLinkedinUrl (ou qualquer dependência) explodir — usa montarPainelDeErroFatal", () => {
+  const sandbox = carregarSandbox();
+  sandbox.normalizeLinkedinUrl = () => {
+    throw new Error("falha simulada");
+  };
+  let painelErroMontado = false;
+  sandbox.montarPainelDeErroFatal = () => {
+    painelErroMontado = true;
+  };
+  assert.doesNotThrow(() => sandbox.onLocationChange());
+  assert.equal(painelErroMontado, true);
+});
+
+test("iniciarComDiagnostico: erro em iniciar() é capturado e aciona montarPainelDeErroFatal, nunca propaga", () => {
+  const sandbox = carregarSandbox();
+  sandbox.iniciar = () => {
+    throw new Error("falha simulada de inicialização");
+  };
+  let painelErroMontado = false;
+  sandbox.montarPainelDeErroFatal = () => {
+    painelErroMontado = true;
+  };
+  assert.doesNotThrow(() => sandbox.iniciarComDiagnostico());
+  assert.equal(painelErroMontado, true);
+});
+
+test("enviarMensagem: chrome.runtime.lastError marca state.backgroundAcessivel como false", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => {
+      sandbox.chrome.runtime.lastError = { message: "Extension context invalidated." };
+      cb(undefined);
+      sandbox.chrome.runtime.lastError = undefined;
+    },
+  });
+  await sandbox.enviarMensagem({ type: "GET_CONTACT_BY_LINKEDIN", linkedinUrl: "x" });
+  assert.equal(sandbox.state.backgroundAcessivel, false);
+});
+
+test("enviarMensagem: resposta normal marca state.backgroundAcessivel como true", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, found: false }),
+  });
+  await sandbox.enviarMensagem({ type: "GET_CONTACT_BY_LINKEDIN", linkedinUrl: "x" });
+  assert.equal(sandbox.state.backgroundAcessivel, true);
+});
+
+test("content script carregado com document.readyState já 'complete' (SPA/navegação tardia): inicializa imediatamente, sem esperar DOMContentLoaded", () => {
+  // document_idle (run_at do manifest) sempre dispara DEPOIS do DOMContentLoaded
+  // — na prática, readyState já está "interactive"/"complete" quando o content
+  // script roda de verdade; este é o caminho normal, não um caso raro.
+  let domContentLoadedRegistrado = false;
+  const sandbox = carregarSandbox({
+    readyState: "complete",
+    addEventListenerImpl: () => {
+      domContentLoadedRegistrado = true;
+    },
+  });
+  assert.equal(domContentLoadedRegistrado, false, "não deveria registrar um listener de DOMContentLoaded quando o DOM já carregou");
+  assert.equal(sandbox.__contadores.appendsBody, 1, "o widget deveria já existir imediatamente após o carregamento do módulo");
+});
+
+test("consultarContatoAtual: SUPABASE_NOT_CONFIGURED mostra a mensagem de erro de permissão/config, não trava o painel", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) =>
+      cb({ ok: false, code: "SUPABASE_NOT_CONFIGURED", message: "Supabase URL não configurada." }),
+  });
+  await sandbox.consultarContatoAtual();
+
+  assert.equal(sandbox.state.phase, "error");
+  // FEEDBACK é const de topo, invisível como sandbox.FEEDBACK (mesmo motivo de
+  // widgetRoot) — texto literal, igual ao definido em content.js.
+  assert.equal(sandbox.state.message, "Erro de permissão no Supabase. Verifique RLS/chave.");
+  // O painel de erro sempre oferece "Tentar novamente"/"Abrir configurações" —
+  // nunca fica sem nenhuma ação (ver renderErro()).
+  const html = sandbox.renderErro();
+  assert.match(html, /abrir-configuracoes/);
+  assert.match(html, /consultar-novamente/);
+});
+
+test("content script carregado com document.readyState 'loading': aguarda DOMContentLoaded antes de criar o widget", () => {
+  let callbackRegistrado = null;
+  const sandbox = carregarSandbox({
+    readyState: "loading",
+    addEventListenerImpl: (tipo, cb) => {
+      if (tipo === "DOMContentLoaded") callbackRegistrado = cb;
+    },
+  });
+  assert.equal(sandbox.__contadores.appendsBody, 0, "não deveria criar o widget antes do DOMContentLoaded disparar");
+  assert.ok(typeof callbackRegistrado === "function", "deveria ter registrado um listener de DOMContentLoaded");
+
+  callbackRegistrado(); // simula o evento disparando
+  assert.equal(sandbox.__contadores.appendsBody, 1, "o widget deveria existir depois do DOMContentLoaded disparar");
+});
+
+// ---------------------------------------------------------------------------
+// Estratégia resiliente (launcher + PING/OPEN_PANEL + storage) — auditoria
+// "launcher não aparece automaticamente".
+// ---------------------------------------------------------------------------
+
+test("chrome.runtime.onMessage: responde EC_CRM_PING com ok:true, version e widgetMounted (nunca expõe token/chave)", () => {
+  let listenerRegistrado = null;
+  const sandbox = carregarSandbox({
+    onRuntimeMessage: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  sandbox.iniciar(); // monta o widget antes do PING, para widgetMounted refletir isso
+
+  let respostaRecebida = null;
+  listenerRegistrado({ type: "EC_CRM_PING" }, {}, (r) => {
+    respostaRecebida = r;
+  });
+
+  assert.equal(respostaRecebida.ok, true);
+  assert.equal(respostaRecebida.widgetMounted, true);
+  assert.equal(respostaRecebida.version, "1.0.0");
+  assert.ok(!("key" in respostaRecebida) && !("token" in respostaRecebida));
+});
+
+test("chrome.runtime.onMessage: EC_CRM_PING antes de qualquer montagem responde widgetMounted:false (nunca lança)", () => {
+  let listenerRegistrado = null;
+  carregarSandbox({
+    onRuntimeMessage: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  let respostaRecebida = null;
+  assert.doesNotThrow(() => {
+    listenerRegistrado({ type: "EC_CRM_PING" }, {}, (r) => {
+      respostaRecebida = r;
+    });
+  });
+  assert.equal(respostaRecebida.ok, true);
+  assert.equal(respostaRecebida.widgetMounted, false);
+});
+
+test("chrome.runtime.onMessage: EC_CRM_OPEN_PANEL monta o widget (se preciso) e abre o painel", () => {
+  let listenerRegistrado = null;
+  const sandbox = carregarSandbox({
+    onRuntimeMessage: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  // Nenhuma montagem prévia — simula o clique no ícone chegando antes de
+  // qualquer outra inicialização.
+  let respostaRecebida = null;
+  listenerRegistrado({ type: "EC_CRM_OPEN_PANEL" }, {}, (r) => {
+    respostaRecebida = r;
+  });
+
+  assert.equal(respostaRecebida.ok, true);
+  assert.equal(sandbox.state.panelOpen, true);
+  assert.equal(sandbox.__contadores.appendsBody, 1, "deveria ter montado o widget");
+});
+
+test("chrome.runtime.onMessage: tipo desconhecido não lança e não chama sendResponse com erro genérico indevido", () => {
+  let listenerRegistrado = null;
+  carregarSandbox({
+    onRuntimeMessage: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  assert.doesNotThrow(() => listenerRegistrado({ type: "TIPO_QUE_NAO_EXISTE" }, {}, () => {}));
+});
+
+test("onToggleClick: clique abre o painel quando estava fechado", () => {
+  const sandbox = carregarSandbox();
+  sandbox.garantirWidget();
+  sandbox.state.panelOpen = false;
+  sandbox.onToggleClick();
+  assert.equal(sandbox.state.panelOpen, true);
+});
+
+test("onToggleClick: clique fecha o painel quando já estava aberto", () => {
+  const sandbox = carregarSandbox();
+  sandbox.garantirWidget();
+  sandbox.state.panelOpen = true;
+  sandbox.onToggleClick();
+  assert.equal(sandbox.state.panelOpen, false);
+});
+
+test("setPanelOpen: persiste o estado aberto/fechado em chrome.storage.local (mineops_crm_panel_open)", () => {
+  const sandbox = carregarSandbox();
+  let chavesGravadas = null;
+  sandbox.chrome.storage.local.set = (obj) => {
+    chavesGravadas = obj;
+  };
+  sandbox.garantirWidget();
+  sandbox.setPanelOpen(true);
+  assert.equal(chavesGravadas.mineops_crm_panel_open, true);
+});
+
+test("setPanelOpen: falha ao persistir (chrome.storage indisponível) nunca impede o painel de abrir", () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.storage = undefined; // simula ambiente sem storage disponível
+  sandbox.garantirWidget();
+  assert.doesNotThrow(() => sandbox.setPanelOpen(true));
+  assert.equal(sandbox.state.panelOpen, true);
+});
+
+test("restaurarPanelOpen: reabre o painel automaticamente se estava aberto na última sessão", () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, found: false }),
+  });
+  sandbox.chrome.storage.local.get = (_chaves, cb) => cb({ mineops_crm_panel_open: true });
+  sandbox.garantirWidget();
+  sandbox.restaurarPanelOpen();
+  assert.equal(sandbox.state.panelOpen, true);
+});
+
+test("restaurarPanelOpen: painel permanece fechado se não havia nada salvo (padrão: recolhido)", () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.storage.local.get = (_chaves, cb) => cb({});
+  sandbox.garantirWidget();
+  sandbox.restaurarPanelOpen();
+  assert.equal(sandbox.state.panelOpen, false);
+});
+
+test("estaWidgetMontado: false antes de garantirWidget(), true depois", () => {
+  const sandbox = carregarSandbox();
+  assert.equal(sandbox.estaWidgetMontado(), false);
+  sandbox.garantirWidget();
+  assert.equal(sandbox.estaWidgetMontado(), true);
+});
+
+test("estaWidgetMontado: volta a false se o host for removido do documento (DevTools, LinkedIn, etc.)", () => {
+  const sandbox = carregarSandbox();
+  sandbox.garantirWidget();
+  assert.equal(sandbox.estaWidgetMontado(), true);
+  sandbox.document.getElementById("mineops-crm-widget").remove();
+  assert.equal(sandbox.estaWidgetMontado(), false);
+});
+
+test("botão do launcher usa o texto 'CRM' (restauração desta tarefa — não 'EC CRM')", () => {
+  assert.match(contentSource, /id="mineops-crm-toggle"[^>]*>CRM</);
+  assert.doesNotMatch(contentSource, />EC CRM</);
+});
+
+test("garantirWidget: nunca usa Shadow DOM (regressão desta restauração — CSS síncrono via content_scripts.css do manifest)", () => {
+  assert.doesNotMatch(contentSource, /\.attachShadow\(/);
+  assert.doesNotMatch(contentSource, /function carregarEstiloPainel/);
+});
+
+test("nenhuma chave de chrome.storage usada por content.js tem o prefixo genérico 'crm_' sem o namespace mineops_ (evita ambiguidade com a outra extensão EC Projetos)", () => {
+  const chavesStorage = contentSource.match(/STORAGE_KEY_\w+\s*=\s*"([^"]+)"/g) || [];
+  assert.ok(chavesStorage.length > 0, "deveria haver ao menos 1 chave de storage declarada");
+  for (const declaracao of chavesStorage) {
+    assert.match(declaracao, /"mineops_/, `chave de storage deveria começar com "mineops_": ${declaracao}`);
+  }
 });

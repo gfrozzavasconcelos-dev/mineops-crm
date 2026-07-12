@@ -300,9 +300,15 @@ test("content_scripts roda em document_idle, nunca document_start (precisa do bo
   assert.equal(manifest.content_scripts[0].run_at, "document_idle");
 });
 
-test("content_scripts.css não injeta panel.css globalmente na página hospedeira (CSS vai só dentro do Shadow DOM, via JS)", () => {
+// Regressão da restauração do launcher/painel (achado da causa raiz): uma
+// versão anterior removeu esta declaração ao trocar para Shadow DOM +
+// fetch assíncrono de CSS — sem "css" aqui, o botão/painel nasce sem
+// nenhum estilo até (e se) o fetch resolver, o que na prática equivale a
+// "a extensão não aparece". content_scripts.css é aplicado pelo Chrome de
+// forma síncrona e garantida, antes do content script rodar.
+test("content_scripts.css declara panel.css (entrega síncrona e garantida do CSS do botão/painel)", () => {
   const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
-  assert.equal(manifest.content_scripts[0].css, undefined);
+  assert.deepEqual(manifest.content_scripts[0].css, ["panel.css"]);
 });
 
 test("nenhum arquivo da extensão contém 'data-tsd-source' (não é código da extensão — ver auditoria)", () => {
