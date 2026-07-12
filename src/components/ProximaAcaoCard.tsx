@@ -9,7 +9,7 @@ import { Target } from "lucide-react";
  * (situacao.ts/atividades.ts) — este componente não decide nada sozinho.
  */
 export function ProximaAcaoCard({ acao, itens, acoesRapidas }: {
-  acao: string;
+  acao: ReactNode;
   itens: { label: string; value: ReactNode; tone?: "destructive" | "default" }[];
   acoesRapidas?: ReactNode;
 }) {

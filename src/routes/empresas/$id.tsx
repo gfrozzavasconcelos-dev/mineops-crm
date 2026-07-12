@@ -27,7 +27,9 @@ import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBa
 import { InlineBadgeSelect, InlineSelect, InlineMultiSelect } from "@/components/InlineEdit";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
-import { ArrowLeft, ArrowRight, Pencil, Plus, ExternalLink } from "lucide-react";
+import { ProximaAcaoDialog, type ProximaAcaoFormValues } from "@/components/empresas/ProximaAcaoDialog";
+import { Badge } from "@/components/ui/badge";
+import { ArrowLeft, ArrowRight, Pencil, Plus, ExternalLink, CheckCircle2, CalendarClock, XCircle, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   STATUS_EMPRESA,
@@ -350,6 +352,101 @@ function EmpresaDetailPage() {
     statusAnterior: string;
   } | null>(null);
 
+  // Próxima ação comercial MANUAL da empresa (tabela proxima_acao_empresa) —
+  // sempre que existir uma ação pendente/reagendada, ela PREVALECE sobre a
+  // sugestão automática (getProximaAcaoEmpresa) — ver JSX abaixo. Não existe
+  // nenhuma automação que escreva nesta tabela (só a UI, via os mutations
+  // abaixo), então uma ação manual nunca é sobrescrita silenciosamente.
+  const { data: acaoManual } = useQuery({
+    queryKey: ["proxima-acao-empresa", id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("proxima_acao_empresa")
+        .select("*")
+        .eq("empresa_id", id)
+        .in("status", ["pendente", "reagendada"])
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const [acaoDialog, setAcaoDialog] = useState<"criar" | "editar" | "reagendar" | null>(null);
+
+  function invalidarProximaAcao() {
+    qc.invalidateQueries({ queryKey: ["proxima-acao-empresa", id] });
+    // "Atividades de hoje"/"atrasadas" ainda não leem proxima_acao_empresa
+    // nesta fase (ver Pendências do relatório) — invalidar por prefixo já
+    // deixa a query pronta para quando essa integração existir, sem custo.
+    qc.invalidateQueries({ queryKey: ["atividades"] });
+  }
+
+  const salvarAcaoMut = useMutation({
+    mutationFn: async ({
+      valores,
+      statusAlvo,
+    }: {
+      valores: ProximaAcaoFormValues;
+      statusAlvo?: "reagendada";
+    }) => {
+      const payload = {
+        empresa_id: id,
+        descricao: valores.descricao,
+        contato_id: valores.contato_id,
+        proximo_contato_sugerido_id: valores.proximo_contato_sugerido_id,
+        data_prevista: valores.data_prevista,
+        hora: valores.hora,
+        responsavel_id: valores.responsavel_id,
+        prioridade: valores.prioridade,
+        observacoes: valores.observacoes,
+        ...(statusAlvo ? { status: statusAlvo } : {}),
+      };
+      if (acaoManual) {
+        const { error } = await supabase
+          .from("proxima_acao_empresa")
+          .update(payload as never)
+          .eq("id", acaoManual.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from("proxima_acao_empresa")
+          .insert({ ...payload, origem: "manual" } as never);
+        if (error) throw error;
+      }
+    },
+    onSuccess: (_data, vars) => {
+      invalidarProximaAcao();
+      toast.success(vars.statusAlvo === "reagendada" ? "Ação reagendada" : "Próxima ação salva");
+      setAcaoDialog(null);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const statusAcaoMut = useMutation({
+    mutationFn: async ({ acaoId, status }: { acaoId: string; status: "concluida" | "cancelada" }) => {
+      const { error } = await supabase.from("proxima_acao_empresa").update({ status } as never).eq("id", acaoId);
+      if (error) throw error;
+    },
+    onSuccess: (_data, vars) => {
+      invalidarProximaAcao();
+      toast.success(vars.status === "concluida" ? "Ação concluída" : "Ação cancelada");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const removerAcaoMut = useMutation({
+    mutationFn: async (acaoId: string) => {
+      const { error } = await supabase.from("proxima_acao_empresa").delete().eq("id", acaoId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      invalidarProximaAcao();
+      toast.success("Ação removida");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   // O CRM não tem perfis de acesso granulares (ver AuthProvider.tsx — decisão de
   // projeto documentada: "sem RBAC, todo usuário autenticado tem o mesmo acesso").
   // A única fronteira real de permissão é autenticado x anônimo (RouteGuard já
@@ -575,68 +672,195 @@ function EmpresaDetailPage() {
         />
       </div>
 
-      <ProximaAcaoCard
-        acao={proximaAcao}
-        itens={[
-          ...(contatoAtualRelacionado
-            ? [
-                {
-                  label: "Contato atual",
-                  value: (
-                    <Link
-                      to="/contatos/$id"
-                      params={{ id: contatoAtualRelacionado.id }}
-                      className="hover:underline hover:text-accent"
-                    >
-                      {contatoAtualRelacionado.nome}
-                    </Link>
-                  ),
-                },
-              ]
-            : []),
-          ...(proximoContatoSugerido
-            ? [
-                {
-                  label: "Próximo contato sugerido",
-                  value: (
-                    <Link
-                      to="/contatos/$id"
-                      params={{ id: proximoContatoSugerido.id }}
-                      className="hover:underline hover:text-accent"
-                    >
-                      {proximoContatoSugerido.nome}
-                    </Link>
-                  ),
-                },
-              ]
-            : []),
-          ...(proximoFollowup
-            ? [
-                {
-                  label: "Próximo follow-up",
-                  value: formatDateBR(proximoFollowup),
-                  tone: followupVencido ? ("destructive" as const) : undefined,
-                },
-              ]
-            : []),
-          ...(followupAtraso !== null
-            ? [
-                {
-                  label: "Atraso",
-                  value: `${followupAtraso} dia${followupAtraso === 1 ? "" : "s"}`,
-                  tone: "destructive" as const,
-                },
-              ]
-            : []),
-        ]}
-        acoesRapidas={
-          contatoParaAbrir ? (
-            <Button size="sm" variant="outline" asChild>
-              <Link to="/contatos/$id" params={{ id: contatoParaAbrir.id }}>
-                Abrir contato <ArrowRight className="h-3.5 w-3.5 ml-1" />
-              </Link>
-            </Button>
-          ) : undefined
+      {acaoManual ? (
+        // Ação MANUAL vigente (pendente/reagendada) — sempre prevalece sobre a
+        // sugestão automática abaixo, que nem é calculada aqui neste ramo.
+        <ProximaAcaoCard
+          acao={
+            <span className="flex items-center gap-2 flex-wrap">
+              {acaoManual.descricao}
+              <Badge variant="outline" className="text-[10px] uppercase tracking-wide">Manual</Badge>
+              {acaoManual.status === "reagendada" && (
+                <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">Reagendada</Badge>
+              )}
+            </span>
+          }
+          itens={[
+            ...(acaoManual.data_prevista
+              ? [
+                  {
+                    label: "Data prevista",
+                    value: formatDateBR(acaoManual.data_prevista) + (acaoManual.hora ? ` às ${acaoManual.hora}` : ""),
+                  },
+                ]
+              : []),
+            { label: "Prioridade", value: acaoManual.prioridade },
+            ...(acaoManual.responsavel_id
+              ? [{ label: "Responsável", value: respMap[acaoManual.responsavel_id] ?? "—" }]
+              : []),
+            ...(acaoManual.contato_id
+              ? [
+                  {
+                    label: "Contato",
+                    value: (
+                      <Link
+                        to="/contatos/$id"
+                        params={{ id: acaoManual.contato_id }}
+                        className="hover:underline hover:text-accent"
+                      >
+                        {contatos.find((c) => c.id === acaoManual.contato_id)?.nome ?? "—"}
+                      </Link>
+                    ),
+                  },
+                ]
+              : []),
+            ...(acaoManual.observacoes ? [{ label: "Observações", value: acaoManual.observacoes }] : []),
+          ]}
+          acoesRapidas={
+            <>
+              <Button size="sm" variant="outline" onClick={() => setAcaoDialog("editar")}>
+                <Pencil className="h-3.5 w-3.5 mr-1" /> Editar
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={statusAcaoMut.isPending}
+                onClick={() => statusAcaoMut.mutate({ acaoId: acaoManual.id, status: "concluida" })}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Concluir
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setAcaoDialog("reagendar")}>
+                <CalendarClock className="h-3.5 w-3.5 mr-1" /> Reagendar
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={statusAcaoMut.isPending}
+                onClick={() => statusAcaoMut.mutate({ acaoId: acaoManual.id, status: "cancelada" })}
+              >
+                <XCircle className="h-3.5 w-3.5 mr-1" /> Cancelar
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={removerAcaoMut.isPending}
+                onClick={() => removerAcaoMut.mutate(acaoManual.id)}
+              >
+                <Trash2 className="h-3.5 w-3.5 mr-1" /> Remover
+              </Button>
+              {acaoManual.contato_id && (
+                <Button size="sm" variant="outline" asChild>
+                  <Link to="/contatos/$id" params={{ id: acaoManual.contato_id }}>
+                    Abrir contato <ArrowRight className="h-3.5 w-3.5 ml-1" />
+                  </Link>
+                </Button>
+              )}
+            </>
+          }
+        />
+      ) : (
+        // Sem ação manual cadastrada — mostra a sugestão automática (não
+        // editável em si; "Criar ação" grava a primeira ação manual, que passa
+        // a prevalecer a partir daí).
+        <ProximaAcaoCard
+          acao={
+            <span className="flex items-center gap-2 flex-wrap">
+              {proximaAcao}
+              <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">Sugestão automática</Badge>
+            </span>
+          }
+          itens={[
+            ...(contatoAtualRelacionado
+              ? [
+                  {
+                    label: "Contato atual",
+                    value: (
+                      <Link
+                        to="/contatos/$id"
+                        params={{ id: contatoAtualRelacionado.id }}
+                        className="hover:underline hover:text-accent"
+                      >
+                        {contatoAtualRelacionado.nome}
+                      </Link>
+                    ),
+                  },
+                ]
+              : []),
+            ...(proximoContatoSugerido
+              ? [
+                  {
+                    label: "Próximo contato sugerido",
+                    value: (
+                      <Link
+                        to="/contatos/$id"
+                        params={{ id: proximoContatoSugerido.id }}
+                        className="hover:underline hover:text-accent"
+                      >
+                        {proximoContatoSugerido.nome}
+                      </Link>
+                    ),
+                  },
+                ]
+              : []),
+            ...(proximoFollowup
+              ? [
+                  {
+                    label: "Próximo follow-up",
+                    value: formatDateBR(proximoFollowup),
+                    tone: followupVencido ? ("destructive" as const) : undefined,
+                  },
+                ]
+              : []),
+            ...(followupAtraso !== null
+              ? [
+                  {
+                    label: "Atraso",
+                    value: `${followupAtraso} dia${followupAtraso === 1 ? "" : "s"}`,
+                    tone: "destructive" as const,
+                  },
+                ]
+              : []),
+          ]}
+          acoesRapidas={
+            <>
+              {contatoParaAbrir && (
+                <Button size="sm" variant="outline" asChild>
+                  <Link to="/contatos/$id" params={{ id: contatoParaAbrir.id }}>
+                    Abrir contato <ArrowRight className="h-3.5 w-3.5 ml-1" />
+                  </Link>
+                </Button>
+              )}
+              <Button size="sm" variant="outline" onClick={() => setAcaoDialog("criar")}>
+                <Plus className="h-3.5 w-3.5 mr-1" /> Criar ação
+              </Button>
+            </>
+          }
+        />
+      )}
+
+      <ProximaAcaoDialog
+        open={acaoDialog !== null}
+        onCancel={() => setAcaoDialog(null)}
+        pending={salvarAcaoMut.isPending}
+        modoReagendar={acaoDialog === "reagendar"}
+        valorInicial={
+          acaoDialog === "criar" || !acaoManual
+            ? undefined
+            : {
+                descricao: acaoManual.descricao,
+                contato_id: acaoManual.contato_id,
+                proximo_contato_sugerido_id: acaoManual.proximo_contato_sugerido_id,
+                data_prevista: acaoManual.data_prevista,
+                hora: acaoManual.hora,
+                responsavel_id: acaoManual.responsavel_id,
+                prioridade: acaoManual.prioridade,
+                observacoes: acaoManual.observacoes,
+              }
+        }
+        contatos={contatos.map((c) => ({ id: c.id, nome: c.nome }))}
+        responsaveis={responsaveis}
+        onConfirm={(valores) =>
+          salvarAcaoMut.mutate({ valores, statusAlvo: acaoDialog === "reagendar" ? "reagendada" : undefined })
         }
       />
 
