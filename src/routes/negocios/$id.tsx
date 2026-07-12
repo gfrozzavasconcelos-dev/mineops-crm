@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, QueryState } from "@/components/PageShell";
@@ -87,7 +87,10 @@ function NegocioDetailPage() {
     enabled: !!negocio?.empresa_id,
   });
 
-  const empresaMap = Object.fromEntries(empresas.map((e) => [e.id, e.nome]));
+  const empresaMap = useMemo(
+    () => Object.fromEntries(empresas.map((e) => [e.id, e.nome])),
+    [empresas],
+  );
 
   const fieldMut = useMutation({
     mutationFn: async (patch: Partial<Negocio>) => {

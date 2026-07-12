@@ -545,7 +545,16 @@ function ContatosPage() {
     // (achado da auditoria de publicação).
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
-      let q = aplicarFiltrosContatos(supabase.from("contatos").select("*").abortSignal(signal));
+      // Colunas explícitas (não select("*")) — mesmo conjunto do tipo `Contato`
+      // usado por esta tela, evitando transferir colunas que a listagem não lê.
+      let q = aplicarFiltrosContatos(
+        supabase
+          .from("contatos")
+          .select(
+            "id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,tags,fonte,canais_conversa,motivo_perda",
+          )
+          .abortSignal(signal),
+      );
 
       const from = (page - 1) * pageSize;
       const to = from + pageSize - 1;

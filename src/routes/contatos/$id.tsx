@@ -133,8 +133,14 @@ function ContatoDetailPage() {
     },
   });
 
-  const empresaMap = Object.fromEntries(empresas.map((e) => [e.id, e.nome]));
-  const respMap = Object.fromEntries(responsaveis.map((r) => [r.id, r.nome]));
+  const empresaMap = useMemo(
+    () => Object.fromEntries(empresas.map((e) => [e.id, e.nome])),
+    [empresas],
+  );
+  const respMap = useMemo(
+    () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
+    [responsaveis],
+  );
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Contato>) => {

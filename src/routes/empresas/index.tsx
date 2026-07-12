@@ -331,9 +331,22 @@ function EmpresasPage() {
   const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
 
   // Total geral (sem nenhum filtro) — só para o texto "N empresas cadastradas"
-  // da view "geral"; count:"exact"+head:true nunca transfere linhas, só o total.
+  // da view "geral". Quando não há filtro ativo, esse total já é exatamente
+  // igual ao `total` filtrado abaixo (mesma query, mesmo resultado) — nesses
+  // casos a query fica `enabled: false` e reaproveitamos `total`, evitando
+  // repetir a mesma requisição HEAD duas vezes (achado da auditoria de
+  // performance). Só busca separado quando view="geral" tem filtro ativo,
+  // caso em que os dois números realmente divergem.
+  const semFiltrosAtivos =
+    !buscaSan &&
+    fStatusList.length === 0 &&
+    fSegmentoList.length === 0 &&
+    fCommodityList.length === 0 &&
+    fPrioridadeList.length === 0 &&
+    fRespList.length === 0;
   const { data: totalEmpresasCadastradas = 0 } = useQuery({
     queryKey: ["empresas-total-count"],
+    enabled: view === "geral" && !semFiltrosAtivos,
     queryFn: async () => {
       const { count, error } = await supabase
         .from("empresas")
@@ -672,7 +685,7 @@ function EmpresasPage() {
               : VIEW_CONTEXTUAL[view]
                 ? `${VIEW_CONTEXTUAL[view]!.subtitle} · ${total} exibidas`
                 : view === "geral"
-                  ? `${totalEmpresasCadastradas} empresas cadastradas · ${total} exibidas`
+                  ? `${semFiltrosAtivos ? total : totalEmpresasCadastradas} empresas cadastradas · ${total} exibidas`
                   : `Filtro: ${VIEWS.find((v) => v.key === view)?.label} · ${total} exibidas`
         }
         actions={
