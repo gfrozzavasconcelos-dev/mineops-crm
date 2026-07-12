@@ -78,8 +78,12 @@ function ehHostSupabaseProibido(url) {
 // anterior deste arquivo selecionava "empresa" (coluna inexistente), o que
 // derrubava toda consulta/cadastro com "column contatos.empresa does not
 // exist" — corrigido aqui.
+// "area" adicionada nesta auditoria — coluna já existia no schema
+// (contatos.area, ver supabase/migrations/20260706225833_*.sql), só nunca
+// tinha sido selecionada/editável pela extensão (achado: função/área do
+// contato não aparecia em lugar nenhum do painel).
 const CONTATOS_SELECT =
-  "id,nome,cargo,linkedin,linkedin_normalizado,empresa_id,status,prioridade,responsavel_id,proximo_followup,data_primeira_abordagem,observacoes,empresas(id,nome),responsaveis(id,nome)";
+  "id,nome,cargo,area,linkedin,linkedin_normalizado,empresa_id,status,prioridade,responsavel_id,proximo_followup,data_primeira_abordagem,observacoes,empresas(id,nome),responsaveis(id,nome)";
 
 const TIMEOUT_MS = 10000;
 const MAX_RETRIES = 2; // até 3 tentativas no total
@@ -406,6 +410,18 @@ async function handleListEmpresas() {
 }
 
 /**
+ * Lista de responsáveis reais do CRM — não existia handler nenhum antes desta
+ * auditoria (o painel nunca mostrava um seletor de responsável, só o nome já
+ * embutido via embed `responsaveis(id,nome)` do contato, sem poder trocar).
+ * Mesmo padrão de handleListEmpresas: cacheável pelo content script.
+ */
+async function handleListResponsaveis() {
+  const resp = await supabaseRequest("responsaveis?select=id,nome&order=nome");
+  if (!resp.ok) return resp;
+  return { ok: true, responsaveis: Array.isArray(resp.data) ? resp.data : [] };
+}
+
+/**
  * Resolve o empresa_id a vincular ao contato, a partir de EXATAMENTE uma das
  * duas escolhas que o painel já apresentou ao usuário antes de chamar
  * CREATE_CONTACT_IF_NOT_EXISTS (nunca decide sozinho, nunca cria empresa sem
@@ -502,6 +518,14 @@ async function handleCreateContactPayload(msg, normalized, slug) {
   // (coluna nullable), preserva o texto exatamente como digitado caso contrário.
   const observacoesBrutas = typeof msg.observacoes === "string" ? msg.observacoes : "";
   const observacoes = observacoesBrutas.trim() === "" ? null : observacoesBrutas;
+  // Área/responsável/follow-up manual — opcionais no cadastro (achado desta
+  // auditoria: nenhum dos três podia ser definido na criação antes).
+  const area = typeof msg.area === "string" && msg.area.trim() ? msg.area.trim() : null;
+  const responsavelId = typeof msg.responsavelId === "string" && msg.responsavelId ? msg.responsavelId : null;
+  const proximoFollowup =
+    typeof msg.proximoFollowup === "string" && /^\d{4}-\d{2}-\d{2}$/.test(msg.proximoFollowup)
+      ? msg.proximoFollowup
+      : null;
 
   // Nunca cria sem checar antes — regra explícita de matching por linkedin_normalizado.
   const existente = await buscarContatoPorLinkedin(slug);
@@ -556,11 +580,14 @@ async function handleCreateContactPayload(msg, normalized, slug) {
   const payload = {
     nome,
     cargo,
+    area,
     linkedin: normalized,
     linkedin_normalizado: slug,
     status: "Não abordado",
     prioridade,
     empresa_id: empresaResolvida.empresaId || null,
+    responsavel_id: responsavelId,
+    proximo_followup: proximoFollowup,
     observacoes,
   };
   const resp = await supabaseRequest(`contatos?select=${encodeURIComponent(CONTATOS_SELECT)}`, {
@@ -646,6 +673,17 @@ async function handleCreateContactPayload(msg, normalized, slug) {
   };
 }
 
+/**
+ * Otimização desta auditoria (achado: 3 requests HTTP sequenciais para uma
+ * simples troca de status — SELECT prévio + PATCH + SELECT de confirmação).
+ * `msg.statusAnterior`/`msg.dataPrimeiraAbordagemAnterior` são OPCIONAIS: o
+ * content script já mantém `state.contact` em memória (o mesmo contato que
+ * está exibindo), então pode informar o estado anterior direto, eliminando
+ * o SELECT prévio (3 -> 1 request). Sem esses campos (compatibilidade com
+ * qualquer chamador que não os tenha), cai no fallback de buscar antes (3 ->
+ * 2 requests — ainda economiza o SELECT de confirmação, que o PATCH com
+ * `select=` abaixo já traz de graça via `Prefer: return=representation`).
+ */
 async function handleUpdateStatus(msg) {
   const id = msg.id;
   const status = msg.status;
@@ -657,47 +695,52 @@ async function handleUpdateStatus(msg) {
   }
 
   const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
-  const atualResp = await supabaseRequest(path);
-  if (!atualResp.ok) return atualResp;
-  const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
-  if (!atual) {
-    return { ok: false, code: "CONTACT_NOT_FOUND", message: "Contato não encontrado no CRM." };
+  let statusAnterior = msg.statusAnterior;
+  let dataPrimeiraAbordagemAnterior = msg.dataPrimeiraAbordagemAnterior;
+  let linkedinNormalizado = msg.linkedinNormalizado;
+
+  if (statusAnterior === undefined) {
+    const atualResp = await supabaseRequest(path);
+    if (!atualResp.ok) return atualResp;
+    const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
+    if (!atual) {
+      return { ok: false, code: "CONTACT_NOT_FOUND", message: "Contato não encontrado no CRM." };
+    }
+    statusAnterior = atual.status;
+    dataPrimeiraAbordagemAnterior = atual.data_primeira_abordagem;
+    linkedinNormalizado = atual.linkedin_normalizado;
   }
 
   const patch = { status };
   // Mesma decisão de atividades.ts (aplicarRegraFollowupPorStatus): usa o status
-  // ANTERIOR (atual.status, já carregado acima) para decidir entre calcular uma
-  // nova data, limpar o campo (saiu da cadência automática) ou não mexer nele.
-  const followup = aplicarRegraFollowupPorStatus(atual.status, status, hojeISO());
+  // ANTERIOR para decidir entre calcular uma nova data, limpar o campo (saiu da
+  // cadência automática) ou não mexer nele.
+  const followup = aplicarRegraFollowupPorStatus(statusAnterior, status, hojeISO());
   if (followup !== undefined) patch.proximo_followup = followup;
-  if (!atual.data_primeira_abordagem && statusIndicaAbordagem(status)) {
+  if (!dataPrimeiraAbordagemAnterior && statusIndicaAbordagem(status)) {
     patch.data_primeira_abordagem = hojeISO();
   }
 
-  const patchResp = await supabaseRequest(`contatos?id=eq.${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: patch,
-  });
+  // PATCH com select= devolve a linha já atualizada (com embeds) no próprio
+  // corpo da resposta (Prefer: return=representation, ver supabaseRequest) —
+  // nunca precisa de um SELECT de confirmação separado.
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
   if (!patchResp.ok) {
     await logExtensionEvent({
       action: "UPDATE_CONTACT_STATUS",
-      linkedin_normalizado: atual.linkedin_normalizado,
+      linkedin_normalizado: linkedinNormalizado,
       status,
       result: "error",
       code: patchResp.code,
     });
     return patchResp;
   }
-
-  // Confirma buscando de novo — não confia só no retorno do PATCH.
-  const confirmResp = await supabaseRequest(path);
-  if (!confirmResp.ok) return confirmResp;
-  const confirmado = Array.isArray(confirmResp.data) ? confirmResp.data[0] : null;
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
 
   if (!confirmado || confirmado.status !== status) {
     await logExtensionEvent({
       action: "UPDATE_CONTACT_STATUS",
-      linkedin_normalizado: atual.linkedin_normalizado,
+      linkedin_normalizado: linkedinNormalizado,
       status,
       result: "not_confirmed",
       code: "UPDATE_NOT_CONFIRMED",
@@ -712,7 +755,7 @@ async function handleUpdateStatus(msg) {
 
   await logExtensionEvent({
     action: "UPDATE_CONTACT_STATUS",
-    linkedin_normalizado: atual.linkedin_normalizado,
+    linkedin_normalizado: linkedinNormalizado,
     status,
     result: "updated",
     code: "CONTACT_UPDATED",
@@ -735,10 +778,10 @@ async function handleUpdatePrioridade(msg) {
     return { ok: false, code: "INVALID_PRIORIDADE", message: "Prioridade não reconhecida." };
   }
 
-  const patchResp = await supabaseRequest(`contatos?id=eq.${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: { prioridade },
-  });
+  // PATCH com select= devolve a linha atualizada no próprio corpo — elimina o
+  // SELECT de confirmação separado (2 requests -> 1, achado desta auditoria).
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: { prioridade } });
   if (!patchResp.ok) {
     await logExtensionEvent({
       action: "UPDATE_CONTACT_PRIORIDADE",
@@ -747,11 +790,7 @@ async function handleUpdatePrioridade(msg) {
     });
     return patchResp;
   }
-
-  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
-  const confirmResp = await supabaseRequest(path);
-  if (!confirmResp.ok) return confirmResp;
-  const confirmado = Array.isArray(confirmResp.data) ? confirmResp.data[0] : null;
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
 
   if (!confirmado || confirmado.prioridade !== prioridade) {
     await logExtensionEvent({
@@ -794,26 +833,30 @@ async function handleReagendarFollowup(msg) {
   }
 
   const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
-  const atualResp = await supabaseRequest(path);
-  if (!atualResp.ok) return atualResp;
-  const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
-  if (!atual) {
-    return { ok: false, code: "CONTACT_NOT_FOUND", message: "Contato não encontrado no CRM." };
+  // msg.statusAtual (opcional): o content script já exibe esse status —
+  // informar aqui elimina o SELECT prévio (3 requests -> 1, mesma otimização
+  // de handleUpdateStatus). Sem ele, cai no fallback de buscar antes.
+  let statusAtual = msg.statusAtual;
+  if (statusAtual === undefined) {
+    const atualResp = await supabaseRequest(path);
+    if (!atualResp.ok) return atualResp;
+    const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
+    if (!atual) {
+      return { ok: false, code: "CONTACT_NOT_FOUND", message: "Contato não encontrado no CRM." };
+    }
+    statusAtual = atual.status;
   }
 
-  if (!getRotuloReagendarCadencia(atual.status)) {
+  if (!getRotuloReagendarCadencia(statusAtual)) {
     return {
       ok: false,
       code: "INVALID_STATUS",
       message: "Este status não tem cadência automática para reagendar.",
     };
   }
-  const novaData = calcularProximoFollowupPorStatus(atual.status, hojeISO());
+  const novaData = calcularProximoFollowupPorStatus(statusAtual, hojeISO());
 
-  const patchResp = await supabaseRequest(`contatos?id=eq.${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: { proximo_followup: novaData },
-  });
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: { proximo_followup: novaData } });
   if (!patchResp.ok) {
     await logExtensionEvent({
       action: "REAGENDAR_FOLLOWUP",
@@ -822,10 +865,7 @@ async function handleReagendarFollowup(msg) {
     });
     return patchResp;
   }
-
-  const confirmResp = await supabaseRequest(path);
-  if (!confirmResp.ok) return confirmResp;
-  const confirmado = Array.isArray(confirmResp.data) ? confirmResp.data[0] : null;
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
 
   if (!confirmado || confirmado.proximo_followup !== novaData) {
     await logExtensionEvent({
@@ -870,10 +910,10 @@ async function handleUpdateObservacoes(msg) {
   const bruto = typeof msg.observacoes === "string" ? msg.observacoes : "";
   const valor = bruto.trim() === "" ? null : bruto;
 
-  const patchResp = await supabaseRequest(`contatos?id=eq.${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: { observacoes: valor },
-  });
+  // PATCH com select= devolve a linha atualizada no próprio corpo — elimina o
+  // SELECT de confirmação separado (2 requests -> 1, achado desta auditoria).
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: { observacoes: valor } });
   if (!patchResp.ok) {
     await logExtensionEvent({
       action: "UPDATE_CONTACT_OBSERVACOES",
@@ -882,11 +922,7 @@ async function handleUpdateObservacoes(msg) {
     });
     return patchResp;
   }
-
-  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
-  const confirmResp = await supabaseRequest(path);
-  if (!confirmResp.ok) return confirmResp;
-  const confirmado = Array.isArray(confirmResp.data) ? confirmResp.data[0] : null;
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
 
   if (!confirmado || (confirmado.observacoes || null) !== valor) {
     await logExtensionEvent({
@@ -915,6 +951,66 @@ async function handleUpdateObservacoes(msg) {
   };
 }
 
+/**
+ * Atualiza campos "simples" do contato de uma vez só (área, empresa,
+ * responsável, próximo follow-up MANUAL) — introduzido nesta auditoria para
+ * os novos campos editáveis do painel (Seção 4/5 do pedido) não repetirem o
+ * padrão de 1 handler por campo indefinidamente. Status/prioridade/
+ * observações continuam com handlers próprios (têm efeitos colaterais
+ * específicos: cadência automática, validação de régua oficial, dirty-state
+ * dedicado) — este handler só grava, nunca decide regra comercial nenhuma.
+ * Só aceita as chaves abaixo; qualquer outra é ignorada (nunca grava coluna
+ * arbitrária vinda do painel).
+ */
+async function handleUpdateContactFields(msg) {
+  const id = msg.id;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+
+  const patch = {};
+  if (msg.area !== undefined) patch.area = msg.area || null;
+  if (msg.empresaId !== undefined) patch.empresa_id = msg.empresaId || null;
+  if (msg.responsavelId !== undefined) patch.responsavel_id = msg.responsavelId || null;
+  if (msg.proximoFollowup !== undefined) {
+    if (msg.proximoFollowup && !/^\d{4}-\d{2}-\d{2}$/.test(msg.proximoFollowup)) {
+      return { ok: false, code: "INVALID_PAYLOAD", message: "Data de follow-up inválida (formato esperado: AAAA-MM-DD)." };
+    }
+    patch.proximo_followup = msg.proximoFollowup || null;
+  }
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Nenhum campo reconhecido para atualizar." };
+  }
+
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
+  if (!patchResp.ok) {
+    await logExtensionEvent({ action: "UPDATE_CONTACT_FIELDS", result: "error", code: patchResp.code });
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+  if (!confirmado) {
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_FIELDS",
+      result: "not_confirmed",
+      code: "UPDATE_NOT_CONFIRMED",
+    });
+    return {
+      ok: false,
+      code: "UPDATE_NOT_CONFIRMED",
+      message: "A atualização não foi confirmada pelo CRM.",
+    };
+  }
+
+  await logExtensionEvent({ action: "UPDATE_CONTACT_FIELDS", result: "updated", code: "CONTACT_UPDATED" });
+  return {
+    ok: true,
+    contact: confirmado,
+    code: "CONTACT_UPDATED",
+    message: "Contato atualizado e confirmado no CRM.",
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Roteamento de mensagens
 // ---------------------------------------------------------------------------
@@ -935,8 +1031,12 @@ async function handleMessage(msg) {
       return handleReagendarFollowup(msg);
     case "UPDATE_CONTACT_OBSERVACOES":
       return handleUpdateObservacoes(msg);
+    case "UPDATE_CONTACT_FIELDS":
+      return handleUpdateContactFields(msg);
     case "LIST_EMPRESAS":
       return handleListEmpresas();
+    case "LIST_RESPONSAVEIS":
+      return handleListResponsaveis();
     case "GET_EXTENSION_CONFIG":
       return handleGetConfig();
     case "SAVE_EXTENSION_CONFIG":

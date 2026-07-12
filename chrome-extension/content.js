@@ -41,6 +41,7 @@ const FEEDBACK = {
   statusConfirmado: "Status atualizado e confirmado no CRM.",
   prioridadeConfirmada: "Prioridade atualizada e confirmada no CRM.",
   followupConfirmado: "Follow-up reagendado e confirmado no CRM.",
+  campoConfirmado: "Contato atualizado e confirmado no CRM.",
   observacoesSalvas: "Observações salvas e confirmadas no CRM.",
   erroPermissao: "Erro de permissão no Supabase. Verifique RLS/chave.",
   falhaConexao: "Falha de conexão. Tente novamente.",
@@ -76,6 +77,19 @@ const state = {
   empresasCarregadas: false,
   empresaEscolha: "", // "" = nenhuma | OPCAO_NOVA_EMPRESA | <uuid>
   prioridadeEscolha: "Média",
+  // Responsáveis reais do CRM (Seção 4/5 do pedido) — mesmo padrão de cache de
+  // empresas: busca uma vez por carregamento do content script, invalidado só
+  // se precisar (não há criação de responsável pela extensão, então nunca
+  // precisa invalidar depois de carregado).
+  responsaveis: [],
+  responsaveisCarregadas: false,
+  // Área/responsável/follow-up do formulário de CADASTRO (contato novo) — "" =
+  // nenhum valor escolhido ainda. Para contato EXISTENTE, esses 3 campos são
+  // editados direto em state.contact (mesmo padrão de prioridade/status:
+  // salva imediato no change, sem draft separado).
+  areaEscolha: "",
+  responsavelEscolha: "",
+  followupEscolha: "",
   crmAppUrl: "",
   // Observações — contato existente: draft local (null = sem edição, usa
   // contact.observacoes) e estado de exibição (nunca sobrescrito
@@ -679,6 +693,8 @@ function onPanelBodyClick(evento) {
 
 function onPanelBodyChange(evento) {
   const alvo = evento.target;
+  // --- Formulário de cadastro (contato novo) — só atualiza state, o envio
+  // real acontece no clique em "Cadastrar no CRM" (cadastrarContatoAtual). ---
   if (alvo.id === "mineops-crm-empresa-select") {
     state.empresaEscolha = alvo.value;
     renderPanel();
@@ -688,8 +704,34 @@ function onPanelBodyChange(evento) {
     state.prioridadeEscolha = alvo.value;
     return;
   }
+  if (alvo.id === "mineops-crm-responsavel-select-novo") {
+    state.responsavelEscolha = alvo.value;
+    return;
+  }
+  if (alvo.id === "mineops-crm-followup-novo") {
+    state.followupEscolha = alvo.value;
+    return;
+  }
+  // --- Edição de contato EXISTENTE — mesmo padrão de prioridade/status:
+  // salva imediatamente no CRM ao trocar o valor, sem etapa de "salvar depois". ---
   if (alvo.id === "mineops-crm-prioridade-select" && state.contact) {
     alterarPrioridadeContatoAtual(alvo.value);
+    return;
+  }
+  if (alvo.id === "mineops-crm-area-editar" && state.contact) {
+    atualizarCampoContatoAtual({ area: alvo.value });
+    return;
+  }
+  if (alvo.id === "mineops-crm-empresa-select-editar" && state.contact) {
+    atualizarCampoContatoAtual({ empresaId: alvo.value });
+    return;
+  }
+  if (alvo.id === "mineops-crm-responsavel-select" && state.contact) {
+    atualizarCampoContatoAtual({ responsavelId: alvo.value });
+    return;
+  }
+  if (alvo.id === "mineops-crm-followup-editar" && state.contact) {
+    atualizarCampoContatoAtual({ proximoFollowup: alvo.value });
   }
 }
 
@@ -719,6 +761,10 @@ function onPanelBodyInput(evento) {
   if (alvo.id === "mineops-crm-cargo-novo") {
     state.extractionEditadoManualmente = true;
     if (state.extracted) state.extracted.cargo = alvo.value;
+    return;
+  }
+  if (alvo.id === "mineops-crm-area-novo") {
+    state.areaEscolha = alvo.value;
   }
 }
 
@@ -761,6 +807,17 @@ async function garantirEmpresasCarregadas() {
   }
 }
 
+/** Mesmo padrão de cache de garantirEmpresasCarregadas — Seção 4/5 do pedido
+ * (responsável passa a ser editável, tanto no cadastro quanto na edição). */
+async function garantirResponsaveisCarregados() {
+  if (state.responsaveisCarregadas) return;
+  const resp = await enviarMensagem({ type: "LIST_RESPONSAVEIS" });
+  if (resp.ok) {
+    state.responsaveis = resp.responsaveis || [];
+    state.responsaveisCarregadas = true;
+  }
+}
+
 async function garantirCrmAppUrlCarregada() {
   const resp = await enviarMensagem({ type: "GET_EXTENSION_CONFIG" });
   if (resp.ok) state.crmAppUrl = resp.crmAppUrl || "";
@@ -783,11 +840,6 @@ function escapeHtml(texto) {
   );
 }
 
-function formatarData(valor) {
-  if (!valor) return "—";
-  return valor;
-}
-
 function renderBotoesStatus(statusAtual) {
   // normalizarStatusParaExibicao: se o contato ainda tiver a grafia ANTIGA salva
   // (banco não migrado — "Mensagem enviada"/"Segunda mensagem enviada"), o botão
@@ -807,28 +859,52 @@ function renderSelectPrioridade(id, valorAtual, disabled) {
   return `<select id="${id}" class="mineops-crm-select" ${disabled ? "disabled" : ""}>${opcoes}</select>`;
 }
 
-function renderSelectEmpresa(nomeDetectado) {
+/**
+ * Select de empresa reutilizável tanto no cadastro (com opção "+ criar nova",
+ * quando há um nome detectado no LinkedIn) quanto na edição de um contato já
+ * existente (sem essa opção — corrigir a empresa de um contato existente só
+ * associa a uma empresa já cadastrada, nunca cria uma nova por aqui). `id` e
+ * `valorAtual` explícitos (em vez de ler state.empresaEscolha direto) para o
+ * mesmo componente servir aos dois modos sem estado cruzado entre eles.
+ */
+function renderSelectEmpresa(id, valorAtual, nomeDetectado, disabled) {
   const opcoesEmpresas = [...state.empresas]
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
     .map(
-      (e) =>
-        `<option value="${escapeHtml(e.id)}" ${state.empresaEscolha === e.id ? "selected" : ""}>${escapeHtml(e.nome)}</option>`,
+      (e) => `<option value="${escapeHtml(e.id)}" ${valorAtual === e.id ? "selected" : ""}>${escapeHtml(e.nome)}</option>`,
     )
     .join("");
   const opcaoNova = nomeDetectado
-    ? `<option value="${OPCAO_NOVA_EMPRESA}" ${state.empresaEscolha === OPCAO_NOVA_EMPRESA ? "selected" : ""}>+ Criar nova empresa: ${escapeHtml(nomeDetectado)}</option>`
+    ? `<option value="${OPCAO_NOVA_EMPRESA}" ${valorAtual === OPCAO_NOVA_EMPRESA ? "selected" : ""}>+ Criar nova empresa: ${escapeHtml(nomeDetectado)}</option>`
     : "";
   return `
-    <select id="mineops-crm-empresa-select" class="mineops-crm-select" ${state.busy ? "disabled" : ""}>
-      <option value="" ${state.empresaEscolha === "" ? "selected" : ""}>— Nenhuma empresa —</option>
+    <select id="${id}" class="mineops-crm-select" ${disabled ? "disabled" : ""}>
+      <option value="" ${valorAtual === "" ? "selected" : ""}>— Nenhuma empresa —</option>
       ${opcaoNova}
       ${opcoesEmpresas}
     </select>
     ${
-      state.empresaEscolha === OPCAO_NOVA_EMPRESA
+      valorAtual === OPCAO_NOVA_EMPRESA
         ? `<div class="mineops-crm-aviso">Uma nova empresa "${escapeHtml(nomeDetectado)}" será criada e vinculada a este contato.</div>`
         : ""
     }
+  `;
+}
+
+/** Select de responsável — Seção 4/5 do pedido: dropdown com responsáveis
+ * REAIS do CRM (nunca hardcodado), sempre com "Sem responsável" disponível. */
+function renderSelectResponsavel(id, valorAtual, disabled) {
+  const opcoes = [...state.responsaveis]
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+    .map(
+      (r) => `<option value="${escapeHtml(r.id)}" ${valorAtual === r.id ? "selected" : ""}>${escapeHtml(r.nome)}</option>`,
+    )
+    .join("");
+  return `
+    <select id="${id}" class="mineops-crm-select" ${disabled ? "disabled" : ""}>
+      <option value="" ${!valorAtual ? "selected" : ""}>— Sem responsável —</option>
+      ${opcoes}
+    </select>
   `;
 }
 
@@ -919,11 +995,17 @@ function renderPanel() {
       <input type="text" id="mineops-crm-nome-novo" class="mineops-crm-select" value="${escapeHtml(extraido.nome)}" ${state.busy ? "disabled" : ""} />
       <label class="mineops-crm-label">Cargo</label>
       <input type="text" id="mineops-crm-cargo-novo" class="mineops-crm-select" value="${escapeHtml(extraido.cargo)}" ${state.busy ? "disabled" : ""} />
+      <label class="mineops-crm-label">Área</label>
+      <input type="text" id="mineops-crm-area-novo" class="mineops-crm-select" value="${escapeHtml(state.areaEscolha)}" placeholder="Ex.: Operações, Engenharia…" ${state.busy ? "disabled" : ""} />
       <div class="mineops-crm-campo"><span>LinkedIn</span><strong>${escapeHtml(extraido.linkedinUrl) || "—"}</strong></div>
       <label class="mineops-crm-label">Empresa</label>
-      ${renderSelectEmpresa(extraido.empresa)}
+      ${renderSelectEmpresa("mineops-crm-empresa-select", state.empresaEscolha, extraido.empresa, state.busy)}
+      <label class="mineops-crm-label">Responsável</label>
+      ${renderSelectResponsavel("mineops-crm-responsavel-select-novo", state.responsavelEscolha, state.busy)}
       <label class="mineops-crm-label">Prioridade</label>
       ${renderSelectPrioridade("mineops-crm-prioridade-select-novo", state.prioridadeEscolha, state.busy)}
+      <label class="mineops-crm-label">Próximo follow-up</label>
+      <input type="date" id="mineops-crm-followup-novo" class="mineops-crm-select" value="${escapeHtml(state.followupEscolha)}" ${state.busy ? "disabled" : ""} />
       <div class="mineops-crm-campo"><span>Status inicial</span><strong>Não abordado</strong></div>
       <label class="mineops-crm-label">Observações</label>
       ${renderTextareaObservacoes({ id: "mineops-crm-observacoes-novo", valor: state.observacoesNovoContato, disabled: state.busy })}
@@ -965,17 +1047,20 @@ function renderPanel() {
 
   if (state.phase === "found" && state.contact) {
     const c = state.contact;
-    const nomeEmpresa = c.empresas && c.empresas.nome ? c.empresas.nome : "—";
-    const nomeResponsavel = c.responsaveis && c.responsaveis.nome ? c.responsaveis.nome : "—";
     const rotuloReagendar = getRotuloReagendarCadencia(c.status);
     corpo.innerHTML = `
       ${msgHtml}
       <div class="mineops-crm-titulo">Contato no CRM</div>
       <div class="mineops-crm-campo"><span>Nome</span><strong>${escapeHtml(c.nome)}</strong></div>
       <div class="mineops-crm-campo"><span>Cargo</span><strong>${escapeHtml(c.cargo) || "—"}</strong></div>
-      <div class="mineops-crm-campo"><span>Empresa</span><strong>${escapeHtml(nomeEmpresa)}</strong></div>
-      <div class="mineops-crm-campo"><span>Responsável</span><strong>${escapeHtml(nomeResponsavel)}</strong></div>
-      <div class="mineops-crm-campo"><span>Próx. follow-up</span><strong>${formatarData(c.proximo_followup)}</strong></div>
+      <label class="mineops-crm-label">Área</label>
+      <input type="text" id="mineops-crm-area-editar" class="mineops-crm-select" value="${escapeHtml(c.area)}" placeholder="Ex.: Operações, Engenharia…" ${state.busy ? "disabled" : ""} />
+      <label class="mineops-crm-label">Empresa</label>
+      ${renderSelectEmpresa("mineops-crm-empresa-select-editar", c.empresa_id || "", null, state.busy)}
+      <label class="mineops-crm-label">Responsável</label>
+      ${renderSelectResponsavel("mineops-crm-responsavel-select", c.responsavel_id || "", state.busy)}
+      <label class="mineops-crm-label">Próximo follow-up</label>
+      <input type="date" id="mineops-crm-followup-editar" class="mineops-crm-select" value="${escapeHtml(c.proximo_followup)}" ${state.busy ? "disabled" : ""} />
       <label class="mineops-crm-label">Prioridade</label>
       ${renderSelectPrioridade("mineops-crm-prioridade-select", c.prioridade, state.busy)}
       <label class="mineops-crm-label">Status</label>
@@ -1049,6 +1134,14 @@ async function consultarContatoAtual() {
     state.observacoesEditadas = null;
     state.observacoesEstado = "salvo";
     state.observacoesErro = null;
+    // Empresa/responsável editáveis (Seção 4/5 do pedido) precisam das duas
+    // listas — mesmo cache já usado pelo formulário de cadastro.
+    garantirEmpresasCarregadas().then(() => {
+      if (state.phase === "found") renderPanel();
+    });
+    garantirResponsaveisCarregados().then(() => {
+      if (state.phase === "found") renderPanel();
+    });
   } else {
     state.phase = "not_found";
     state.contact = null;
@@ -1068,6 +1161,9 @@ async function consultarContatoAtual() {
     state.extracted = { ...dadosExtraidos, linkedinUrl };
     state.empresaEscolha = "";
     state.prioridadeEscolha = "Média";
+    state.areaEscolha = "";
+    state.responsavelEscolha = "";
+    state.followupEscolha = "";
     state.observacoesNovoContato = "";
     state.message = FEEDBACK.naoEncontrado;
     // Extração pode ter rodado antes do cabeçalho do perfil terminar de
@@ -1075,6 +1171,9 @@ async function consultarContatoAtual() {
     // exibição imediata do que já foi extraído.
     if (!state.extracted.nome) tentarCompletarExtracao(minhaGeracao);
     garantirEmpresasCarregadas().then(() => {
+      if (state.phase === "not_found") renderPanel();
+    });
+    garantirResponsaveisCarregados().then(() => {
       if (state.phase === "not_found") renderPanel();
     });
   }
@@ -1136,8 +1235,11 @@ async function cadastrarContatoAtual() {
     type: "CREATE_CONTACT_IF_NOT_EXISTS",
     nome,
     cargo,
+    area: state.areaEscolha,
     linkedinUrl,
     prioridade: state.prioridadeEscolha,
+    responsavelId: state.responsavelEscolha,
+    proximoFollowup: state.followupEscolha,
     observacoes: state.observacoesNovoContato,
   };
   if (state.empresaEscolha === OPCAO_NOVA_EMPRESA) {
@@ -1186,10 +1288,16 @@ async function atualizarStatusContatoAtual(novoStatus) {
   state.message = FEEDBACK.atualizando;
   renderPanel();
 
+  // statusAnterior/dataPrimeiraAbordagemAnterior: o painel já exibe o contato
+  // com esses valores — informar aqui elimina o SELECT prévio que o
+  // background faria de outro modo (achado de performance desta auditoria).
   const resp = await enviarMensagem({
     type: "UPDATE_CONTACT_STATUS",
     id: state.contact.id,
     status: novoStatus,
+    statusAnterior: state.contact.status,
+    dataPrimeiraAbordagemAnterior: state.contact.data_primeira_abordagem,
+    linkedinNormalizado: state.contact.linkedin_normalizado,
   });
   state.busy = false;
 
@@ -1241,6 +1349,43 @@ async function alterarPrioridadeContatoAtual(novaPrioridade) {
   renderPanel();
 }
 
+/**
+ * Atualiza um ou mais campos "simples" do contato existente (área, empresa,
+ * responsável, próximo follow-up manual — Seção 4/5 do pedido) — mesmo
+ * padrão de alterarPrioridadeContatoAtual: salva imediato no CRM ao trocar o
+ * valor, confirma com o próprio retorno (UPDATE_CONTACT_FIELDS, sem request
+ * de confirmação separado no background) e atualiza o painel.
+ */
+async function atualizarCampoContatoAtual(patchParcial) {
+  if (state.busy || !state.contact) return;
+
+  const minhaGeracao = requestGeneration;
+  state.busy = true;
+  state.message = FEEDBACK.atualizando;
+  renderPanel();
+
+  const resp = await enviarMensagem({
+    type: "UPDATE_CONTACT_FIELDS",
+    id: state.contact.id,
+    ...patchParcial,
+  });
+  state.busy = false;
+
+  if (minhaGeracao !== requestGeneration) return;
+
+  if (!resp.ok) {
+    aplicarErro(resp);
+    if (resp.contact) state.contact = resp.contact;
+    renderPanel();
+    return;
+  }
+
+  state.phase = "found";
+  state.contact = resp.contact;
+  state.message = FEEDBACK.campoConfirmado;
+  renderPanel();
+}
+
 async function reagendarFollowupContatoAtual() {
   if (state.busy || !state.contact) return;
 
@@ -1249,7 +1394,14 @@ async function reagendarFollowupContatoAtual() {
   state.message = FEEDBACK.atualizando;
   renderPanel();
 
-  const resp = await enviarMensagem({ type: "REAGENDAR_FOLLOWUP", id: state.contact.id });
+  // statusAtual: o próprio painel já exibe esse status — informar aqui
+  // elimina o SELECT prévio que o background faria de outro modo (achado de
+  // performance desta auditoria).
+  const resp = await enviarMensagem({
+    type: "REAGENDAR_FOLLOWUP",
+    id: state.contact.id,
+    statusAtual: state.contact.status,
+  });
   state.busy = false;
 
   if (minhaGeracao !== requestGeneration) return;
@@ -1325,6 +1477,13 @@ function resetarEstadoParaNovoPerfil() {
   state.contact = null;
   state.empresaEscolha = "";
   state.prioridadeEscolha = "Média";
+  // Nunca deixar dados de um perfil vazarem para o próximo (Seção 13 do
+  // pedido — rascunho isolado por perfil): área/responsável/follow-up
+  // escolhidos no formulário de cadastro do perfil ANTERIOR nunca podem
+  // aparecer pré-selecionados no perfil novo.
+  state.areaEscolha = "";
+  state.responsavelEscolha = "";
+  state.followupEscolha = "";
   // Nunca deixar a observação de um contato vazar para o próximo perfil.
   state.observacoesEditadas = null;
   state.observacoesEstado = "salvo";

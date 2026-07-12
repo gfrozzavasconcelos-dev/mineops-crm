@@ -1,0 +1,130 @@
+{
+  "statusOficiais": [
+    "Não abordado",
+    "Convite enviado",
+    "Conectado",
+    "Não aceitou",
+    "1º MENSAGEM ENVIADA",
+    "2º MENSAGEM ENVIADA",
+    "Respondeu",
+    "Em conversa",
+    "E-mail enviado",
+    "Apresentação enviada",
+    "Follow-up necessário",
+    "Reunião agendada",
+    "Reunião realizada",
+    "Oportunidade criada",
+    "Sem interesse",
+    "Sem fit",
+    "Perdido",
+    "Cliente"
+  ],
+  "statusAliases": {
+    "Não abordado": [
+      "Não abordado",
+      "Não iniciado",
+      "Iniciado",
+      "A iniciar",
+      "Sem abordagem",
+      "Não abordado/iniciado"
+    ],
+    "Convite enviado": [
+      "Convite enviado",
+      "Convite enviado/conectado",
+      "Convites enviados"
+    ],
+    "Conectado": [
+      "Conectado",
+      "Conexão aceita",
+      "Convite aceito",
+      "Conectado aguardando mensagem"
+    ],
+    "Não aceitou": [
+      "Não aceitou",
+      "Nao aceitou",
+      "Convite não aceito",
+      "Convite recusado",
+      "Ainda não aceitou"
+    ],
+    "1º MENSAGEM ENVIADA": [
+      "1º MENSAGEM ENVIADA",
+      "Mensagem enviada",
+      "Enviado",
+      "Mensagem enviada LinkedIn",
+      "Mensagens enviadas"
+    ],
+    "2º MENSAGEM ENVIADA": [
+      "2º MENSAGEM ENVIADA",
+      "Segunda mensagem enviada",
+      "2a mensagem enviada",
+      "Segunda mensagem",
+      "Follow-up de mensagem enviado"
+    ],
+    "Respondeu": [
+      "Respondeu",
+      "Respondido",
+      "Respondeu LinkedIn"
+    ],
+    "Em conversa": [
+      "Em conversa"
+    ],
+    "E-mail enviado": [
+      "E-mail enviado",
+      "Email enviado"
+    ],
+    "Apresentação enviada": [
+      "Apresentação enviada",
+      "Apresentacao enviada"
+    ],
+    "Follow-up necessário": [
+      "Follow-up necessário",
+      "Follow-up necessario",
+      "Follow up necessario",
+      "Follow up",
+      "Follow-up"
+    ],
+    "Reunião agendada": [
+      "Reunião agendada",
+      "Reuniao agendada"
+    ],
+    "Reunião realizada": [
+      "Reunião realizada",
+      "Reuniao realizada"
+    ],
+    "Oportunidade criada": [
+      "Oportunidade criada"
+    ],
+    "Sem interesse": [
+      "Sem interesse",
+      "Não tem interesse",
+      "Não têm interesse",
+      "Não possui interesse",
+      "Não demonstrou interesse"
+    ],
+    "Sem fit": [
+      "Sem fit",
+      "Fora do perfil",
+      "Sem aderência",
+      "Sem sinergia"
+    ],
+    "Perdido": [
+      "Perdido",
+      "Fechado — Perdido",
+      "Fechado - Perdido",
+      "Cliente recusou",
+      "Oportunidade perdida"
+    ],
+    "Cliente": [
+      "Cliente",
+      "Ganho",
+      "Fechado — Ganho",
+      "Fechado - Ganho"
+    ]
+  },
+  "prioridadeOficiais": [
+    "Alta",
+    "Média",
+    "Baixa",
+    "Descartar"
+  ]
+}

@@ -1271,3 +1271,256 @@ test("extractLinkedinProfileData: badge de escola sem link mas MAIS LONGO que o 
   assert.equal(dados.cargo, "Chairman and CEO at Microsoft");
   assert.equal(dados.empresa, "Microsoft");
 });
+
+// ---------------------------------------------------------------------------
+// Auditoria "extensão: status/edição/performance" — novos campos editáveis
+// (área, empresa, responsável, follow-up manual) e otimizações de mensagem
+// (statusAnterior/statusAtual eliminam o SELECT prévio no background).
+// ---------------------------------------------------------------------------
+
+test("atualizarStatusContatoAtual: envia statusAnterior/dataPrimeiraAbordagemAnterior/linkedinNormalizado (elimina o SELECT prévio no background)", async () => {
+  let msgRecebida = null;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      msgRecebida = msg;
+      cb({ ok: true, contact: { id: "c1", status: "Conectado" } });
+    },
+  });
+  sandbox.state.contact = {
+    id: "c1",
+    status: "Convite enviado",
+    data_primeira_abordagem: null,
+    linkedin_normalizado: "joao-silva",
+  };
+  await sandbox.atualizarStatusContatoAtual("Conectado");
+
+  assert.equal(msgRecebida.type, "UPDATE_CONTACT_STATUS");
+  assert.equal(msgRecebida.statusAnterior, "Convite enviado");
+  assert.equal(msgRecebida.dataPrimeiraAbordagemAnterior, null);
+  assert.equal(msgRecebida.linkedinNormalizado, "joao-silva");
+});
+
+test("reagendarFollowupContatoAtual: envia statusAtual (elimina o SELECT prévio no background)", async () => {
+  let msgRecebida = null;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      msgRecebida = msg;
+      cb({ ok: true, contact: { id: "c1", proximo_followup: "2026-07-20" } });
+    },
+  });
+  sandbox.state.contact = { id: "c1", status: "1º MENSAGEM ENVIADA" };
+  await sandbox.reagendarFollowupContatoAtual();
+
+  assert.equal(msgRecebida.type, "REAGENDAR_FOLLOWUP");
+  assert.equal(msgRecebida.statusAtual, "1º MENSAGEM ENVIADA");
+});
+
+test("atualizarCampoContatoAtual: envia UPDATE_CONTACT_FIELDS com o id do contato e o patch informado, atualiza state.contact com a confirmação", async () => {
+  let msgRecebida = null;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      msgRecebida = msg;
+      cb({ ok: true, contact: { id: "c1", area: "Operações" } });
+    },
+  });
+  sandbox.state.contact = { id: "c1", area: null };
+  await sandbox.atualizarCampoContatoAtual({ area: "Operações" });
+
+  assert.equal(msgRecebida.type, "UPDATE_CONTACT_FIELDS");
+  assert.equal(msgRecebida.id, "c1");
+  assert.equal(msgRecebida.area, "Operações");
+  assert.equal(sandbox.state.contact.area, "Operações");
+  assert.equal(sandbox.state.message, "Contato atualizado e confirmado no CRM.");
+});
+
+test("atualizarCampoContatoAtual: clique duplo imediato gera só 1 mensagem (mesmo guard de state.busy dos outros campos)", async () => {
+  let chamadas = 0;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => {
+      chamadas++;
+      cb({ ok: true, contact: { id: "c1", responsavel_id: "r1" } });
+    },
+  });
+  sandbox.state.contact = { id: "c1", responsavel_id: null };
+
+  const p1 = sandbox.atualizarCampoContatoAtual({ responsavelId: "r1" });
+  const p2 = sandbox.atualizarCampoContatoAtual({ responsavelId: "r1" });
+  await Promise.all([p1, p2]);
+
+  assert.equal(chamadas, 1);
+});
+
+test("atualizarCampoContatoAtual: erro nunca apaga o contato exibido, mostra erro inline via aplicarErro", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: false, code: "NETWORK_ERROR", message: "Falha de conexão." }),
+  });
+  sandbox.state.contact = { id: "c1", area: "Engenharia" };
+  await sandbox.atualizarCampoContatoAtual({ area: "Operações" });
+
+  assert.equal(sandbox.state.phase, "error");
+  assert.equal(sandbox.state.contact.area, "Engenharia", "sem resp.contact, mantém o último contato conhecido");
+});
+
+test("atualizarCampoContatoAtual: sem contato carregado, nunca envia mensagem", async () => {
+  let chamadas = 0;
+  const sandbox = carregarSandbox({ sendMessageImpl: () => chamadas++ });
+  sandbox.state.contact = null;
+  await sandbox.atualizarCampoContatoAtual({ area: "Operações" });
+  assert.equal(chamadas, 0);
+});
+
+test("cadastrarContatoAtual: inclui area/responsavelId/proximoFollowup escolhidos no formulário de cadastro", async () => {
+  let msgRecebida = null;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      msgRecebida = msg;
+      cb({ ok: true, created: true, contact: { id: "novo" } });
+    },
+  });
+  sandbox.state.extracted = { nome: "Fulano", cargo: "Gerente", empresa: "ACME", linkedinUrl: "https://www.linkedin.com/in/fulano" };
+  sandbox.state.areaEscolha = "Projetos";
+  sandbox.state.responsavelEscolha = "r1";
+  sandbox.state.followupEscolha = "2026-08-01";
+  await sandbox.cadastrarContatoAtual();
+
+  assert.equal(msgRecebida.area, "Projetos");
+  assert.equal(msgRecebida.responsavelId, "r1");
+  assert.equal(msgRecebida.proximoFollowup, "2026-08-01");
+});
+
+test("garantirResponsaveisCarregados: busca uma vez só (cache) — segunda chamada não envia mensagem de novo", async () => {
+  let chamadas = 0;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => {
+      chamadas++;
+      cb({ ok: true, responsaveis: [{ id: "r1", nome: "Fulano" }] });
+    },
+  });
+  await sandbox.garantirResponsaveisCarregados();
+  await sandbox.garantirResponsaveisCarregados();
+
+  assert.equal(chamadas, 1);
+  assert.deepEqual(sandbox.state.responsaveis, [{ id: "r1", nome: "Fulano" }]);
+});
+
+// Nota: comparar o objeto `patch` inteiro via assert.deepEqual falha aqui —
+// ele é construído DENTRO do sandbox (node:vm), com o Object/protótipo do
+// realm da vm, diferente do realm deste arquivo de teste (assert.deepEqual,
+// com node:assert/strict, é um alias estrito e compara protótipo). Por isso
+// os testes abaixo verificam os campos individualmente (mesmo padrão já
+// usado nos testes de cadastro/observações deste arquivo).
+
+test("onPanelBodyChange: trocar Área na edição de contato existente chama atualizarCampoContatoAtual({area})", () => {
+  const sandbox = carregarSandbox();
+  sandbox.state.contact = { id: "c1", area: null };
+  let chamadaCom = null;
+  sandbox.atualizarCampoContatoAtual = (patch) => {
+    chamadaCom = patch;
+  };
+  sandbox.onPanelBodyChange({ target: { id: "mineops-crm-area-editar", value: "Operações" } });
+  assert.equal(chamadaCom.area, "Operações");
+  assert.equal(Object.keys(chamadaCom).length, 1);
+});
+
+test("onPanelBodyChange: trocar Empresa na edição de contato existente chama atualizarCampoContatoAtual({empresaId})", () => {
+  const sandbox = carregarSandbox();
+  sandbox.state.contact = { id: "c1", empresa_id: null };
+  let chamadaCom = null;
+  sandbox.atualizarCampoContatoAtual = (patch) => {
+    chamadaCom = patch;
+  };
+  sandbox.onPanelBodyChange({ target: { id: "mineops-crm-empresa-select-editar", value: "e1" } });
+  assert.equal(chamadaCom.empresaId, "e1");
+  assert.equal(Object.keys(chamadaCom).length, 1);
+});
+
+test("onPanelBodyChange: trocar Responsável na edição de contato existente chama atualizarCampoContatoAtual({responsavelId})", () => {
+  const sandbox = carregarSandbox();
+  sandbox.state.contact = { id: "c1", responsavel_id: null };
+  let chamadaCom = null;
+  sandbox.atualizarCampoContatoAtual = (patch) => {
+    chamadaCom = patch;
+  };
+  sandbox.onPanelBodyChange({ target: { id: "mineops-crm-responsavel-select", value: "r1" } });
+  assert.equal(chamadaCom.responsavelId, "r1");
+  assert.equal(Object.keys(chamadaCom).length, 1);
+});
+
+test("onPanelBodyChange: trocar Próximo follow-up na edição de contato existente chama atualizarCampoContatoAtual({proximoFollowup})", () => {
+  const sandbox = carregarSandbox();
+  sandbox.state.contact = { id: "c1", proximo_followup: null };
+  let chamadaCom = null;
+  sandbox.atualizarCampoContatoAtual = (patch) => {
+    chamadaCom = patch;
+  };
+  sandbox.onPanelBodyChange({ target: { id: "mineops-crm-followup-editar", value: "2026-08-01" } });
+  assert.equal(chamadaCom.proximoFollowup, "2026-08-01");
+  assert.equal(Object.keys(chamadaCom).length, 1);
+});
+
+test("onPanelBodyChange: campos de edição (área/empresa/responsável/follow-up) nunca disparam nada sem um contato carregado", () => {
+  const sandbox = carregarSandbox();
+  sandbox.state.contact = null;
+  let chamou = false;
+  sandbox.atualizarCampoContatoAtual = () => {
+    chamou = true;
+  };
+  for (const id of [
+    "mineops-crm-area-editar",
+    "mineops-crm-empresa-select-editar",
+    "mineops-crm-responsavel-select",
+    "mineops-crm-followup-editar",
+  ]) {
+    sandbox.onPanelBodyChange({ target: { id, value: "x" } });
+  }
+  assert.equal(chamou, false);
+});
+
+test("onPanelBodyChange: formulário de CADASTRO — trocar Responsável/Follow-up só atualiza state, nunca envia mensagem antes do clique em 'Cadastrar'", () => {
+  const sandbox = carregarSandbox();
+  sandbox.onPanelBodyChange({ target: { id: "mineops-crm-responsavel-select-novo", value: "r1" } });
+  sandbox.onPanelBodyChange({ target: { id: "mineops-crm-followup-novo", value: "2026-08-01" } });
+  assert.equal(sandbox.state.responsavelEscolha, "r1");
+  assert.equal(sandbox.state.followupEscolha, "2026-08-01");
+});
+
+test("onPanelBodyInput: formulário de CADASTRO — digitar em Área só atualiza state.areaEscolha (sem re-render, mesmo padrão de nome/cargo)", () => {
+  const sandbox = carregarSandbox();
+  sandbox.onPanelBodyInput({ target: { id: "mineops-crm-area-novo", value: "Planejamento" } });
+  assert.equal(sandbox.state.areaEscolha, "Planejamento");
+});
+
+test("resetarEstadoParaNovoPerfil: limpa areaEscolha/responsavelEscolha/followupEscolha (rascunho de cadastro nunca vaza para o próximo perfil)", () => {
+  const sandbox = carregarSandbox();
+  sandbox.state.areaEscolha = "Operações";
+  sandbox.state.responsavelEscolha = "r1";
+  sandbox.state.followupEscolha = "2026-08-01";
+
+  sandbox.resetarEstadoParaNovoPerfil();
+
+  assert.equal(sandbox.state.areaEscolha, "");
+  assert.equal(sandbox.state.responsavelEscolha, "");
+  assert.equal(sandbox.state.followupEscolha, "");
+});
+
+test("consultarContatoAtual: contato encontrado ('found') carrega empresas e responsáveis para os selects editáveis", async () => {
+  const chamadas = [];
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      chamadas.push(msg.type);
+      if (msg.type === "GET_CONTACT_BY_LINKEDIN") {
+        cb({ ok: true, found: true, contact: { id: "c1", status: "Não abordado" } });
+      } else if (msg.type === "LIST_EMPRESAS") {
+        cb({ ok: true, empresas: [{ id: "e1", nome: "ACME" }] });
+      } else if (msg.type === "LIST_RESPONSAVEIS") {
+        cb({ ok: true, responsaveis: [{ id: "r1", nome: "Fulano" }] });
+      }
+    },
+  });
+  await sandbox.consultarContatoAtual();
+
+  assert.ok(chamadas.includes("LIST_EMPRESAS"));
+  assert.ok(chamadas.includes("LIST_RESPONSAVEIS"));
+  assert.deepEqual(sandbox.state.empresas, [{ id: "e1", nome: "ACME" }]);
+  assert.deepEqual(sandbox.state.responsaveis, [{ id: "r1", nome: "Fulano" }]);
+});

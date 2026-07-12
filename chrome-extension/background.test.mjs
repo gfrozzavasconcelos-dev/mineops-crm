@@ -135,7 +135,7 @@ test("roteamento de mensagens inclui UPDATE_CONTACT_OBSERVACOES", () => {
   assert.match(backgroundSource, /case "UPDATE_CONTACT_OBSERVACOES":/);
 });
 
-test("handleUpdateObservacoes reconsulta o contato após o PATCH (nunca confirma sem reler do banco)", () => {
+test("handleUpdateObservacoes: PATCH inclui select= (confirma no próprio corpo da resposta, nunca precisa de SELECT separado)", () => {
   const trecho = backgroundSource.slice(
     backgroundSource.indexOf("async function handleUpdateObservacoes"),
   );
@@ -143,6 +143,231 @@ test("handleUpdateObservacoes reconsulta o contato após o PATCH (nunca confirma
   const corpo = fimFuncao === -1 ? trecho : trecho.slice(0, fimFuncao);
   assert.match(corpo, /method: "PATCH"/);
   assert.match(corpo, /CONTATOS_SELECT/);
+});
+
+// ---------------------------------------------------------------------------
+// Auditoria "extensão: status/edição/performance" — eliminação do N+1: cada
+// update fazia PATCH + um SELECT de confirmação SEPARADO (e handleUpdateStatus/
+// handleReagendarFollowup ainda faziam um SELECT prévio antes disso). Como o
+// PATCH já pede `Prefer: return=representation` (supabaseRequest), adicionar
+// `select=` na própria URL do PATCH faz a resposta já vir com a linha
+// atualizada + embeds — nunca precisa reconsultar depois. Testes abaixo
+// contam requisições HTTP reais (fetch mockado), não só leem o código-fonte.
+// ---------------------------------------------------------------------------
+
+test("handleUpdateObservacoes: 1 única requisição HTTP (antes eram 2 — PATCH + SELECT de confirmação)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async (url, opts) => {
+    chamadas++;
+    assert.equal(opts.method, "PATCH");
+    assert.match(String(url), /select=/);
+    return { ok: true, status: 200, json: async () => [{ id: "c1", observacoes: "novo texto" }] };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_OBSERVACOES",
+    id: "c1",
+    observacoes: "novo texto",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(chamadas, 1, "deveria fazer só 1 requisição HTTP");
+});
+
+test("handleUpdatePrioridade: 1 única requisição HTTP (antes eram 2)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async (url, opts) => {
+    chamadas++;
+    assert.equal(opts.method, "PATCH");
+    return { ok: true, status: 200, json: async () => [{ id: "c1", prioridade: "Alta" }] };
+  };
+  const resp = await sandbox.handleMessage({ type: "UPDATE_CONTACT_PRIORIDADE", id: "c1", prioridade: "Alta" });
+  assert.equal(resp.ok, true);
+  assert.equal(chamadas, 1);
+});
+
+test("handleUpdateStatus: COM statusAnterior informado (content script já tem o contato em memória) — 1 única requisição HTTP (antes eram 3)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async (url, opts) => {
+    chamadas++;
+    assert.equal(opts.method, "PATCH");
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{ id: "c1", status: "Conectado", linkedin_normalizado: "x" }],
+    };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_STATUS",
+    id: "c1",
+    status: "Conectado",
+    statusAnterior: "Convite enviado",
+    dataPrimeiraAbordagemAnterior: null,
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(chamadas, 1);
+});
+
+test("handleUpdateStatus: SEM statusAnterior (fallback de compatibilidade) — 2 requisições HTTP (SELECT prévio + PATCH com select=; antes eram 3)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async (url, opts) => {
+    chamadas++;
+    if (opts.method === "GET") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          { id: "c1", status: "Convite enviado", data_primeira_abordagem: null, linkedin_normalizado: "x" },
+        ],
+      };
+    }
+    assert.equal(opts.method, "PATCH");
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Conectado", linkedin_normalizado: "x" }] };
+  };
+  const resp = await sandbox.handleMessage({ type: "UPDATE_CONTACT_STATUS", id: "c1", status: "Conectado" });
+  assert.equal(resp.ok, true);
+  assert.equal(chamadas, 2);
+});
+
+test("handleReagendarFollowup: COM statusAtual informado — 1 única requisição HTTP (antes eram 3)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async (url, opts) => {
+    chamadas++;
+    assert.equal(opts.method, "PATCH");
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{ id: "c1", proximo_followup: "2026-07-19" }],
+    };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "REAGENDAR_FOLLOWUP",
+    id: "c1",
+    statusAtual: "1º MENSAGEM ENVIADA",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(chamadas, 1);
+});
+
+test("handleReagendarFollowup: SEM statusAtual (fallback) — 2 requisições HTTP (antes eram 3)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async (url, opts) => {
+    chamadas++;
+    if (opts.method === "GET") {
+      return { ok: true, status: 200, json: async () => [{ id: "c1", status: "1º MENSAGEM ENVIADA" }] };
+    }
+    return { ok: true, status: 200, json: async () => [{ id: "c1", proximo_followup: "2026-07-19" }] };
+  };
+  const resp = await sandbox.handleMessage({ type: "REAGENDAR_FOLLOWUP", id: "c1" });
+  assert.equal(resp.ok, true);
+  assert.equal(chamadas, 2);
+});
+
+// ---------------------------------------------------------------------------
+// Novos handlers desta auditoria: LIST_RESPONSAVEIS e UPDATE_CONTACT_FIELDS
+// (área/empresa/responsável/follow-up manual — campos que não existiam em
+// lugar nenhum do painel antes).
+// ---------------------------------------------------------------------------
+
+test("LIST_RESPONSAVEIS: consulta responsaveis?select=id,nome&order=nome e devolve a lista", async () => {
+  const sandbox = carregarSandbox();
+  let urlChamada = null;
+  sandbox.fetch = async (url) => {
+    urlChamada = String(url);
+    return { ok: true, status: 200, json: async () => [{ id: "r1", nome: "Fulano" }] };
+  };
+  const resp = await sandbox.handleMessage({ type: "LIST_RESPONSAVEIS" });
+  assert.equal(resp.ok, true);
+  assert.deepEqual(resp.responsaveis, [{ id: "r1", nome: "Fulano" }]);
+  assert.match(urlChamada, /responsaveis\?select=id,nome&order=nome/);
+});
+
+test("UPDATE_CONTACT_FIELDS: atualiza área/empresa/responsável/follow-up manual de uma vez, em 1 única requisição", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  let bodyEnviado = null;
+  sandbox.fetch = async (url, opts) => {
+    chamadas++;
+    bodyEnviado = JSON.parse(opts.body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [
+        { id: "c1", area: "Operações", empresa_id: "e1", responsavel_id: "r1", proximo_followup: "2026-08-01" },
+      ],
+    };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_FIELDS",
+    id: "c1",
+    area: "Operações",
+    empresaId: "e1",
+    responsavelId: "r1",
+    proximoFollowup: "2026-08-01",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(chamadas, 1);
+  assert.deepEqual(bodyEnviado, {
+    area: "Operações",
+    empresa_id: "e1",
+    responsavel_id: "r1",
+    proximo_followup: "2026-08-01",
+  });
+});
+
+test("UPDATE_CONTACT_FIELDS: data de follow-up em formato inválido é rejeitada sem chamar a rede", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => {
+    throw new Error("não deveria chamar fetch para um payload inválido");
+  };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_FIELDS",
+    id: "c1",
+    proximoFollowup: "01/08/2026",
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "INVALID_PAYLOAD");
+});
+
+test("UPDATE_CONTACT_FIELDS: permite limpar follow-up (string vazia -> null) e responsável (\"\" -> sem responsável)", async () => {
+  const sandbox = carregarSandbox();
+  let bodyEnviado = null;
+  sandbox.fetch = async (url, opts) => {
+    bodyEnviado = JSON.parse(opts.body);
+    return { ok: true, status: 200, json: async () => [{ id: "c1" }] };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_FIELDS",
+    id: "c1",
+    proximoFollowup: "",
+    responsavelId: "",
+  });
+  assert.equal(resp.ok, true);
+  assert.deepEqual(bodyEnviado, { responsavel_id: null, proximo_followup: null });
+});
+
+test("UPDATE_CONTACT_FIELDS: nenhum campo reconhecido no payload -> erro de validação, nunca chama a rede", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => {
+    throw new Error("não deveria chamar fetch sem nenhum campo reconhecido");
+  };
+  const resp = await sandbox.handleMessage({ type: "UPDATE_CONTACT_FIELDS", id: "c1", campoInventado: "x" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "INVALID_PAYLOAD");
+});
+
+test("roteamento de mensagens inclui LIST_RESPONSAVEIS e UPDATE_CONTACT_FIELDS", () => {
+  assert.match(backgroundSource, /case "LIST_RESPONSAVEIS":/);
+  assert.match(backgroundSource, /case "UPDATE_CONTACT_FIELDS":/);
+});
+
+test("CONTATOS_SELECT inclui 'area' (campo já existia no schema — achado desta auditoria: nunca era selecionado pela extensão)", () => {
+  const { CONTATOS_SELECT } = carregarSandbox();
+  assert.ok(CONTATOS_SELECT.split(",").includes("area"));
 });
 
 test("roteamento de mensagens inclui os novos tipos (LIST_EMPRESAS, UPDATE_CONTACT_PRIORIDADE, REAGENDAR_FOLLOWUP)", () => {

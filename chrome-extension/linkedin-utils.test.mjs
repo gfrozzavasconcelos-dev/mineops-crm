@@ -42,7 +42,7 @@ function carregarSandbox() {
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: "linkedin-utils.js" });
   vm.runInContext(
-    "this.STATUS_OFICIAIS = STATUS_OFICIAIS; this.STATUS_COM_CADENCIA_AUTOMATICA = STATUS_COM_CADENCIA_AUTOMATICA; this.STATUS_ALIASES_ANTIGOS = STATUS_ALIASES_ANTIGOS; this.PRIORIDADE_OFICIAIS = PRIORIDADE_OFICIAIS;",
+    "this.STATUS_OFICIAIS = STATUS_OFICIAIS; this.STATUS_COM_CADENCIA_AUTOMATICA = STATUS_COM_CADENCIA_AUTOMATICA; this.STATUS_ALIASES_NORMALIZACAO = STATUS_ALIASES_NORMALIZACAO; this.PRIORIDADE_OFICIAIS = PRIORIDADE_OFICIAIS;",
     sandbox,
   );
   return sandbox;
@@ -105,18 +105,52 @@ test("normalizarStatusParaExibicao reconhece as grafias antigas (registro salvo 
   assert.equal(normalizarStatusParaExibicao("Respondeu"), "Respondeu");
 });
 
-test("STATUS_ALIASES_ANTIGOS só mapeia os 2 nomes renomeados, nunca oferece grafia antiga em STATUS_OFICIAIS", () => {
-  const { STATUS_ALIASES_ANTIGOS, STATUS_OFICIAIS } = carregarSandbox();
-  assert.deepEqual(Object.keys(STATUS_ALIASES_ANTIGOS).sort(), [
-    "Mensagem enviada",
-    "Segunda mensagem enviada",
-  ]);
-  for (const antigo of Object.keys(STATUS_ALIASES_ANTIGOS)) {
+test("normalizarStatusParaExibicao: valor desconhecido nunca é coagido para 'Não abordado' — volta como veio", () => {
+  const { normalizarStatusParaExibicao } = carregarSandbox();
+  assert.equal(normalizarStatusParaExibicao("Status Totalmente Novo"), "Status Totalmente Novo");
+  assert.equal(normalizarStatusParaExibicao(""), "");
+  assert.equal(normalizarStatusParaExibicao(null), null);
+});
+
+test("normalizarStatusParaExibicao reconhece as variações de 'Conectado'/'Não aceitou' (aliases novos, ver situacao.ts)", () => {
+  const { normalizarStatusParaExibicao } = carregarSandbox();
+  assert.equal(normalizarStatusParaExibicao("Conexão aceita"), "Conectado");
+  assert.equal(normalizarStatusParaExibicao("Convite recusado"), "Não aceitou");
+});
+
+test("normalizarStatusAbordagem: mesmo fallback de situacao.ts — valor vazio/desconhecido cai em 'Não abordado'", () => {
+  const { normalizarStatusAbordagem } = carregarSandbox();
+  assert.equal(normalizarStatusAbordagem(""), "Não abordado");
+  assert.equal(normalizarStatusAbordagem(null), "Não abordado");
+  assert.equal(normalizarStatusAbordagem(undefined), "Não abordado");
+  assert.equal(normalizarStatusAbordagem("Status Que Não Existe"), "Não abordado");
+  assert.equal(normalizarStatusAbordagem("Conexão aceita"), "Conectado");
+  assert.equal(normalizarStatusAbordagem("Respondeu"), "Respondeu");
+});
+
+test("STATUS_ALIASES_NORMALIZACAO cobre os 18 status oficiais (mesma fonte de situacao.ts — nenhum status sem alias próprio, mesmo que só o valor oficial)", () => {
+  const { STATUS_ALIASES_NORMALIZACAO, STATUS_OFICIAIS } = carregarSandbox();
+  assert.deepEqual(Object.keys(STATUS_ALIASES_NORMALIZACAO).sort(), [...STATUS_OFICIAIS].sort());
+  for (const oficial of STATUS_OFICIAIS) {
     assert.ok(
-      !STATUS_OFICIAIS.includes(antigo),
-      `"${antigo}" não deveria estar em STATUS_OFICIAIS`,
+      STATUS_ALIASES_NORMALIZACAO[oficial].includes(oficial),
+      `"${oficial}" deveria estar entre seus próprios aliases (round-trip)`,
     );
   }
+});
+
+test("nenhuma grafia antiga (renomeada) aparece como valor oficial em STATUS_OFICIAIS", () => {
+  const { STATUS_OFICIAIS } = carregarSandbox();
+  for (const antigo of ["Mensagem enviada", "Segunda mensagem enviada"]) {
+    assert.ok(!STATUS_OFICIAIS.includes(antigo), `"${antigo}" não deveria estar em STATUS_OFICIAIS`);
+  }
+});
+
+test("'Conectado' e 'Não aceitou' fazem parte de STATUS_OFICIAIS (lacuna real encontrada nesta auditoria — a extensão estava sem os 2)", () => {
+  const { STATUS_OFICIAIS } = carregarSandbox();
+  assert.ok(STATUS_OFICIAIS.includes("Conectado"));
+  assert.ok(STATUS_OFICIAIS.includes("Não aceitou"));
+  assert.equal(STATUS_OFICIAIS.length, 18, "régua oficial completa tem 18 status");
 });
 
 test("STATUS_OFICIAIS inclui 'Em conversa' (mesma grafia do CRM principal, sem cadência automática)", () => {

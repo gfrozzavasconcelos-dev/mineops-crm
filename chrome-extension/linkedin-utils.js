@@ -4,9 +4,13 @@
 // manifest.json (content.js) e via importScripts() no service worker
 // (background.js). Não usar import/export aqui.
 //
-// Régua de status: a MESMA régua oficial já usada pelo CRM principal em
-// src/lib/crm/situacao.ts (STATUS_ABORDAGEM_OFICIAIS). Se a régua do CRM
-// mudar no futuro, atualizar as duas em conjunto.
+// Régua de status/prioridade: o bloco marcado abaixo (STATUS_CONTATO:
+// GENERATED) é gerado a partir da fonte única real do CRM
+// (src/lib/crm/situacao.ts + constants.ts) por scripts/statusSync.ts — nunca
+// editar esse trecho à mão. Depois de mudar a régua no CRM, rodar:
+//   npm run sync:extension-status
+// Um teste (src/lib/crm/statusSync.test.ts) falha se o bloco ficar
+// defasado em relação à fonte real.
 // ---------------------------------------------------------------------------
 
 /**
@@ -63,13 +67,16 @@ function extrairSlugLinkedin(rawUrlOuNormalizado) {
   return match ? match[1] : null;
 }
 
-/** Régua oficial de status de abordagem do CRM (mesma lista de situacao.ts: STATUS_ABORDAGEM_OFICIAIS).
- * "1º MENSAGEM ENVIADA"/"2º MENSAGEM ENVIADA" (antes "Mensagem enviada"/"Segunda
- * mensagem enviada") — nomes antigos nunca oferecidos como opção nova aqui, só
- * reconhecidos para exibição via normalizarStatusParaExibicao() abaixo. */
+// STATUS_CONTATO:GENERATED:START
+// Não editar manualmente — gerado a partir de src/lib/crm/situacao.ts
+// (STATUS_ABORDAGEM_OFICIAIS/STATUS_ABORDAGEM_ALIASES) e constants.ts
+// (PRIORIDADE_CONTATO), a fonte única real do CRM. Para atualizar, edite
+// esses arquivos e rode: npm run sync:extension-status
 const STATUS_OFICIAIS = [
   "Não abordado",
   "Convite enviado",
+  "Conectado",
+  "Não aceitou",
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
   "Respondeu",
@@ -85,33 +92,80 @@ const STATUS_OFICIAIS = [
   "Perdido",
   "Cliente",
 ];
+const PRIORIDADE_OFICIAIS = [
+  "Alta",
+  "Média",
+  "Baixa",
+  "Descartar",
+];
+const STATUS_ALIASES_NORMALIZACAO = {
+  "Não abordado": ["Não abordado","Não iniciado","Iniciado","A iniciar","Sem abordagem","Não abordado/iniciado"],
+  "Convite enviado": ["Convite enviado","Convite enviado/conectado","Convites enviados"],
+  "Conectado": ["Conectado","Conexão aceita","Convite aceito","Conectado aguardando mensagem"],
+  "Não aceitou": ["Não aceitou","Nao aceitou","Convite não aceito","Convite recusado","Ainda não aceitou"],
+  "1º MENSAGEM ENVIADA": ["1º MENSAGEM ENVIADA","Mensagem enviada","Enviado","Mensagem enviada LinkedIn","Mensagens enviadas"],
+  "2º MENSAGEM ENVIADA": ["2º MENSAGEM ENVIADA","Segunda mensagem enviada","2a mensagem enviada","Segunda mensagem","Follow-up de mensagem enviado"],
+  "Respondeu": ["Respondeu","Respondido","Respondeu LinkedIn"],
+  "Em conversa": ["Em conversa"],
+  "E-mail enviado": ["E-mail enviado","Email enviado"],
+  "Apresentação enviada": ["Apresentação enviada","Apresentacao enviada"],
+  "Follow-up necessário": ["Follow-up necessário","Follow-up necessario","Follow up necessario","Follow up","Follow-up"],
+  "Reunião agendada": ["Reunião agendada","Reuniao agendada"],
+  "Reunião realizada": ["Reunião realizada","Reuniao realizada"],
+  "Oportunidade criada": ["Oportunidade criada"],
+  "Sem interesse": ["Sem interesse","Não tem interesse","Não têm interesse","Não possui interesse","Não demonstrou interesse"],
+  "Sem fit": ["Sem fit","Fora do perfil","Sem aderência","Sem sinergia"],
+  "Perdido": ["Perdido","Fechado — Perdido","Fechado - Perdido","Cliente recusou","Oportunidade perdida"],
+  "Cliente": ["Cliente","Ganho","Fechado — Ganho","Fechado - Ganho"],
+};
+// STATUS_CONTATO:GENERATED:END
 
 function isStatusOficial(status) {
   return STATUS_OFICIAIS.includes(status);
 }
 
-/** Régua oficial de prioridade de contato (mesma lista de constants.ts: PRIORIDADE_CONTATO). */
-const PRIORIDADE_OFICIAIS = ["Alta", "Média", "Baixa", "Descartar"];
-
 function isPrioridadeOficial(prioridade) {
   return PRIORIDADE_OFICIAIS.includes(prioridade);
 }
 
-/**
- * Mapa de leitura para grafias ANTIGAS (renomeadas em tarefa anterior) — usado só
- * para reconhecer/destacar corretamente o status de um contato já salvo no banco
- * ANTES da atualização de dados (Etapa 10 do pedido), nunca para oferecer o nome
- * antigo como opção nova (STATUS_OFICIAIS acima já não os contém).
- */
-const STATUS_ALIASES_ANTIGOS = {
-  "Mensagem enviada": "1º MENSAGEM ENVIADA",
-  "Segunda mensagem enviada": "2º MENSAGEM ENVIADA",
-};
+// Mesma normalização de chave de situacao.ts (normalizarChave) — remove
+// acentos, baixa a caixa, colapsa espaços — para o mapa de aliases abaixo
+// reconhecer variações de grafia (não só a grafia antiga exata).
+function normalizarChaveStatus(v) {
+  return v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
 
-/** Resolve o status ATUAL de exibição — se vier uma grafia antiga (banco ainda não
- * migrado), mostra/realça como o nome novo equivalente sem alterar o dado salvo. */
+const STATUS_ALIASES_MAP = new Map();
+for (const oficial of Object.keys(STATUS_ALIASES_NORMALIZACAO)) {
+  for (const variante of STATUS_ALIASES_NORMALIZACAO[oficial]) {
+    STATUS_ALIASES_MAP.set(normalizarChaveStatus(variante), oficial);
+  }
+}
+
+/**
+ * Normaliza um status de contato (qualquer grafia/variação conhecida) para o
+ * valor oficial — mesma régua e mesmo fallback de situacao.ts:
+ * normalizarStatusAbordagem (valor vazio/desconhecido cai em "Não abordado").
+ * Usar quando o valor ainda não é garantidamente um status já validado (ex.:
+ * dado importado) — para status já salvo no CRM, ver normalizarStatusParaExibicao.
+ */
+function normalizarStatusAbordagem(status) {
+  if (!status) return "Não abordado";
+  const chave = normalizarChaveStatus(status);
+  if (!chave) return "Não abordado";
+  return STATUS_ALIASES_MAP.get(chave) || "Não abordado";
+}
+
+/** Resolve o status ATUAL de exibição de um contato JÁ CADASTRADO no CRM — se vier
+ * uma grafia antiga/variação conhecida (banco ainda não migrado), mostra/realça
+ * como o nome novo equivalente, SEM alterar o dado salvo. Diferente de
+ * normalizarStatusAbordagem: nunca coage um valor desconhecido para "Não
+ * abordado" (um status real, só não reconhecido pela lista de aliases, deve
+ * continuar aparecendo como está — nunca mentir que o contato "não foi abordado"). */
 function normalizarStatusParaExibicao(status) {
-  return STATUS_ALIASES_ANTIGOS[status] || status;
+  if (!status) return status;
+  const chave = normalizarChaveStatus(status);
+  return STATUS_ALIASES_MAP.get(chave) || status;
 }
 
 /**

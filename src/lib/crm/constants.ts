@@ -66,11 +66,11 @@ export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const
  * status descontinuados/normalizados para "Convite enviado"); ver situacao.ts
  * para o ajuste correspondente nos aliases de normalização.
  */
-export const STATUS_CONTATO = [
-  "Não abordado","Convite enviado","Conectado","Não aceitou","1º MENSAGEM ENVIADA","2º MENSAGEM ENVIADA","Respondeu","Em conversa","E-mail enviado",
-  "Apresentação enviada","Follow-up necessário","Reunião agendada","Reunião realizada",
-  "Oportunidade criada","Sem interesse","Sem fit","Perdido","Cliente",
-] as const;
+// Reexporta STATUS_ABORDAGEM_OFICIAIS (situacao.ts) — mesmo array, nunca uma
+// segunda lista mantida à mão (achado da auditoria "fonte única de status":
+// as duas listas já divergiam em espírito, mesmo batendo em valores até
+// agora — este reexport torna a divergência estruturalmente impossível).
+export { STATUS_ABORDAGEM_OFICIAIS as STATUS_CONTATO } from "./situacao";
 
 /**
  * Canais oficiais de conversa em andamento com o contato (campo canais_conversa,

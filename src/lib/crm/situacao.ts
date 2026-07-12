@@ -40,7 +40,11 @@ function normalizarChave(v: string): string {
   return v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
-const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
+// Exportado (só nesta tarefa) para scripts/statusSync.ts poder ler a fonte
+// real e regenerar o bloco equivalente em chrome-extension/linkedin-utils.js
+// — ver npm run sync:extension-status. Continua sendo a fonte única real;
+// nunca editar o bloco gerado na extensão diretamente.
+export const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
   "Não abordado": [
     "Não abordado",
     "Não iniciado",
