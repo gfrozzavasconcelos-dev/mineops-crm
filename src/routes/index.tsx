@@ -22,6 +22,7 @@ import {
 } from "@/lib/crm/atividades";
 import { STATUS_NEGOCIO_EM_ABERTO } from "@/lib/crm/negocios";
 import { ETAPAS_REUNIAO, ETAPAS_PROPOSTA_NEGOCIACAO } from "@/hooks/useAtividadesData";
+import { algumaFalhou, algumaCarregando } from "@/lib/crm/dashboardQueries";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
@@ -238,22 +239,25 @@ function Dashboard() {
   const oportunidadesFalhou = oportunidadesQ.isError;
   const negociosFalhou = negociosQ.isError;
   // Cards que combinam contatos agrupados por empresa dependem das duas consultas.
-  const empresasAgrupadasFalhou = empresasFalhou || contatosFalhou;
-  const atividadesFalhou = contatosFalhou || tarefasFalhou || oportunidadesFalhou || negociosFalhou;
+  // algumaFalhou/algumaCarregando (dashboardQueries.ts) são funções puras e
+  // testáveis — nenhum erro de uma consulta fica escondido, e loading nunca
+  // permanece true além do que a própria consulta relevante ainda estiver
+  // buscando (ver auditoria "carregamento infinito do Dashboard").
+  const empresasAgrupadasFalhou = algumaFalhou(empresasQ, contatosQ);
+  const atividadesFalhou = algumaFalhou(contatosQ, tarefasQ, oportunidadesQ, negociosQ);
   // Card depende só de oportunidadesQ agora (negocios não entra mais nesta soma — ver oportunidadesAbertas abaixo).
   const oportunidadesAbertasFalhou = oportunidadesFalhou;
 
   // Loading por bloco (Etapa 6) — cada card mostra skeleton só enquanto a consulta da
   // qual ele depende ainda não voltou, em vez de bloquear a página inteira atrás de
   // uma única "Carregando…" (achado #8 do diagnóstico de performance anterior).
-  // Mesmo espelhamento 1:1 das flags *Falhou acima, trocando isError por isLoading.
   const empresasCarregando = empresasQ.isLoading;
   const contatosCarregando = contatosQ.isLoading;
   const tarefasCarregando = tarefasQ.isLoading;
   const oportunidadesCarregando = oportunidadesQ.isLoading;
   const negociosCarregando = negociosQ.isLoading;
-  const empresasAgrupadasCarregando = empresasCarregando || contatosCarregando;
-  const atividadesCarregando = contatosCarregando || tarefasCarregando || oportunidadesCarregando || negociosCarregando;
+  const empresasAgrupadasCarregando = algumaCarregando(empresasQ, contatosQ);
+  const atividadesCarregando = algumaCarregando(contatosQ, tarefasQ, oportunidadesQ, negociosQ);
   const oportunidadesAbertasCarregando = oportunidadesCarregando;
 
   const tentarNovamente = () => {

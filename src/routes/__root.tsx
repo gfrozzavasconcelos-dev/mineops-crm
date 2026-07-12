@@ -110,13 +110,27 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+// suppressHydrationWarning nestes 3 elementos — justificativa (auditoria
+// "Dashboard preso em skeleton/hydration mismatch"): o único atributo que
+// diverge entre servidor e cliente aqui é `data-tsd-source`, injetado pelo
+// plugin de dev do Lovable (componentTagger, dev-only — ver vite.config.ts),
+// nunca por este código. Confirmado ao vivo (Console real, mesmo erro do
+// relatório): servidor manda `__root.tsx:115:5`/`:116:7`/`:119:7` e o cliente
+// recalcula `:117:10`/`:118:7`/`:121:7` para os MESMOS 3 elementos — a
+// divergência é só na anotação de debug do plugin (nunca lida pela aplicação;
+// já auditado em chrome-extension: "nenhum arquivo da extensão contém
+// data-tsd-source"), não em conteúdo real. `<html>`, `<head>` e `<body>` aqui
+// não têm nenhum atributo dinâmico próprio (sem window/document, sem
+// Date.now()/Math.random(), sem locale, sem tema condicional) — a divergência
+// é inevitável (o plugin não pode ser desligado só no SSR) e segura de
+// suprimir (não existe outro atributo/conteúdo que possa divergir aqui).
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR">
-      <head>
+    <html lang="pt-BR" suppressHydrationWarning>
+      <head suppressHydrationWarning>
         <HeadContent />
       </head>
-      <body>
+      <body suppressHydrationWarning>
         {children}
         <Scripts />
       </body>

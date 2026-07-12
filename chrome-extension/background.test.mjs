@@ -24,12 +24,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const linkedinUtilsSource = readFileSync(path.join(__dirname, "linkedin-utils.js"), "utf8");
 const backgroundSource = readFileSync(path.join(__dirname, "background.js"), "utf8");
 
-function carregarSandbox({ onActionClicked } = {}) {
-  // onActionClicked (opcional): captura a função registrada por
-  // chrome.action.onClicked.addListener no momento em que background.js
-  // carrega — precisa ser passado ANTES de vm.runInContext rodar o arquivo
-  // (top-level lets/consts não podem ser redeclarados rodando o mesmo source
-  // 2x no mesmo contexto, então nunca recarregamos o módulo depois).
+function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {}) {
+  // onActionClicked/onTabsUpdated/onTabsActivated (opcionais): capturam a
+  // função registrada pelo respectivo chrome.*.addListener no momento em que
+  // background.js carrega — precisa ser passado ANTES de vm.runInContext
+  // rodar o arquivo (top-level lets/consts não podem ser redeclarados
+  // rodando o mesmo source 2x no mesmo contexto, então nunca recarregamos o
+  // módulo depois).
   const sandbox = {
     URL: globalThis.URL,
     // background.js roda como service worker MV3 de verdade — aqui só
@@ -48,8 +49,8 @@ function carregarSandbox({ onActionClicked } = {}) {
       },
       storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
       tabs: {
-        onUpdated: { addListener: () => {} },
-        onActivated: { addListener: () => {} },
+        onUpdated: { addListener: onTabsUpdated || (() => {}) },
+        onActivated: { addListener: onTabsActivated || (() => {}) },
         sendMessage: (_tabId, _msg, cb) => cb && cb(undefined),
         get: async () => ({}),
         query: async () => [],
@@ -537,6 +538,105 @@ test("ensureLinkedInContentScript: URL que não é perfil de pessoa -> não inje
   assert.equal(resultado.ok, false);
   assert.equal(resultado.code, "PROFILE_INVALID");
   assert.equal(executeScriptChamado, false);
+});
+
+// ---------------------------------------------------------------------------
+// Auditoria "Dashboard preso em skeleton/hydration mismatch" — Seção 3: a
+// extensão nunca pode agir em http://localhost:8080 (URL de dev do próprio
+// CRM, igual ao DEFAULT_CONFIG.crmUrl deste arquivo) nem em qualquer origem
+// que não seja linkedin.com. Testes dedicados com essa URL EXATA, além dos
+// já existentes com URLs do LinkedIn de seção errada.
+// ---------------------------------------------------------------------------
+
+test("ensureLinkedInContentScript: http://localhost:8080/ (URL de dev do próprio CRM) -> nunca faz PING nem injeta nada", async () => {
+  const sandbox = carregarSandbox();
+  let pingChamado = false;
+  let executeScriptChamado = false;
+  let insertCssChamado = false;
+  sandbox.chrome.tabs.sendMessage = () => {
+    pingChamado = true;
+  };
+  sandbox.chrome.scripting.executeScript = async () => {
+    executeScriptChamado = true;
+    return [];
+  };
+  sandbox.chrome.scripting.insertCSS = async () => {
+    insertCssChamado = true;
+  };
+
+  const resultado = await sandbox.ensureLinkedInContentScript(1, "http://localhost:8080/");
+
+  assert.equal(resultado.ok, false);
+  assert.equal(resultado.code, "PROFILE_INVALID");
+  assert.equal(pingChamado, false, "nunca deveria enviar PING para uma aba do CRM local");
+  assert.equal(executeScriptChamado, false, "nunca deveria injetar JS no CRM local");
+  assert.equal(insertCssChamado, false, "nunca deveria injetar CSS no CRM local");
+});
+
+test("chrome.tabs.onUpdated: aba completando carregamento em http://localhost:8080/ nunca injeta nada (listener real registrado no carregamento do módulo)", async () => {
+  let listenerOnUpdated = null;
+  const sandbox = carregarSandbox({
+    onTabsUpdated: (fn) => {
+      listenerOnUpdated = fn;
+    },
+  });
+  let executeScriptChamado = false;
+  sandbox.chrome.scripting.executeScript = async () => {
+    executeScriptChamado = true;
+    return [];
+  };
+
+  assert.ok(typeof listenerOnUpdated === "function", "deveria ter capturado o listener de onUpdated");
+  await listenerOnUpdated(1, { status: "complete" }, { id: 1, url: "http://localhost:8080/" });
+
+  assert.equal(executeScriptChamado, false);
+});
+
+test("chrome.tabs.onActivated: usuário troca para uma aba em http://localhost:8080/ nunca injeta nada", async () => {
+  let listenerOnActivated = null;
+  const sandbox = carregarSandbox({
+    onTabsActivated: (fn) => {
+      listenerOnActivated = fn;
+    },
+  });
+  sandbox.chrome.tabs.get = async () => ({ id: 1, url: "http://localhost:8080/" });
+  let executeScriptChamado = false;
+  sandbox.chrome.scripting.executeScript = async () => {
+    executeScriptChamado = true;
+    return [];
+  };
+
+  await listenerOnActivated({ tabId: 1 });
+
+  assert.equal(executeScriptChamado, false);
+});
+
+test("chrome.action.onClicked: clique com a aba em http://localhost:8080/ -> abre as opções, nunca injeta nem envia mensagem", async () => {
+  let listenerRegistrado = null;
+  let abriuOpcoes = false;
+  let executeScriptChamado = false;
+  let sendMessageChamado = false;
+  const sandbox = carregarSandbox({
+    onActionClicked: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  sandbox.chrome.runtime.openOptionsPage = () => {
+    abriuOpcoes = true;
+  };
+  sandbox.chrome.scripting.executeScript = async () => {
+    executeScriptChamado = true;
+    return [];
+  };
+  sandbox.chrome.tabs.sendMessage = () => {
+    sendMessageChamado = true;
+  };
+
+  await listenerRegistrado({ id: 1, url: "http://localhost:8080/" });
+
+  assert.equal(abriuOpcoes, true);
+  assert.equal(executeScriptChamado, false);
+  assert.equal(sendMessageChamado, false);
 });
 
 test("ensureLinkedInContentScript: injeção executada mas aba não responde ao 2º PING -> INJECT_NO_RESPONSE (nunca finge sucesso)", async () => {
