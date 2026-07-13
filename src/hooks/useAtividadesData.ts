@@ -192,7 +192,17 @@ export function useAtividadesData() {
     const doOportunidades: OportunidadeLinha[] = oportunidades.map((o) => ({
       id: o.id, origem: "oportunidade", nome: o.nome, etapaOuStatus: o.etapa,
       valor: null, probabilidade: null, proximoPasso: o.proxima_acao,
-      dataPrevista: o.data_prevista_fechamento, prioridade: null,
+      // NUNCA usar data_prevista_fechamento (previsão de fechamento/forecast) como
+      // data operacional — são conceitos diferentes (achado desta tarefa: essa
+      // substituição silenciosa é exatamente por isso que "Oportunidades e
+      // negociações" ficava praticamente vazia ou com datas erradas em Hoje/
+      // Atrasadas). `oportunidades` ainda não tem uma coluna de data de próxima
+      // ação própria — proposta em
+      // supabase/migrations/20260713110000_prazo_oportunidades_negocios.sql
+      // (criada, NÃO aplicada). Até essa migration ser aplicada, toda
+      // oportunidade ativa entra honestamente em "sem próxima ação" (nunca finge
+      // ter uma data que não existe).
+      dataPrevista: null, prioridade: null,
       responsavelId: o.responsavel_id, responsavelNome: respMap[o.responsavel_id ?? ""] ?? "—",
       empresaId: o.empresa_id, empresaNome: o.empresa_id ? empresaMap[o.empresa_id] ?? "—" : "—",
       tipoOrdem: o.etapa,

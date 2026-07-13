@@ -403,11 +403,14 @@ export type Database = {
           nome: string
           observacoes: string | null
           periodo_contratado: string | null
-          // ATENÇÃO: perda_motivos ainda não existe no banco real — coluna proposta em
-          // supabase/migrations/20260713100000_perda_motivos.sql (criada, NÃO aplicada).
+          // ATENÇÃO: perda_motivos/prioridade/proxima_acao ainda não existem no banco
+          // real — colunas propostas em supabase/migrations/20260713100000_perda_motivos.sql
+          // e 20260713110000_prazo_oportunidades_negocios.sql (criadas, NÃO aplicadas).
           perda_motivos: string[]
+          prioridade: string
           probabilidade: number | null
           produto: string
+          proxima_acao: string | null
           proximo_followup: string | null
           quantidade_licencas: number | null
           responsavel_id: string | null
@@ -435,8 +438,10 @@ export type Database = {
           observacoes?: string | null
           periodo_contratado?: string | null
           perda_motivos?: string[]
+          prioridade?: string
           probabilidade?: number | null
           produto?: string
+          proxima_acao?: string | null
           proximo_followup?: string | null
           quantidade_licencas?: number | null
           responsavel_id?: string | null
@@ -464,8 +469,10 @@ export type Database = {
           observacoes?: string | null
           periodo_contratado?: string | null
           perda_motivos?: string[]
+          prioridade?: string
           probabilidade?: number | null
           produto?: string
+          proxima_acao?: string | null
           proximo_followup?: string | null
           quantidade_licencas?: number | null
           responsavel_id?: string | null
@@ -541,11 +548,15 @@ export type Database = {
           motivo_perda: string | null
           nome: string
           observacoes: string | null
-          // ATENÇÃO: perda_motivos ainda não existe no banco real — coluna proposta em
-          // supabase/migrations/20260713100000_perda_motivos.sql (criada, NÃO aplicada).
+          // ATENÇÃO: perda_motivos/prioridade/proximo_followup ainda não existem no
+          // banco real — colunas propostas em
+          // supabase/migrations/20260713100000_perda_motivos.sql e
+          // 20260713110000_prazo_oportunidades_negocios.sql (criadas, NÃO aplicadas).
           perda_motivos: string[]
+          prioridade: string
           probabilidade: number | null
           proxima_acao: string | null
+          proximo_followup: string | null
           responsavel_id: string | null
           updated_at: string
           valor_estimado: number | null
@@ -562,8 +573,10 @@ export type Database = {
           nome: string
           observacoes?: string | null
           perda_motivos?: string[]
+          prioridade?: string
           probabilidade?: number | null
           proxima_acao?: string | null
+          proximo_followup?: string | null
           responsavel_id?: string | null
           updated_at?: string
           valor_estimado?: number | null
@@ -580,8 +593,10 @@ export type Database = {
           nome?: string
           observacoes?: string | null
           perda_motivos?: string[]
+          prioridade?: string
           probabilidade?: number | null
           proxima_acao?: string | null
+          proximo_followup?: string | null
           responsavel_id?: string | null
           updated_at?: string
           valor_estimado?: number | null

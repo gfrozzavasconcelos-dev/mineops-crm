@@ -157,6 +157,14 @@ function AtividadesPage() {
     () => aplicarFiltrosComuns(oportunidadesNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, viewJanela)),
     [oportunidadesNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela],
   );
+  // Oportunidades/negócios ativos sem próxima ação/data — nunca aparecem nas
+  // janelas "hoje"/"atrasadas"/"futuras" (não têm data para julgar isso), mas
+  // nunca podem simplesmente desaparecer sem aviso (só na aba "todas" já
+  // aparecem normalmente, com "—" na coluna de data).
+  const oportunidadesSemData = useMemo(
+    () => aplicarFiltrosComuns(oportunidadesRows.filter((o) => !o.dataPrevista), filtrosComuns),
+    [oportunidadesRows, somentePrioridadeAlta, fResponsavel, fEmpresa],
+  );
 
   // Paginação client-side por natureza — evita renderizar milhares de linhas de uma vez
   // (a base de contatos já passa de 2 mil; ver fetchAllRows acima).
@@ -458,7 +466,14 @@ function AtividadesPage() {
       )}
 
       {natureza === "oportunidades" && (
-        <Card>
+        <>
+          {oportunidadesSemData.length > 0 && viewJanela !== "todas" && (
+            <div className="mb-3 text-sm rounded-md border border-warning/40 bg-warning/10 text-warning-foreground px-3 py-2">
+              {oportunidadesSemData.length} oportunidade(s)/negócio(s) ativo(s) sem próxima ação definida — não
+              aparecem nesta janela porque não têm data, mas continuam pendentes de acompanhamento. Veja a aba "Todas".
+            </div>
+          )}
+          <Card>
           <Table>
             <TableHeader>
               <TableRow>
@@ -510,6 +525,7 @@ function AtividadesPage() {
           </Table>
           <ListPagination page={page} totalPages={totalPaginas} totalItems={oportunidadesExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
         </Card>
+        </>
       )}
     </PageShell>
   );

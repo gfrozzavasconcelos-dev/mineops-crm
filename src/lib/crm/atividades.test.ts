@@ -25,6 +25,7 @@ import {
   isAtividadeHoje,
   isAtividadeAtrasada,
   isAtividadeFutura,
+  diasDeAtraso,
   type NaturezaAtividade,
 } from "./atividades";
 
@@ -453,4 +454,38 @@ test("(18) reagendar duas vezes seguidas (duplo clique) é idempotente — mesmo
 test("(19) coluna 'Próxima ação' continua 'Verificar aceite da conexão' para 'Convite enviado', em Hoje e em Atrasada — o rótulo do botão não depende da janela", () => {
   assert.equal(getTipoAtividadeContato({ status: "Convite enviado" }), "verificar_aceite");
   assert.equal(getRotuloReagendarCadencia("Convite enviado"), "Ainda não aceitou — reagendar +2 dias");
+});
+
+// ---------------------------------------------------------------------------
+// Prazo de oportunidades e negociações — oportunidade/negócio sem data
+// operacional (dataPrevista null) nunca aparece em Hoje/Atrasadas/Futuras,
+// mas TAMBÉM nunca deve ser forçado para lá com uma data errada (achado desta
+// tarefa: dataPrevista vinha de data_prevista_fechamento, o forecast, não a
+// data operacional — corrigido em useAtividadesData.ts).
+// ---------------------------------------------------------------------------
+
+test("(33/35/37) oportunidade/negócio com dataPrevista=null nunca é Hoje, Atrasada nem Futura — cai em 'sem próxima ação', nunca desaparece silenciosamente do total pendente", () => {
+  const semData = { dataPrevista: null };
+  assert.equal(isAtividadeHoje(semData), false);
+  assert.equal(isAtividadeAtrasada(semData), false);
+  assert.equal(isAtividadeFutura(semData), false);
+});
+
+test("(38/43) getResumoAtividades: oportunidade sem data conta em totalPendentes/totalOportunidades mas NUNCA em totalHoje/totalAtrasadas/totalFuturas — nunca usa data_prevista_fechamento (forecast) como substituto", () => {
+  const resumo = getResumoAtividades([
+    { dataPrevista: null, natureza: "oportunidade" as NaturezaAtividade },
+    { dataPrevista: DATA_HOJE, natureza: "oportunidade" as NaturezaAtividade },
+    { dataPrevista: DATA_ONTEM, natureza: "oportunidade" as NaturezaAtividade },
+  ]);
+  assert.equal(resumo.totalOportunidades, 3);
+  assert.equal(resumo.totalPendentes, 3);
+  assert.equal(resumo.totalHoje, 1);
+  assert.equal(resumo.totalAtrasadas, 1);
+  assert.equal(resumo.totalFuturas, 0);
+});
+
+test("(34/39) oportunidade/negócio com data anterior a hoje entra em Atrasadas com dias de atraso calculados corretamente", () => {
+  const atrasada = { dataPrevista: DATA_ONTEM };
+  assert.equal(isAtividadeAtrasada(atrasada), true);
+  assert.equal(diasDeAtraso(DATA_ONTEM), 1);
 });

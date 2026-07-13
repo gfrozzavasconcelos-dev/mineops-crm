@@ -108,6 +108,13 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     () => aplicarFiltrosComuns(oportunidadesNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela)),
     [oportunidadesNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, janela],
   );
+  // Oportunidades/negócios ativos sem próxima ação/data (nunca aparecem em Hoje
+  // nem Atrasadas — não têm data para julgar isso — mas também nunca podem
+  // simplesmente desaparecer: contamos aqui para avisar, em vez de esconder).
+  const oportunidadesSemData = useMemo(
+    () => aplicarFiltrosComuns(oportunidadesRows.filter((o) => !o.dataPrevista), filtrosComuns),
+    [oportunidadesRows, somentePrioridadeAlta, fResponsavel, fEmpresa],
+  );
 
   useEffect(() => { setPage(1); }, [natureza, acao, somentePrioridadeAlta, fResponsavel, fEmpresa]);
   const totalNatureza = natureza === "abordagens" ? abordagensExibidas.length : natureza === "tarefas" ? tarefasExibidas.length : oportunidadesExibidas.length;
@@ -363,7 +370,14 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
       )}
 
       {natureza === "oportunidades" && (
-        <Card>
+        <>
+          {oportunidadesSemData.length > 0 && (
+            <div className="mb-3 text-sm rounded-md border border-warning/40 bg-warning/10 text-warning-foreground px-3 py-2">
+              {oportunidadesSemData.length} oportunidade(s)/negócio(s) ativo(s) sem próxima ação definida — não
+              aparecem em {janela === "hoje" ? "Hoje" : "Atrasadas"} porque não têm data, mas continuam pendentes de acompanhamento.
+            </div>
+          )}
+          <Card>
           <Table>
             <TableHeader>
               <TableRow>
@@ -415,6 +429,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
           </Table>
           <ListPagination page={page} totalPages={totalPaginas} totalItems={oportunidadesExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
         </Card>
+        </>
       )}
 
       <MotivoPerdaDialog
