@@ -14,6 +14,7 @@ import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { TaskLink } from "@/components/tarefas/TaskLink";
 import {
   type ViewJanela, compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto,
 } from "@/components/atividades/atividadesHelpers";
@@ -410,7 +411,7 @@ function AtividadesPage() {
               )}
               {tarefasPagina.map((t) => (
                 <TableRow key={t.id}>
-                  <TableCell className="text-sm font-medium">{t.titulo}</TableCell>
+                  <TableCell className="text-sm font-medium"><TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink></TableCell>
                   <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                   <TableCell className="text-sm">
                     {t.empresaId ? <Link to="/empresas/$id" params={{ id: t.empresaId }} className="hover:underline hover:text-accent">{t.empresaNome}</Link> : "—"}
@@ -443,8 +444,8 @@ function AtividadesPage() {
                           <CalendarClock className="h-4 w-4 text-warning-foreground" />
                         </Button>
                       )}
-                      <Button size="icon" variant="ghost" asChild title="Editar em Tarefas">
-                        <Link to="/tarefas"><ExternalLink className="h-4 w-4" /></Link>
+                      <Button size="icon" variant="ghost" asChild title="Abrir tarefa">
+                        <Link to="/tarefas/$id" params={{ id: t.id }}><ExternalLink className="h-4 w-4" /></Link>
                       </Button>
                     </div>
                   </TableCell>

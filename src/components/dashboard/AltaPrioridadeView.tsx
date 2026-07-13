@@ -12,6 +12,7 @@ import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardBut
 import { AlertTriangle, Building2, ClipboardList, Users } from "lucide-react";
 import { formatDateBR } from "@/lib/crm/format";
 import { obterItensAltaPrioridade, type ItemAltaPrioridade, type TipoAltaPrioridade } from "@/lib/crm/altaPrioridade";
+import { TaskLink } from "@/components/tarefas/TaskLink";
 
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -19,7 +20,10 @@ type Responsavel = { id: string; nome: string };
 const ROTA_POR_TIPO: Record<TipoAltaPrioridade, { to: string; getParams: (item: ItemAltaPrioridade) => Record<string, string> }> = {
   contato: { to: "/contatos/$id", getParams: (item) => ({ id: item.id }) },
   empresa: { to: "/empresas/$id", getParams: (item) => ({ id: item.id }) },
-  tarefa: { to: "/tarefas", getParams: () => ({}) },
+  // Corrigido nesta tarefa: antes apontava para a lista genérica de Tarefas
+  // (não existia rota de detalhe) — agora que /tarefas/$id existe, o título
+  // aqui já abre a tarefa específica, como contato/empresa.
+  tarefa: { to: "/tarefas/$id", getParams: (item) => ({ id: item.id }) },
 };
 
 const LABEL_TIPO: Record<TipoAltaPrioridade, string> = { contato: "Contato", empresa: "Empresa", tarefa: "Tarefa" };
@@ -161,9 +165,13 @@ export function AltaPrioridadeView() {
                     </span>
                   </TableCell>
                   <TableCell className="text-sm">
-                    <Link to={rota.to} params={rota.getParams(item)} className="hover:underline hover:text-accent">
-                      {item.nome}
-                    </Link>
+                    {item.tipo === "tarefa" ? (
+                      <TaskLink taskId={item.id} titulo={item.nome}>{item.nome}</TaskLink>
+                    ) : (
+                      <Link to={rota.to} params={rota.getParams(item)} className="hover:underline hover:text-accent">
+                        {item.nome}
+                      </Link>
+                    )}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{item.empresaNome ?? "—"}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{item.responsavelNome}</TableCell>

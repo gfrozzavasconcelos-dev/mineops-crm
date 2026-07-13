@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { Plus, Pencil, Check, Trash2, CheckCircle2, X } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { TaskLink } from "@/components/tarefas/TaskLink";
 import { classificarTarefaPorData, removerFlagsClienteTarefa } from "@/lib/crm/atividades";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
@@ -529,7 +530,9 @@ function TarefasPage() {
                     <Check className={`h-4 w-4 ${t.status === "Concluída" ? "text-success" : "text-muted-foreground"}`} />
                   </Button>
                 </TableCell>
-                <TableCell className={t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"}>{t.titulo}</TableCell>
+                <TableCell className={t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"}>
+                  <TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink>
+                </TableCell>
                 <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                 <TableCell className="text-sm">
                   {t.contatos.length === 0 && "—"}

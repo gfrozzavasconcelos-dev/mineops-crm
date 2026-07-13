@@ -17,6 +17,7 @@ import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { TaskLink } from "@/components/tarefas/TaskLink";
 import { compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto } from "./atividadesHelpers";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
@@ -315,7 +316,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
               )}
               {tarefasPagina.map((t) => (
                 <TableRow key={t.id}>
-                  <TableCell className="text-sm font-medium">{t.titulo}</TableCell>
+                  <TableCell className="text-sm font-medium"><TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink></TableCell>
                   <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                   <TableCell className="text-sm">
                     {t.empresaId ? <Link to="/empresas/$id" params={{ id: t.empresaId }} className="hover:underline hover:text-accent">{t.empresaNome}</Link> : "—"}
@@ -348,8 +349,8 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                           <CalendarClock className="h-4 w-4 text-warning-foreground" />
                         </Button>
                       )}
-                      <Button size="icon" variant="ghost" asChild title="Editar em Tarefas">
-                        <Link to="/tarefas"><ExternalLink className="h-4 w-4" /></Link>
+                      <Button size="icon" variant="ghost" asChild title="Abrir tarefa">
+                        <Link to="/tarefas/$id" params={{ id: t.id }}><ExternalLink className="h-4 w-4" /></Link>
                       </Button>
                     </div>
                   </TableCell>

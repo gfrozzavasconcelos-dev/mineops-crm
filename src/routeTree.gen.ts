@@ -32,6 +32,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as NegociosIndexRouteImport } from './routes/negocios/index'
 import { Route as EmpresasIndexRouteImport } from './routes/empresas/index'
 import { Route as ContatosIndexRouteImport } from './routes/contatos/index'
+import { Route as TarefasIdRouteImport } from './routes/tarefas/$id'
 import { Route as NegociosIdRouteImport } from './routes/negocios/$id'
 import { Route as EmpresasIdRouteImport } from './routes/empresas/$id'
 import { Route as ContatosIdRouteImport } from './routes/contatos/$id'
@@ -152,6 +153,11 @@ const ContatosIndexRoute = ContatosIndexRouteImport.update({
   path: '/contatos/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TarefasIdRoute = TarefasIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => TarefasRoute,
+} as any)
 const NegociosIdRoute = NegociosIdRouteImport.update({
   id: '/negocios/$id',
   path: '/negocios/$id',
@@ -188,10 +194,11 @@ export interface FileRoutesByFullPath {
   '/oportunidades': typeof OportunidadesRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
-  '/tarefas': typeof TarefasRoute
+  '/tarefas': typeof TarefasRouteWithChildren
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
   '/negocios/$id': typeof NegociosIdRoute
+  '/tarefas/$id': typeof TarefasIdRoute
   '/contatos/': typeof ContatosIndexRoute
   '/empresas/': typeof EmpresasIndexRoute
   '/negocios/': typeof NegociosIndexRoute
@@ -216,10 +223,11 @@ export interface FileRoutesByTo {
   '/oportunidades': typeof OportunidadesRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
-  '/tarefas': typeof TarefasRoute
+  '/tarefas': typeof TarefasRouteWithChildren
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
   '/negocios/$id': typeof NegociosIdRoute
+  '/tarefas/$id': typeof TarefasIdRoute
   '/contatos': typeof ContatosIndexRoute
   '/empresas': typeof EmpresasIndexRoute
   '/negocios': typeof NegociosIndexRoute
@@ -245,10 +253,11 @@ export interface FileRoutesById {
   '/oportunidades': typeof OportunidadesRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
-  '/tarefas': typeof TarefasRoute
+  '/tarefas': typeof TarefasRouteWithChildren
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
   '/negocios/$id': typeof NegociosIdRoute
+  '/tarefas/$id': typeof TarefasIdRoute
   '/contatos/': typeof ContatosIndexRoute
   '/empresas/': typeof EmpresasIndexRoute
   '/negocios/': typeof NegociosIndexRoute
@@ -279,6 +288,7 @@ export interface FileRouteTypes {
     | '/contatos/$id'
     | '/empresas/$id'
     | '/negocios/$id'
+    | '/tarefas/$id'
     | '/contatos/'
     | '/empresas/'
     | '/negocios/'
@@ -307,6 +317,7 @@ export interface FileRouteTypes {
     | '/contatos/$id'
     | '/empresas/$id'
     | '/negocios/$id'
+    | '/tarefas/$id'
     | '/contatos'
     | '/empresas'
     | '/negocios'
@@ -335,6 +346,7 @@ export interface FileRouteTypes {
     | '/contatos/$id'
     | '/empresas/$id'
     | '/negocios/$id'
+    | '/tarefas/$id'
     | '/contatos/'
     | '/empresas/'
     | '/negocios/'
@@ -360,7 +372,7 @@ export interface RootRouteChildren {
   OportunidadesRoute: typeof OportunidadesRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   ResponderamRoute: typeof ResponderamRoute
-  TarefasRoute: typeof TarefasRoute
+  TarefasRoute: typeof TarefasRouteWithChildren
   ContatosIdRoute: typeof ContatosIdRoute
   EmpresasIdRoute: typeof EmpresasIdRoute
   NegociosIdRoute: typeof NegociosIdRoute
@@ -532,6 +544,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ContatosIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tarefas/$id': {
+      id: '/tarefas/$id'
+      path: '/$id'
+      fullPath: '/tarefas/$id'
+      preLoaderRoute: typeof TarefasIdRouteImport
+      parentRoute: typeof TarefasRoute
+    }
     '/negocios/$id': {
       id: '/negocios/$id'
       path: '/negocios/$id'
@@ -556,6 +575,17 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface TarefasRouteChildren {
+  TarefasIdRoute: typeof TarefasIdRoute
+}
+
+const TarefasRouteChildren: TarefasRouteChildren = {
+  TarefasIdRoute: TarefasIdRoute,
+}
+
+const TarefasRouteWithChildren =
+  TarefasRoute._addFileChildren(TarefasRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AltaPrioridadeRoute: AltaPrioridadeRoute,
@@ -576,7 +606,7 @@ const rootRouteChildren: RootRouteChildren = {
   OportunidadesRoute: OportunidadesRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
   ResponderamRoute: ResponderamRoute,
-  TarefasRoute: TarefasRoute,
+  TarefasRoute: TarefasRouteWithChildren,
   ContatosIdRoute: ContatosIdRoute,
   EmpresasIdRoute: EmpresasIdRoute,
   NegociosIdRoute: NegociosIdRoute,

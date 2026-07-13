@@ -17,6 +17,7 @@ import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineTextarea, InlineMultiSelect } from "@/components/InlineEdit";
 import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import { TaskLink } from "@/components/tarefas/TaskLink";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Pencil, Copy, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
@@ -596,7 +597,7 @@ function ContatoDetailPage() {
               {tarefas.length === 0 && <div className="text-xs text-muted-foreground">Nenhuma tarefa vinculada.</div>}
               {tarefas.map((t) => (
                 <div key={t.id} className="flex items-center justify-between border rounded-md p-2 text-sm">
-                  <span>{t.titulo}</span>
+                  <TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-muted-foreground">{formatDateBR(t.data_vencimento)}</span>
                     <StatusBadge value={t.status} />
