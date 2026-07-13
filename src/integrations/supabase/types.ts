@@ -58,6 +58,9 @@ export type Database = {
           nome: string
           observacoes: string | null
           pais: string | null
+          // ATENÇÃO: perda_motivos ainda não existe no banco real — coluna proposta em
+          // supabase/migrations/20260713100000_perda_motivos.sql (criada, NÃO aplicada).
+          perda_motivos: string[]
           prioridade: string
           proximo_followup: string | null
           responsavel_id: string | null
@@ -86,6 +89,7 @@ export type Database = {
           nome: string
           observacoes?: string | null
           pais?: string | null
+          perda_motivos?: string[]
           prioridade?: string
           proximo_followup?: string | null
           responsavel_id?: string | null
@@ -114,6 +118,7 @@ export type Database = {
           nome?: string
           observacoes?: string | null
           pais?: string | null
+          perda_motivos?: string[]
           prioridade?: string
           proximo_followup?: string | null
           responsavel_id?: string | null
@@ -398,6 +403,9 @@ export type Database = {
           nome: string
           observacoes: string | null
           periodo_contratado: string | null
+          // ATENÇÃO: perda_motivos ainda não existe no banco real — coluna proposta em
+          // supabase/migrations/20260713100000_perda_motivos.sql (criada, NÃO aplicada).
+          perda_motivos: string[]
           probabilidade: number | null
           produto: string
           proximo_followup: string | null
@@ -426,6 +434,7 @@ export type Database = {
           nome: string
           observacoes?: string | null
           periodo_contratado?: string | null
+          perda_motivos?: string[]
           probabilidade?: number | null
           produto?: string
           proximo_followup?: string | null
@@ -454,6 +463,7 @@ export type Database = {
           nome?: string
           observacoes?: string | null
           periodo_contratado?: string | null
+          perda_motivos?: string[]
           probabilidade?: number | null
           produto?: string
           proximo_followup?: string | null
@@ -531,6 +541,9 @@ export type Database = {
           motivo_perda: string | null
           nome: string
           observacoes: string | null
+          // ATENÇÃO: perda_motivos ainda não existe no banco real — coluna proposta em
+          // supabase/migrations/20260713100000_perda_motivos.sql (criada, NÃO aplicada).
+          perda_motivos: string[]
           probabilidade: number | null
           proxima_acao: string | null
           responsavel_id: string | null
@@ -548,6 +561,7 @@ export type Database = {
           motivo_perda?: string | null
           nome: string
           observacoes?: string | null
+          perda_motivos?: string[]
           probabilidade?: number | null
           proxima_acao?: string | null
           responsavel_id?: string | null
@@ -565,6 +579,7 @@ export type Database = {
           motivo_perda?: string | null
           nome?: string
           observacoes?: string | null
+          perda_motivos?: string[]
           probabilidade?: number | null
           proxima_acao?: string | null
           responsavel_id?: string | null

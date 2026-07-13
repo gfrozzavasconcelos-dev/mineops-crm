@@ -12,6 +12,7 @@ import {
 } from "@/lib/crm/atividades";
 import { toast } from "sonner";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
+import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
 
 export type ContatoRow = {
   id: string; nome: string; empresa_id: string | null; cargo: string; area: string | null;
@@ -241,12 +242,12 @@ export function useAtividadesData() {
       historico,
     }: {
       id: string;
-      patch: PatchRegraFollowup & { motivo_perda?: string };
+      patch: PatchRegraFollowup & { motivo_perda?: string | null; perda_motivos?: string[] };
       // Presente sempre que a troca vem da UI (mudarStatusCadencia) — dispara o
       // registro no histórico de transições (best-effort, nunca bloqueia esta mutation).
       historico?: { statusAnterior: string; empresaId: string | null };
     }) => {
-      const { error } = await supabase.from("contatos").update(patch as never).eq("id", id);
+      const { error } = await supabase.from("contatos").update(protegerPatchPerdaMotivos(patch) as never).eq("id", id);
       if (error) throw error;
       if (historico && patch.status) {
         await registrarTransicaoStatus(supabase, {

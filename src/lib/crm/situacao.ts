@@ -29,12 +29,56 @@ export const STATUS_ABORDAGEM_OFICIAIS = [
   "Reunião agendada",
   "Reunião realizada",
   "Oportunidade criada",
-  "Sem interesse",
-  "Sem fit",
   "Perdido",
   "Cliente",
 ] as const;
 export type StatusAbordagem = (typeof STATUS_ABORDAGEM_OFICIAIS)[number];
+
+/**
+ * Motivos estruturados da perda de um contato/oportunidade/negócio (checkboxes do
+ * MotivoPerdaDialog — seleção múltipla). "Sem fit", "Sem interesse" e "Sem resposta"
+ * deixaram de ser STATUS de contato nesta tarefa — passam a ser MOTIVOS de "Perdido"
+ * (motivo estruturado, não texto livre). O campo de observação complementar
+ * continua sendo a coluna já existente `motivo_perda` (texto livre) — não criamos
+ * uma coluna nova só para isso, reaproveitando o que já existe.
+ */
+export const MOTIVOS_PERDA = [
+  "sem_fit",
+  "sem_interesse",
+  "sem_resposta",
+  "concorrente",
+  "orcamento_cancelado",
+  "projeto_suspenso",
+  "saiu_da_empresa",
+  "nao_e_decisor",
+  "solucao_interna",
+  "outro",
+] as const;
+export type MotivoPerda = (typeof MOTIVOS_PERDA)[number];
+
+export const MOTIVO_PERDA_LABEL: Record<MotivoPerda, string> = {
+  sem_fit: "Sem fit",
+  sem_interesse: "Sem interesse",
+  sem_resposta: "Sem resposta",
+  concorrente: "Optou por concorrente",
+  orcamento_cancelado: "Orçamento cancelado ou indisponível",
+  projeto_suspenso: "Projeto suspenso ou adiado",
+  saiu_da_empresa: "Contato deixou a empresa",
+  nao_e_decisor: "Não é o decisor",
+  solucao_interna: "Solução desenvolvida internamente",
+  outro: "Outro",
+};
+
+/**
+ * Valida a seleção de motivos estruturados de perda — exige pelo menos 1 marcado,
+ * entre os valores oficiais de MOTIVOS_PERDA (nunca aceita texto livre no lugar de
+ * um motivo estruturado). Fonte única, usada pelo MotivoPerdaDialog e por qualquer
+ * formulário que edite perda_motivos diretamente.
+ */
+export function isPerdaMotivosValido(motivos: readonly string[] | null | undefined): boolean {
+  if (!motivos || motivos.length === 0) return false;
+  return motivos.every((m) => (MOTIVOS_PERDA as readonly string[]).includes(m));
+}
 
 function normalizarChave(v: string): string {
   return v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -102,20 +146,27 @@ export const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {
   "Reunião agendada": ["Reunião agendada", "Reuniao agendada"],
   "Reunião realizada": ["Reunião realizada", "Reuniao realizada"],
   "Oportunidade criada": ["Oportunidade criada"],
-  "Sem interesse": [
-    "Sem interesse",
-    "Não tem interesse",
-    "Não têm interesse",
-    "Não possui interesse",
-    "Não demonstrou interesse",
-  ],
-  "Sem fit": ["Sem fit", "Fora do perfil", "Sem aderência", "Sem sinergia"],
+  // "Sem interesse" e "Sem fit" deixaram de ser status oficiais nesta tarefa (agora
+  // são MOTIVOS estruturados de "Perdido" — ver MOTIVOS_PERDA) — qualquer dado antigo/
+  // CSV com esses valores (ou variações) normaliza para "Perdido" a partir de agora,
+  // nunca mais como opção nova. O motivo específico (sem_fit/sem_interesse) só é
+  // recuperável via backfill dedicado (ver scripts/backfill-perdidos-contatos.ts),
+  // não por esta normalização de leitura (que só resolve o status, não o motivo).
   Perdido: [
     "Perdido",
     "Fechado — Perdido",
     "Fechado - Perdido",
     "Cliente recusou",
     "Oportunidade perdida",
+    "Sem interesse",
+    "Não tem interesse",
+    "Não têm interesse",
+    "Não possui interesse",
+    "Não demonstrou interesse",
+    "Sem fit",
+    "Fora do perfil",
+    "Sem aderência",
+    "Sem sinergia",
   ],
   Cliente: ["Cliente", "Ganho", "Fechado — Ganho", "Fechado - Ganho"],
 };
@@ -180,8 +231,18 @@ export const STATUS_CONVERSA_ATIVA = [
  * Status negativos/encerramento de CONTATO — fonte central única (não espalhar esta
  * lista pelo projeto). Sempre prevalece sobre qualquer outra condição de "em
  * conversa" (mesmo com histórico de resposta ou negócio ativo vinculado).
+ *
+ * "Perdido" é o único status oficial de encerramento por perda desde esta tarefa
+ * ("Sem interesse"/"Sem fit" deixaram de ser status — agora são motivos
+ * estruturados de "Perdido", ver MOTIVOS_PERDA). "Sem interesse"/"Sem fit" ainda
+ * aparecem AQUI só como rede de segurança transitória: contatos existentes que
+ * ainda tenham esses valores gravados literalmente em `contatos.status` (dado
+ * antigo, antes do backfill de migração — ver scripts/backfill-perdidos-contatos.ts,
+ * dry-run preparado, aguardando autorização) continuam sendo tratados como
+ * encerrados até o backfill rodar. Depois do backfill aplicado, remover os dois
+ * valores legados desta lista (fica só ["Perdido"]).
  */
-export const STATUS_ENCERRADO = ["Sem interesse", "Sem fit", "Perdido"] as const;
+export const STATUS_ENCERRADO = ["Perdido", "Sem interesse", "Sem fit"] as const;
 
 /**
  * "Mensagens enviadas" (card do Dashboard e visão dedicada /mensagens-enviadas, e
@@ -235,16 +296,6 @@ export const STATUS_EMPRESA_SEM_ATIVIDADE = ["Sem fit", "Cliente"] as const;
 
 export function isEmpresaSemAtividadeComercial(empresa: { status: string }): boolean {
   return (STATUS_EMPRESA_SEM_ATIVIDADE as readonly string[]).includes(empresa.status);
-}
-
-/**
- * Valida a justificativa obrigatória de perda (contato/oportunidade "Perdido",
- * negócio "Perdida") — bloqueia texto vazio ou só espaços. Fonte única: usada
- * pelo MotivoPerdaDialog e por qualquer formulário que edite esse status/etapa
- * diretamente (ex.: diálogos de edição em lote), para nunca duplicar a regra.
- */
-export function isMotivoPerdaValido(motivo: string | null | undefined): boolean {
-  return !!motivo && motivo.trim().length > 0;
 }
 
 export type SituacaoEmpresa =

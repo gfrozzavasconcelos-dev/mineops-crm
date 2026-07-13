@@ -21,6 +21,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, X, Handshake } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
+import { isPerdaMotivosValido } from "@/lib/crm/situacao";
+import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
 import { formatDateBR, formatMoeda, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import {
@@ -63,6 +65,7 @@ export type Negocio = {
   data_envio_proposta: string | null; data_prevista_fechamento: string | null;
   proximo_followup: string | null; probabilidade: number | null;
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
+  perda_motivos: string[] | null;
 };
 export type NegocioForm = Partial<Negocio> & { contatoIds?: string[] };
 export type Empresa = { id: string; nome: string };
@@ -268,8 +271,11 @@ function NegociosPage() {
   const saveMut = useMutation({
     mutationFn: async (payload: NegocioForm) => {
       if (!payload.nome?.trim()) throw new Error("Nome do negócio é obrigatório");
+      if (payload.status === "Perdida" && !isPerdaMotivosValido(payload.perda_motivos)) {
+        throw new Error("Selecione ao menos um motivo da perda antes de salvar.");
+      }
       const { contatoIds, ...rest } = payload;
-      const clean = { ...rest, nome: rest.nome!.trim() };
+      const clean = protegerPatchPerdaMotivos({ ...rest, nome: rest.nome!.trim() });
       let negocioId = payload.id;
       if (negocioId) {
         const { error } = await supabase.from("negocios").update(clean as never).eq("id", negocioId);

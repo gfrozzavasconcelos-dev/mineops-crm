@@ -55,16 +55,16 @@ test("STATUS_CONTATO (constants.ts) e STATUS_ABORDAGEM_OFICIAIS (situacao.ts) co
   assert.deepEqual([...STATUS_CONTATO], [...STATUS_ABORDAGEM_OFICIAIS]);
 });
 
-test("nenhum status válido do CRM fica ausente da extensão gerada — os 18 status oficiais aparecem todos", () => {
+test("nenhum status válido do CRM fica ausente da extensão gerada — todos os status oficiais aparecem", () => {
   const fonte = lerFonteDeStatus();
   assert.deepEqual([...fonte.statusOficiais], [...STATUS_ABORDAGEM_OFICIAIS]);
   assert.ok(fonte.statusOficiais.includes("Conectado"), "'Conectado' não pode ficar ausente");
   assert.ok(fonte.statusOficiais.includes("Não aceitou"), "'Não aceitou' não pode ficar ausente");
 });
 
-test("nenhum status obsoleto (grafias antigas) aparece como valor oficial na extensão gerada", () => {
+test("nenhum status obsoleto (grafias antigas, ou 'Sem fit'/'Sem interesse' descontinuados como status) aparece como valor oficial na extensão gerada", () => {
   const fonte = lerFonteDeStatus();
-  for (const obsoleto of ["Mensagem enviada", "Segunda mensagem enviada", "Conversa ativa"]) {
+  for (const obsoleto of ["Mensagem enviada", "Segunda mensagem enviada", "Conversa ativa", "Sem fit", "Sem interesse"]) {
     assert.ok(!fonte.statusOficiais.includes(obsoleto), `"${obsoleto}" não deveria estar entre os status oficiais`);
   }
 });

@@ -20,6 +20,7 @@
     "migrate:new-supabase": "tsx scripts/import-to-new-supabase.ts",
     "backfill:linkedin": "tsx scripts/backfill-linkedin-normalizado.ts",
     "backfill:area": "tsx scripts/backfill-area-contatos.ts",
+    "backfill:perdidos": "tsx scripts/backfill-perdidos-contatos.ts",
     "sync:extension-status": "tsx scripts/sync-extension-status.ts",
     "sync:extension-area": "tsx scripts/sync-extension-area.ts"
   },

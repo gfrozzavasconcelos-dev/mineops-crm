@@ -6,6 +6,7 @@ import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -22,7 +23,8 @@ import {
   normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade,
   agruparOportunidadesPorEtapa, calcularTotaisPipeline,
 } from "@/lib/crm/oportunidades";
-import { isMotivoPerdaValido } from "@/lib/crm/situacao";
+import { isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
@@ -45,6 +47,7 @@ type Op = {
   proxima_acao: string | null; observacoes: string | null;
   responsavel_id: string | null;
   motivo_perda?: string | null;
+  perda_motivos?: string[] | null;
   /** true quando a etapa vinda do banco não era oficial e foi normalizada só para exibição (não gravado). */
   etapaFoiNormalizada?: boolean;
 };
@@ -122,7 +125,7 @@ function OpsPage() {
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Op>) => {
       if (!p.nome?.trim()) throw new Error("Nome da oportunidade é obrigatório");
-      const opFields = removerFlagClienteOportunidade(p);
+      const opFields = protegerPatchPerdaMotivos(removerFlagClienteOportunidade(p));
       if (p.id) {
         const { error } = await supabase.from("oportunidades").update(opFields as never).eq("id", p.id);
         if (error) throw error;
@@ -155,8 +158,14 @@ function OpsPage() {
     },
   });
   const moveMut = useMutation({
-    mutationFn: async ({ id, etapa, motivo_perda }: { id: string; etapa: string; motivo_perda?: string }) => {
-      const { error } = await supabase.from("oportunidades").update({ etapa, ...(motivo_perda !== undefined ? { motivo_perda } : {}) }).eq("id", id);
+    mutationFn: async ({ id, etapa, motivo_perda, perda_motivos }: {
+      id: string; etapa: string; motivo_perda?: string | null; perda_motivos?: string[];
+    }) => {
+      const { error } = await supabase.from("oportunidades").update(protegerPatchPerdaMotivos({
+        etapa,
+        ...(motivo_perda !== undefined ? { motivo_perda } : {}),
+        ...(perda_motivos !== undefined ? { perda_motivos } : {}),
+      })).eq("id", id);
       if (error) throw error;
     },
     // Mover uma oportunidade de coluna (drag-and-drop) muda "etapa", que é exatamente o
@@ -205,8 +214,8 @@ function OpsPage() {
                 responsaveis={responsaveis}
                 onSubmit={() => {
                   if (!editing) return;
-                  if (editing.etapa === "Perdido" && !isMotivoPerdaValido(editing.motivo_perda)) {
-                    toast.error("Informe o motivo da perda antes de salvar.");
+                  if (editing.etapa === "Perdido" && !isPerdaMotivosValido(editing.perda_motivos)) {
+                    toast.error("Selecione ao menos um motivo da perda antes de salvar.");
                     return;
                   }
                   saveMut.mutate(editing);
@@ -338,9 +347,9 @@ function OpsPage() {
         pending={moveMut.isPending}
         entidade="oportunidade"
         onCancel={() => setPerdaPendente(null)}
-        onConfirm={(motivo) => {
+        onConfirm={(motivos, observacao) => {
           if (!perdaPendente) return;
-          moveMut.mutate({ id: perdaPendente, etapa: "Perdido", motivo_perda: motivo });
+          moveMut.mutate({ id: perdaPendente, etapa: "Perdido", perda_motivos: motivos, motivo_perda: observacao });
           setPerdaPendente(null);
         }}
       />
@@ -396,9 +405,30 @@ function OpDialog({
         <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
         <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
         {value.etapa === "Perdido" && (
-          <div className="col-span-2">
-            <Label>Motivo da perda *</Label>
-            <Textarea rows={2} value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} placeholder="Justificativa obrigatória para marcar como Perdido" />
+          <div className="col-span-2 space-y-2">
+            <div>
+              <Label>Motivo da perda *</Label>
+              <div className="space-y-1.5 mt-1">
+                {MOTIVOS_PERDA.map((m) => {
+                  const marcados = value.perda_motivos ?? [];
+                  return (
+                    <label key={m} className="flex items-center gap-2 text-sm cursor-pointer">
+                      <Checkbox
+                        checked={marcados.includes(m)}
+                        onCheckedChange={() =>
+                          set("perda_motivos", marcados.includes(m) ? marcados.filter((x) => x !== m) : [...marcados, m])
+                        }
+                      />
+                      {MOTIVO_PERDA_LABEL[m]}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <Label>Observação (opcional)</Label>
+              <Textarea rows={2} value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} />
+            </div>
           </div>
         )}
       </div>

@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
+import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
 import type { NegocioForm, Empresa, Responsavel } from "./index";
 
 /**
@@ -148,7 +149,31 @@ export function NegocioDialog({
           </label>
         </div>
         {value.status === "Perdida" && (
-          <div className="col-span-2"><Label>Motivo da perda</Label><Input value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} /></div>
+          <div className="col-span-2 space-y-2">
+            <div>
+              <Label>Motivo da perda *</Label>
+              <div className="space-y-1.5 mt-1">
+                {MOTIVOS_PERDA.map((m) => {
+                  const marcados = value.perda_motivos ?? [];
+                  return (
+                    <label key={m} className="flex items-center gap-2 text-sm cursor-pointer">
+                      <Checkbox
+                        checked={marcados.includes(m)}
+                        onCheckedChange={() =>
+                          set("perda_motivos", marcados.includes(m) ? marcados.filter((x) => x !== m) : [...marcados, m])
+                        }
+                      />
+                      {MOTIVO_PERDA_LABEL[m]}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <Label>Observação (opcional)</Label>
+              <Input value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} />
+            </div>
+          </div>
         )}
         <div className="col-span-2"><Label>Observações</Label><Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
       </div>

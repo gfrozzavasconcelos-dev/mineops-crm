@@ -11,7 +11,39 @@
 // listas vazias/zeradas até o histórico real acumular, e a UI que as consome
 // deve mostrar um estado vazio explícito nesse caso (nunca inventar número).
 // ---------------------------------------------------------------------------
-import { STATUS_ABORDAGEM_OFICIAIS, isEncerrado } from "./situacao";
+import { STATUS_ABORDAGEM_OFICIAIS, isEncerrado, MOTIVOS_PERDA, type MotivoPerda } from "./situacao";
+
+export type ContatoParaIndicadorPerda = { status: string; perda_motivos?: readonly string[] | null };
+
+/**
+ * Total de contatos "Perdido" — SEMPRE conta contatos únicos (um contato com 2+
+ * motivos marcados nunca é contado duas vezes aqui). Para a quebra por motivo,
+ * ver contarPerdasPorMotivo — essa sim conta OCORRÊNCIAS (um contato com 2
+ * motivos soma 1 em cada um dos 2 motivos).
+ */
+export function contarTotalPerdidosUnicos(contatos: ContatoParaIndicadorPerda[]): number {
+  return contatos.filter((c) => c.status === "Perdido").length;
+}
+
+/**
+ * Quebra de perdas por motivo — conta OCORRÊNCIAS (não contatos únicos): um
+ * contato perdido com `perda_motivos: ["sem_fit","sem_resposta"]` soma 1 em
+ * "sem_fit" E 1 em "sem_resposta". A soma de todas as barras deste gráfico pode
+ * (e deve poder) ultrapassar contarTotalPerdidosUnicos — são métricas diferentes
+ * por design (Escopo "Indicadores" do pedido).
+ */
+export function contarPerdasPorMotivo(
+  contatos: ContatoParaIndicadorPerda[],
+): Record<MotivoPerda, number> {
+  const contagem = Object.fromEntries(MOTIVOS_PERDA.map((m) => [m, 0])) as Record<MotivoPerda, number>;
+  for (const c of contatos) {
+    if (c.status !== "Perdido") continue;
+    for (const m of c.perda_motivos ?? []) {
+      if ((MOTIVOS_PERDA as readonly string[]).includes(m)) contagem[m as MotivoPerda]++;
+    }
+  }
+  return contagem;
+}
 
 export type TransicaoStatus = {
   contato_id: string;
@@ -24,7 +56,7 @@ export type TransicaoStatus = {
 export const PARES_FUNIL_CONTATO: readonly [string, string][] = STATUS_ABORDAGEM_OFICIAIS
   .slice(0, -1)
   .map((s, i) => [s, STATUS_ABORDAGEM_OFICIAIS[i + 1]] as [string, string])
-  .filter(([, para]) => !["Sem interesse", "Sem fit", "Perdido"].includes(para));
+  .filter(([, para]) => para !== "Perdido");
 
 export type SequenciaContato = { contatoId: string; statusAtual: string; eventos: { status: string; data: string }[] };
 

@@ -14,6 +14,8 @@
 import {
   STATUS_ABORDAGEM_OFICIAIS,
   STATUS_ABORDAGEM_ALIASES,
+  MOTIVOS_PERDA,
+  MOTIVO_PERDA_LABEL,
 } from "../src/lib/crm/situacao";
 import { PRIORIDADE_CONTATO } from "../src/lib/crm/constants";
 
@@ -24,6 +26,8 @@ export type FonteDeStatus = {
   statusOficiais: readonly string[];
   statusAliases: Record<string, readonly string[]>;
   prioridadeOficiais: readonly string[];
+  motivosPerda: readonly string[];
+  motivoPerdaLabel: Record<string, string>;
 };
 
 /** Lê a fonte real do CRM — nunca redigitar estes valores em outro lugar. */
@@ -32,6 +36,8 @@ export function lerFonteDeStatus(): FonteDeStatus {
     statusOficiais: STATUS_ABORDAGEM_OFICIAIS,
     statusAliases: STATUS_ABORDAGEM_ALIASES,
     prioridadeOficiais: PRIORIDADE_CONTATO,
+    motivosPerda: MOTIVOS_PERDA,
+    motivoPerdaLabel: MOTIVO_PERDA_LABEL,
   };
 }
 
@@ -42,6 +48,13 @@ function jsArrayLiteral(valores: readonly string[], indent: string): string {
 function jsObjectLiteral(obj: Record<string, readonly string[]>, indent: string): string {
   const entradas = Object.entries(obj).map(
     ([chave, variantes]) => `${indent}  ${JSON.stringify(chave)}: ${JSON.stringify(variantes)},`,
+  );
+  return `{\n${entradas.join("\n")}\n${indent}}`;
+}
+
+function jsStringMapLiteral(obj: Record<string, string>, indent: string): string {
+  const entradas = Object.entries(obj).map(
+    ([chave, valor]) => `${indent}  ${JSON.stringify(chave)}: ${JSON.stringify(valor)},`,
   );
   return `{\n${entradas.join("\n")}\n${indent}}`;
 }
@@ -63,6 +76,8 @@ export function gerarBlocoLinkedinUtils(fonte: FonteDeStatus): string {
     `const STATUS_OFICIAIS = ${jsArrayLiteral(fonte.statusOficiais, "")};`,
     `const PRIORIDADE_OFICIAIS = ${jsArrayLiteral(fonte.prioridadeOficiais, "")};`,
     `const STATUS_ALIASES_NORMALIZACAO = ${jsObjectLiteral(fonte.statusAliases, "")};`,
+    `const MOTIVOS_PERDA = ${jsArrayLiteral(fonte.motivosPerda, "")};`,
+    `const MOTIVO_PERDA_LABEL = ${jsStringMapLiteral(fonte.motivoPerdaLabel, "")};`,
     MARCADOR_FIM,
   ].join("\n");
 }
@@ -88,6 +103,8 @@ export function gerarJson(fonte: FonteDeStatus): string {
         statusOficiais: fonte.statusOficiais,
         statusAliases: fonte.statusAliases,
         prioridadeOficiais: fonte.prioridadeOficiais,
+        motivosPerda: fonte.motivosPerda,
+        motivoPerdaLabel: fonte.motivoPerdaLabel,
       },
       null,
       2,

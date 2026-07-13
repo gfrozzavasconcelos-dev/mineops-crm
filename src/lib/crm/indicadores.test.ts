@@ -7,6 +7,8 @@ import {
   calcularTempoPorEtapa,
   calcularCicloComercialMedio,
   calcularHistoricoPorPeriodo,
+  contarTotalPerdidosUnicos,
+  contarPerdasPorMotivo,
   type TransicaoStatus,
 } from "./indicadores.ts";
 
@@ -161,4 +163,47 @@ test("calcularCicloComercialMedio: sem nenhum contato com 2+ eventos, retorna nu
 test("calcularHistoricoPorPeriodo: sem histórico nenhum, retorna lista vazia (nunca inventa um ponto)", () => {
   const pontos = calcularHistoricoPorPeriodo([], ["Reunião realizada"], new Date("2026-01-01"), new Date("2026-01-31"));
   assert.deepEqual(pontos, []);
+});
+
+// ---------------------------------------------------------------------------
+// Indicadores de perda (reorganização de status/motivos) — total de "Perdido"
+// SEMPRE conta contatos únicos; a quebra por motivo conta ocorrências (um
+// contato com 2 motivos soma nas 2 barras, mas só 1 vez no total geral).
+// ---------------------------------------------------------------------------
+
+test("contarTotalPerdidosUnicos: conta cada contato Perdido exatamente 1 vez, mesmo com vários motivos marcados", () => {
+  const contatos = [
+    { status: "Perdido", perda_motivos: ["sem_fit", "sem_resposta"] },
+    { status: "Perdido", perda_motivos: ["concorrente"] },
+    { status: "Em conversa", perda_motivos: [] },
+  ];
+  assert.equal(contarTotalPerdidosUnicos(contatos), 2);
+});
+
+test("contarPerdasPorMotivo: conta OCORRÊNCIAS — um contato com 2 motivos soma 1 em cada um dos 2", () => {
+  const contatos = [
+    { status: "Perdido", perda_motivos: ["sem_fit", "sem_resposta"] },
+    { status: "Perdido", perda_motivos: ["sem_fit"] },
+    { status: "Em conversa", perda_motivos: ["sem_fit"] }, // não é Perdido — nunca conta
+  ];
+  const porMotivo = contarPerdasPorMotivo(contatos);
+  assert.equal(porMotivo.sem_fit, 2);
+  assert.equal(porMotivo.sem_resposta, 1);
+  assert.equal(porMotivo.concorrente, 0);
+});
+
+test("contarPerdasPorMotivo: soma de todas as barras pode ultrapassar o total único de perdidos (métricas diferentes por design)", () => {
+  const contatos = [{ status: "Perdido", perda_motivos: ["sem_fit", "sem_resposta", "concorrente"] }];
+  const porMotivo = contarPerdasPorMotivo(contatos);
+  const somaOcorrencias = Object.values(porMotivo).reduce((a, b) => a + b, 0);
+  assert.equal(contarTotalPerdidosUnicos(contatos), 1);
+  assert.equal(somaOcorrencias, 3);
+});
+
+test("contarPerdasPorMotivo: contato sem perda_motivos (undefined/null) não quebra a contagem", () => {
+  const contatos = [{ status: "Perdido" }, { status: "Perdido", perda_motivos: null }];
+  assert.doesNotThrow(() => contarPerdasPorMotivo(contatos));
+  const porMotivo = contarPerdasPorMotivo(contatos);
+  assert.equal(Object.values(porMotivo).reduce((a, b) => a + b, 0), 0);
+  assert.equal(contarTotalPerdidosUnicos(contatos), 2);
 });

@@ -231,6 +231,93 @@ test("handleUpdateStatus: SEM statusAnterior (fallback de compatibilidade) — 2
   assert.equal(chamadas, 2);
 });
 
+// ---------------------------------------------------------------------------
+// Reorganização de status/motivos de perda — "Perdido" exige perdaMotivos (1+
+// motivo oficial); background.js valida de novo (2ª camada de defesa, nunca
+// confia só na UI do content.js).
+// ---------------------------------------------------------------------------
+
+test("UPDATE_CONTACT_STATUS: status='Perdido' SEM perdaMotivos é rejeitado, nenhuma requisição HTTP é feita", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async () => { chamadas++; return { ok: true, status: 200, json: async () => [] }; };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_STATUS",
+    id: "c1",
+    status: "Perdido",
+    statusAnterior: "Em conversa",
+    dataPrimeiraAbordagemAnterior: "2026-01-01",
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "INVALID_PAYLOAD");
+  assert.equal(chamadas, 0);
+});
+
+test("UPDATE_CONTACT_STATUS: status='Perdido' com perdaMotivos vazio ([]) é rejeitado", async () => {
+  const sandbox = carregarSandbox();
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_STATUS",
+    id: "c1",
+    status: "Perdido",
+    statusAnterior: "Em conversa",
+    dataPrimeiraAbordagemAnterior: "2026-01-01",
+    perdaMotivos: [],
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "INVALID_PAYLOAD");
+});
+
+test("UPDATE_CONTACT_STATUS: status='Perdido' com 1+ motivo oficial válido é aceito e grava motivo_perda (observação) no PATCH", async () => {
+  const sandbox = carregarSandbox();
+  let bodyEnviado = null;
+  sandbox.fetch = async (url, opts) => {
+    bodyEnviado = JSON.parse(opts.body);
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Perdido", linkedin_normalizado: "x" }] };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_STATUS",
+    id: "c1",
+    status: "Perdido",
+    statusAnterior: "Em conversa",
+    dataPrimeiraAbordagemAnterior: "2026-01-01",
+    perdaMotivos: ["sem_fit", "sem_resposta"],
+    motivoPerda: "Não respondeu após 3 tentativas.",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(bodyEnviado.motivo_perda, "Não respondeu após 3 tentativas.");
+});
+
+test("UPDATE_CONTACT_STATUS: 'perda_motivos' NUNCA vai no corpo do PATCH enquanto PERDA_MOTIVOS_DISPONIVEL for false — coluna ainda não existe no banco real (confirmado empiricamente: 42703)", async () => {
+  const sandbox = carregarSandbox();
+  let bodyEnviado = null;
+  sandbox.fetch = async (url, opts) => {
+    bodyEnviado = JSON.parse(opts.body);
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Perdido", linkedin_normalizado: "x" }] };
+  };
+  await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_STATUS",
+    id: "c1",
+    status: "Perdido",
+    statusAnterior: "Em conversa",
+    dataPrimeiraAbordagemAnterior: "2026-01-01",
+    perdaMotivos: ["sem_fit"],
+  });
+  assert.ok(!("perda_motivos" in bodyEnviado), "perda_motivos não deveria estar no corpo do PATCH ainda");
+});
+
+test("UPDATE_CONTACT_STATUS: motivo fora da lista oficial (MOTIVOS_PERDA) é filtrado — nunca grava texto livre no lugar do motivo estruturado", async () => {
+  const sandbox = carregarSandbox();
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_STATUS",
+    id: "c1",
+    status: "Perdido",
+    statusAnterior: "Em conversa",
+    dataPrimeiraAbordagemAnterior: "2026-01-01",
+    perdaMotivos: ["motivo-inventado-qualquer"],
+  });
+  assert.equal(resp.ok, false, "só motivo inválido -> lista fica vazia -> rejeitado, igual a não enviar nenhum");
+});
+
 test("handleReagendarFollowup: COM statusAtual informado — 1 única requisição HTTP (antes eram 3)", async () => {
   const sandbox = carregarSandbox();
   let chamadas = 0;

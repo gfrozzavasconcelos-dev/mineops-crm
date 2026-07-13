@@ -359,12 +359,12 @@ test("getTransicoesValidasStatus: nunca oferece a lista completa de STATUS_CONTA
   assert.ok(!opcoes.includes("Reunião agendada")); // salto incoerente com a etapa atual
 });
 
-test("getTransicoesValidasStatus: 'Perdido'/'Sem interesse'/'Sem fit' (escape hatch) sempre disponíveis em qualquer etapa", () => {
+test("getTransicoesValidasStatus: 'Perdido' (único status de encerramento por perda, escape hatch) sempre disponível em qualquer etapa; 'Sem interesse'/'Sem fit' não são mais status", () => {
   for (const statusAtual of ["Não abordado", "Conectado", "1º MENSAGEM ENVIADA", "Em conversa", "Oportunidade criada"]) {
     const opcoes = getTransicoesValidasStatus(statusAtual);
     assert.ok(opcoes.includes("Perdido"), `Perdido deveria estar disponível a partir de "${statusAtual}"`);
-    assert.ok(opcoes.includes("Sem interesse"));
-    assert.ok(opcoes.includes("Sem fit"));
+    assert.ok(!opcoes.includes("Sem interesse"), "'Sem interesse' deixou de ser status — agora é motivo estruturado de 'Perdido'");
+    assert.ok(!opcoes.includes("Sem fit"), "'Sem fit' deixou de ser status — agora é motivo estruturado de 'Perdido'");
   }
 });
 

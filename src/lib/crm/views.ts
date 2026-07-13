@@ -57,7 +57,7 @@ export type ContatoView =
   | "apresentacao-enviada"
   | "followup-necessario"
   | "encerrados"
-  | "sem-interesse";
+  | "perdidos";
 
 export const CONTATOS_VIEWS: { key: ContatoView; label: string }[] = [
   { key: "todos", label: "Geral" },
@@ -73,7 +73,10 @@ export const CONTATOS_VIEWS: { key: ContatoView; label: string }[] = [
   { key: "apresentacao-enviada", label: "Apresentação enviada" },
   { key: "followup-necessario", label: "Follow-up necessário" },
   { key: "encerrados", label: "Encerrados" },
-  { key: "sem-interesse", label: "Sem interesse" },
+  // Substitui a antiga view "sem-interesse" (status descontinuado nesta tarefa —
+  // "Sem interesse" agora é motivo de "Perdido", não status). "Perdidos" filtra
+  // pelo único status de encerramento por perda que resta.
+  { key: "perdidos", label: "Perdidos" },
 ];
 const CONTATOS_VIEW_KEYS = new Set<string>(CONTATOS_VIEWS.map((v) => v.key));
 export function isContatoView(v: string | undefined): v is ContatoView {

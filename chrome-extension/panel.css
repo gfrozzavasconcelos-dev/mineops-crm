@@ -325,3 +325,27 @@
   border-color: #0b3d91;
   color: #ffffff;
 }
+
+.mineops-crm-perda-pendente {
+  margin: 6px 0 10px;
+  padding: 10px;
+  border: 1px solid #f3c6c6;
+  background: #fff5f5;
+  border-radius: 8px;
+}
+
+.mineops-crm-perda-motivos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+
+.mineops-crm-perda-motivo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #374151;
+  cursor: pointer;
+}

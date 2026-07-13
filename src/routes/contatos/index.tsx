@@ -76,7 +76,9 @@ import {
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
+import { protegerPatchPerdaMotivos, comSelectPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
+import { registrarTransicaoStatus } from "@/lib/crm/historico";
 import { sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import {
   STATUS_SEM_ATIVIDADE,
@@ -183,6 +185,9 @@ export type Contato = {
   fonte: string | null;
   canais_conversa: string[] | null;
   motivo_perda?: string | null;
+  /** Motivos estruturados da perda (checkboxes) — coluna proposta nesta tarefa,
+   * ver supabase/migrations/*_perda_motivos.sql (criada, aguardando aplicação). */
+  perda_motivos?: string[] | null;
 };
 export type Empresa = { id: string; nome: string };
 export type Responsavel = { id: string; nome: string; ativo?: boolean };
@@ -305,6 +310,8 @@ function ContatosPage() {
   const [perdaPendente, setPerdaPendente] = useState<{
     id: string;
     patch: Partial<Contato>;
+    statusAnterior: string;
+    empresaId: string | null;
   } | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -481,8 +488,8 @@ function ContatosPage() {
       case "encerrados":
         q = q.in("status", STATUS_ENCERRADO);
         break;
-      case "sem-interesse":
-        q = q.eq("status", "Sem interesse");
+      case "perdidos":
+        q = q.eq("status", "Perdido");
         break;
     }
     return q;
@@ -531,7 +538,13 @@ function ContatosPage() {
         supabase
           .from("contatos")
           .select(
-            "id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,tags,fonte,canais_conversa,motivo_perda",
+            // "perda_motivos" só entra no select quando PERDA_MOTIVOS_DISPONIVEL virar
+            // true (depois da migration aplicada) — confirmado empiricamente que
+            // selecionar uma coluna inexistente derruba a query INTEIRA (Postgrest
+            // 42703), não só aquele campo. Ver src/lib/crm/schemaFlags.ts.
+            comSelectPerdaMotivos(
+              "id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,tags,fonte,canais_conversa,motivo_perda",
+            ),
           )
           .abortSignal(signal),
       );
@@ -646,13 +659,13 @@ function ContatosPage() {
           areaOriginal: area,
           observacoes: payload.observacoes,
         });
-      const clean = {
+      const clean = protegerPatchPerdaMotivos({
         ...payload,
         nome: payload.nome.trim(),
         cargo: payload.cargo.trim(),
         area,
         senioridade,
-      };
+      });
       if (payload.id) {
         const { error } = await supabase
           .from("contatos")
@@ -685,12 +698,23 @@ function ContatosPage() {
   });
 
   const fieldMut = useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: Partial<Contato> }) => {
+    mutationFn: async ({ id, patch, historicoStatusAnterior, empresaId }: {
+      id: string; patch: Partial<Contato>; historicoStatusAnterior?: string; empresaId?: string | null;
+    }) => {
       const { error } = await supabase
         .from("contatos")
-        .update(patch as never)
+        .update(protegerPatchPerdaMotivos(patch) as never)
         .eq("id", id);
       if (error) throw error;
+      if (historicoStatusAnterior !== undefined && patch.status) {
+        await registrarTransicaoStatus(supabase, {
+          contatoId: id,
+          empresaId: empresaId ?? null,
+          statusAnterior: historicoStatusAnterior,
+          statusNovo: patch.status,
+          origemAlteracao: "pagina_contato",
+        });
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
@@ -1299,7 +1323,7 @@ function ContatosPage() {
                         disabled={fieldMut.isPending}
                         onSave={(v) => {
                           const patch = aplicarRegraFollowupPorStatus(c, v);
-                          if (v === "Perdido") setPerdaPendente({ id: c.id, patch });
+                          if (v === "Perdido") setPerdaPendente({ id: c.id, patch, statusAnterior: c.status, empresaId: c.empresa_id });
                           else fieldMut.mutate({ id: c.id, patch });
                         }}
                       />
@@ -1497,11 +1521,13 @@ function ContatosPage() {
         pending={fieldMut.isPending}
         entidade="contato"
         onCancel={() => setPerdaPendente(null)}
-        onConfirm={(motivo) => {
+        onConfirm={(motivos, observacao) => {
           if (!perdaPendente) return;
           fieldMut.mutate({
             id: perdaPendente.id,
-            patch: { ...perdaPendente.patch, motivo_perda: motivo },
+            patch: { ...perdaPendente.patch, perda_motivos: motivos, motivo_perda: observacao },
+            historicoStatusAnterior: perdaPendente.statusAnterior,
+            empresaId: perdaPendente.empresaId,
           });
           setPerdaPendente(null);
         }}

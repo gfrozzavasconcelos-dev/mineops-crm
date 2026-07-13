@@ -42,7 +42,7 @@ function carregarSandbox() {
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: "linkedin-utils.js" });
   vm.runInContext(
-    "this.STATUS_OFICIAIS = STATUS_OFICIAIS; this.STATUS_COM_CADENCIA_AUTOMATICA = STATUS_COM_CADENCIA_AUTOMATICA; this.STATUS_ALIASES_NORMALIZACAO = STATUS_ALIASES_NORMALIZACAO; this.PRIORIDADE_OFICIAIS = PRIORIDADE_OFICIAIS;",
+    "this.STATUS_OFICIAIS = STATUS_OFICIAIS; this.STATUS_COM_CADENCIA_AUTOMATICA = STATUS_COM_CADENCIA_AUTOMATICA; this.STATUS_ALIASES_NORMALIZACAO = STATUS_ALIASES_NORMALIZACAO; this.PRIORIDADE_OFICIAIS = PRIORIDADE_OFICIAIS; this.MOTIVOS_PERDA = MOTIVOS_PERDA; this.MOTIVO_PERDA_LABEL = MOTIVO_PERDA_LABEL;",
     sandbox,
   );
   return sandbox;
@@ -128,7 +128,7 @@ test("normalizarStatusAbordagem: mesmo fallback de situacao.ts — valor vazio/d
   assert.equal(normalizarStatusAbordagem("Respondeu"), "Respondeu");
 });
 
-test("STATUS_ALIASES_NORMALIZACAO cobre os 18 status oficiais (mesma fonte de situacao.ts — nenhum status sem alias próprio, mesmo que só o valor oficial)", () => {
+test("STATUS_ALIASES_NORMALIZACAO cobre todos os status oficiais (mesma fonte de situacao.ts — nenhum status sem alias próprio, mesmo que só o valor oficial)", () => {
   const { STATUS_ALIASES_NORMALIZACAO, STATUS_OFICIAIS } = carregarSandbox();
   assert.deepEqual(Object.keys(STATUS_ALIASES_NORMALIZACAO).sort(), [...STATUS_OFICIAIS].sort());
   for (const oficial of STATUS_OFICIAIS) {
@@ -150,7 +150,25 @@ test("'Conectado' e 'Não aceitou' fazem parte de STATUS_OFICIAIS (lacuna real e
   const { STATUS_OFICIAIS } = carregarSandbox();
   assert.ok(STATUS_OFICIAIS.includes("Conectado"));
   assert.ok(STATUS_OFICIAIS.includes("Não aceitou"));
-  assert.equal(STATUS_OFICIAIS.length, 18, "régua oficial completa tem 18 status");
+  // 16 status (não mais 18): "Sem fit"/"Sem interesse" deixaram de ser status
+  // nesta tarefa — agora são motivos estruturados de "Perdido" (MOTIVOS_PERDA).
+  assert.equal(STATUS_OFICIAIS.length, 16, "régua oficial completa tem 16 status");
+});
+
+test("'Sem fit'/'Sem interesse' não existem mais em STATUS_OFICIAIS (agora são motivos de 'Perdido', não status)", () => {
+  const { STATUS_OFICIAIS } = carregarSandbox();
+  assert.ok(!STATUS_OFICIAIS.includes("Sem fit"));
+  assert.ok(!STATUS_OFICIAIS.includes("Sem interesse"));
+});
+
+test("MOTIVOS_PERDA (extensão) tem os 10 motivos oficiais, cada um com rótulo em MOTIVO_PERDA_LABEL — mesma fonte de situacao.ts, nenhuma lista paralela", () => {
+  const { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } = carregarSandbox();
+  assert.equal(MOTIVOS_PERDA.length, 10);
+  assert.ok(MOTIVOS_PERDA.includes("sem_fit"));
+  assert.ok(MOTIVOS_PERDA.includes("sem_resposta"));
+  for (const m of MOTIVOS_PERDA) {
+    assert.ok(typeof MOTIVO_PERDA_LABEL[m] === "string" && MOTIVO_PERDA_LABEL[m].length > 0, `motivo "${m}" sem rótulo`);
+  }
 });
 
 test("STATUS_OFICIAIS inclui 'Em conversa' (mesma grafia do CRM principal, sem cadência automática)", () => {

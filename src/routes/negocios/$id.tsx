@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge } from "@/components/StatusBadge";
-import { InlineText, InlineSelect, InlineTextarea, InlineBadgeSelect } from "@/components/InlineEdit";
+import { InlineText, InlineSelect, InlineTextarea, InlineBadgeSelect, InlineMultiSelect } from "@/components/InlineEdit";
+import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
@@ -27,6 +29,7 @@ type Negocio = {
   data_envio_proposta: string | null; data_prevista_fechamento: string | null;
   proximo_followup: string | null; probabilidade: number | null;
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
+  perda_motivos: string[] | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -94,7 +97,7 @@ function NegocioDetailPage() {
 
   const fieldMut = useMutation({
     mutationFn: async (patch: Partial<Negocio>) => {
-      const { error } = await supabase.from("negocios").update(patch as never).eq("id", id);
+      const { error } = await supabase.from("negocios").update(protegerPatchPerdaMotivos(patch) as never).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -169,8 +172,8 @@ function NegocioDetailPage() {
         pending={fieldMut.isPending}
         entidade="negócio"
         onCancel={() => setPerdaPendente(false)}
-        onConfirm={(motivo) => {
-          fieldMut.mutate({ status: "Perdida", motivo_perda: motivo });
+        onConfirm={(motivos, observacao) => {
+          fieldMut.mutate({ status: "Perdida", perda_motivos: motivos, motivo_perda: observacao });
           setPerdaPendente(false);
         }}
       />
@@ -253,9 +256,20 @@ function NegocioDetailPage() {
               <InlineText value={negocio.link_proposta} onSave={(v) => fieldMut.mutate({ link_proposta: v || null })} />
             </Field>
             {negocio.status === "Perdida" && (
-              <Field label="Motivo da perda">
-                <InlineText value={negocio.motivo_perda} onSave={(v) => fieldMut.mutate({ motivo_perda: v || null })} />
-              </Field>
+              <>
+                <Field label="Motivo da perda">
+                  <InlineMultiSelect
+                    value={negocio.perda_motivos ?? []}
+                    options={MOTIVOS_PERDA}
+                    labels={MOTIVO_PERDA_LABEL}
+                    align="start"
+                    onSave={(v) => fieldMut.mutate({ perda_motivos: v })}
+                  />
+                </Field>
+                <Field label="Observação da perda">
+                  <InlineText value={negocio.motivo_perda} placeholder="—" onSave={(v) => fieldMut.mutate({ motivo_perda: v || null })} />
+                </Field>
+              </>
             )}
           </CardContent>
         </Card>

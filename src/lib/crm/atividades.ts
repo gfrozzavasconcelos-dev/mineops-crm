@@ -223,8 +223,13 @@ export function aplicarRegraFollowupPorStatus(
   return patch;
 }
 
-/** Status de fechamento/descarte que qualquer etapa da cadência pode receber (escape hatch). */
-const STATUS_DESCARTE = ["Sem interesse", "Sem fit", "Perdido"];
+/**
+ * Status de fechamento/descarte que qualquer etapa da cadência pode receber (escape
+ * hatch). "Perdido" é o único desde esta tarefa — "Sem interesse"/"Sem fit" deixaram
+ * de ser status, agora são motivos estruturados de "Perdido" (ver MOTIVOS_PERDA em
+ * situacao.ts).
+ */
+const STATUS_DESCARTE = ["Perdido"];
 
 /**
  * Transições de status oferecidas pela edição inline de "Status da cadência" nas

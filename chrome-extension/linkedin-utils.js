@@ -87,8 +87,6 @@ const STATUS_OFICIAIS = [
   "Reunião agendada",
   "Reunião realizada",
   "Oportunidade criada",
-  "Sem interesse",
-  "Sem fit",
   "Perdido",
   "Cliente",
 ];
@@ -113,10 +111,32 @@ const STATUS_ALIASES_NORMALIZACAO = {
   "Reunião agendada": ["Reunião agendada","Reuniao agendada"],
   "Reunião realizada": ["Reunião realizada","Reuniao realizada"],
   "Oportunidade criada": ["Oportunidade criada"],
-  "Sem interesse": ["Sem interesse","Não tem interesse","Não têm interesse","Não possui interesse","Não demonstrou interesse"],
-  "Sem fit": ["Sem fit","Fora do perfil","Sem aderência","Sem sinergia"],
-  "Perdido": ["Perdido","Fechado — Perdido","Fechado - Perdido","Cliente recusou","Oportunidade perdida"],
+  "Perdido": ["Perdido","Fechado — Perdido","Fechado - Perdido","Cliente recusou","Oportunidade perdida","Sem interesse","Não tem interesse","Não têm interesse","Não possui interesse","Não demonstrou interesse","Sem fit","Fora do perfil","Sem aderência","Sem sinergia"],
   "Cliente": ["Cliente","Ganho","Fechado — Ganho","Fechado - Ganho"],
+};
+const MOTIVOS_PERDA = [
+  "sem_fit",
+  "sem_interesse",
+  "sem_resposta",
+  "concorrente",
+  "orcamento_cancelado",
+  "projeto_suspenso",
+  "saiu_da_empresa",
+  "nao_e_decisor",
+  "solucao_interna",
+  "outro",
+];
+const MOTIVO_PERDA_LABEL = {
+  "sem_fit": "Sem fit",
+  "sem_interesse": "Sem interesse",
+  "sem_resposta": "Sem resposta",
+  "concorrente": "Optou por concorrente",
+  "orcamento_cancelado": "Orçamento cancelado ou indisponível",
+  "projeto_suspenso": "Projeto suspenso ou adiado",
+  "saiu_da_empresa": "Contato deixou a empresa",
+  "nao_e_decisor": "Não é o decisor",
+  "solucao_interna": "Solução desenvolvida internamente",
+  "outro": "Outro",
 };
 // STATUS_CONTATO:GENERATED:END
 

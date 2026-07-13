@@ -36,7 +36,9 @@ const CONTATOS_ESPERADAS: [string, string][] = [
   ["apresentacao-enviada", "Apresentação enviada"],
   ["followup-necessario", "Follow-up necessário"],
   ["encerrados", "Encerrados"],
-  ["sem-interesse", "Sem interesse"],
+  // "sem-interesse" foi substituída por "perdidos" nesta tarefa — "Sem interesse"
+  // deixou de ser status de contato (agora é motivo estruturado de "Perdido").
+  ["perdidos", "Perdidos"],
 ];
 
 test("EMPRESAS_VIEWS: nenhuma das 14 visões da faixa antiga foi perdida na limpeza de interface", () => {

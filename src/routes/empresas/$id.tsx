@@ -48,6 +48,7 @@ import {
   isContatoJaAbordado,
   STATUS_MENSAGEM_OU_ALEM,
 } from "@/lib/crm/situacao";
+import { protegerPatchPerdaMotivos, comSelectPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { formatDateBR, formatMoeda, getLinkedinHref } from "@/lib/crm/format";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
 import {
@@ -97,6 +98,7 @@ type Contato = {
   observacoes: string | null;
   canais_conversa: string[] | null;
   motivo_perda?: string | null;
+  perda_motivos?: string[] | null;
 };
 type Oportunidade = { id: string; etapa: string };
 type Negocio = {
@@ -142,12 +144,17 @@ function EmpresaDetailPage() {
       const { data, error } = await supabase
         .from("contatos")
         .select(
-          "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,canais_conversa",
+          comSelectPerdaMotivos(
+            "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,canais_conversa,motivo_perda",
+          ),
         )
         .eq("empresa_id", id)
         .order("nome");
       if (error) throw error;
-      return data as Contato[];
+      // `comSelectPerdaMotivos` monta o select em runtime (não é um literal) — o
+      // gerador de tipos do supabase-js não consegue inferir a forma exata nesse
+      // caso e cai num tipo de erro genérico; o formato real bate com `Contato[]`.
+      return data as unknown as Contato[];
     },
     // Extensão Chrome grava direto no Supabase nestes mesmos contatos — sem isso,
     // quem está com a página da empresa aberta só veria a mudança após F5 (achado
@@ -322,7 +329,7 @@ function EmpresaDetailPage() {
     }) => {
       const { error } = await supabase
         .from("contatos")
-        .update(patch as never)
+        .update(protegerPatchPerdaMotivos(patch) as never)
         .eq("id", contatoId);
       if (error) throw error;
       if (historicoStatusAnterior !== undefined && patch.status) {
@@ -1009,11 +1016,11 @@ function EmpresaDetailPage() {
         pending={fieldMutContato.isPending}
         entidade="contato"
         onCancel={() => setPerdaPendenteContato(null)}
-        onConfirm={(motivo) => {
+        onConfirm={(motivos, observacao) => {
           if (!perdaPendenteContato) return;
           fieldMutContato.mutate({
             id: perdaPendenteContato.id,
-            patch: { ...perdaPendenteContato.patch, motivo_perda: motivo },
+            patch: { ...perdaPendenteContato.patch, perda_motivos: motivos, motivo_perda: observacao },
             historicoStatusAnterior: perdaPendenteContato.statusAnterior,
           });
           setPerdaPendenteContato(null);

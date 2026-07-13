@@ -116,6 +116,12 @@ const state = {
   // SUPABASE_KEY_MISSING já apareceu; true assim que qualquer resposta ok:true
   // chegar (prova que URL+chave estão configuradas e funcionando).
   crmConfigurado: null,
+  // Gate de motivo estruturado antes de "Perdido" (contato existente) — mesmo
+  // padrão do MotivoPerdaDialog do CRM: null = nenhuma troca para Perdido em
+  // andamento (botões de status normais); objeto = escolhendo motivos (1+
+  // obrigatório) + observação opcional antes de confirmar. Nunca salva nada
+  // enquanto este objeto existir — só ao clicar "Confirmar perda".
+  perdaPendente: null,
 };
 
 let widgetRoot = null;
@@ -687,7 +693,32 @@ function onPanelBodyClick(evento) {
   }
   if (acao && acao.startsWith("status:")) {
     const novoStatus = acao.slice("status:".length);
+    if (novoStatus === "Perdido") {
+      if (state.contact && novoStatus === state.contact.status) return; // já é Perdido, no-op
+      state.perdaPendente = { motivos: [], observacao: "" };
+      renderPanel();
+      return;
+    }
     atualizarStatusContatoAtual(novoStatus);
+    return;
+  }
+  if (acao === "perda-cancelar") {
+    state.perdaPendente = null;
+    renderPanel();
+    return;
+  }
+  if (acao === "perda-confirmar") {
+    confirmarPerdaContatoAtual();
+    return;
+  }
+  if (acao && acao.startsWith("perda-motivo:")) {
+    const motivo = acao.slice("perda-motivo:".length);
+    if (!state.perdaPendente) return;
+    const marcados = state.perdaPendente.motivos;
+    state.perdaPendente.motivos = marcados.includes(motivo)
+      ? marcados.filter((m) => m !== motivo)
+      : [...marcados, motivo];
+    renderPanel();
   }
 }
 
@@ -720,6 +751,10 @@ function onPanelBodyChange(evento) {
   }
   if (alvo.id === "mineops-crm-area-editar" && state.contact) {
     atualizarCampoContatoAtual({ area: alvo.value });
+    return;
+  }
+  if (alvo.id === "mineops-crm-perda-observacao" && state.perdaPendente) {
+    state.perdaPendente.observacao = alvo.value;
     return;
   }
   if (alvo.id === "mineops-crm-empresa-select-editar" && state.contact) {
@@ -849,6 +884,35 @@ function renderBotoesStatus(statusAtual) {
     const ativo = s === statusExibicao;
     return `<button type="button" class="mineops-crm-status-btn${ativo ? " ativo" : ""}" data-action="status:${escapeHtml(s)}" ${state.busy ? "disabled" : ""}>${escapeHtml(s)}</button>`;
   }).join("");
+}
+
+/**
+ * Gate de motivo estruturado antes de confirmar "Perdido" — mesma lista
+ * MOTIVOS_PERDA/MOTIVO_PERDA_LABEL do CRM (gerada a partir de situacao.ts,
+ * npm run sync:extension-status — nunca uma lista paralela). Renderizado no
+ * lugar dos botões de status enquanto state.perdaPendente existir.
+ */
+function renderMotivoPerdaPendente() {
+  const pendente = state.perdaPendente;
+  const valido = pendente.motivos.length > 0;
+  const checkboxes = MOTIVOS_PERDA.map((m) => {
+    const marcado = pendente.motivos.includes(m);
+    return `
+      <label class="mineops-crm-perda-motivo">
+        <input type="checkbox" data-action="perda-motivo:${escapeHtml(m)}" ${marcado ? "checked" : ""} ${state.busy ? "disabled" : ""} />
+        ${escapeHtml(MOTIVO_PERDA_LABEL[m] || m)}
+      </label>`;
+  }).join("");
+  return `
+    <div class="mineops-crm-perda-pendente">
+      <div class="mineops-crm-label">Motivo da perda *</div>
+      <div class="mineops-crm-perda-motivos">${checkboxes}</div>
+      <textarea id="mineops-crm-perda-observacao" class="mineops-crm-textarea" placeholder="Observação (opcional)" ${state.busy ? "disabled" : ""}>${escapeHtml(pendente.observacao)}</textarea>
+      <div class="mineops-crm-acoes">
+        <button type="button" class="mineops-crm-btn-primario" data-action="perda-confirmar" ${!valido || state.busy ? "disabled" : ""}>Confirmar perda</button>
+        <button type="button" class="mineops-crm-btn-secundario" data-action="perda-cancelar" ${state.busy ? "disabled" : ""}>Cancelar</button>
+      </div>
+    </div>`;
 }
 
 function renderSelectPrioridade(id, valorAtual, disabled) {
@@ -1083,6 +1147,7 @@ function renderPanel() {
       ${renderSelectPrioridade("mineops-crm-prioridade-select", c.prioridade, state.busy)}
       <label class="mineops-crm-label">Status</label>
       <div class="mineops-crm-status-lista">${renderBotoesStatus(c.status)}</div>
+      ${state.perdaPendente ? renderMotivoPerdaPendente() : ""}
       <label class="mineops-crm-label">
         Observações
         <span id="mineops-crm-obs-estado" class="mineops-crm-obs-estado">${escapeHtml(rotuloEstadoObservacoes(state.observacoesEstado))}</span>
@@ -1345,6 +1410,51 @@ async function atualizarStatusContatoAtual(novoStatus) {
   renderPanel();
 }
 
+/**
+ * Confirma a troca para "Perdido" com o(s) motivo(s) estruturado(s) já
+ * selecionados em state.perdaPendente — mesmo gate do MotivoPerdaDialog do
+ * CRM (exige 1+ motivo, observação é só complementar). Nunca chamada
+ * diretamente pelo clique no botão "Perdido" (ver onPanelBodyClick), que só
+ * abre o gate; salvar de fato só acontece aqui.
+ */
+async function confirmarPerdaContatoAtual() {
+  if (state.busy || !state.contact || !state.perdaPendente) return;
+  if (state.perdaPendente.motivos.length === 0) return;
+
+  const minhaGeracao = requestGeneration;
+  const { motivos, observacao } = state.perdaPendente;
+  state.busy = true;
+  state.message = FEEDBACK.atualizando;
+  renderPanel();
+
+  const resp = await enviarMensagem({
+    type: "UPDATE_CONTACT_STATUS",
+    id: state.contact.id,
+    status: "Perdido",
+    statusAnterior: state.contact.status,
+    dataPrimeiraAbordagemAnterior: state.contact.data_primeira_abordagem,
+    linkedinNormalizado: state.contact.linkedin_normalizado,
+    perdaMotivos: motivos,
+    motivoPerda: observacao || null,
+  });
+  state.busy = false;
+
+  if (minhaGeracao !== requestGeneration) return;
+
+  if (!resp.ok) {
+    aplicarErro(resp);
+    if (resp.contact) state.contact = resp.contact;
+    renderPanel();
+    return;
+  }
+
+  state.phase = "found";
+  state.contact = resp.contact;
+  state.perdaPendente = null;
+  state.message = FEEDBACK.statusConfirmado;
+  renderPanel();
+}
+
 async function alterarPrioridadeContatoAtual(novaPrioridade) {
   if (state.busy || !state.contact) return;
   if (novaPrioridade === state.contact.prioridade) return;
@@ -1504,6 +1614,7 @@ function resetarEstadoParaNovoPerfil() {
   state.contact = null;
   state.empresaEscolha = "";
   state.prioridadeEscolha = "Média";
+  state.perdaPendente = null;
   // Nunca deixar dados de um perfil vazarem para o próximo (Seção 13 do
   // pedido — rascunho isolado por perfil): área/responsável/follow-up
   // escolhidos no formulário de cadastro do perfil ANTERIOR nunca podem

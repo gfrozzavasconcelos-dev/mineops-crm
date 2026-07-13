@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -22,7 +23,8 @@ import { toast } from "sonner";
 import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
-import { isAbordado, isConversaAtiva, isMotivoPerdaValido } from "@/lib/crm/situacao";
+import { isAbordado, isConversaAtiva, isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
@@ -42,6 +44,7 @@ type Contato = {
   proximo_followup: string | null; responsavel_id: string | null;
   observacoes: string | null; canais_conversa: string[] | null;
   motivo_perda: string | null;
+  perda_motivos: string[] | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -151,14 +154,15 @@ function ContatoDetailPage() {
       const statusAnterior = contato?.status;
       const statusMudou = payload.status !== undefined && payload.status !== statusAnterior;
       const regra = statusMudou && payload.status ? aplicarRegraFollowupPorStatus(contato ?? {}, payload.status) : null;
-      const { error } = await supabase.from("contatos").update({
+      const { error } = await supabase.from("contatos").update(protegerPatchPerdaMotivos({
         status: payload.status, prioridade: payload.prioridade,
         responsavel_id: payload.responsavel_id,
         proximo_followup: regra?.proximo_followup ?? (payload.proximo_followup || null),
         data_primeira_abordagem: regra?.data_primeira_abordagem ?? contato?.data_primeira_abordagem,
         observacoes: payload.observacoes,
         motivo_perda: payload.motivo_perda !== undefined ? payload.motivo_perda : contato?.motivo_perda,
-      } as never).eq("id", id);
+        perda_motivos: payload.perda_motivos !== undefined ? payload.perda_motivos : contato?.perda_motivos,
+      }) as never).eq("id", id);
       if (error) throw error;
       if (statusMudou && payload.status && statusAnterior !== undefined) {
         await registrarTransicaoStatus(supabase, {
@@ -192,7 +196,7 @@ function ContatoDetailPage() {
       patch: Partial<Contato> & { historicoStatusAnterior?: string },
     ) => {
       const { historicoStatusAnterior, ...patchReal } = patch;
-      const { error } = await supabase.from("contatos").update(patchReal as never).eq("id", id);
+      const { error } = await supabase.from("contatos").update(protegerPatchPerdaMotivos(patchReal) as never).eq("id", id);
       if (error) throw error;
       if (historicoStatusAnterior !== undefined && patchReal.status) {
         await registrarTransicaoStatus(supabase, {
@@ -300,14 +304,40 @@ function ContatoDetailPage() {
                     <Textarea rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
                   </div>
                   {edit.status === "Perdido" && (
-                    <div className="col-span-2">
-                      <Label>Motivo da perda *</Label>
-                      <Textarea
-                        rows={3}
-                        value={edit.motivo_perda ?? ""}
-                        onChange={(e) => setEdit({ ...edit, motivo_perda: e.target.value })}
-                        placeholder="Justificativa obrigatória para marcar como Perdido"
-                      />
+                    <div className="col-span-2 space-y-3">
+                      <div>
+                        <Label>Motivo da perda *</Label>
+                        <div className="space-y-1.5 mt-1">
+                          {MOTIVOS_PERDA.map((m) => {
+                            const marcados = edit.perda_motivos ?? [];
+                            return (
+                              <label key={m} className="flex items-center gap-2 text-sm cursor-pointer">
+                                <Checkbox
+                                  checked={marcados.includes(m)}
+                                  onCheckedChange={() =>
+                                    setEdit({
+                                      ...edit,
+                                      perda_motivos: marcados.includes(m)
+                                        ? marcados.filter((x) => x !== m)
+                                        : [...marcados, m],
+                                    })
+                                  }
+                                />
+                                {MOTIVO_PERDA_LABEL[m]}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div>
+                        <Label>Observação (opcional)</Label>
+                        <Textarea
+                          rows={2}
+                          value={edit.motivo_perda ?? ""}
+                          onChange={(e) => setEdit({ ...edit, motivo_perda: e.target.value })}
+                          placeholder="Ex.: Não respondeu após três tentativas…"
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -316,8 +346,8 @@ function ContatoDetailPage() {
                 <Button
                   onClick={() => {
                     if (!edit) return;
-                    if (edit.status === "Perdido" && !isMotivoPerdaValido(edit.motivo_perda)) {
-                      toast.error("Informe o motivo da perda antes de salvar.");
+                    if (edit.status === "Perdido" && !isPerdaMotivosValido(edit.perda_motivos)) {
+                      toast.error("Selecione ao menos um motivo da perda antes de salvar.");
                       return;
                     }
                     saveMut.mutate(edit);
@@ -458,9 +488,20 @@ function ContatoDetailPage() {
                 />
               </Field>
               {contato.status === "Perdido" && (
-                <Field label="Motivo da perda">
-                  <InlineText value={contato.motivo_perda} onSave={(v) => fieldMut.mutate({ motivo_perda: v || null })} />
-                </Field>
+                <>
+                  <Field label="Motivo da perda">
+                    <InlineMultiSelect
+                      value={contato.perda_motivos ?? []}
+                      options={MOTIVOS_PERDA}
+                      labels={MOTIVO_PERDA_LABEL}
+                      align="start"
+                      onSave={(v) => fieldMut.mutate({ perda_motivos: v })}
+                    />
+                  </Field>
+                  <Field label="Observação da perda">
+                    <InlineText value={contato.motivo_perda} placeholder="—" onSave={(v) => fieldMut.mutate({ motivo_perda: v || null })} />
+                  </Field>
+                </>
               )}
               <Field label="Prioridade">
                 <InlineSelect
@@ -593,11 +634,12 @@ function ContatoDetailPage() {
         pending={fieldMut.isPending}
         entidade="contato"
         onCancel={() => setPerdaPendente(null)}
-        onConfirm={(motivo) => {
+        onConfirm={(motivos, observacao) => {
           if (!perdaPendente) return;
           fieldMut.mutate({
             ...perdaPendente.patch,
-            motivo_perda: motivo,
+            perda_motivos: motivos,
+            motivo_perda: observacao,
             historicoStatusAnterior: perdaPendente.statusAnterior,
           });
           setPerdaPendente(null);

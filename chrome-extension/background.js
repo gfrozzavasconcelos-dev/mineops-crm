@@ -51,6 +51,14 @@ const STORAGE_KEY_CACHE_EMPRESAS = "mineops_crm_cache_empresas";
 const STORAGE_KEY_CACHE_RESPONSAVEIS = "mineops_crm_cache_responsaveis";
 const CACHE_LISTAS_TTL_MS = 90_000;
 
+// Espelha src/lib/crm/schemaFlags.ts (PERDA_MOTIVOS_DISPONIVEL) — mesma decisão,
+// replicada aqui porque background.js é script clássico (sem import de TS).
+// `contatos.perda_motivos` ainda não existe no banco real (migration criada,
+// não aplicada — confirmado empiricamente: PostgREST rejeita a coluna com
+// 42703). Mudar para `true` junto com o lado do CRM, depois da migration
+// aplicada — única alteração necessária aqui.
+const PERDA_MOTIVOS_DISPONIVEL = false;
+
 // Chaves antigas (pré-renomeação) — só para LER uma configuração já salva por
 // uma instalação anterior desta MESMA extensão, uma única vez, como
 // fallback. Nunca escritas de novo a partir desta versão (handleSaveConfig
@@ -753,6 +761,17 @@ async function handleUpdateStatus(msg) {
   if (followup !== undefined) patch.proximo_followup = followup;
   if (!dataPrimeiraAbordagemAnterior && statusIndicaAbordagem(status)) {
     patch.data_primeira_abordagem = hojeISO();
+  }
+  // Motivo estruturado da perda (checkboxes do painel) — gate obrigatório do
+  // mesmo lado do CRM (content.js só chama isto depois de validar 1+ motivo
+  // marcado; aqui é a 2ª camada de defesa, nunca confia só na UI).
+  if (status === "Perdido") {
+    const motivos = Array.isArray(msg.perdaMotivos) ? msg.perdaMotivos.filter((m) => MOTIVOS_PERDA.includes(m)) : [];
+    if (motivos.length === 0) {
+      return { ok: false, code: "INVALID_PAYLOAD", message: "Selecione ao menos um motivo da perda." };
+    }
+    if (PERDA_MOTIVOS_DISPONIVEL) patch.perda_motivos = motivos;
+    if (typeof msg.motivoPerda === "string" && msg.motivoPerda.trim()) patch.motivo_perda = msg.motivoPerda.trim();
   }
 
   // PATCH com select= devolve a linha já atualizada (com embeds) no próprio

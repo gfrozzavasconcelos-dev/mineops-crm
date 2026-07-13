@@ -421,7 +421,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
         pending={alterarStatusCadenciaMut.isPending}
         entidade="contato"
         onCancel={() => setPerdaPendente(null)}
-        onConfirm={(motivo) => {
+        onConfirm={(motivos, observacao) => {
           if (!perdaPendente) return;
           alterarStatusCadenciaMut.mutate({
             id: perdaPendente.contatoId,
@@ -430,7 +430,8 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                 { status: perdaPendente.statusAtual, data_primeira_abordagem: perdaPendente.dataPrimeiraAbordagem },
                 "Perdido",
               ),
-              motivo_perda: motivo,
+              perda_motivos: motivos,
+              motivo_perda: observacao,
             },
             historico: { statusAnterior: perdaPendente.statusAtual, empresaId: perdaPendente.empresaId },
           });

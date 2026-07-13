@@ -158,6 +158,7 @@ export function InlineMultiSelect({
   value,
   onSave,
   options,
+  labels,
   align = "end",
   disabled,
   ariaLabel,
@@ -165,6 +166,9 @@ export function InlineMultiSelect({
   value: string[];
   onSave: (v: string[]) => void;
   options: readonly string[];
+  /** Rótulo de exibição por valor (ex.: código "sem_fit" → "Sem fit") — opcional;
+   * sem isso, exibe o próprio valor (comportamento original, inalterado). */
+  labels?: Record<string, string>;
   align?: "start" | "end";
   disabled?: boolean;
   ariaLabel?: string;
@@ -221,7 +225,7 @@ export function InlineMultiSelect({
                   : "bg-secondary text-secondary-foreground border-border hover:bg-muted"
               }`}
             >
-              {opt}
+              {labels?.[opt] ?? opt}
             </button>
           ))}
         </div>
@@ -265,7 +269,7 @@ export function InlineMultiSelect({
             key={v}
             className="text-xs px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground border border-border"
           >
-            {v}
+            {labels?.[v] ?? v}
           </span>
         ))
       )}

@@ -35,7 +35,9 @@ import {
   resolverIdsPorViewAgregada,
   VIEWS_EMPRESA_COM_AGREGACAO,
   agruparContatosEmpresa,
-  isMotivoPerdaValido,
+  isPerdaMotivosValido,
+  MOTIVOS_PERDA,
+  isEncerrado,
   classificarSituacaoEmpresa,
 } from "./situacao";
 
@@ -539,12 +541,59 @@ test("agruparContatosEmpresa: partição completa e sem sobreposição para todo
   assert.equal(total, STATUS_ABORDAGEM_OFICIAIS.length);
 });
 
-test("(13) isMotivoPerdaValido bloqueia vazio/só espaços; aceita texto real", () => {
-  assert.equal(isMotivoPerdaValido(null), false);
-  assert.equal(isMotivoPerdaValido(undefined), false);
-  assert.equal(isMotivoPerdaValido(""), false);
-  assert.equal(isMotivoPerdaValido("   "), false);
-  assert.equal(isMotivoPerdaValido("Optou por concorrente"), true);
+// (13) — Reorganização de status/motivos de perda: "Sem fit"/"Sem interesse"/
+// "Sem resposta" deixam de ser status; "Perdido" é o único status de
+// encerramento por perda; motivos passam a ser estruturados (checkboxes),
+// validados por isPerdaMotivosValido (substitui isMotivoPerdaValido, removida
+// por não ter mais nenhum chamador real após esta tarefa).
+
+test("(13) 'Sem fit'/'Sem interesse' não existem mais em STATUS_ABORDAGEM_OFICIAIS/STATUS_CONTATO", () => {
+  const oficiais = STATUS_ABORDAGEM_OFICIAIS as readonly string[];
+  assert.ok(!oficiais.includes("Sem fit"));
+  assert.ok(!oficiais.includes("Sem interesse"));
+  assert.ok(!(STATUS_CONTATO as readonly string[]).includes("Sem fit"));
+  assert.ok(!(STATUS_CONTATO as readonly string[]).includes("Sem interesse"));
+});
+
+test("(13) 'Sem resposta' nunca foi adicionado como status novo", () => {
+  assert.ok(!(STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes("Sem resposta"));
+});
+
+test("(13) 'Perdido' continua na régua oficial (único status de encerramento por perda)", () => {
+  assert.ok(STATUS_ABORDAGEM_OFICIAIS.includes("Perdido"));
+});
+
+test("(13) normalizarStatusAbordagem: valores antigos 'Sem fit'/'Sem interesse' (e variações) normalizam para 'Perdido'", () => {
+  for (const antigo of ["Sem fit", "Fora do perfil", "Sem sinergia", "Sem interesse", "Não tem interesse", "Não demonstrou interesse"]) {
+    assert.equal(normalizarStatusAbordagem(antigo), "Perdido", antigo);
+  }
+});
+
+test("(13) isPerdaMotivosValido exige pelo menos 1 motivo oficial marcado", () => {
+  assert.equal(isPerdaMotivosValido(null), false);
+  assert.equal(isPerdaMotivosValido(undefined), false);
+  assert.equal(isPerdaMotivosValido([]), false);
+  assert.equal(isPerdaMotivosValido(["sem_fit"]), true);
+  assert.equal(isPerdaMotivosValido(["sem_fit", "sem_resposta"]), true);
+});
+
+test("(13) isPerdaMotivosValido rejeita qualquer valor fora da lista oficial (nunca aceita texto livre no lugar do motivo estruturado)", () => {
+  assert.equal(isPerdaMotivosValido(["texto livre qualquer"]), false);
+  assert.equal(isPerdaMotivosValido(["sem_fit", "invalido"]), false);
+});
+
+test("(13) MOTIVOS_PERDA contém exatamente os 10 motivos oficiais pedidos", () => {
+  assert.deepEqual(
+    [...MOTIVOS_PERDA],
+    ["sem_fit", "sem_interesse", "sem_resposta", "concorrente", "orcamento_cancelado", "projeto_suspenso", "saiu_da_empresa", "nao_e_decisor", "solucao_interna", "outro"],
+  );
+});
+
+test("(13) STATUS_ENCERRADO reconhece 'Perdido' e, defensivamente, os valores legados 'Sem interesse'/'Sem fit' até o backfill rodar", () => {
+  assert.ok(isEncerrado("Perdido"));
+  assert.ok(isEncerrado("Sem interesse"));
+  assert.ok(isEncerrado("Sem fit"));
+  assert.ok(!isEncerrado("Em conversa"));
 });
 
 // ---------------------------------------------------------------------------
