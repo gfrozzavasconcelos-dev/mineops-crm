@@ -320,6 +320,14 @@ test("UPDATE_CONTACT_STATUS: motivo fora da lista oficial (MOTIVOS_PERDA) é fil
 
 test("handleReagendarFollowup: COM statusAtual informado — 1 única requisição HTTP (antes eram 3)", async () => {
   const sandbox = carregarSandbox();
+  // Achado desta investigação: o mock abaixo tinha uma data ABSOLUTA
+  // hardcoded ("2026-07-19"), que só batia com calcularProximoFollowupPorStatus
+  // (hoje + 7 dias) no dia em que o teste foi escrito (2026-07-12) — quebra a
+  // cada dia que passa (não é bug de produção, é fragilidade do teste). Corrigido
+  // para computar a data esperada com as MESMAS funções que o código real usa
+  // (já expostas no sandbox, por serem `function` no topo de linkedin-utils.js —
+  // comparação relativa, nunca uma data absoluta fixa).
+  const dataEsperada = sandbox.calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", sandbox.hojeISO());
   let chamadas = 0;
   sandbox.fetch = async (url, opts) => {
     chamadas++;
@@ -327,7 +335,7 @@ test("handleReagendarFollowup: COM statusAtual informado — 1 única requisiç�
     return {
       ok: true,
       status: 200,
-      json: async () => [{ id: "c1", proximo_followup: "2026-07-19" }],
+      json: async () => [{ id: "c1", proximo_followup: dataEsperada }],
     };
   };
   const resp = await sandbox.handleMessage({
@@ -341,13 +349,14 @@ test("handleReagendarFollowup: COM statusAtual informado — 1 única requisiç�
 
 test("handleReagendarFollowup: SEM statusAtual (fallback) — 2 requisições HTTP (antes eram 3)", async () => {
   const sandbox = carregarSandbox();
+  const dataEsperada = sandbox.calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", sandbox.hojeISO());
   let chamadas = 0;
   sandbox.fetch = async (url, opts) => {
     chamadas++;
     if (opts.method === "GET") {
       return { ok: true, status: 200, json: async () => [{ id: "c1", status: "1º MENSAGEM ENVIADA" }] };
     }
-    return { ok: true, status: 200, json: async () => [{ id: "c1", proximo_followup: "2026-07-19" }] };
+    return { ok: true, status: 200, json: async () => [{ id: "c1", proximo_followup: dataEsperada }] };
   };
   const resp = await sandbox.handleMessage({ type: "REAGENDAR_FOLLOWUP", id: "c1" });
   assert.equal(resp.ok, true);
