@@ -286,6 +286,45 @@ test("LIST_RESPONSAVEIS: consulta responsaveis?select=id,nome&order=nome e devol
   assert.match(urlChamada, /responsaveis\?select=id,nome&order=nome/);
 });
 
+test("LIST_EMPRESAS/LIST_RESPONSAVEIS: 2ª chamada dentro do TTL reaproveita o cache de chrome.storage.local, sem repetir a requisição HTTP (achado da auditoria de performance — antes cada aba consultava de novo)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasFetch = 0;
+  sandbox.fetch = async () => {
+    chamadasFetch++;
+    return { ok: true, status: 200, json: async () => [{ id: "e1", nome: "Empresa 1" }] };
+  };
+  const armazenado = {};
+  sandbox.chrome.storage.local.get = async (chaves) =>
+    Object.fromEntries(chaves.filter((k) => k in armazenado).map((k) => [k, armazenado[k]]));
+  sandbox.chrome.storage.local.set = async (valores) => Object.assign(armazenado, valores);
+
+  const primeira = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  const segunda = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+
+  assert.equal(primeira.ok, true);
+  assert.deepEqual(primeira.empresas, [{ id: "e1", nome: "Empresa 1" }]);
+  assert.deepEqual(segunda.empresas, primeira.empresas);
+  assert.equal(chamadasFetch, 1, "a 2ª chamada dentro do TTL não deveria disparar uma nova requisição HTTP");
+});
+
+test("LIST_EMPRESAS: cache expirado (fora do TTL) dispara uma nova requisição HTTP", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasFetch = 0;
+  sandbox.fetch = async () => {
+    chamadasFetch++;
+    return { ok: true, status: 200, json: async () => [{ id: "e1", nome: "Empresa 1" }] };
+  };
+  // Cache já presente, mas com timestamp muito antigo (fora do TTL de 90s).
+  sandbox.chrome.storage.local.get = async () => ({
+    mineops_crm_cache_empresas: { at: Date.now() - 200_000, data: [{ id: "velho", nome: "Desatualizado" }] },
+  });
+  sandbox.chrome.storage.local.set = async () => {};
+
+  const resp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.equal(chamadasFetch, 1, "cache expirado deveria disparar uma nova requisição");
+  assert.deepEqual(resp.empresas, [{ id: "e1", nome: "Empresa 1" }]);
+});
+
 test("UPDATE_CONTACT_FIELDS: atualiza área/empresa/responsável/follow-up manual de uma vez, em 1 única requisição", async () => {
   const sandbox = carregarSandbox();
   let chamadas = 0;

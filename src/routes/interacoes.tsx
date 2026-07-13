@@ -100,6 +100,11 @@ function InteracoesPage() {
     // a busca por nome nesta tela ficava silenciosamente incompleta para
     // contatos fora das primeiras ~1000 linhas retornadas.
     queryFn: () => fetchAllRows<{ id: string; nome: string }>("contatos", "id,nome"),
+    // staleTime maior que o padrão global (30s): só resolve nome→id para a busca
+    // textual, nome de contato muda raramente durante uma sessão de trabalho —
+    // reduz o refetch repetido de ~2.900 linhas ao navegar de volta para esta
+    // página várias vezes ao longo do dia (achado da auditoria de performance).
+    staleTime: 5 * 60 * 1000,
   });
   const empMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);

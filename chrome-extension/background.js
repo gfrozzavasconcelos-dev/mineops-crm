@@ -41,6 +41,15 @@ const STORAGE_KEY_KEY = "mineops_crm_supabase_key";
 const STORAGE_KEY_LOGS = "mineops_crm_extension_logs";
 const STORAGE_KEY_CRM_APP_URL = "mineops_crm_app_url";
 const STORAGE_KEY_PANEL_OPEN = "mineops_crm_panel_open";
+// Cache de empresas/responsaveis compartilhado entre TODAS as abas via
+// chrome.storage.local (achado da auditoria de performance: antes cada aba
+// tinha seu próprio cache no content script, então abrir várias abas de
+// perfis do LinkedIn ao mesmo tempo disparava uma consulta redundante por
+// aba para os mesmos dados). TTL curto — só evita repetir a mesma consulta
+// em segundos, nunca serve dado desatualizado por muito tempo.
+const STORAGE_KEY_CACHE_EMPRESAS = "mineops_crm_cache_empresas";
+const STORAGE_KEY_CACHE_RESPONSAVEIS = "mineops_crm_cache_responsaveis";
+const CACHE_LISTAS_TTL_MS = 90_000;
 
 // Chaves antigas (pré-renomeação) — só para LER uma configuração já salva por
 // uma instalação anterior desta MESMA extensão, uma única vez, como
@@ -403,22 +412,41 @@ async function handleGetContact(msg) {
   return resultado;
 }
 
-async function handleListEmpresas() {
-  const resp = await supabaseRequest("empresas?select=id,nome&order=nome");
+/**
+ * Busca uma lista com cache compartilhado entre abas em chrome.storage.local
+ * (TTL curto) — evita que N abas de perfis do LinkedIn abertas ao mesmo tempo
+ * disparem N consultas idênticas ao Supabase (achado da auditoria de
+ * performance; antes o único cache era por aba, dentro do content script).
+ */
+async function buscarListaComCache(storageKey, path) {
+  const stored = await chrome.storage.local.get([storageKey]);
+  const cache = stored[storageKey];
+  if (cache && Date.now() - cache.at < CACHE_LISTAS_TTL_MS) {
+    return { ok: true, data: cache.data };
+  }
+  const resp = await supabaseRequest(path);
   if (!resp.ok) return resp;
-  return { ok: true, empresas: Array.isArray(resp.data) ? resp.data : [] };
+  const data = Array.isArray(resp.data) ? resp.data : [];
+  await chrome.storage.local.set({ [storageKey]: { at: Date.now(), data } });
+  return { ok: true, data };
+}
+
+async function handleListEmpresas() {
+  const resp = await buscarListaComCache(STORAGE_KEY_CACHE_EMPRESAS, "empresas?select=id,nome&order=nome");
+  if (!resp.ok) return resp;
+  return { ok: true, empresas: resp.data };
 }
 
 /**
  * Lista de responsáveis reais do CRM — não existia handler nenhum antes desta
  * auditoria (o painel nunca mostrava um seletor de responsável, só o nome já
  * embutido via embed `responsaveis(id,nome)` do contato, sem poder trocar).
- * Mesmo padrão de handleListEmpresas: cacheável pelo content script.
+ * Mesmo padrão de handleListEmpresas: cache compartilhado entre abas.
  */
 async function handleListResponsaveis() {
-  const resp = await supabaseRequest("responsaveis?select=id,nome&order=nome");
+  const resp = await buscarListaComCache(STORAGE_KEY_CACHE_RESPONSAVEIS, "responsaveis?select=id,nome&order=nome");
   if (!resp.ok) return resp;
-  return { ok: true, responsaveis: Array.isArray(resp.data) ? resp.data : [] };
+  return { ok: true, responsaveis: resp.data };
 }
 
 /**

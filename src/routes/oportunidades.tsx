@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { ETAPAS_FUNIL } from "@/lib/crm/constants";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
   normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade,
   agruparOportunidadesPorEtapa, calcularTotaisPipeline,
@@ -69,12 +70,15 @@ function OpsPage() {
   const { data: ops = [], isLoading, isError } = useQuery({
     queryKey: ["oportunidades"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("oportunidades").select("*").order("data_abertura", { ascending: false });
-      if (error) throw error;
+      // fetchAllRows (não select() direto): sem paginação, o PostgREST corta a
+      // resposta no limite padrão de página (1000 linhas) — único ponto do app
+      // que ainda buscava uma tabela inteira sem essa proteção (achado da
+      // auditoria de performance; mesmo padrão já usado por contatos/negócios).
+      const data = await fetchAllRows<Op>("oportunidades", "*", (q) => q.order("data_abertura", { ascending: false }));
       // Normaliza a etapa na leitura (nunca grava no banco aqui) — protege o Kanban
       // contra qualquer valor fora de ETAPAS_FUNIL (dado antigo, edição manual direta
       // no banco, etc.), garantindo que nenhuma oportunidade fique invisível.
-      return (data as Op[]).map((o) => (
+      return data.map((o) => (
         isEtapaOficial(o.etapa) ? o : { ...o, etapa: normalizarEtapaOportunidade(o.etapa), etapaFoiNormalizada: true }
       ));
     },
