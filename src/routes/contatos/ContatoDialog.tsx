@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Wand2 } from "lucide-react";
 import { AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES } from "@/lib/crm/constants";
 import { classificarContato } from "@/lib/crm/classify";
+import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import type { Contato, Empresa, Responsavel } from "./index";
 
 /**
@@ -32,6 +33,11 @@ export function ContatoDialog({
     onChange({ ...value, prioridade: p });
     toast.info(`Prioridade sugerida: ${p}`);
   };
+  const sugerirArea = () => {
+    const a = inferirAreaPorCargo(value.cargo ?? "");
+    onChange({ ...value, area: a });
+    toast.info(`Área sugerida: ${a}`);
+  };
   return (
     <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
       <DialogHeader><DialogTitle>{value.id ? "Editar contato" : "Novo contato"}</DialogTitle></DialogHeader>
@@ -44,13 +50,30 @@ export function ContatoDialog({
             <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div><Label>Cargo *</Label><Input value={value.cargo ?? ""} onChange={(e) => set("cargo", e.target.value)} /></div>
         <div>
-          <Label>Área</Label>
-          <Select value={value.area ?? ""} onValueChange={(v) => set("area", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{AREAS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
+          <Label>Cargo *</Label>
+          <Input
+            value={value.cargo ?? ""}
+            onChange={(e) => set("cargo", e.target.value)}
+            onBlur={() => {
+              // Preenchimento automático só como sugestão inicial: só sugere
+              // se a Área ainda não tiver sido definida (contato novo, campo
+              // ainda vazio) — nunca sobrescreve uma área já escolhida.
+              if (!value.area && value.cargo?.trim()) {
+                onChange({ ...value, area: inferirAreaPorCargo(value.cargo) });
+              }
+            }}
+          />
+        </div>
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <Label>Área</Label>
+            <Select value={value.area ?? ""} onValueChange={(v) => set("area", v)}>
+              <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectContent>{AREAS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={sugerirArea}><Wand2 className="h-4 w-4 mr-1" />Sugerir</Button>
         </div>
         <div>
           <Label>Senioridade</Label>

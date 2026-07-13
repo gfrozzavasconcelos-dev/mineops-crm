@@ -860,6 +860,24 @@ function renderSelectPrioridade(id, valorAtual, disabled) {
 }
 
 /**
+ * Select restrito às áreas oficiais (AREAS_OFICIAIS, gerado de constants.ts)
+ * — achado da auditoria de classificação multilíngue: este campo era um
+ * <input type="text"> 100% livre, sem nenhuma validação, então contatos
+ * criados/editados pela extensão podiam gravar `area` com qualquer texto,
+ * fora das 6 categorias reais + "Outro" — o que fazia esses contatos nunca
+ * aparecerem em nenhum filtro de Área do CRM (o filtro é um .in() estrito
+ * contra a lista oficial). `valorAtual` já vem sugerido a partir do cargo
+ * (sugerirAreaPorCargo, mesmo dicionário do CRM) — o usuário pode trocar
+ * para qualquer outra opção oficial, mas nunca digitar um valor fora dela.
+ */
+function renderSelectArea(id, valorAtual, disabled) {
+  const opcoes = AREAS_OFICIAIS.map(
+    (a) => `<option value="${escapeHtml(a)}" ${a === valorAtual ? "selected" : ""}>${escapeHtml(a)}</option>`,
+  ).join("");
+  return `<select id="${id}" class="mineops-crm-select" ${disabled ? "disabled" : ""}>${opcoes}</select>`;
+}
+
+/**
  * Select de empresa reutilizável tanto no cadastro (com opção "+ criar nova",
  * quando há um nome detectado no LinkedIn) quanto na edição de um contato já
  * existente (sem essa opção — corrigir a empresa de um contato existente só
@@ -995,8 +1013,8 @@ function renderPanel() {
       <input type="text" id="mineops-crm-nome-novo" class="mineops-crm-select" value="${escapeHtml(extraido.nome)}" ${state.busy ? "disabled" : ""} />
       <label class="mineops-crm-label">Cargo</label>
       <input type="text" id="mineops-crm-cargo-novo" class="mineops-crm-select" value="${escapeHtml(extraido.cargo)}" ${state.busy ? "disabled" : ""} />
-      <label class="mineops-crm-label">Área</label>
-      <input type="text" id="mineops-crm-area-novo" class="mineops-crm-select" value="${escapeHtml(state.areaEscolha)}" placeholder="Ex.: Operações, Engenharia…" ${state.busy ? "disabled" : ""} />
+      <label class="mineops-crm-label">Área (sugerida a partir do cargo)</label>
+      ${renderSelectArea("mineops-crm-area-novo", state.areaEscolha, state.busy)}
       <div class="mineops-crm-campo"><span>LinkedIn</span><strong>${escapeHtml(extraido.linkedinUrl) || "—"}</strong></div>
       <label class="mineops-crm-label">Empresa</label>
       ${renderSelectEmpresa("mineops-crm-empresa-select", state.empresaEscolha, extraido.empresa, state.busy)}
@@ -1054,7 +1072,7 @@ function renderPanel() {
       <div class="mineops-crm-campo"><span>Nome</span><strong>${escapeHtml(c.nome)}</strong></div>
       <div class="mineops-crm-campo"><span>Cargo</span><strong>${escapeHtml(c.cargo) || "—"}</strong></div>
       <label class="mineops-crm-label">Área</label>
-      <input type="text" id="mineops-crm-area-editar" class="mineops-crm-select" value="${escapeHtml(c.area)}" placeholder="Ex.: Operações, Engenharia…" ${state.busy ? "disabled" : ""} />
+      ${renderSelectArea("mineops-crm-area-editar", isAreaOficial(c.area) ? c.area : sugerirAreaPorCargo(c.cargo), state.busy)}
       <label class="mineops-crm-label">Empresa</label>
       ${renderSelectEmpresa("mineops-crm-empresa-select-editar", c.empresa_id || "", null, state.busy)}
       <label class="mineops-crm-label">Responsável</label>
@@ -1161,7 +1179,10 @@ async function consultarContatoAtual() {
     state.extracted = { ...dadosExtraidos, linkedinUrl };
     state.empresaEscolha = "";
     state.prioridadeEscolha = "Média";
-    state.areaEscolha = "";
+    // Sugestão calculada localmente a partir do cargo extraído, pelo mesmo
+    // dicionário do CRM (sync:extension-area) — nunca um classificador
+    // paralelo diferente. Usuário ainda pode trocar antes de salvar.
+    state.areaEscolha = sugerirAreaPorCargo(dadosExtraidos.cargo);
     state.responsavelEscolha = "";
     state.followupEscolha = "";
     state.observacoesNovoContato = "";
@@ -1211,7 +1232,13 @@ async function tentarCompletarExtracao(minhaGeracao) {
 
     if (state.extracted) {
       if (!state.extracted.nome && dados.nome) state.extracted.nome = dados.nome;
-      if (!state.extracted.cargo && dados.cargo) state.extracted.cargo = dados.cargo;
+      if (!state.extracted.cargo && dados.cargo) {
+        state.extracted.cargo = dados.cargo;
+        // Só recalcula a sugestão se o cargo só chegou agora (a guarda
+        // extractionEditadoManualmente no topo do loop já garante que o
+        // usuário ainda não tocou em nada manualmente até aqui).
+        state.areaEscolha = sugerirAreaPorCargo(dados.cargo);
+      }
       if (!state.extracted.empresa && dados.empresa) state.extracted.empresa = dados.empresa;
     }
     renderPanel();

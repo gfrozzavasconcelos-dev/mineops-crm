@@ -120,12 +120,95 @@ const STATUS_ALIASES_NORMALIZACAO = {
 };
 // STATUS_CONTATO:GENERATED:END
 
+// AREA_CONTATO:GENERATED:START
+// Não editar manualmente — gerado a partir de src/lib/crm/constants.ts
+// (AREAS) e src/lib/crm/areaClassifier.ts (dicionário multilíngue), a
+// fonte única real do CRM. Para atualizar, edite esses arquivos e rode:
+// npm run sync:extension-area
+const AREAS_OFICIAIS = [
+  "Operações",
+  "Planejamento",
+  "Engenharia",
+  "Projetos",
+  "TI/Inovação",
+  "Melhoria Contínua/Excelência Operacional",
+  "Outro",
+];
+const AREA_TERMOS = {
+  "Operações": ["gerente operacional","gerente de operações","gerente de operacoes","diretor de operações","diretor de operacoes","diretora de operações","superintendente de operações","superintendente de operacoes","supervisor operacional","supervisora operacional","gerente de operaciones","director de operaciones","directora de operaciones","supervisor de operaciones","supervisora de operaciones","operations manager","chief operating officer","production manager","plant manager","operações","operacoes","operação","operacao","operations","operaciones","produção","producao","producción","produccion","production","mina","minas","mine","mining","planta","plant","beneficiamento","processing","coo"],
+  "Planejamento": ["planejamento estratégico","planejamento estrategico","planejamento operacional","planejamento integrado","planificación estratégica","planificacion estrategica","planificación operacional","planificacion operacional","planeamiento estratégico","planeamiento estrategico","strategic planning","operational planning","business planning","integrated planning","capacity planning","demand planning","planejamento","planificación","planificacion","planeamiento","planning","planner","s&op","sop","pcp","programação","programacao","scheduling","forecast"],
+  "Engenharia": ["engenharia industrial","engenharia de processos","engenharia mecânica","engenharia mecanica","engenharia elétrica","engenharia eletrica","ingeniería industrial","ingenieria industrial","ingeniería de procesos","ingenieria de procesos","process engineer","mechanical engineer","electrical engineer","industrial engineer","engenharia","ingeniería","ingenieria","engineering","engenheiro","engenheira","ingeniero","ingeniera","engineer","geotecnia","geologia","metalurgia","metallurgical","metallurgy","mecânica","mecanica","elétrica","eletrica","civil"],
+  "Projetos": ["gerente de projetos","gestão de projetos","gestao de projetos","diretor de projetos","diretora de projetos","coordenador de projetos","coordenadora de projetos","engenheiro de projetos","engenheira de projetos","implantação","implantacao","planejamento de projetos","controle de projetos","escritório de projetos","escritorio de projetos","gerente de proyectos","gestión de proyectos","gestion de proyectos","director de proyectos","directora de proyectos","jefe de proyectos","jefa de proyectos","coordinador de proyectos","coordinadora de proyectos","ingeniero de proyectos","ingeniera de proyectos","control de proyectos","oficina de proyectos","project manager","project management","project director","head of projects","project coordinator","project engineer","project controls","program manager","programme manager","project controls manager","pmo","capex","portfolio","portfólio","expansao","expansão","ramp-up","rampup","capital projects","projeto","proyecto","project","projects","proyectos"],
+  "TI/Inovação": ["tecnologia da informação","tecnologia da informacao","transformação digital","transformacao digital","tecnología de la información","tecnologia de la informacion","transformación digital","transformacion digital","information technology","it manager","digital transformation","ti","it","tecnologia","tecnología","technology","inovação","inovacao","innovación","innovacion","innovation","dados","datos","data","analytics","sistemas","systems","software","informática","informatica","bi","erp","sap","inteligência artificial","inteligencia artificial","artificial intelligence","automação","automacao","automatización","automatizacion","automation","cibersegurança","ciberseguranca","ciberseguridad","cybersecurity"],
+  "Melhoria Contínua/Excelência Operacional": ["melhoria contínua","melhoria continua","excelência operacional","excelencia operacional","processos de melhoria","mejora continua","excelencia operativa","continuous improvement","operational excellence","business excellence","process improvement","lean","six sigma","kaizen","produtividade","productividad","productivity","otimização","otimizacao","optimización","optimizacion","optimization","eficiência operacional","eficiencia operacional","efficiency","qualidade","quality","processos","procesos"],
+};
+// AREA_CONTATO:GENERATED:END
+
 function isStatusOficial(status) {
   return STATUS_OFICIAIS.includes(status);
 }
 
 function isPrioridadeOficial(prioridade) {
   return PRIORIDADE_OFICIAIS.includes(prioridade);
+}
+
+function isAreaOficial(area) {
+  return AREAS_OFICIAIS.includes(area);
+}
+
+/**
+ * Mesma normalização de src/lib/crm/areaClassifier.ts (normalizarTextoProfissional)
+ * — minúsculas, sem acento, pontuação irrelevante removida, espaços colapsados.
+ * Escrita à mão aqui (não há bundler na extensão para importar a função real).
+ */
+function normalizarTextoProfissionalExt(texto) {
+  return texto
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s&/-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function pesoPorTamanhoExt(termo) {
+  const palavras = termo.trim().split(/\s+/).length;
+  if (palavras >= 3) return 0.95;
+  if (palavras === 2) return 0.75;
+  return 0.5;
+}
+
+function termoApareceExt(textoNormalizado, termo) {
+  if (termo.includes(" ") || termo.length > 4) return textoNormalizado.includes(termo);
+  const escaped = termo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}\\b`).test(textoNormalizado);
+}
+
+/**
+ * Sugestão de área a partir do cargo — mesmo dicionário e mesmo critério de
+ * peso (expressão completa > composta > isolada) de inferirAreaPorCargo em
+ * src/lib/crm/areaClassifier.ts, simplificado para só cargo (a extensão só
+ * precisa sugerir, quem decide de fato é sempre o cargo salvo no CRM). Nunca
+ * chama API externa; roda 100% local, sobre AREA_TERMOS (gerado). Retorna
+ * "Outro" quando nenhum termo aparece — nunca inventa uma área real sem indício.
+ */
+function sugerirAreaPorCargo(cargo) {
+  if (!cargo || !cargo.trim()) return "Outro";
+  const texto = normalizarTextoProfissionalExt(cargo);
+  let melhorArea = null;
+  let melhorScore = 0;
+  for (const area of Object.keys(AREA_TERMOS)) {
+    for (const termo of AREA_TERMOS[area]) {
+      const termoNormalizado = normalizarTextoProfissionalExt(termo);
+      if (!termoApareceExt(texto, termoNormalizado)) continue;
+      const score = pesoPorTamanhoExt(termo);
+      if (score > melhorScore) {
+        melhorScore = score;
+        melhorArea = area;
+      }
+    }
+  }
+  return melhorArea || "Outro";
 }
 
 // Mesma normalização de chave de situacao.ts (normalizarChave) — remove

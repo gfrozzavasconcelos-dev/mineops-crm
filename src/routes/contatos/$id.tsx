@@ -21,6 +21,7 @@ import { ArrowLeft, Pencil, Copy, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
+import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { isAbordado, isConversaAtiva, isMotivoPerdaValido } from "@/lib/crm/situacao";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
@@ -388,8 +389,14 @@ function ContatoDetailPage() {
                 <InlineText
                   value={contato.cargo}
                   onSave={(v) => {
-                    if (!v.trim()) { toast.error("Cargo não pode ficar vazio"); return; }
-                    fieldMut.mutate({ cargo: v.trim() });
+                    const cargoNovo = v.trim();
+                    if (!cargoNovo) { toast.error("Cargo não pode ficar vazio"); return; }
+                    // Ao editar o cargo, recalcula e aplica a sugestão de área — mas
+                    // sempre avisando (nunca troca em silêncio); o campo Área abaixo
+                    // continua editável para o usuário corrigir manualmente se precisar.
+                    const areaSugerida = inferirAreaPorCargo(cargoNovo);
+                    fieldMut.mutate({ cargo: cargoNovo, area: areaSugerida });
+                    toast.info(`Área atualizada automaticamente para "${areaSugerida}" com base no novo cargo. Ajuste abaixo se necessário.`);
                   }}
                 />
               </Field>

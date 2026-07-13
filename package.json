@@ -19,7 +19,9 @@
     "backup:supabase": "tsx scripts/backup-supabase-data.ts",
     "migrate:new-supabase": "tsx scripts/import-to-new-supabase.ts",
     "backfill:linkedin": "tsx scripts/backfill-linkedin-normalizado.ts",
-    "sync:extension-status": "tsx scripts/sync-extension-status.ts"
+    "backfill:area": "tsx scripts/backfill-area-contatos.ts",
+    "sync:extension-status": "tsx scripts/sync-extension-status.ts",
+    "sync:extension-area": "tsx scripts/sync-extension-area.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

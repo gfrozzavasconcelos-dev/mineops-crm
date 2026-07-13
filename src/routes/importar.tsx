@@ -313,7 +313,7 @@ function ImportPage() {
     setPreviewContatos({ linhas, resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha) });
     setResults((prev) => ({
       ...prev,
-      contatosAvisos: (fallbackArea > 0 ? `${fallbackArea} contato(s) sem indício claro de área — cairiam em "Operações" (revisar manualmente). ` : "")
+      contatosAvisos: (fallbackArea > 0 ? `${fallbackArea} contato(s) sem indício claro de área no cargo — cairiam em "Outro" (revisar manualmente). ` : "")
         + (senioridadeInferida > 0 ? `${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo. ` : "")
         + (statusNaoReconhecido > 0 ? `${statusNaoReconhecido} contato(s) com status desconhecido — cairiam em "Não abordado" (revisar manualmente).` : ""),
     }));

@@ -73,7 +73,8 @@ import {
   STATUS_CONTATO,
   CANAIS_CONVERSA,
 } from "@/lib/crm/constants";
-import { classificarAreaContato, classificarSenioridadeContato } from "@/lib/crm/classify";
+import { classificarSenioridadeContato } from "@/lib/crm/classify";
+import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
@@ -631,9 +632,13 @@ function ContatosPage() {
       if (!payload.nome?.trim()) throw new Error("Nome é obrigatório");
       if (!payload.cargo?.trim()) throw new Error("Cargo é obrigatório");
       if (!payload.empresa_id) throw new Error("Empresa é obrigatória");
-      const area =
-        payload.area?.trim() ||
-        classificarAreaContato({ cargo: payload.cargo, senioridade: payload.senioridade });
+      const cargoNovo = payload.cargo.trim();
+      // Área é sugerida automaticamente pelo cargo (preenchimento inicial no
+      // ContatoDialog, com botão "Sugerir" para recalcular a qualquer momento),
+      // mas a escolha do usuário é sempre respeitada aqui — nunca sobrescrevemos
+      // o que foi submetido no formulário. Só usamos a inferência como último
+      // recurso se o campo chegar vazio (ex.: import direto sem passar pelo diálogo).
+      const area = payload.area?.trim() || inferirAreaPorCargo(cargoNovo);
       const senioridade =
         payload.senioridade?.trim() ||
         classificarSenioridadeContato({

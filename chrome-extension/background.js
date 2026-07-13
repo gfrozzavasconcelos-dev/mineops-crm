@@ -519,8 +519,14 @@ async function handleCreateContactPayload(msg, normalized, slug) {
   const observacoesBrutas = typeof msg.observacoes === "string" ? msg.observacoes : "";
   const observacoes = observacoesBrutas.trim() === "" ? null : observacoesBrutas;
   // Área/responsável/follow-up manual — opcionais no cadastro (achado desta
-  // auditoria: nenhum dos três podia ser definido na criação antes).
-  const area = typeof msg.area === "string" && msg.area.trim() ? msg.area.trim() : null;
+  // auditoria: nenhum dos três podia ser definido na criação antes). Área
+  // nunca aceita texto livre (achado da auditoria de classificação
+  // multilíngue: um valor fora de AREAS_OFICIAIS nunca aparece em nenhum
+  // filtro de Área do CRM) — se vier algo fora da lista oficial (não deveria,
+  // o <select> do painel já restringe, mas a mensagem passa pela mesma API
+  // que outros clientes poderiam chamar), recalcula a partir do cargo em vez
+  // de gravar o valor inválido ou descartar silenciosamente.
+  const area = isAreaOficial(msg.area) ? msg.area : sugerirAreaPorCargo(cargo);
   const responsavelId = typeof msg.responsavelId === "string" && msg.responsavelId ? msg.responsavelId : null;
   const proximoFollowup =
     typeof msg.proximoFollowup === "string" && /^\d{4}-\d{2}-\d{2}$/.test(msg.proximoFollowup)
@@ -969,7 +975,9 @@ async function handleUpdateContactFields(msg) {
   }
 
   const patch = {};
-  if (msg.area !== undefined) patch.area = msg.area || null;
+  // Mesma validação da criação — nunca grava um valor de área fora de
+  // AREAS_OFICIAIS (achado da auditoria de classificação multilíngue).
+  if (msg.area !== undefined) patch.area = isAreaOficial(msg.area) ? msg.area : null;
   if (msg.empresaId !== undefined) patch.empresa_id = msg.empresaId || null;
   if (msg.responsavelId !== undefined) patch.responsavel_id = msg.responsavelId || null;
   if (msg.proximoFollowup !== undefined) {

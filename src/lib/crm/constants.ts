@@ -15,11 +15,18 @@ export const STATUS_EMPRESA = [
 
 export const PRIORIDADE_EMPRESA = ["Alta","Média","Baixa"] as const;
 
-/** Lista oficial de áreas comerciais (padronizada — não adicionar valores fora desta lista). */
+/**
+ * Lista oficial de áreas comerciais (padronizada — não adicionar valores fora
+ * desta lista). "Outro" foi adicionado para o classificador automático de
+ * área por cargo (ver areaClassifier.ts) — mesmo padrão já usado em
+ * SENIORIDADES, que também termina em "Outro" como resultado explícito de
+ * "nenhum termo bateu com segurança", em vez de forçar um valor arbitrário.
+ */
 export const AREAS = [
   "Operações","Planejamento","Engenharia","Projetos","TI/Inovação",
-  "Melhoria Contínua/Excelência Operacional",
+  "Melhoria Contínua/Excelência Operacional","Outro",
 ] as const;
+export type AreaOficial = (typeof AREAS)[number];
 
 /**
  * Lista oficial de senioridade (padronizada — ver classificarSenioridadeContato em
