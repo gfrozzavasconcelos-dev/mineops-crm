@@ -35,7 +35,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ViewSelector } from "@/components/ViewSelector";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -99,6 +99,7 @@ import {
   ClickableCellValue,
 } from "@/components/FilterableColumnHeader";
 import { parseListaFiltro, serializarListaFiltro, alternarValorLista } from "@/lib/crm/filtros";
+import { CONTATOS_VIEWS, type ContatoView } from "@/lib/crm/views";
 import {
   FOLLOWUP_PRESETS,
   getIntervaloFollowupPreset,
@@ -153,38 +154,8 @@ export const Route = createFileRoute("/contatos/")({
 const PAGE_SIZE_OPTIONS = [25, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
 
-type View =
-  | "todos"
-  | "atividades-hoje"
-  | "prioridade-alta"
-  | "alta-prioridade-sem-abordagem"
-  | "nao-abordados"
-  | "convite-enviado"
-  | "abordados"
-  | "conversa-ativa"
-  | "oportunidade-criada"
-  | "reuniao-agendada"
-  | "apresentacao-enviada"
-  | "followup-necessario"
-  | "encerrados"
-  | "sem-interesse";
-
-const VIEWS: { key: View; label: string }[] = [
-  { key: "todos", label: "Geral" },
-  { key: "atividades-hoje", label: "Atividades de hoje" },
-  { key: "prioridade-alta", label: "Alta prioridade" },
-  { key: "alta-prioridade-sem-abordagem", label: "Alta prioridade sem abordagem" },
-  { key: "nao-abordados", label: "Não abordados" },
-  { key: "convite-enviado", label: "Convite enviado" },
-  { key: "abordados", label: "Abordados" },
-  { key: "conversa-ativa", label: "Em conversa ativa" },
-  { key: "oportunidade-criada", label: "Oportunidade criada" },
-  { key: "reuniao-agendada", label: "Reunião agendada" },
-  { key: "apresentacao-enviada", label: "Apresentação enviada" },
-  { key: "followup-necessario", label: "Follow-up necessário" },
-  { key: "encerrados", label: "Encerrados" },
-  { key: "sem-interesse", label: "Sem interesse" },
-];
+type View = ContatoView;
+const VIEWS = CONTATOS_VIEWS;
 const VIEW_KEYS: string[] = VIEWS.map((v) => v.key);
 
 export type Contato = {
@@ -439,7 +410,8 @@ function ContatosPage() {
     if (fRespList.length > 0) {
       const idsReais = fRespList.filter((v) => v !== "none");
       const semResp = fRespList.includes("none");
-      if (semResp && idsReais.length > 0) q = q.or(`responsavel_id.is.null,responsavel_id.in.(${idsReais.join(",")})`);
+      if (semResp && idsReais.length > 0)
+        q = q.or(`responsavel_id.is.null,responsavel_id.in.(${idsReais.join(",")})`);
       else if (semResp) q = q.is("responsavel_id", null);
       else q = q.in("responsavel_id", idsReais);
     }
@@ -855,12 +827,9 @@ function ContatosPage() {
           setFiltro({ followup: undefined, followupDe: undefined, followupAte: undefined }),
       });
     }
-    if (view !== "todos")
-      list.push({
-        key: "view",
-        label: `Situação: ${VIEWS.find((v) => v.key === view)?.label}`,
-        onRemove: () => setFiltro({ view: undefined }),
-      });
+    // Chip de "view" removido: o próprio ViewSelector já mostra a visão ativa
+    // no botão ("Visão: X") — um chip repetiria a mesma informação (achado da
+    // limpeza de interface). "Limpar todos" continua voltando view para todos.
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -984,19 +953,13 @@ function ContatosPage() {
         </div>
       )}
 
-      <Tabs
-        value={view}
-        onValueChange={(v) => setFiltro({ view: v === "todos" ? undefined : v })}
-        className="mb-3"
-      >
-        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-          {VIEWS.map((v) => (
-            <TabsTrigger key={v.key} value={v.key}>
-              {v.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <div className="mb-3">
+        <ViewSelector
+          views={VIEWS}
+          value={view}
+          onChange={(v) => setFiltro({ view: v === "todos" ? undefined : v })}
+        />
+      </div>
 
       {/* Empresa/Status/Prioridade/Área/Responsável saíram da faixa fixa: já são
           filtráveis pelo cabeçalho de cada coluna (FilterableColumnHeader, abaixo) e

@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ViewSelector } from "@/components/ViewSelector";
 import {
   StatusBadge,
   PriorityBadge,
@@ -60,6 +60,7 @@ import {
   ActiveFilterChip,
 } from "@/components/FilterableColumnHeader";
 import { parseListaFiltro, serializarListaFiltro, alternarValorLista } from "@/lib/crm/filtros";
+import { EMPRESAS_VIEWS, isEmpresaView, type EmpresaView } from "@/lib/crm/views";
 
 // Fonte única de verdade dos filtros de Empresas — mesmo padrão de Contatos
 // (tudo na URL via validateSearch/navigate, nenhum useState paralelo). Os
@@ -124,42 +125,9 @@ const EMPTY: Partial<Empresa> = {
   mapeada: false,
 };
 
-type View =
-  | "geral"
-  | "prioridade-alta"
-  | "em-mapeamento"
-  | "abordagem-iniciada"
-  | "em-relacionamento"
-  | "oportunidade-aberta"
-  | "cliente"
-  | "sem-fit"
-  | "sem-abordagem"
-  | "sem-contatos"
-  | "sem-conversa-ativa"
-  | "conversa-ativa"
-  | "abordagem-em-andamento"
-  | "nao-mapeadas";
-
-const VIEWS: { key: View; label: string }[] = [
-  { key: "geral", label: "Geral" },
-  { key: "prioridade-alta", label: "Prioridade alta" },
-  { key: "abordagem-em-andamento", label: "Abordagem em andamento" },
-  { key: "sem-abordagem", label: "Sem abordagem em andamento" },
-  { key: "conversa-ativa", label: "Com conversa ativa" },
-  { key: "sem-conversa-ativa", label: "Sem conversa ativa" },
-  { key: "nao-mapeadas", label: "Não mapeadas" },
-  { key: "em-mapeamento", label: "Em mapeamento" },
-  { key: "abordagem-iniciada", label: "Abordagem iniciada" },
-  { key: "em-relacionamento", label: "Em relacionamento" },
-  { key: "oportunidade-aberta", label: "Oportunidade aberta" },
-  { key: "cliente", label: "Cliente" },
-  { key: "sem-fit", label: "Sem fit" },
-  { key: "sem-contatos", label: "Sem contatos cadastrados" },
-];
-const VIEW_KEYS = new Set<string>(VIEWS.map((v) => v.key));
-function isView(v: string | undefined): v is View {
-  return !!v && VIEW_KEYS.has(v);
-}
+type View = EmpresaView;
+const VIEWS = EMPRESAS_VIEWS;
+const isView = isEmpresaView;
 
 /** Título/subtítulo contextual das views vindas de cards do Dashboard (Parte 7 do pedido) — texto exato, não o genérico "Filtro: X". */
 const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>> = {
@@ -237,7 +205,15 @@ function EmpresasPage() {
   // Qualquer alteração de filtro volta para a página 1.
   useEffect(() => {
     setPage(1);
-  }, [buscaDebounced, search.status, search.segmento, search.commodity, search.prioridade, search.responsavelId, view]);
+  }, [
+    buscaDebounced,
+    search.status,
+    search.segmento,
+    search.commodity,
+    search.prioridade,
+    search.responsavelId,
+    view,
+  ]);
 
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
@@ -364,7 +340,8 @@ function EmpresasPage() {
     if (fRespList.length > 0) {
       const idsReais = fRespList.filter((v) => v !== "none");
       const semResp = fRespList.includes("none");
-      if (semResp && idsReais.length > 0) q = q.or(`responsavel_id.is.null,responsavel_id.in.(${idsReais.join(",")})`);
+      if (semResp && idsReais.length > 0)
+        q = q.or(`responsavel_id.is.null,responsavel_id.in.(${idsReais.join(",")})`);
       else if (semResp) q = q.is("responsavel_id", null);
       else q = q.in("responsavel_id", idsReais);
     }
@@ -645,12 +622,9 @@ function EmpresasPage() {
         onRemove: () => toggleFiltroLista("responsavelId", fRespList, v),
       }),
     );
-    if (view !== "geral")
-      list.push({
-        key: "view",
-        label: `Situação: ${VIEWS.find((v) => v.key === view)?.label}`,
-        onRemove: () => changeView("geral"),
-      });
+    // Chip de "view" removido: o próprio ViewSelector já mostra a visão ativa
+    // no botão ("Visão: X") — um chip repetiria a mesma informação (achado da
+    // limpeza de interface). "Limpar todos" continua voltando view para geral.
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fStatusList, fSegmentoList, fCommodityList, fPrioridadeList, fRespList, view, respMap]);
@@ -718,15 +692,9 @@ function EmpresasPage() {
         </div>
       )}
 
-      <Tabs value={view} onValueChange={(v) => changeView(v as View)} className="mb-4">
-        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-          {VIEWS.map((v) => (
-            <TabsTrigger key={v.key} value={v.key}>
-              {v.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <div className="mb-4">
+        <ViewSelector views={VIEWS} value={view} onChange={changeView} />
+      </div>
 
       {/* Status/Segmento/Prioridade/Responsável saíram da faixa fixa: já são
           filtráveis pelo cabeçalho de cada coluna (FilterableColumnHeader, abaixo)
