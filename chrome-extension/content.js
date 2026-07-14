@@ -833,23 +833,47 @@ function rotuloEstadoObservacoes(estado) {
 // Dados auxiliares (empresas, config) — carregados uma vez, reaproveitados
 // entre trocas de perfil (não dependem do perfil aberto).
 // ---------------------------------------------------------------------------
+// Promise em andamento (não só a flag `empresasCarregadas`) — sem isso, dois
+// chamadores quase simultâneos (ex.: onToggleClick + consultarContatoAtual no
+// mesmo abrir de painel) passavam pela guarda antes da 1ª resposta gravar a
+// flag, disparando 2 mensagens LIST_EMPRESAS idênticas (achado da auditoria
+// de performance).
+let empresasCarregandoPromise = null;
 async function garantirEmpresasCarregadas() {
   if (state.empresasCarregadas) return;
-  const resp = await enviarMensagem({ type: "LIST_EMPRESAS" });
-  if (resp.ok) {
-    state.empresas = resp.empresas || [];
-    state.empresasCarregadas = true;
+  if (empresasCarregandoPromise) return empresasCarregandoPromise;
+  empresasCarregandoPromise = (async () => {
+    const resp = await enviarMensagem({ type: "LIST_EMPRESAS" });
+    if (resp.ok) {
+      state.empresas = resp.empresas || [];
+      state.empresasCarregadas = true;
+    }
+  })();
+  try {
+    await empresasCarregandoPromise;
+  } finally {
+    empresasCarregandoPromise = null;
   }
 }
 
-/** Mesmo padrão de cache de garantirEmpresasCarregadas — Seção 4/5 do pedido
- * (responsável passa a ser editável, tanto no cadastro quanto na edição). */
+/** Mesmo padrão de cache de garantirEmpresasCarregadas (inclusive a proteção
+ * contra chamadas concorrentes) — Seção 4/5 do pedido (responsável passa a
+ * ser editável, tanto no cadastro quanto na edição). */
+let responsaveisCarregandoPromise = null;
 async function garantirResponsaveisCarregados() {
   if (state.responsaveisCarregadas) return;
-  const resp = await enviarMensagem({ type: "LIST_RESPONSAVEIS" });
-  if (resp.ok) {
-    state.responsaveis = resp.responsaveis || [];
-    state.responsaveisCarregadas = true;
+  if (responsaveisCarregandoPromise) return responsaveisCarregandoPromise;
+  responsaveisCarregandoPromise = (async () => {
+    const resp = await enviarMensagem({ type: "LIST_RESPONSAVEIS" });
+    if (resp.ok) {
+      state.responsaveis = resp.responsaveis || [];
+      state.responsaveisCarregadas = true;
+    }
+  })();
+  try {
+    await responsaveisCarregandoPromise;
+  } finally {
+    responsaveisCarregandoPromise = null;
   }
 }
 

@@ -117,5 +117,8 @@ async function restaurarConfigOficial() {
 botaoSalvar.addEventListener("click", salvarConfig);
 botaoTestar.addEventListener("click", testarConexao);
 botaoRestaurar.addEventListener("click", restaurarConfigOficial);
+// Só o listener — a chamada direta redundante (script sem defer, no fim do
+// body) fazia carregarConfigAtual() rodar 2x a cada abertura de Opções,
+// dobrando GET_EXTENSION_CONFIG sem necessidade (achado da auditoria de
+// performance).
 document.addEventListener("DOMContentLoaded", carregarConfigAtual);
-carregarConfigAtual();
