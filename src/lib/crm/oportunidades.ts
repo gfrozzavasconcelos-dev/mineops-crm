@@ -98,7 +98,7 @@ export function calcularTotaisPipeline<T extends OportunidadeMin>(oportunidades:
 }
 
 // ---------------------------------------------------------------------------
-// Prazo de oportunidades (migration 20260713110000, ainda não aplicada) —
+// Prazo de oportunidades (migration 20260713110000, aplicada em 2026-07-14) —
 // ativo/encerrado, validação e resolução da linha de "próxima ação" usada
 // pela central de Atividades e pelo Dashboard. Fonte única: nenhum dos dois
 // lugares deve refazer esta régua com suas próprias palavras (achado desta

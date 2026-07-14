@@ -117,7 +117,7 @@ test("statusPermitidosPorView: 'propostas-enviadas'/'em-negociacao' batem com as
 });
 
 // ---------------------------------------------------------------------------
-// Prazo de negócios (migration 20260713110000, ainda não aplicada) —
+// Prazo de negócios (migration 20260713110000, aplicada em 2026-07-14) —
 // isNegocioAtivo/validarPrazoNegocio/proximaAcaoNegocio.
 // ---------------------------------------------------------------------------
 

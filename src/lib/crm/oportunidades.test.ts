@@ -102,7 +102,7 @@ test("calcularTotaisPipeline com lista vazia devolve zeros (nunca undefined/NaN)
 });
 
 // ---------------------------------------------------------------------------
-// Prazo de oportunidades (migration 20260713110000, ainda não aplicada) —
+// Prazo de oportunidades (migration 20260713110000, aplicada em 2026-07-14) —
 // isOportunidadeAtiva/validarPrazoOportunidade/proximaAcaoOportunidade.
 // ---------------------------------------------------------------------------
 

@@ -10,20 +10,18 @@
 // necessária para destravar a funcionalidade.
 //
 // PRAZO_OPORTUNIDADES_DISPONIVEL: migration 20260713110000_prazo_
-// oportunidades_negocios.sql ainda NÃO aplicada (deliberadamente excluída do
-// lote de 2026-07-14 — formulários/queries que usariam essas colunas ainda
-// não existem no código). Continua `false`. Confirmado empiricamente (REST
-// direto): selecionar `oportunidades.proximo_followup`/`prioridade` ou
-// `negocios.proxima_acao`/`prioridade` hoje retorna 400 "column ... does not
-// exist" (Postgrest 42703) — e um SELECT com erro falha a query INTEIRA, não
-// só a coluna.
+// oportunidades_negocios.sql aplicada em 2026-07-14 (`supabase db push
+// --include-all`, confirmada via `supabase migration list` e via leitura
+// direta das colunas — 200 OK; registros existentes receberam prioridade
+// "Média" via DEFAULT, nenhuma data foi inventada). Flag virada para `true`
+// nesta mesma tarefa — única alteração de código necessária.
 // ---------------------------------------------------------------------------
 
 /** `contatos.perda_motivos` / `oportunidades.perda_motivos` / `negocios.perda_motivos` — migration 20260713100000 (aplicada). */
 export const PERDA_MOTIVOS_DISPONIVEL = true;
 
-/** `oportunidades.proximo_followup`/`prioridade`, `negocios.proxima_acao`/`prioridade` — migration 20260713110000. */
-export const PRAZO_OPORTUNIDADES_DISPONIVEL = false;
+/** `oportunidades.proximo_followup`/`prioridade`, `negocios.proxima_acao`/`prioridade` — migration 20260713110000 (aplicada). */
+export const PRAZO_OPORTUNIDADES_DISPONIVEL = true;
 
 /**
  * Remove `perda_motivos` de um patch/insert antes de enviar ao Supabase,

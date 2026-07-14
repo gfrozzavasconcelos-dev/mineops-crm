@@ -142,9 +142,10 @@ export function NegocioDialog({
           <p className="text-xs text-muted-foreground mt-1">A data da próxima ação define quando este negócio aparecerá em Atividades de hoje ou Atividades atrasadas.</p>
         </div>
         <div><Label>Link da proposta</Label><Input value={value.link_proposta ?? ""} onChange={(e) => set("link_proposta", e.target.value)} placeholder="https://…" /></div>
-        {/* Próxima ação/Prioridade — migration 20260713110000, ainda não aplicada
-            (PRAZO_OPORTUNIDADES_DISPONIVEL=false). proximo_followup (acima) já é
-            real hoje — nunca duplicado nem tem sua semântica alterada aqui. */}
+        {/* Próxima ação/Prioridade — migration 20260713110000 aplicada em
+            2026-07-14. proximo_followup (acima) já era real desde antes — nunca
+            duplicado nem teve sua semântica alterada. Guardados por
+            PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim (defensivo). */}
         {PRAZO_OPORTUNIDADES_DISPONIVEL && (
           <>
             <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>

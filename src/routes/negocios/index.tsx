@@ -68,8 +68,8 @@ export type Negocio = {
   proximo_followup: string | null; probabilidade: number | null;
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
   perda_motivos: string[] | null;
-  /** Texto da próxima ação e prioridade — migration 20260713110000, só existem
-   * no banco/formulário quando PRAZO_OPORTUNIDADES_DISPONIVEL for true. */
+  /** Texto da próxima ação e prioridade — migration 20260713110000 aplicada
+   * em 2026-07-14. Guardados por PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim (defensivo). */
   proxima_acao?: string | null;
   prioridade?: string | null;
 };

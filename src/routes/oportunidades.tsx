@@ -49,8 +49,8 @@ type Op = {
   responsavel_id: string | null;
   motivo_perda?: string | null;
   perda_motivos?: string[] | null;
-  /** Data operacional do próximo acompanhamento e prioridade — migration 20260713110000,
-   * só existem no banco/formulário quando PRAZO_OPORTUNIDADES_DISPONIVEL for true. */
+  /** Data operacional do próximo acompanhamento e prioridade — migration 20260713110000
+   * aplicada em 2026-07-14. Guardados por PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim (defensivo). */
   proximo_followup?: string | null;
   prioridade?: string | null;
   /** true quando a etapa vinda do banco não era oficial e foi normalizada só para exibição (não gravado). */
@@ -443,11 +443,10 @@ function OpDialog({
           </Select>
         </div>
         <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
-        {/* Data da próxima ação/Prioridade — migration 20260713110000, ainda não
-            aplicada (PRAZO_OPORTUNIDADES_DISPONIVEL=false). Ocultos por completo
-            enquanto a flag for false: as colunas nem existem no banco, e nunca
-            enviamos um campo inexistente no payload (protegerPatchPrazoOportunidades
-            já garante isso na mutation, mas nem chega a aparecer aqui). */}
+        {/* Data da próxima ação/Prioridade — migration 20260713110000 aplicada em
+            2026-07-14. Guardados por PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim
+            (defensivo): se a flag algum dia voltar a `false`, os campos ficam
+            ocultos de novo sem nenhuma outra alteração de código. */}
         {PRAZO_OPORTUNIDADES_DISPONIVEL && (
           <>
             <div>

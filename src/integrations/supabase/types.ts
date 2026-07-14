@@ -404,9 +404,7 @@ export type Database = {
           observacoes: string | null
           periodo_contratado: string | null
           // perda_motivos: migration 20260713100000 aplicada em 2026-07-14 (já existe).
-          // ATENÇÃO: prioridade/proxima_acao ainda NÃO existem no banco real — colunas
-          // propostas em supabase/migrations/20260713110000_prazo_oportunidades_negocios.sql
-          // (criada, não aplicada).
+          // prioridade/proxima_acao: migration 20260713110000 aplicada em 2026-07-14 (já existem).
           perda_motivos: string[]
           prioridade: string
           probabilidade: number | null
@@ -550,10 +548,7 @@ export type Database = {
           nome: string
           observacoes: string | null
           // perda_motivos: migration 20260713100000 aplicada em 2026-07-14 (já existe).
-          // ATENÇÃO: prioridade/proximo_followup ainda NÃO existem no banco real —
-          // colunas propostas em
-          // supabase/migrations/20260713110000_prazo_oportunidades_negocios.sql
-          // (criada, não aplicada).
+          // prioridade/proximo_followup: migration 20260713110000 aplicada em 2026-07-14 (já existem).
           perda_motivos: string[]
           prioridade: string
           probabilidade: number | null
