@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -70,11 +70,10 @@ const ETAPAS_ATIVIDADE_OPORTUNIDADE = [...ETAPAS_REUNIAO, ...ETAPAS_PROPOSTA_NEG
 function useDashboardData() {
   const empresasQ = useQuery({
     queryKey: ["dashboard", "empresas"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("empresas").select("id,mapeada,status,prioridade");
-      if (error) throw error;
-      return data as EmpresaStat[];
-    },
+    // fetchAllRows (não select() direto): mesma proteção contra o limite padrão de
+    // 1000 linhas do PostgREST já aplicada às outras 4 consultas deste hook —
+    // única que ainda faltava (achado da auditoria de performance).
+    queryFn: () => fetchAllRows<EmpresaStat>("empresas", "id,mapeada,status,prioridade"),
   });
   const contatosQ = useQuery({
     queryKey: ["dashboard", "contatos"],
@@ -278,19 +277,25 @@ function Dashboard() {
   };
 
   // "Mensagens enviadas" = tudo que avançou além de "Convite enviado" (ver STATUS_MENSAGEM_OU_ALEM).
-  const mensagensEnviadas = contatos.filter((c) => (STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(c.status)).length;
-  const convitesEnviados = contatos.filter((c) => c.status === "Convite enviado").length;
+  // Memoizados (achado da auditoria de performance): antes recalculavam a cada
+  // render do Dashboard, mesma classe de problema já corrigida no Kanban de
+  // Oportunidades (agruparOportunidadesPorEtapa/calcularTotaisPipeline).
+  const mensagensEnviadas = useMemo(
+    () => contatos.filter((c) => (STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(c.status)).length,
+    [contatos],
+  );
+  const convitesEnviados = useMemo(() => contatos.filter((c) => c.status === "Convite enviado").length, [contatos]);
   // "Responderam" = contatos em conversa ativa (Respondeu, Em conversa, E-mail enviado,
   // Apresentação enviada, Follow-up necessário, Reunião agendada, Reunião realizada ou
   // Oportunidade criada — regra oficial de isConversaAtiva). Regra própria, distinta de
   // "Em conversa" abaixo — não inclui vínculo a negócio nem "Cliente".
-  const responderam = contatos.filter((c) => isConversaAtiva(c.status)).length;
+  const responderam = useMemo(() => contatos.filter((c) => isConversaAtiva(c.status)).length, [contatos]);
   // "Oportunidades abertas" = SOMENTE tabela oportunidades (etapa aberta), para bater
   // exatamente com o total exibido em /oportunidades?view=abertas (destino do card).
   // Negócios abertos têm sua própria régua/tela em /negocios — não somados aqui para
   // não divergir do que a página de destino deste card realmente lista (achado da
   // auditoria de publicação: card somava as duas tabelas, mas o destino só mostra uma).
-  const oportunidadesAbertas = oportunidades.filter((o) => isOportunidadeAtiva(o.etapa)).length;
+  const oportunidadesAbertas = useMemo(() => oportunidades.filter((o) => isOportunidadeAtiva(o.etapa)).length, [oportunidades]);
 
   // "Em conversa ativa" (card) = CONTATOS (nunca empresas, nunca deduplicado por
   // empresa — 2 contatos da mesma empresa contam como 2) na régua ÚNICA e ampla
@@ -303,27 +308,33 @@ function Dashboard() {
   // ampla já usada na página da Empresa — removida; este card agora conta MAIS
   // contatos do que antes (também Reunião agendada/realizada, Apresentação
   // enviada, E-mail enviado, Follow-up necessário, Oportunidade criada).
-  const contatosEmConversa = contatos.filter((c) => isConversaAtiva(c.status)).length;
+  const contatosEmConversa = useMemo(() => contatos.filter((c) => isConversaAtiva(c.status)).length, [contatos]);
 
-  const contatosPorEmpresa: Record<string, { status: string }[]> = {};
-  contatos.forEach((c) => { if (c.empresa_id) (contatosPorEmpresa[c.empresa_id] ??= []).push(c); });
   // Cada empresa é contada NO MÁXIMO uma vez por card, mesmo com vários contatos
   // na mesma situação (some()/every() são booleanos por empresa, não somam
   // ocorrências de contato) — mesma régua central de situacao.ts usada pela
-  // página da Empresa, para o Dashboard nunca divergir dela.
-  let empresasAbordagemAndamento = 0;
-  let empresasSemAbordagemAndamento = 0;
-  let empresasConversaAtiva = 0;
-  let empresasSemConversa = 0;
-  let empresasNaoMapeadas = 0;
-  empresas.forEach((e) => {
-    const contatosDaEmpresa = contatosPorEmpresa[e.id] ?? [];
-    if (isEmpresaComAbordagemEmAndamento(contatosDaEmpresa)) empresasAbordagemAndamento++;
-    if (isEmpresaSemAbordagemEmAndamento(contatosDaEmpresa)) empresasSemAbordagemAndamento++;
-    if (isEmpresaEmConversaAtiva(contatosDaEmpresa)) empresasConversaAtiva++;
-    if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) empresasSemConversa++;
-    if (isEmpresaNaoMapeada(e)) empresasNaoMapeadas++;
-  });
+  // página da Empresa, para o Dashboard nunca divergir dela. Memoizado (achado da
+  // auditoria de performance): passava por todo `contatos`/`empresas` a cada render.
+  const {
+    empresasAbordagemAndamento, empresasSemAbordagemAndamento,
+    empresasConversaAtiva, empresasSemConversa, empresasNaoMapeadas,
+  } = useMemo(() => {
+    const contatosPorEmpresa: Record<string, { status: string }[]> = {};
+    contatos.forEach((c) => { if (c.empresa_id) (contatosPorEmpresa[c.empresa_id] ??= []).push(c); });
+    let abordagemAndamento = 0, semAbordagemAndamento = 0, conversaAtiva = 0, semConversa = 0, naoMapeadas = 0;
+    empresas.forEach((e) => {
+      const contatosDaEmpresa = contatosPorEmpresa[e.id] ?? [];
+      if (isEmpresaComAbordagemEmAndamento(contatosDaEmpresa)) abordagemAndamento++;
+      if (isEmpresaSemAbordagemEmAndamento(contatosDaEmpresa)) semAbordagemAndamento++;
+      if (isEmpresaEmConversaAtiva(contatosDaEmpresa)) conversaAtiva++;
+      if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) semConversa++;
+      if (isEmpresaNaoMapeada(e)) naoMapeadas++;
+    });
+    return {
+      empresasAbordagemAndamento: abordagemAndamento, empresasSemAbordagemAndamento: semAbordagemAndamento,
+      empresasConversaAtiva: conversaAtiva, empresasSemConversa: semConversa, empresasNaoMapeadas: naoMapeadas,
+    };
+  }, [contatos, empresas]);
   // "Alta prioridade" (card) = TODOS os registros comerciais ativos com prioridade
   // "Alta", consolidando as 3 entidades que realmente têm esse campo (contatos,
   // empresas, tarefas — negocios/oportunidades não têm coluna prioridade, nunca
@@ -331,14 +342,19 @@ function Dashboard() {
   // (isContatoSemAtividade/isEmpresaSemAtividadeComercial/isTarefaSemAtividade) —
   // mesma função central reusada pela listagem /alta-prioridade, para nunca
   // divergir do total mostrado aqui (calcularTotalAltaPrioridade, altaPrioridade.ts).
-  const altaPrioridade = calcularTotalAltaPrioridade({ contatos, empresas, tarefas });
+  const altaPrioridade = useMemo(
+    () => calcularTotalAltaPrioridade({ contatos, empresas, tarefas }),
+    [contatos, empresas, tarefas],
+  );
   const altaPrioridadeFalhou = contatosFalhou || empresasFalhou || tarefasFalhou;
   const altaPrioridadeCarregando = contatosCarregando || empresasCarregando || tarefasCarregando;
 
   // Resumo hoje/atrasadas combinando as 3 naturezas — mesma régua central usada por
   // /atividades, para que a contagem do Dashboard sempre bata com a lista aberta ao
   // clicar. Nunca soma hoje + atrasadas num total só (ver getResumoAtividades).
-  const resumoAtividades = getResumoAtividades([
+  // Memoizado (achado da auditoria de performance) — antes recomputava 4 filter+map
+  // sobre toda a base a cada render do Dashboard.
+  const resumoAtividades = useMemo(() => getResumoAtividades([
     ...(contatos as ContatoParaAtividade[])
       .filter((c) => getTipoAtividadeContato(c) !== null)
       .map((c) => ({ dataPrevista: c.proximo_followup ?? null, natureza: "abordagem" as NaturezaAtividade })),
@@ -352,7 +368,7 @@ function Dashboard() {
       .map((o) => ({ dataPrevista: proximaAcaoOportunidade(o, PRAZO_OPORTUNIDADES_DISPONIVEL).dataPrevista, natureza: "oportunidade" as NaturezaAtividade })),
     ...negocios.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status))
       .map((n) => ({ dataPrevista: proximaAcaoNegocio(n, PRAZO_OPORTUNIDADES_DISPONIVEL).dataPrevista, natureza: "oportunidade" as NaturezaAtividade })),
-  ]);
+  ]), [contatos, tarefas, oportunidades, negocios]);
 
   return (
     <PageShell>

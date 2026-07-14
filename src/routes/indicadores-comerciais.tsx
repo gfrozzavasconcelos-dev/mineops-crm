@@ -118,26 +118,36 @@ function IndicadoresPage() {
     isLoading: negociosLoading,
     isError: negociosError,
   } = useQuery({
-    queryKey: ["indicadores-negocios"],
+    // Mesma chave/select de "negocios-min" (empresas/index.tsx) — select byte-idêntico;
+    // unificado para compartilhar o cache entre as duas páginas em vez de refazer o
+    // fetch completo da tabela ao navegar entre elas (achado da auditoria de performance).
+    queryKey: ["negocios-min"],
     queryFn: () => fetchAllRows<NegocioIndicador>("negocios", "id,empresa_id,status,valor_total"),
   });
 
-  // Best-effort: a tabela historico_transicoes_status pode ainda não existir
-  // ou estar vazia (recém-criada) — nesse caso a UI mostra estado vazio
-  // explícito nas 3 seções que dependem dela, nunca um erro nem um número
-  // inventado a partir só do status atual (mesma filosofia de historico.ts).
   const { data: historico = [] } = useQuery({
     queryKey: ["indicadores-historico"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("historico_transicoes_status")
-        .select("contato_id,empresa_id,status_anterior,status_novo,data_transicao")
-        .order("data_transicao", { ascending: true });
-      if (error) {
-        console.warn("[indicadores] histórico de transições indisponível (best-effort):", error.message);
+      try {
+        // fetchAllRows (não select() direto): sem paginação, o PostgREST cortava a
+        // resposta no limite padrão de 1000 linhas — como a consulta é ascendente,
+        // isso descartava silenciosamente as transições MAIS RECENTES conforme o
+        // histórico crescesse, distorcendo funil/tempo médio por etapa/ciclo
+        // comercial (achado da auditoria de performance — bug de dado, não só de
+        // performance; mesma proteção já usada pelas 3 consultas acima).
+        return await fetchAllRows<HistoricoRow>(
+          "historico_transicoes_status",
+          "contato_id,empresa_id,status_anterior,status_novo,data_transicao",
+          (q) => q.order("data_transicao", { ascending: true }),
+        );
+      } catch (error) {
+        // Best-effort: a tabela pode ainda não existir ou estar vazia (recém-criada) —
+        // nesse caso a UI mostra estado vazio explícito nas 3 seções que dependem
+        // dela, nunca um erro nem um número inventado a partir só do status atual
+        // (mesma filosofia de historico.ts).
+        console.warn("[indicadores] histórico de transições indisponível (best-effort):", (error as Error).message);
         return [] as HistoricoRow[];
       }
-      return (data ?? []) as HistoricoRow[];
     },
   });
 
@@ -262,26 +272,32 @@ function ResumoComercial({
   contextoLabel: string;
 }) {
   const stats = useMemo(() => contatosStats(contatos), [contatos]);
-  const reunioesRealizadas = contatos.filter((c) => c.status === "Reunião realizada").length;
-  const apresentacoesEnviadas = contatos.filter((c) => c.status === "Apresentação enviada").length;
-  const oportunidadeCriada = contatos.filter((c) => c.status === "Oportunidade criada").length;
-  const propostasEnviadas =
-    oportunidades.filter((o) => o.etapa === "Proposta enviada").length +
-    negocios.filter((n) => n.status === "Proposta enviada").length;
-  const negociacoes =
-    oportunidades.filter((o) => o.etapa === "Negociação").length +
-    negocios.filter((n) => n.status === "Em negociação").length;
-  const fechamentos =
-    oportunidades.filter((o) => o.etapa === "Ganho").length + negocios.filter((n) => n.status === "Ganha").length;
-  const perdas =
-    oportunidades.filter((o) => o.etapa === "Perdido").length + negocios.filter((n) => n.status === "Perdida").length;
+  // Memoizados (achado da auditoria de performance): antes recalculavam a cada
+  // render — inclusive a cada tecla digitada nos campos de período personalizado
+  // (desde/até), diferente de `stats`/`historicoNoPeriodo`/`funil` etc. abaixo,
+  // que já eram memoizados nesta mesma função.
+  const { reunioesRealizadas, apresentacoesEnviadas, oportunidadeCriada, propostasEnviadas, negociacoes, fechamentos, perdas, contatosParados } = useMemo(() => ({
+    reunioesRealizadas: contatos.filter((c) => c.status === "Reunião realizada").length,
+    apresentacoesEnviadas: contatos.filter((c) => c.status === "Apresentação enviada").length,
+    oportunidadeCriada: contatos.filter((c) => c.status === "Oportunidade criada").length,
+    propostasEnviadas:
+      oportunidades.filter((o) => o.etapa === "Proposta enviada").length +
+      negocios.filter((n) => n.status === "Proposta enviada").length,
+    negociacoes:
+      oportunidades.filter((o) => o.etapa === "Negociação").length +
+      negocios.filter((n) => n.status === "Em negociação").length,
+    fechamentos:
+      oportunidades.filter((o) => o.etapa === "Ganho").length + negocios.filter((n) => n.status === "Ganha").length,
+    perdas:
+      oportunidades.filter((o) => o.etapa === "Perdido").length + negocios.filter((n) => n.status === "Perdida").length,
+    // "Parado": já foi abordado, não está encerrado, e não tem próxima ação (ou
+    // ela já venceu) — nunca conta quem ainda nem começou (Não abordado) nem
+    // quem já foi fechado/perdido.
+    contatosParados: contatos.filter(
+      (c) => isAbordado(c.status) && !isEncerrado(c.status) && (!c.proximo_followup || isFollowupVencido(c)),
+    ).length,
+  }), [contatos, oportunidades, negocios]);
   const taxaConversaoGeral = stats.abordados > 0 ? (oportunidadeCriada / stats.abordados) * 100 : 0;
-  // "Parado": já foi abordado, não está encerrado, e não tem próxima ação (ou
-  // ela já venceu) — nunca conta quem ainda nem começou (Não abordado) nem
-  // quem já foi fechado/perdido.
-  const contatosParados = contatos.filter(
-    (c) => isAbordado(c.status) && !isEncerrado(c.status) && (!c.proximo_followup || isFollowupVencido(c)),
-  ).length;
 
   const historicoNoPeriodo = useMemo(
     () => historico.filter((h) => {
