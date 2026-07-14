@@ -31,7 +31,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState({ status: "authenticated", session, user: session.user });
     }
 
-    supabase.auth.getSession().then(({ data }) => aplicarSessao(data.session));
+    // .catch: sem isso, uma falha aqui (rede/storage) deixava o app preso em
+    // status "loading" para sempre — nenhum outro caminho leva a "anonymous"
+    // além desta promise e do listener abaixo (achado da auditoria de estabilidade).
+    supabase.auth.getSession()
+      .then(({ data }) => aplicarSessao(data.session))
+      .catch(() => aplicarSessao(null));
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
       aplicarSessao(session);
     });
