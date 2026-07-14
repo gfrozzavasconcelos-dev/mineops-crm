@@ -287,7 +287,7 @@ test("UPDATE_CONTACT_STATUS: status='Perdido' com 1+ motivo oficial válido é a
   assert.equal(bodyEnviado.motivo_perda, "Não respondeu após 3 tentativas.");
 });
 
-test("UPDATE_CONTACT_STATUS: 'perda_motivos' NUNCA vai no corpo do PATCH enquanto PERDA_MOTIVOS_DISPONIVEL for false — coluna ainda não existe no banco real (confirmado empiricamente: 42703)", async () => {
+test("UPDATE_CONTACT_STATUS: 'perda_motivos' vai no corpo do PATCH agora que PERDA_MOTIVOS_DISPONIVEL é true — migration 20260713100000 aplicada em 2026-07-14 (confirmado empiricamente: coluna existe, 200 OK)", async () => {
   const sandbox = carregarSandbox();
   let bodyEnviado = null;
   sandbox.fetch = async (url, opts) => {
@@ -302,7 +302,7 @@ test("UPDATE_CONTACT_STATUS: 'perda_motivos' NUNCA vai no corpo do PATCH enquant
     dataPrimeiraAbordagemAnterior: "2026-01-01",
     perdaMotivos: ["sem_fit"],
   });
-  assert.ok(!("perda_motivos" in bodyEnviado), "perda_motivos não deveria estar no corpo do PATCH ainda");
+  assert.deepEqual(bodyEnviado.perda_motivos, ["sem_fit"], "perda_motivos deveria estar no corpo do PATCH agora que a coluna existe");
 });
 
 test("UPDATE_CONTACT_STATUS: motivo fora da lista oficial (MOTIVOS_PERDA) é filtrado — nunca grava texto livre no lugar do motivo estruturado", async () => {

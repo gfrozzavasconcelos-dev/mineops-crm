@@ -53,11 +53,10 @@ const CACHE_LISTAS_TTL_MS = 90_000;
 
 // Espelha src/lib/crm/schemaFlags.ts (PERDA_MOTIVOS_DISPONIVEL) — mesma decisão,
 // replicada aqui porque background.js é script clássico (sem import de TS).
-// `contatos.perda_motivos` ainda não existe no banco real (migration criada,
-// não aplicada — confirmado empiricamente: PostgREST rejeita a coluna com
-// 42703). Mudar para `true` junto com o lado do CRM, depois da migration
-// aplicada — única alteração necessária aqui.
-const PERDA_MOTIVOS_DISPONIVEL = false;
+// Migration 20260713100000_perda_motivos.sql aplicada em 2026-07-14 —
+// confirmado via `supabase migration list` e leitura direta das 3 colunas
+// (200 OK). Flag virada para `true` junto com o lado do CRM.
+const PERDA_MOTIVOS_DISPONIVEL = true;
 
 // Chaves antigas (pré-renomeação) — só para LER uma configuração já salva por
 // uma instalação anterior desta MESMA extensão, uma única vez, como
