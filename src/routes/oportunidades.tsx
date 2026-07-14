@@ -57,7 +57,7 @@ type Op = {
   etapaFoiNormalizada?: boolean;
 };
 type Empresa = { id: string; nome: string };
-type Responsavel = { id: string; nome: string; ativo?: boolean };
+type Responsavel = { id: string; nome: string };
 
 const EMPTY: Partial<Op> = {
   nome: "", etapa: "Interesse confirmado", probabilidade: 20,
@@ -88,7 +88,12 @@ function OpsPage() {
       // resposta no limite padrão de página (1000 linhas) — único ponto do app
       // que ainda buscava uma tabela inteira sem essa proteção (achado da
       // auditoria de performance; mesmo padrão já usado por contatos/negócios).
-      const data = await fetchAllRows<Op>("oportunidades", "*", (q) => q.order("data_abertura", { ascending: false }));
+      // Colunas explícitas (todas usadas no Kanban/diálogo) em vez de "*".
+      const data = await fetchAllRows<Op>(
+        "oportunidades",
+        "id,nome,empresa_id,contato_id,etapa,valor_estimado,probabilidade,data_abertura,data_prevista_fechamento,proxima_acao,observacoes,responsavel_id,motivo_perda,perda_motivos,proximo_followup,prioridade",
+        (q) => q.order("data_abertura", { ascending: false }),
+      );
       // Normaliza a etapa na leitura (nunca grava no banco aqui) — protege o Kanban
       // contra qualquer valor fora de ETAPAS_FUNIL (dado antigo, edição manual direta
       // no banco, etc.), garantindo que nenhuma oportunidade fique invisível.
@@ -109,7 +114,10 @@ function OpsPage() {
   });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
-    queryFn: async () => (await supabase.from("responsaveis").select("id,nome,ativo").order("nome")).data as Responsavel[] ?? [],
+    // "id,nome" — mesmo select das demais páginas que compartilham a chave
+    // ["responsaveis"] (achado da auditoria de performance: 3 shapes de select
+    // diferentes sob a mesma chave; "ativo" nunca era lido aqui).
+    queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
   });
   const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const rMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
@@ -154,17 +162,17 @@ function OpsPage() {
         if (error) throw error;
       }
     },
-    // Também invalida ["oportunidades-min"]/["oportunidades-por-empresa"] (prefixo, sem id) —
-    // usados pela lista e pela página de detalhe de Empresas, que ficavam desatualizadas
-    // após salvar aqui (achado da auditoria de publicação). ["atividades"]: salvar aqui
-    // pode mudar proxima_acao/proximo_followup/prioridade/etapa, que afetam a central de
-    // Atividades — sem isso a lista lá só atualizaria depois do staleTime expirar sozinho.
+    // Também invalida ["oportunidades-por-empresa"] (prefixo, sem id) — usado pela
+    // página de detalhe de Empresas, que ficava desatualizada após salvar aqui
+    // (achado da auditoria de publicação). ["atividades","oportunidades"]: salvar
+    // aqui pode mudar proxima_acao/proximo_followup/prioridade/etapa, que afetam
+    // a central de Atividades — chave estreitada para não refazer contatos/tarefas/
+    // negócios sem necessidade (achado da auditoria de performance).
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["oportunidades"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
-      qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
       toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null);
     },
     onError: (e: Error) => toast.error(e.message),
@@ -176,9 +184,8 @@ function OpsPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["oportunidades"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
-      qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
     },
   });
   const moveMut = useMutation({
@@ -193,14 +200,18 @@ function OpsPage() {
       if (error) throw error;
     },
     // Mover uma oportunidade de coluna (drag-and-drop) muda "etapa", que é exatamente o
-    // campo que decide se ela conta como "Oportunidades abertas" no Dashboard — antes
-    // desta correção, essa mutação não invalidava o Dashboard (achado desta auditoria).
-    // Também muda se a oportunidade é "ativa" para a central de Atividades.
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["oportunidades"] });
+    // campo que decide se ela conta como "Oportunidades abertas" no Dashboard. Em vez de
+    // invalidar ["oportunidades"] (rebaixaria a tabela inteira via fetchAllRows a cada
+    // arraste — achado da auditoria de performance), atualiza a linha direto no cache;
+    // o Kanban já reflete a nova etapa sem round-trip extra.
+    onSuccess: (_data, { id, etapa, motivo_perda, perda_motivos }) => {
+      qc.setQueryData<Op[]>(["oportunidades"], (old) => old?.map((o) => (o.id === id ? {
+        ...o, etapa, etapaFoiNormalizada: false,
+        ...(motivo_perda !== undefined ? { motivo_perda } : {}),
+        ...(perda_motivos !== undefined ? { perda_motivos } : {}),
+      } : o)));
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
-      qc.invalidateQueries({ queryKey: ["atividades"] });
-      qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
     },
   });
@@ -312,7 +323,7 @@ function OpsPage() {
             <Card
               key={etapa}
               className={`min-w-[240px] w-[240px] shrink-0 ${tone} ${isDragOver ? "ring-2 ring-accent" : ""}`}
-              onDragOver={(e) => { e.preventDefault(); setDragOverEtapa(etapa); }}
+              onDragOver={(e) => { e.preventDefault(); setDragOverEtapa((cur) => (cur === etapa ? cur : etapa)); }}
               onDragLeave={() => setDragOverEtapa((cur) => (cur === etapa ? null : cur))}
               onDrop={(e) => {
                 e.preventDefault();

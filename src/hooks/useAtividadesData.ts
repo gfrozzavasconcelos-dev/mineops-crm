@@ -114,7 +114,7 @@ export function useAtividadesData() {
   // tarefas.contato_id (singular, não mais escrito pela aplicação). O embed já
   // resolve nome/linkedin do contato independente do status dele (Cliente,
   // Sem fit etc.), sem precisar de uma busca extra por ids fora do conjunto ativo.
-  const { data: tarefaContatos = [] } = useQuery({
+  const { data: tarefaContatos = [], isLoading: lTC, isError: eTC } = useQuery({
     queryKey: ["atividades", "tarefa-contatos"],
     queryFn: () => fetchAllRows<{ tarefa_id: string; contato: ContatoTarefaRow | null }>(
       "tarefa_contatos",
@@ -137,17 +137,17 @@ export function useAtividadesData() {
       (q) => q.in("status", STATUS_NEGOCIO_EM_ABERTO),
     ),
   });
-  const { data: empresas = [] } = useQuery({
+  const { data: empresas = [], isLoading: lE, isError: eE } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
   });
-  const { data: responsaveis = [] } = useQuery({
+  const { data: responsaveis = [], isLoading: lR, isError: eR } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
   });
 
-  const isLoading = lC || lT || lO || lN;
-  const isError = eC || eT || eO || eN;
+  const isLoading = lC || lT || lO || lN || lTC || lE || lR;
+  const isError = eC || eT || eO || eN || eTC || eE || eR;
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
@@ -239,12 +239,14 @@ export function useAtividadesData() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
       qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
+      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
+      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Follow-up reagendado");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -278,13 +280,15 @@ export function useAtividadesData() {
       }
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["contatos-por-empresa"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
       qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
+      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
+      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Status atualizado");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -296,7 +300,7 @@ export function useAtividadesData() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       toast.success("Tarefa reagendada");
@@ -310,7 +314,7 @@ export function useAtividadesData() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       toast.success("Tarefa concluída");
@@ -332,7 +336,7 @@ export function useAtividadesData() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
       qc.invalidateQueries({ queryKey: ["oportunidades"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
       toast.success("Próxima ação atualizada");
@@ -350,7 +354,7 @@ export function useAtividadesData() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
       qc.invalidateQueries({ queryKey: ["negocios"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
       qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });

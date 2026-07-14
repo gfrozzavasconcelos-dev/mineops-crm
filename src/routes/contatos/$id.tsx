@@ -79,7 +79,9 @@ function ContatoDetailPage() {
   const { data: contato, isLoading, isError, error: contatoError } = useQuery({
     queryKey: ["contato", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("contatos").select("*").eq("id", id).single();
+      const { data, error } = await supabase.from("contatos")
+        .select("id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos")
+        .eq("id", id).single();
       if (error) throw error;
       return data as Contato;
     },
@@ -186,6 +188,9 @@ function ContatoDetailPage() {
       // publicação: esta página deixava os contadores de qualidade de dados desatualizados).
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
       qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
+      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Contato atualizado");
       setOpenEdit(false);
     },
@@ -218,6 +223,9 @@ function ContatoDetailPage() {
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
       qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
       qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
+      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),

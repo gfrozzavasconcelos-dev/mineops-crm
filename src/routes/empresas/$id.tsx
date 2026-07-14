@@ -132,7 +132,9 @@ function EmpresaDetailPage() {
   } = useQuery({
     queryKey: ["empresa", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("empresas").select("*").eq("id", id).single();
+      const { data, error } = await supabase.from("empresas")
+        .select("id,nome,pais,estado,segmento,commodity,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id,mapeada")
+        .eq("id", id).single();
       if (error) throw error;
       return data as Empresa;
     },
@@ -369,7 +371,7 @@ function EmpresaDetailPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("proxima_acao_empresa")
-        .select("*")
+        .select("id,descricao,status,data_prevista,hora,prioridade,responsavel_id,contato_id,proximo_contato_sugerido_id,observacoes,created_at")
         .eq("empresa_id", id)
         .in("status", ["pendente", "reagendada"])
         .order("created_at", { ascending: false })

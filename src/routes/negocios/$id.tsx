@@ -116,8 +116,9 @@ function NegocioDetailPage() {
       // Editar aqui pode mudar status/valor — os cards de /negocios (agregados
       // server-side) precisam refletir isso, não só a lista (achado desta migração).
       qc.invalidateQueries({ queryKey: ["negocios-stats"] });
-      // proxima_acao/proximo_followup/prioridade afetam a central de Atividades.
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      // proxima_acao/proximo_followup/prioridade afetam a central de Atividades —
+      // chave estreitada (achado da auditoria de performance).
+      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),

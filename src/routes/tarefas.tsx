@@ -57,7 +57,7 @@ type TarefaRaw = Omit<Tarefa, "contatos"> & {
   tarefa_contatos: { contato: ContatoTarefa | null }[];
 };
 type Empresa = { id: string; nome: string };
-type Responsavel = { id: string; nome: string; ativo?: boolean };
+type Responsavel = { id: string; nome: string };
 
 const EMPTY: Partial<Tarefa> = { titulo: "", tipo: "Fazer follow-up", prioridade: "Média", status: "Aberta", contatos: [] };
 // Ordem de importância comercial (não alfabética) para ordenar as colunas
@@ -137,7 +137,10 @@ function TarefasPage() {
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("responsaveis").select("id,nome,ativo").order("nome");
+      // "id,nome" — mesmo select das demais páginas que compartilham a chave
+      // ["responsaveis"] (achado da auditoria de performance: 3 shapes de select
+      // diferentes sob a mesma chave; "ativo" nunca era lido aqui).
+      const { data, error } = await supabase.from("responsaveis").select("id,nome").order("nome");
       if (error) throw error;
       return data as Responsavel[];
     },
@@ -335,6 +338,10 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar
+      // (achado da auditoria de performance: editar/criar tarefa não atualizava a
+      // central de Atividades até o staleTime expirar sozinho).
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       toast.success("Tarefa salva"); setOpenDlg(false); setEditing(null);
     },
     onError: (e: Error) => toast.error(e.message),
@@ -352,6 +359,7 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
     },
   });
   const delMut = useMutation({
@@ -363,6 +371,7 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
     },
   });
   const bulkDelMut = useMutation({
@@ -375,6 +384,7 @@ function TarefasPage() {
       // Só "tarefas" — este arquivo só grava na tabela tarefas (ver nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       toast.success("Tarefas removidas");
       setSelected(new Set());
     },

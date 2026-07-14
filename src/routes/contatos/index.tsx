@@ -109,6 +109,12 @@ import {
   type FollowupPreset,
 } from "@/lib/crm/atividades";
 
+// Opções memoizadas em módulo (AREAS/SENIORIDADES são constantes fixas) — evita
+// recriar os arrays de {value,label} a cada render de cada linha da tabela
+// (achado da auditoria de performance).
+const AREA_OPTIONS = AREAS.map((a) => ({ value: a, label: a }));
+const SENIORIDADE_OPTIONS = SENIORIDADES.map((s) => ({ value: s, label: s }));
+
 // Fonte única de verdade dos filtros de Contatos — tudo aqui vive na URL (via
 // validateSearch/navigate), nunca duplicado num useState paralelo. Cabeçalhos
 // acionáveis, chips e os selects do Card de filtros do topo leem/escrevem
@@ -690,6 +696,13 @@ function ContatosPage() {
       // oportunidades/negocios); invalidar o prefixo inteiro aqui forçaria as outras 4
       // a recarregar sem necessidade, mesmo elas não tendo mudado (achado desta auditoria).
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar;
+      // editar status/prioridade/follow-up de um contato não atualizava a central de
+      // Atividades/Alta prioridade nem o índice nome->id de Interações até o staleTime
+      // expirar sozinho (achado da auditoria de performance).
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
+      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Contato salvo");
       setOpenDlg(false);
       setEditing(null);
@@ -729,6 +742,13 @@ function ContatosPage() {
       // oportunidades/negocios); invalidar o prefixo inteiro aqui forçaria as outras 4
       // a recarregar sem necessidade, mesmo elas não tendo mudado (achado desta auditoria).
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar;
+      // editar status/prioridade/follow-up de um contato não atualizava a central de
+      // Atividades/Alta prioridade nem o índice nome->id de Interações até o staleTime
+      // expirar sozinho (achado da auditoria de performance).
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
+      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -752,6 +772,13 @@ function ContatosPage() {
       // oportunidades/negocios); invalidar o prefixo inteiro aqui forçaria as outras 4
       // a recarregar sem necessidade, mesmo elas não tendo mudado (achado desta auditoria).
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar;
+      // editar status/prioridade/follow-up de um contato não atualizava a central de
+      // Atividades/Alta prioridade nem o índice nome->id de Interações até o staleTime
+      // expirar sozinho (achado da auditoria de performance).
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
+      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Contato removido");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -775,6 +802,13 @@ function ContatosPage() {
       // oportunidades/negocios); invalidar o prefixo inteiro aqui forçaria as outras 4
       // a recarregar sem necessidade, mesmo elas não tendo mudado (achado desta auditoria).
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar;
+      // editar status/prioridade/follow-up de um contato não atualizava a central de
+      // Atividades/Alta prioridade nem o índice nome->id de Interações até o staleTime
+      // expirar sozinho (achado da auditoria de performance).
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
+      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Contatos removidos");
       setSelected(new Set());
     },
@@ -1116,7 +1150,7 @@ function ContatosPage() {
                   {() => (
                     <MultiSelectFilterList
                       values={fAreaList}
-                      options={AREAS.map((a) => ({ value: a, label: a }))}
+                      options={AREA_OPTIONS}
                       onToggle={(v) => toggleFiltroLista("area", fAreaList, v)}
                     />
                   )}
@@ -1287,7 +1321,7 @@ function ContatosPage() {
                       <InlineSelect
                         value={c.area ?? ""}
                         placeholder="Área"
-                        options={AREAS.map((a) => ({ value: a, label: a }))}
+                        options={AREA_OPTIONS}
                         onSave={(v) => fieldMut.mutate({ id: c.id, patch: { area: v } })}
                       />
                       <span>·</span>
@@ -1308,7 +1342,7 @@ function ContatosPage() {
                             })
                           }
                           placeholder="Senioridade"
-                          options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
+                          options={SENIORIDADE_OPTIONS}
                           onSave={(v) => fieldMut.mutate({ id: c.id, patch: { senioridade: v } })}
                         />
                       </span>

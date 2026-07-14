@@ -78,6 +78,7 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -97,6 +98,7 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
     },
   });
   const reagendarMut = useMutation({
@@ -109,6 +111,7 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       toast.success("Tarefa reagendada");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -122,6 +125,7 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       toast.success("Tarefa removida");
       navigate({ to: "/tarefas" });
     },

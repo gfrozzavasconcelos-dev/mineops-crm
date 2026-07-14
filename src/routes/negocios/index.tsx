@@ -322,8 +322,9 @@ function NegociosPage() {
       qc.invalidateQueries({ queryKey: ["negocios-stats"] });
       qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
       // Salvar aqui pode mudar proxima_acao/proximo_followup/prioridade/status,
-      // que afetam a central de Atividades.
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      // que afetam a central de Atividades — chave estreitada (achado da
+      // auditoria de performance) para não refazer contatos/tarefas/oportunidades.
+      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
       toast.success("Negócio salvo");
       setOpenDlg(false); setEditing(null);
     },
@@ -343,7 +344,7 @@ function NegociosPage() {
       qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
       qc.invalidateQueries({ queryKey: ["negocios-stats"] });
       qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
-      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
       toast.success("Negócio removido");
     },
     onError: (e: Error) => toast.error(e.message),
