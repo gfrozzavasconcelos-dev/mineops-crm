@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "EC Projetos — Extrator Multiempresa LinkedIn",
+  "version": "3.0.0",
+  "description": "Extrai, consolida e classifica funcionários-chave de empresas do LinkedIn para oferta do SIMUL8. EC Projetos.",
+  "permissions": ["activeTab", "scripting", "storage", "clipboardWrite"],
+  "host_permissions": ["https://www.linkedin.com/*"],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.linkedin.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}

@@ -65,3 +65,4 @@ supabase/.temp/
 *.njsproj
 *.sln
 *.sw?
+.local-backups/
