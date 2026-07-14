@@ -44,7 +44,7 @@ type Interacao = {
   contato: { id: string; nome: string; linkedin: string | null } | null;
 };
 type Empresa = { id: string; nome: string };
-type Responsavel = { id: string; nome: string; ativo?: boolean };
+type Responsavel = { id: string; nome: string };
 
 const EMPTY: Partial<Interacao> = { data: new Date().toISOString().slice(0, 16), canal: "LinkedIn", tipo: "Mensagem LinkedIn" };
 
@@ -83,7 +83,10 @@ function InteracoesPage() {
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("responsaveis").select("id,nome,ativo").order("nome");
+      // "id,nome" — mesmo select das demais páginas que compartilham a chave
+      // ["responsaveis"] (achado da auditoria de performance: 3 shapes de select
+      // diferentes sob a mesma chave; "ativo" nunca era lido aqui).
+      const { data, error } = await supabase.from("responsaveis").select("id,nome").order("nome");
       if (error) throw error;
       return data as Responsavel[];
     },
