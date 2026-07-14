@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
-import { STATUS_NEGOCIO_EM_ABERTO } from "@/lib/crm/negocios";
+import { STATUS_NEGOCIO_EM_ABERTO, proximaAcaoNegocio } from "@/lib/crm/negocios";
+import { proximaAcaoOportunidade } from "@/lib/crm/oportunidades";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import {
   STATUS_SEM_ATIVIDADE, hojeISO, somarDias, getTipoAtividadeContato, getProximaAcaoContato,
@@ -12,7 +13,11 @@ import {
 } from "@/lib/crm/atividades";
 import { toast } from "sonner";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
-import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
+import {
+  protegerPatchPerdaMotivos, PRAZO_OPORTUNIDADES_DISPONIVEL,
+  comSelectPrazoOportunidades, comSelectPrazoNegocios,
+  protegerPatchPrazoOportunidades, protegerPatchPrazoNegocios,
+} from "@/lib/crm/schemaFlags";
 
 export type ContatoRow = {
   id: string; nome: string; empresa_id: string | null; cargo: string; area: string | null;
@@ -28,10 +33,12 @@ type ContatoTarefaRow = { id: string; nome: string; linkedin: string | null };
 type OportunidadeRow = {
   id: string; nome: string; empresa_id: string | null; contato_id: string | null; etapa: string;
   data_prevista_fechamento: string | null; proxima_acao: string | null; responsavel_id: string | null;
+  proximo_followup?: string | null; prioridade?: string | null;
 };
 type NegocioRow = {
   id: string; nome: string; empresa_id: string | null; status: string; valor_total: number | null;
   probabilidade: number | null; proximo_followup: string | null; responsavel_id: string | null;
+  proxima_acao?: string | null; prioridade?: string | null;
 };
 export type Empresa = { id: string; nome: string };
 export type Responsavel = { id: string; nome: string };
@@ -118,7 +125,7 @@ export function useAtividadesData() {
     queryKey: ["atividades", "oportunidades"],
     queryFn: () => fetchAllRows<OportunidadeRow>(
       "oportunidades",
-      "id,nome,empresa_id,contato_id,etapa,data_prevista_fechamento,proxima_acao,responsavel_id",
+      comSelectPrazoOportunidades("id,nome,empresa_id,contato_id,etapa,data_prevista_fechamento,proxima_acao,responsavel_id"),
       (q) => q.in("etapa", [...ETAPAS_REUNIAO, ...ETAPAS_PROPOSTA_NEGOCIACAO]),
     ),
   });
@@ -126,7 +133,7 @@ export function useAtividadesData() {
     queryKey: ["atividades", "negocios"],
     queryFn: () => fetchAllRows<NegocioRow>(
       "negocios",
-      "id,nome,empresa_id,status,valor_total,probabilidade,proximo_followup,responsavel_id",
+      comSelectPrazoNegocios("id,nome,empresa_id,status,valor_total,probabilidade,proximo_followup,responsavel_id"),
       (q) => q.in("status", STATUS_NEGOCIO_EM_ABERTO),
     ),
   });
@@ -189,32 +196,33 @@ export function useAtividadesData() {
   })), [tarefas, empresaMap, respMap, contatosPorTarefa]);
 
   const oportunidadesRows: OportunidadeLinha[] = useMemo(() => {
-    const doOportunidades: OportunidadeLinha[] = oportunidades.map((o) => ({
-      id: o.id, origem: "oportunidade", nome: o.nome, etapaOuStatus: o.etapa,
-      valor: null, probabilidade: null, proximoPasso: o.proxima_acao,
-      // NUNCA usar data_prevista_fechamento (previsão de fechamento/forecast) como
-      // data operacional — são conceitos diferentes (achado desta tarefa: essa
-      // substituição silenciosa é exatamente por isso que "Oportunidades e
-      // negociações" ficava praticamente vazia ou com datas erradas em Hoje/
-      // Atrasadas). `oportunidades` ainda não tem uma coluna de data de próxima
-      // ação própria — proposta em
-      // supabase/migrations/20260713110000_prazo_oportunidades_negocios.sql
-      // (criada, NÃO aplicada). Até essa migration ser aplicada, toda
-      // oportunidade ativa entra honestamente em "sem próxima ação" (nunca finge
-      // ter uma data que não existe).
-      dataPrevista: null, prioridade: null,
-      responsavelId: o.responsavel_id, responsavelNome: respMap[o.responsavel_id ?? ""] ?? "—",
-      empresaId: o.empresa_id, empresaNome: o.empresa_id ? empresaMap[o.empresa_id] ?? "—" : "—",
-      tipoOrdem: o.etapa,
-    }));
-    const doNegocios: OportunidadeLinha[] = negocios.map((n) => ({
-      id: n.id, origem: "negocio", nome: n.nome, etapaOuStatus: n.status,
-      valor: n.valor_total, probabilidade: n.probabilidade, proximoPasso: null,
-      dataPrevista: n.proximo_followup, prioridade: null,
-      responsavelId: n.responsavel_id, responsavelNome: respMap[n.responsavel_id ?? ""] ?? "—",
-      empresaId: n.empresa_id, empresaNome: n.empresa_id ? empresaMap[n.empresa_id] ?? "—" : "—",
-      tipoOrdem: n.status,
-    }));
+    // NUNCA usar data_prevista_fechamento (previsão de fechamento/forecast) como
+    // data operacional — são conceitos diferentes. proximaAcaoOportunidade/
+    // proximaAcaoNegocio (oportunidades.ts/negocios.ts) são a fonte única dessa
+    // régua — nem esta função nem o Dashboard (index.tsx) devem resolver
+    // dataPrevista/prioridade com suas próprias palavras, para nunca divergir.
+    const doOportunidades: OportunidadeLinha[] = oportunidades.map((o) => {
+      const { dataPrevista, prioridade, proximoPasso } = proximaAcaoOportunidade(o, PRAZO_OPORTUNIDADES_DISPONIVEL);
+      return {
+        id: o.id, origem: "oportunidade", nome: o.nome, etapaOuStatus: o.etapa,
+        valor: null, probabilidade: null, proximoPasso,
+        dataPrevista, prioridade,
+        responsavelId: o.responsavel_id, responsavelNome: respMap[o.responsavel_id ?? ""] ?? "—",
+        empresaId: o.empresa_id, empresaNome: o.empresa_id ? empresaMap[o.empresa_id] ?? "—" : "—",
+        tipoOrdem: o.etapa,
+      };
+    });
+    const doNegocios: OportunidadeLinha[] = negocios.map((n) => {
+      const { dataPrevista, prioridade, proximoPasso } = proximaAcaoNegocio(n, PRAZO_OPORTUNIDADES_DISPONIVEL);
+      return {
+        id: n.id, origem: "negocio", nome: n.nome, etapaOuStatus: n.status,
+        valor: n.valor_total, probabilidade: n.probabilidade, proximoPasso,
+        dataPrevista, prioridade,
+        responsavelId: n.responsavel_id, responsavelNome: respMap[n.responsavel_id ?? ""] ?? "—",
+        empresaId: n.empresa_id, empresaNome: n.empresa_id ? empresaMap[n.empresa_id] ?? "—" : "—",
+        tipoOrdem: n.status,
+      };
+    });
     return [...doOportunidades, ...doNegocios];
   }, [oportunidades, negocios, empresaMap, respMap]);
 
@@ -310,11 +318,53 @@ export function useAtividadesData() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // Só ativas quando PRAZO_OPORTUNIDADES_DISPONIVEL for true (a UI que chama
+  // estas mutations já esconde os controles correspondentes enquanto a flag
+  // for false — ver oportunidades.tsx/NegocioDialog.tsx). Protegidas mesmo
+  // assim (protegerPatchPrazoOportunidades/Negocios), nunca confiam só na UI.
+  const salvarProximaAcaoOportunidadeMut = useMutation({
+    mutationFn: async ({ id, proxima_acao, proximo_followup, prioridade }: {
+      id: string; proxima_acao: string; proximo_followup: string; prioridade: string;
+    }) => {
+      const { error } = await supabase.from("oportunidades")
+        .update(protegerPatchPrazoOportunidades({ proxima_acao, proximo_followup, prioridade }) as never)
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+      toast.success("Próxima ação atualizada");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const salvarProximaAcaoNegocioMut = useMutation({
+    mutationFn: async ({ id, proxima_acao, proximo_followup, prioridade }: {
+      id: string; proxima_acao: string; proximo_followup: string; prioridade: string;
+    }) => {
+      const { error } = await supabase.from("negocios")
+        .update(protegerPatchPrazoNegocios({ proxima_acao, proximo_followup, prioridade }) as never)
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["atividades"] });
+      qc.invalidateQueries({ queryKey: ["negocios"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
+      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
+      toast.success("Próxima ação atualizada");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   return {
     isLoading, isError,
     empresas, responsaveis, empresaMap, respMap,
     abordagensRows, tarefasRows, oportunidadesRows,
     contatoMensagem, resumoGlobal,
     reagendarContatoMut, alterarStatusCadenciaMut, reagendarTarefaMut, concluirTarefaMut,
+    salvarProximaAcaoOportunidadeMut, salvarProximaAcaoNegocioMut,
   };
 }

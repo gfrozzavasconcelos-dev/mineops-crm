@@ -7,8 +7,9 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
+import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import { PRAZO_OPORTUNIDADES_DISPONIVEL } from "@/lib/crm/schemaFlags";
 import type { NegocioForm, Empresa, Responsavel } from "./index";
 
 /**
@@ -135,8 +136,27 @@ export function NegocioDialog({
         </div>
         <div><Label>Data de envio da proposta</Label><Input type="date" value={value.data_envio_proposta ?? ""} onChange={(e) => set("data_envio_proposta", e.target.value || null)} /></div>
         <div><Label>Previsão de fechamento</Label><Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
-        <div><Label>Próximo follow-up</Label><Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
+        <div>
+          <Label>Próximo follow-up</Label>
+          <Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} />
+          <p className="text-xs text-muted-foreground mt-1">A data da próxima ação define quando este negócio aparecerá em Atividades de hoje ou Atividades atrasadas.</p>
+        </div>
         <div><Label>Link da proposta</Label><Input value={value.link_proposta ?? ""} onChange={(e) => set("link_proposta", e.target.value)} placeholder="https://…" /></div>
+        {/* Próxima ação/Prioridade — migration 20260713110000, ainda não aplicada
+            (PRAZO_OPORTUNIDADES_DISPONIVEL=false). proximo_followup (acima) já é
+            real hoje — nunca duplicado nem tem sua semântica alterada aqui. */}
+        {PRAZO_OPORTUNIDADES_DISPONIVEL && (
+          <>
+            <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+            <div>
+              <Label>Prioridade</Label>
+              <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>{PRIORIDADE_EMPRESA.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          </>
+        )}
         <div className="col-span-2 flex flex-wrap gap-4">
           <label className="flex items-center gap-2 text-sm cursor-pointer">
             <Checkbox checked={!!value.inclui_suporte} onCheckedChange={(c) => set("inclui_suporte", !!c)} /> Inclui suporte

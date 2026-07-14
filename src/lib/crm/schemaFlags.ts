@@ -44,9 +44,42 @@ export function comSelectPerdaMotivos(colunas: string): string {
   return PERDA_MOTIVOS_DISPONIVEL ? `${colunas},perda_motivos` : colunas;
 }
 
-// PRAZO_OPORTUNIDADES_DISPONIVEL não tem helper de proteção ainda porque
-// nenhum formulário/query usa `oportunidades.proximo_followup`/`prioridade`
-// nem `negocios.proxima_acao`/`prioridade` hoje (essa parte da funcionalidade
-// é implementada DEPOIS da migration ser aplicada — ver relatório desta
-// tarefa, Seção 9/11). A flag existe só para o próximo trabalho já ter onde
-// ligar, sem precisar decidir o nome de novo.
+/**
+ * Remove `proximo_followup`/`prioridade` de um patch/insert de `oportunidades`
+ * antes de enviar ao Supabase, enquanto PRAZO_OPORTUNIDADES_DISPONIVEL for
+ * `false` — mesmo padrão de protegerPatchPerdaMotivos. Quando a flag virar
+ * `true`, devolve o objeto inalterado.
+ */
+export function protegerPatchPrazoOportunidades<T extends Record<string, unknown>>(patch: T): T {
+  if (PRAZO_OPORTUNIDADES_DISPONIVEL) return patch;
+  if (!("proximo_followup" in patch) && !("prioridade" in patch)) return patch;
+  const resto = { ...patch };
+  delete (resto as Record<string, unknown>).proximo_followup;
+  delete (resto as Record<string, unknown>).prioridade;
+  return resto as T;
+}
+
+/** Acrescenta ",proximo_followup,prioridade" a uma lista de colunas de SELECT de `oportunidades` só quando as colunas já existirem no banco. */
+export function comSelectPrazoOportunidades(colunas: string): string {
+  return PRAZO_OPORTUNIDADES_DISPONIVEL ? `${colunas},proximo_followup,prioridade` : colunas;
+}
+
+/**
+ * Remove `proxima_acao`/`prioridade` de um patch/insert de `negocios` antes de
+ * enviar ao Supabase, enquanto PRAZO_OPORTUNIDADES_DISPONIVEL for `false`.
+ * `negocios.proximo_followup` NUNCA é removido aqui — já existe no banco real
+ * desde antes desta migration, não é protegido pela flag.
+ */
+export function protegerPatchPrazoNegocios<T extends Record<string, unknown>>(patch: T): T {
+  if (PRAZO_OPORTUNIDADES_DISPONIVEL) return patch;
+  if (!("proxima_acao" in patch) && !("prioridade" in patch)) return patch;
+  const resto = { ...patch };
+  delete (resto as Record<string, unknown>).proxima_acao;
+  delete (resto as Record<string, unknown>).prioridade;
+  return resto as T;
+}
+
+/** Acrescenta ",proxima_acao,prioridade" a uma lista de colunas de SELECT de `negocios` só quando as colunas já existirem no banco. */
+export function comSelectPrazoNegocios(colunas: string): string {
+  return PRAZO_OPORTUNIDADES_DISPONIVEL ? `${colunas},proxima_acao,prioridade` : colunas;
+}

@@ -58,8 +58,8 @@ export type Database = {
           nome: string
           observacoes: string | null
           pais: string | null
-          // ATENÇÃO: perda_motivos ainda não existe no banco real — coluna proposta em
-          // supabase/migrations/20260713100000_perda_motivos.sql (criada, NÃO aplicada).
+          // perda_motivos: migration 20260713100000_perda_motivos.sql aplicada em
+          // 2026-07-14 — coluna já existe no banco real.
           perda_motivos: string[]
           prioridade: string
           proximo_followup: string | null
@@ -403,9 +403,10 @@ export type Database = {
           nome: string
           observacoes: string | null
           periodo_contratado: string | null
-          // ATENÇÃO: perda_motivos/prioridade/proxima_acao ainda não existem no banco
-          // real — colunas propostas em supabase/migrations/20260713100000_perda_motivos.sql
-          // e 20260713110000_prazo_oportunidades_negocios.sql (criadas, NÃO aplicadas).
+          // perda_motivos: migration 20260713100000 aplicada em 2026-07-14 (já existe).
+          // ATENÇÃO: prioridade/proxima_acao ainda NÃO existem no banco real — colunas
+          // propostas em supabase/migrations/20260713110000_prazo_oportunidades_negocios.sql
+          // (criada, não aplicada).
           perda_motivos: string[]
           prioridade: string
           probabilidade: number | null
@@ -548,10 +549,11 @@ export type Database = {
           motivo_perda: string | null
           nome: string
           observacoes: string | null
-          // ATENÇÃO: perda_motivos/prioridade/proximo_followup ainda não existem no
-          // banco real — colunas propostas em
-          // supabase/migrations/20260713100000_perda_motivos.sql e
-          // 20260713110000_prazo_oportunidades_negocios.sql (criadas, NÃO aplicadas).
+          // perda_motivos: migration 20260713100000 aplicada em 2026-07-14 (já existe).
+          // ATENÇÃO: prioridade/proximo_followup ainda NÃO existem no banco real —
+          // colunas propostas em
+          // supabase/migrations/20260713110000_prazo_oportunidades_negocios.sql
+          // (criada, não aplicada).
           perda_motivos: string[]
           prioridade: string
           probabilidade: number | null

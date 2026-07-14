@@ -4,6 +4,7 @@
  * verdade para o indicador de "situação de negócios" usado em /empresas, na página
  * individual da empresa e nos cards/filtros de /negocios.
  */
+import { PRIORIDADE_EMPRESA } from "./constants";
 
 /** Status que contam como "proposta enviada" (inclui desfechos Ganha/Perdida). */
 export const STATUS_NEGOCIO_PROPOSTA_ENVIADA = [
@@ -218,5 +219,58 @@ export function calcularStatsNegocios(
     perdidos: { count: perdidos.length, valor: sum(perdidos) },
     valorAberto: sum(abertos),
     valorPonderado,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Prazo de negócios (migration 20260713110000, ainda não aplicada) —
+// ativo/encerrado, validação e resolução da linha de "próxima ação" usada
+// pela central de Atividades e pelo Dashboard. Mesmo padrão de
+// oportunidades.ts (isOportunidadeAtiva/validarPrazoOportunidade/
+// proximaAcaoOportunidade) — fonte única, nenhum outro lugar deve refazer
+// esta régua com suas próprias palavras.
+// ---------------------------------------------------------------------------
+
+/** true para qualquer status "em aberto" (mesma lista de STATUS_NEGOCIO_EM_ABERTO, que já inclui "Pausada"). */
+export function isNegocioAtivo(status: string): boolean {
+  return (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(status);
+}
+
+/**
+ * Valida os campos de acompanhamento antes de salvar um negócio ATIVO —
+ * `null` quando válido (ou quando o negócio já está encerrado, que nunca
+ * exige estes campos). Só deve ser chamada quando PRAZO_OPORTUNIDADES_DISPONIVEL
+ * for `true` (antes disso os campos nem existem no banco/formulário).
+ * `proximo_followup` já é uma coluna real hoje (não depende da flag).
+ */
+export function validarPrazoNegocio(n: {
+  status: string;
+  proxima_acao?: string | null;
+  proximo_followup?: string | null;
+  prioridade?: string | null;
+}): string | null {
+  if (!isNegocioAtivo(n.status)) return null;
+  if (!n.proxima_acao?.trim()) return "Informe a próxima ação antes de salvar.";
+  if (!n.proximo_followup) return "Informe a data da próxima ação antes de salvar.";
+  if (!n.prioridade || !(PRIORIDADE_EMPRESA as readonly string[]).includes(n.prioridade)) {
+    return "Selecione uma prioridade válida antes de salvar.";
+  }
+  return null;
+}
+
+/**
+ * Resolve {dataPrevista, prioridade, proximoPasso} de um negócio para a
+ * central de Atividades/Dashboard — `proximo_followup` (data) já é uma coluna
+ * real hoje, sempre usada; `proxima_acao`/`prioridade` só são usados quando
+ * `disponivel` (a migration aplicada) for true.
+ */
+export function proximaAcaoNegocio(
+  n: { proximo_followup: string | null; proxima_acao?: string | null; prioridade?: string | null },
+  disponivel: boolean,
+): { dataPrevista: string | null; prioridade: string | null; proximoPasso: string | null } {
+  return {
+    dataPrevista: n.proximo_followup ?? null,
+    proximoPasso: disponivel ? (n.proxima_acao ?? null) : null,
+    prioridade: disponivel ? (n.prioridade ?? null) : null,
   };
 }

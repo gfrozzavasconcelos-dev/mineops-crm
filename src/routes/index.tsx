@@ -20,9 +20,11 @@ import {
   getResumoAtividades, getTipoAtividadeContato, isTarefaSemAtividade,
   type ContatoParaAtividade, type NaturezaAtividade,
 } from "@/lib/crm/atividades";
-import { STATUS_NEGOCIO_EM_ABERTO } from "@/lib/crm/negocios";
+import { STATUS_NEGOCIO_EM_ABERTO, proximaAcaoNegocio } from "@/lib/crm/negocios";
+import { proximaAcaoOportunidade, isOportunidadeAtiva } from "@/lib/crm/oportunidades";
 import { ETAPAS_REUNIAO, ETAPAS_PROPOSTA_NEGOCIACAO } from "@/hooks/useAtividadesData";
 import { algumaFalhou, algumaCarregando } from "@/lib/crm/dashboardQueries";
+import { PRAZO_OPORTUNIDADES_DISPONIVEL, comSelectPrazoOportunidades, comSelectPrazoNegocios } from "@/lib/crm/schemaFlags";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
@@ -35,14 +37,21 @@ export const Route = createFileRoute("/")({
 type EmpresaStat = { id: string; mapeada: boolean; status: string; prioridade: string };
 type ContatoStat = { status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null };
 type TarefaStat = { status: string; data_vencimento: string | null; prioridade: string };
-type OportunidadeStat = { etapa: string; data_prevista_fechamento: string | null };
-type NegocioStat = { status: string; proximo_followup: string | null };
+type OportunidadeStat = {
+  etapa: string; data_prevista_fechamento: string | null;
+  proximo_followup?: string | null; prioridade?: string | null;
+};
+type NegocioStat = {
+  status: string; proximo_followup: string | null;
+  proxima_acao?: string | null; prioridade?: string | null;
+};
 // Usada só pelo card "Oportunidades abertas" — bate com a régua de
-// /oportunidades?view=abertas (ETAPAS_FINAIS = Ganho/Perdido). O resumo de
-// Atividades hoje/atrasadas usa uma régua mais restrita (ver import de
-// ETAPAS_REUNIAO/ETAPAS_PROPOSTA_NEGOCIACAO abaixo), pois só essas etapas têm
-// ação comercial acionável na central de Atividades.
-const ETAPAS_OPORTUNIDADE_ABERTAS = (e: string) => e !== "Ganho" && e !== "Perdido";
+// /oportunidades?view=abertas, agora centralizada em isOportunidadeAtiva
+// (oportunidades.ts, ETAPAS_ENCERRADAS_OPORTUNIDADE = Ganho/Perdido — nunca
+// mais uma segunda cópia dessa régua aqui). O resumo de Atividades hoje/
+// atrasadas usa uma régua mais restrita (ver import de ETAPAS_REUNIAO/
+// ETAPAS_PROPOSTA_NEGOCIACAO abaixo), pois só essas etapas têm ação comercial
+// acionável na central de Atividades.
 const ETAPAS_ATIVIDADE_OPORTUNIDADE = [...ETAPAS_REUNIAO, ...ETAPAS_PROPOSTA_NEGOCIACAO];
 
 
@@ -82,11 +91,11 @@ function useDashboardData() {
   });
   const oportunidadesQ = useQuery({
     queryKey: ["dashboard", "oportunidades"],
-    queryFn: () => fetchAllRows<OportunidadeStat>("oportunidades", "etapa,data_prevista_fechamento"),
+    queryFn: () => fetchAllRows<OportunidadeStat>("oportunidades", comSelectPrazoOportunidades("etapa,data_prevista_fechamento")),
   });
   const negociosQ = useQuery({
     queryKey: ["dashboard", "negocios"],
-    queryFn: () => fetchAllRows<NegocioStat>("negocios", "status,proximo_followup"),
+    queryFn: () => fetchAllRows<NegocioStat>("negocios", comSelectPrazoNegocios("status,proximo_followup")),
   });
   return { empresasQ, contatosQ, tarefasQ, oportunidadesQ, negociosQ };
 }
@@ -281,7 +290,7 @@ function Dashboard() {
   // Negócios abertos têm sua própria régua/tela em /negocios — não somados aqui para
   // não divergir do que a página de destino deste card realmente lista (achado da
   // auditoria de publicação: card somava as duas tabelas, mas o destino só mostra uma).
-  const oportunidadesAbertas = oportunidades.filter((o) => ETAPAS_OPORTUNIDADE_ABERTAS(o.etapa)).length;
+  const oportunidadesAbertas = oportunidades.filter((o) => isOportunidadeAtiva(o.etapa)).length;
 
   // "Em conversa ativa" (card) = CONTATOS (nunca empresas, nunca deduplicado por
   // empresa — 2 contatos da mesma empresa contam como 2) na régua ÚNICA e ampla
@@ -335,10 +344,14 @@ function Dashboard() {
       .map((c) => ({ dataPrevista: c.proximo_followup ?? null, natureza: "abordagem" as NaturezaAtividade })),
     ...tarefas.filter((t) => !isTarefaSemAtividade(t.status))
       .map((t) => ({ dataPrevista: t.data_vencimento, natureza: "tarefa" as NaturezaAtividade })),
+    // proximaAcaoOportunidade/proximaAcaoNegocio (fonte única, oportunidades.ts/
+    // negocios.ts) — NUNCA data_prevista_fechamento (forecast). Antes desta
+    // correção este card usava data_prevista_fechamento diretamente, divergindo
+    // da lista real de /atividades (que já não fazia essa substituição).
     ...oportunidades.filter((o) => ETAPAS_ATIVIDADE_OPORTUNIDADE.includes(o.etapa))
-      .map((o) => ({ dataPrevista: o.data_prevista_fechamento, natureza: "oportunidade" as NaturezaAtividade })),
+      .map((o) => ({ dataPrevista: proximaAcaoOportunidade(o, PRAZO_OPORTUNIDADES_DISPONIVEL).dataPrevista, natureza: "oportunidade" as NaturezaAtividade })),
     ...negocios.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status))
-      .map((n) => ({ dataPrevista: n.proximo_followup, natureza: "oportunidade" as NaturezaAtividade })),
+      .map((n) => ({ dataPrevista: proximaAcaoNegocio(n, PRAZO_OPORTUNIDADES_DISPONIVEL).dataPrevista, natureza: "oportunidade" as NaturezaAtividade })),
   ]);
 
   return (

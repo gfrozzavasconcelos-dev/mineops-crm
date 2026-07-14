@@ -17,21 +17,22 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
-import { ETAPAS_FUNIL } from "@/lib/crm/constants";
+import { ETAPAS_FUNIL, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
   normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade,
   agruparOportunidadesPorEtapa, calcularTotaisPipeline,
+  isOportunidadeAtiva, validarPrazoOportunidade,
 } from "@/lib/crm/oportunidades";
 import { isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
-import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
+import {
+  protegerPatchPerdaMotivos, protegerPatchPrazoOportunidades, PRAZO_OPORTUNIDADES_DISPONIVEL,
+} from "@/lib/crm/schemaFlags";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
-
-const ETAPAS_FINAIS = ["Ganho", "Perdido"];
 
 export const Route = createFileRoute("/oportunidades")({
   component: OpsPage,
@@ -48,13 +49,23 @@ type Op = {
   responsavel_id: string | null;
   motivo_perda?: string | null;
   perda_motivos?: string[] | null;
+  /** Data operacional do próximo acompanhamento e prioridade — migration 20260713110000,
+   * só existem no banco/formulário quando PRAZO_OPORTUNIDADES_DISPONIVEL for true. */
+  proximo_followup?: string | null;
+  prioridade?: string | null;
   /** true quando a etapa vinda do banco não era oficial e foi normalizada só para exibição (não gravado). */
   etapaFoiNormalizada?: boolean;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string; ativo?: boolean };
 
-const EMPTY: Partial<Op> = { nome: "", etapa: "Interesse confirmado", probabilidade: 20, data_abertura: new Date().toISOString().slice(0, 10) };
+const EMPTY: Partial<Op> = {
+  nome: "", etapa: "Interesse confirmado", probabilidade: 20,
+  data_abertura: new Date().toISOString().slice(0, 10),
+  // "Média" por padrão (mesmo default da coluna no banco) — removido pelo
+  // protegerPatchPrazoOportunidades enquanto a flag for false, sem efeito.
+  prioridade: "Média",
+};
 
 function OpsPage() {
   const qc = useQueryClient();
@@ -107,11 +118,11 @@ function OpsPage() {
     let base = fResp === "all" ? ops : ops.filter((o) => o.responsavel_id === fResp);
     // "Oportunidades abertas" (vindo do card do Dashboard) exclui os desfechos finais —
     // ver Parte 7 do pedido, rota /oportunidades?view=abertas.
-    if (viewAbertas) base = base.filter((o) => !ETAPAS_FINAIS.includes(o.etapa));
+    if (viewAbertas) base = base.filter((o) => isOportunidadeAtiva(o.etapa));
     return base;
   }, [ops, fResp, viewAbertas]);
 
-  const etapasExibidas = viewAbertas ? ETAPAS_FUNIL.filter((e) => !ETAPAS_FINAIS.includes(e)) : ETAPAS_FUNIL;
+  const etapasExibidas = viewAbertas ? ETAPAS_FUNIL.filter((e) => isOportunidadeAtiva(e)) : ETAPAS_FUNIL;
 
   // Agrupamento e totais memoizados — antes, cada coluna do Kanban refazia seu
   // próprio .filter()/.reduce() sobre opsFiltradas a CADA render (11 passes pela
@@ -125,7 +136,16 @@ function OpsPage() {
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Op>) => {
       if (!p.nome?.trim()) throw new Error("Nome da oportunidade é obrigatório");
-      const opFields = protegerPatchPerdaMotivos(removerFlagClienteOportunidade(p));
+      // Validação de prazo só roda quando a migration está aplicada — antes disso
+      // os campos nem existem no formulário/banco, não faz sentido exigi-los.
+      if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
+        const erroPrazo = validarPrazoOportunidade({
+          etapa: p.etapa ?? "", proxima_acao: p.proxima_acao,
+          proximo_followup: p.proximo_followup, prioridade: p.prioridade,
+        });
+        if (erroPrazo) throw new Error(erroPrazo);
+      }
+      const opFields = protegerPatchPrazoOportunidades(protegerPatchPerdaMotivos(removerFlagClienteOportunidade(p)));
       if (p.id) {
         const { error } = await supabase.from("oportunidades").update(opFields as never).eq("id", p.id);
         if (error) throw error;
@@ -136,12 +156,15 @@ function OpsPage() {
     },
     // Também invalida ["oportunidades-min"]/["oportunidades-por-empresa"] (prefixo, sem id) —
     // usados pela lista e pela página de detalhe de Empresas, que ficavam desatualizadas
-    // após salvar aqui (achado da auditoria de publicação).
+    // após salvar aqui (achado da auditoria de publicação). ["atividades"]: salvar aqui
+    // pode mudar proxima_acao/proximo_followup/prioridade/etapa, que afetam a central de
+    // Atividades — sem isso a lista lá só atualizaria depois do staleTime expirar sozinho.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["oportunidades"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["atividades"] });
       toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null);
     },
     onError: (e: Error) => toast.error(e.message),
@@ -155,6 +178,7 @@ function OpsPage() {
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["atividades"] });
     },
   });
   const moveMut = useMutation({
@@ -171,9 +195,11 @@ function OpsPage() {
     // Mover uma oportunidade de coluna (drag-and-drop) muda "etapa", que é exatamente o
     // campo que decide se ela conta como "Oportunidades abertas" no Dashboard — antes
     // desta correção, essa mutação não invalidava o Dashboard (achado desta auditoria).
+    // Também muda se a oportunidade é "ativa" para a central de Atividades.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["oportunidades"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["atividades"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-min"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
     },
@@ -217,6 +243,16 @@ function OpsPage() {
                   if (editing.etapa === "Perdido" && !isPerdaMotivosValido(editing.perda_motivos)) {
                     toast.error("Selecione ao menos um motivo da perda antes de salvar.");
                     return;
+                  }
+                  if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
+                    const erroPrazo = validarPrazoOportunidade({
+                      etapa: editing.etapa ?? "", proxima_acao: editing.proxima_acao,
+                      proximo_followup: editing.proximo_followup, prioridade: editing.prioridade,
+                    });
+                    if (erroPrazo) {
+                      toast.error(erroPrazo);
+                      return;
+                    }
                   }
                   saveMut.mutate(editing);
                 }}
@@ -391,7 +427,11 @@ function OpDialog({
         <div><Label>Valor estimado (R$)</Label><Input type="number" value={value.valor_estimado ?? ""} onChange={(e) => set("valor_estimado", e.target.value ? Number(e.target.value) : null)} /></div>
         <div><Label>Probabilidade %</Label><Input type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
         <div><Label>Abertura</Label><Input type="date" value={value.data_abertura ?? ""} onChange={(e) => set("data_abertura", e.target.value)} /></div>
-        <div><Label>Previsão fechamento</Label><Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
+        <div>
+          <Label>Data estimada de fechamento</Label>
+          <Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} />
+          <p className="text-xs text-muted-foreground mt-1">A data estimada de fechamento representa a previsão comercial de conclusão.</p>
+        </div>
         <div>
           <Label>Responsável comercial</Label>
           <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
@@ -403,6 +443,27 @@ function OpDialog({
           </Select>
         </div>
         <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+        {/* Data da próxima ação/Prioridade — migration 20260713110000, ainda não
+            aplicada (PRAZO_OPORTUNIDADES_DISPONIVEL=false). Ocultos por completo
+            enquanto a flag for false: as colunas nem existem no banco, e nunca
+            enviamos um campo inexistente no payload (protegerPatchPrazoOportunidades
+            já garante isso na mutation, mas nem chega a aparecer aqui). */}
+        {PRAZO_OPORTUNIDADES_DISPONIVEL && (
+          <>
+            <div>
+              <Label>Data da próxima ação</Label>
+              <Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} />
+              <p className="text-xs text-muted-foreground mt-1">A data da próxima ação define quando esta oportunidade aparecerá em Atividades de hoje ou Atividades atrasadas.</p>
+            </div>
+            <div>
+              <Label>Prioridade</Label>
+              <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>{PRIORIDADE_EMPRESA.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          </>
+        )}
         <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
         {value.etapa === "Perdido" && (
           <div className="col-span-2 space-y-2">

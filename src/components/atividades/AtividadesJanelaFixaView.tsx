@@ -63,6 +63,9 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   const [somentePrioridadeAlta, setSomentePrioridadeAlta] = useState(false);
   const [fResponsavel, setFResponsavel] = useState("all");
   const [fEmpresa, setFEmpresa] = useState("all");
+  // "Tipo" só se aplica à aba Oportunidades e negociações — distingue as duas
+  // origens que essa aba mistura (oportunidades vs. negocios, ver OportunidadeLinha.origem).
+  const [fTipo, setFTipo] = useState<"all" | "oportunidade" | "negocio">("all");
   const [page, setPage] = useState(1);
   // Rascunho do painel "Filtros adicionais" — só grava em fResponsavel/fEmpresa ao Aplicar.
   const [optFiltersOpen, setOptFiltersOpen] = useState(false);
@@ -104,10 +107,10 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     () => aplicarFiltrosComuns(tarefasNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela)),
     [tarefasNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, janela],
   );
-  const oportunidadesExibidas = useMemo(
-    () => aplicarFiltrosComuns(oportunidadesNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela)),
-    [oportunidadesNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, janela],
-  );
+  const oportunidadesExibidas = useMemo(() => {
+    const base = fTipo === "all" ? oportunidadesNaJanela : oportunidadesNaJanela.filter((o) => o.origem === fTipo);
+    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela));
+  }, [oportunidadesNaJanela, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa, janela]);
   // Oportunidades/negócios ativos sem próxima ação/data (nunca aparecem em Hoje
   // nem Atrasadas — não têm data para julgar isso — mas também nunca podem
   // simplesmente desaparecer: contamos aqui para avisar, em vez de esconder).
@@ -116,7 +119,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     [oportunidadesRows, somentePrioridadeAlta, fResponsavel, fEmpresa],
   );
 
-  useEffect(() => { setPage(1); }, [natureza, acao, somentePrioridadeAlta, fResponsavel, fEmpresa]);
+  useEffect(() => { setPage(1); }, [natureza, acao, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa]);
   const totalNatureza = natureza === "abordagens" ? abordagensExibidas.length : natureza === "tarefas" ? tarefasExibidas.length : oportunidadesExibidas.length;
   const totalPaginas = Math.max(1, Math.ceil(totalNatureza / PAGE_SIZE));
   const abordagensPagina = useMemo(() => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [abordagensExibidas, page]);
@@ -371,6 +374,13 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
 
       {natureza === "oportunidades" && (
         <>
+          <Tabs value={fTipo} onValueChange={(v) => setFTipo(v as typeof fTipo)} className="mb-3">
+            <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+              <TabsTrigger value="all">Todos os tipos</TabsTrigger>
+              <TabsTrigger value="oportunidade">Oportunidades</TabsTrigger>
+              <TabsTrigger value="negocio">Negociações</TabsTrigger>
+            </TabsList>
+          </Tabs>
           {oportunidadesSemData.length > 0 && (
             <div className="mb-3 text-sm rounded-md border border-warning/40 bg-warning/10 text-warning-foreground px-3 py-2">
               {oportunidadesSemData.length} oportunidade(s)/negócio(s) ativo(s) sem próxima ação definida — não

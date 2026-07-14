@@ -15,6 +15,7 @@ import {
   STATUS_NEGOCIO_PROPOSTA_ENVIADA,
   STATUS_NEGOCIO_EM_NEGOCIACAO,
   STATUS_NEGOCIO_EM_ABERTO,
+  isNegocioAtivo, validarPrazoNegocio, proximaAcaoNegocio,
   type NegocioView,
 } from "./negocios";
 
@@ -113,4 +114,61 @@ test("statusPermitidosPorView: 'valor-em-aberto' e 'valor-ponderado' usam a mesm
 test("statusPermitidosPorView: 'propostas-enviadas'/'em-negociacao' batem com as constantes oficiais", () => {
   assert.deepEqual(statusPermitidosPorView("propostas-enviadas"), STATUS_NEGOCIO_PROPOSTA_ENVIADA);
   assert.deepEqual(statusPermitidosPorView("em-negociacao"), STATUS_NEGOCIO_EM_NEGOCIACAO);
+});
+
+// ---------------------------------------------------------------------------
+// Prazo de negócios (migration 20260713110000, ainda não aplicada) —
+// isNegocioAtivo/validarPrazoNegocio/proximaAcaoNegocio.
+// ---------------------------------------------------------------------------
+
+test("isNegocioAtivo: true para todo status 'em aberto' (inclui Pausada), false para Ganha/Perdida", () => {
+  assert.equal(isNegocioAtivo("Proposta em preparação"), true);
+  assert.equal(isNegocioAtivo("Pausada"), true);
+  assert.equal(isNegocioAtivo("Ganha"), false);
+  assert.equal(isNegocioAtivo("Perdida"), false);
+});
+
+test("(5/6/7) validarPrazoNegocio: negócio ATIVO exige próxima ação, data e prioridade — cada campo faltando gera erro específico", () => {
+  const base = { status: "Em negociação" };
+  assert.match(validarPrazoNegocio(base)!, /próxima ação/i);
+  assert.match(validarPrazoNegocio({ ...base, proxima_acao: "Enviar contrato" })!, /data/i);
+  assert.match(validarPrazoNegocio({ ...base, proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20" })!, /prioridade/i);
+  assert.equal(
+    validarPrazoNegocio({ ...base, proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20", prioridade: "Média" }),
+    null,
+  );
+});
+
+test("validarPrazoNegocio: prioridade fora da lista oficial é rejeitada", () => {
+  const erro = validarPrazoNegocio({
+    status: "Em negociação", proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20", prioridade: "Crítica",
+  });
+  assert.match(erro!, /prioridade/i);
+});
+
+test("(8) validarPrazoNegocio: negócio ENCERRADO (Ganha/Perdida) nunca exige próxima ação/data/prioridade", () => {
+  assert.equal(validarPrazoNegocio({ status: "Ganha" }), null);
+  assert.equal(validarPrazoNegocio({ status: "Perdida" }), null);
+});
+
+test("proximaAcaoNegocio: proximo_followup (data) já é real hoje — sempre usado, independente da flag", () => {
+  const n = { proximo_followup: "2026-07-20", proxima_acao: "Ligar", prioridade: "Alta" };
+  assert.equal(proximaAcaoNegocio(n, false).dataPrevista, "2026-07-20");
+  assert.equal(proximaAcaoNegocio(n, true).dataPrevista, "2026-07-20");
+});
+
+test("proximaAcaoNegocio: com a flag false, proxima_acao/prioridade são SEMPRE null, mesmo que a coluna venha preenchida", () => {
+  const n = { proximo_followup: "2026-07-20", proxima_acao: "Ligar", prioridade: "Alta" };
+  const resultado = proximaAcaoNegocio(n, false);
+  assert.equal(resultado.proximoPasso, null);
+  assert.equal(resultado.prioridade, null);
+});
+
+test("proximaAcaoNegocio: com a flag true, usa proxima_acao/prioridade reais", () => {
+  const n = { proximo_followup: "2026-07-20", proxima_acao: "Ligar", prioridade: "Alta" };
+  assert.deepEqual(proximaAcaoNegocio(n, true), { dataPrevista: "2026-07-20", prioridade: "Alta", proximoPasso: "Ligar" });
+});
+
+test("proximaAcaoNegocio: proximo_followup null nunca lança, dataPrevista vira null", () => {
+  assert.equal(proximaAcaoNegocio({ proximo_followup: null }, true).dataPrevista, null);
 });

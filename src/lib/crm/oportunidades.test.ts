@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import {
   normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade,
   agruparOportunidadesPorEtapa, calcularTotaisPipeline,
+  isOportunidadeAtiva, validarPrazoOportunidade, proximaAcaoOportunidade,
 } from "./oportunidades";
 
 test("normalizarEtapaOportunidade resolve alias legado 'Lead identificado' para etapa oficial", () => {
@@ -98,4 +99,66 @@ test("calcularTotaisPipeline trata valor_estimado nulo como 0, nunca gera NaN", 
 
 test("calcularTotaisPipeline com lista vazia devolve zeros (nunca undefined/NaN)", () => {
   assert.deepEqual(calcularTotaisPipeline([]), { totalPipeline: 0, ganho: 0 });
+});
+
+// ---------------------------------------------------------------------------
+// Prazo de oportunidades (migration 20260713110000, ainda não aplicada) —
+// isOportunidadeAtiva/validarPrazoOportunidade/proximaAcaoOportunidade.
+// ---------------------------------------------------------------------------
+
+test("isOportunidadeAtiva: true para qualquer etapa que não seja Ganho/Perdido", () => {
+  assert.equal(isOportunidadeAtiva("Interesse confirmado"), true);
+  assert.equal(isOportunidadeAtiva("Negociação"), true);
+  assert.equal(isOportunidadeAtiva("Ganho"), false);
+  assert.equal(isOportunidadeAtiva("Perdido"), false);
+});
+
+test("(1/2/3) validarPrazoOportunidade: oportunidade ATIVA exige próxima ação, data e prioridade — cada campo faltando gera erro específico", () => {
+  const base = { etapa: "Negociação" };
+  assert.match(validarPrazoOportunidade(base)!, /próxima ação/i);
+  assert.match(validarPrazoOportunidade({ ...base, proxima_acao: "Ligar" })!, /data/i);
+  assert.match(validarPrazoOportunidade({ ...base, proxima_acao: "Ligar", proximo_followup: "2026-07-20" })!, /prioridade/i);
+  assert.equal(
+    validarPrazoOportunidade({ ...base, proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Alta" }),
+    null,
+  );
+});
+
+test("validarPrazoOportunidade: prioridade fora da lista oficial (Alta/Média/Baixa) é rejeitada", () => {
+  const erro = validarPrazoOportunidade({
+    etapa: "Negociação", proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Urgente",
+  });
+  assert.match(erro!, /prioridade/i);
+});
+
+test("(4) validarPrazoOportunidade: oportunidade ENCERRADA (Ganho/Perdido) nunca exige próxima ação/data/prioridade", () => {
+  assert.equal(validarPrazoOportunidade({ etapa: "Ganho" }), null);
+  assert.equal(validarPrazoOportunidade({ etapa: "Perdido" }), null);
+});
+
+test("(15) proximaAcaoOportunidade: NUNCA lê data_prevista_fechamento — a assinatura da função nem aceita esse campo", () => {
+  // Mesmo passando um objeto que TAMBÉM tem data_prevista_fechamento (como viria
+  // direto do banco), o resultado depende só de proximo_followup/prioridade.
+  const comForecast = { proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Alta", data_prevista_fechamento: "2026-12-31" };
+  const resultado = proximaAcaoOportunidade(comForecast, true);
+  assert.equal(resultado.dataPrevista, "2026-07-20");
+  assert.notEqual(resultado.dataPrevista, comForecast.data_prevista_fechamento);
+});
+
+test("proximaAcaoOportunidade: com a flag false, dataPrevista/prioridade são SEMPRE null, mesmo que a coluna venha preenchida (leitura antecipada indevida)", () => {
+  const o = { proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Alta" };
+  const resultado = proximaAcaoOportunidade(o, false);
+  assert.equal(resultado.dataPrevista, null);
+  assert.equal(resultado.prioridade, null);
+  // proxima_acao (texto) já é uma coluna real hoje — sempre exibida, independente da flag.
+  assert.equal(resultado.proximoPasso, "Ligar");
+});
+
+test("proximaAcaoOportunidade: com a flag true, usa proximo_followup/prioridade reais", () => {
+  const o = { proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Alta" };
+  assert.deepEqual(proximaAcaoOportunidade(o, true), { dataPrevista: "2026-07-20", prioridade: "Alta", proximoPasso: "Ligar" });
+});
+
+test("proximaAcaoOportunidade: proxima_acao ausente nunca lança, proximoPasso vira null", () => {
+  assert.equal(proximaAcaoOportunidade({}, true).proximoPasso, null);
 });

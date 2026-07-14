@@ -9,10 +9,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineTextarea, InlineBadgeSelect, InlineMultiSelect } from "@/components/InlineEdit";
 import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
-import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
+import {
+  protegerPatchPerdaMotivos, protegerPatchPrazoNegocios, PRAZO_OPORTUNIDADES_DISPONIVEL,
+} from "@/lib/crm/schemaFlags";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
-import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
+import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { formatMoeda } from "@/lib/crm/format";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
@@ -30,6 +32,8 @@ type Negocio = {
   proximo_followup: string | null; probabilidade: number | null;
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
   perda_motivos: string[] | null;
+  proxima_acao?: string | null;
+  prioridade?: string | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -97,7 +101,8 @@ function NegocioDetailPage() {
 
   const fieldMut = useMutation({
     mutationFn: async (patch: Partial<Negocio>) => {
-      const { error } = await supabase.from("negocios").update(protegerPatchPerdaMotivos(patch) as never).eq("id", id);
+      const clean = protegerPatchPrazoNegocios(protegerPatchPerdaMotivos(patch));
+      const { error } = await supabase.from("negocios").update(clean as never).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -111,6 +116,8 @@ function NegocioDetailPage() {
       // Editar aqui pode mudar status/valor — os cards de /negocios (agregados
       // server-side) precisam refletir isso, não só a lista (achado desta migração).
       qc.invalidateQueries({ queryKey: ["negocios-stats"] });
+      // proxima_acao/proximo_followup/prioridade afetam a central de Atividades.
+      qc.invalidateQueries({ queryKey: ["atividades"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -252,6 +259,20 @@ function NegocioDetailPage() {
                 onSave={(v) => fieldMut.mutate({ proximo_followup: v || null })}
               />
             </Field>
+            {PRAZO_OPORTUNIDADES_DISPONIVEL && (
+              <>
+                <Field label="Próxima ação">
+                  <InlineText value={negocio.proxima_acao ?? null} placeholder="—" onSave={(v) => fieldMut.mutate({ proxima_acao: v || null })} />
+                </Field>
+                <Field label="Prioridade">
+                  <InlineSelect
+                    value={negocio.prioridade ?? "Média"}
+                    options={PRIORIDADE_EMPRESA.map((p) => ({ value: p, label: p }))}
+                    onSave={(v) => fieldMut.mutate({ prioridade: v })}
+                  />
+                </Field>
+              </>
+            )}
             <Field label="Link da proposta">
               <InlineText value={negocio.link_proposta} onSave={(v) => fieldMut.mutate({ link_proposta: v || null })} />
             </Field>

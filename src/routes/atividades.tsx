@@ -86,6 +86,9 @@ function AtividadesPage() {
   const [somentePrioridadeAlta, setSomentePrioridadeAlta] = useState(search.prioridade === "alta");
   const [fResponsavel, setFResponsavel] = useState(search.responsavel ?? "all");
   const [fEmpresa, setFEmpresa] = useState(search.empresaId ?? "all");
+  // "Tipo" só se aplica à aba Oportunidades e negociações — distingue as duas
+  // origens que essa aba mistura (oportunidades vs. negocios).
+  const [fTipo, setFTipo] = useState<"all" | "oportunidade" | "negocio">("all");
   // Rascunho do painel "Filtros adicionais" — só chama changeResponsavel/changeEmpresa
   // (que já gravam na URL) ao clicar Aplicar.
   const [optFiltersOpen, setOptFiltersOpen] = useState(false);
@@ -153,10 +156,10 @@ function AtividadesPage() {
     () => aplicarFiltrosComuns(tarefasNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, viewJanela)),
     [tarefasNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela],
   );
-  const oportunidadesExibidas = useMemo(
-    () => aplicarFiltrosComuns(oportunidadesNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, viewJanela)),
-    [oportunidadesNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela],
-  );
+  const oportunidadesExibidas = useMemo(() => {
+    const base = fTipo === "all" ? oportunidadesNaJanela : oportunidadesNaJanela.filter((o) => o.origem === fTipo);
+    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) => compararLinhas(a, b, viewJanela));
+  }, [oportunidadesNaJanela, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela]);
   // Oportunidades/negócios ativos sem próxima ação/data — nunca aparecem nas
   // janelas "hoje"/"atrasadas"/"futuras" (não têm data para julgar isso), mas
   // nunca podem simplesmente desaparecer sem aviso (só na aba "todas" já
@@ -169,7 +172,7 @@ function AtividadesPage() {
   // Paginação client-side por natureza — evita renderizar milhares de linhas de uma vez
   // (a base de contatos já passa de 2 mil; ver fetchAllRows acima).
   const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [natureza, viewJanela, acao, somentePrioridadeAlta, fResponsavel, fEmpresa]);
+  useEffect(() => { setPage(1); }, [natureza, viewJanela, acao, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa]);
   const totalNatureza = natureza === "abordagens" ? abordagensExibidas.length : natureza === "tarefas" ? tarefasExibidas.length : oportunidadesExibidas.length;
   const totalPaginas = Math.max(1, Math.ceil(totalNatureza / PAGE_SIZE));
   const abordagensPagina = useMemo(() => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [abordagensExibidas, page]);
@@ -467,6 +470,13 @@ function AtividadesPage() {
 
       {natureza === "oportunidades" && (
         <>
+          <Tabs value={fTipo} onValueChange={(v) => setFTipo(v as typeof fTipo)} className="mb-3">
+            <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+              <TabsTrigger value="all">Todos os tipos</TabsTrigger>
+              <TabsTrigger value="oportunidade">Oportunidades</TabsTrigger>
+              <TabsTrigger value="negocio">Negociações</TabsTrigger>
+            </TabsList>
+          </Tabs>
           {oportunidadesSemData.length > 0 && viewJanela !== "todas" && (
             <div className="mb-3 text-sm rounded-md border border-warning/40 bg-warning/10 text-warning-foreground px-3 py-2">
               {oportunidadesSemData.length} oportunidade(s)/negócio(s) ativo(s) sem próxima ação definida — não

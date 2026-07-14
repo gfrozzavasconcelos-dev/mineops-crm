@@ -22,12 +22,14 @@ import { toast } from "sonner";
 import { Plus, Pencil, Trash2, X, Handshake } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { isPerdaMotivosValido } from "@/lib/crm/situacao";
-import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
+import {
+  protegerPatchPerdaMotivos, protegerPatchPrazoNegocios, PRAZO_OPORTUNIDADES_DISPONIVEL,
+} from "@/lib/crm/schemaFlags";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
 import { formatDateBR, formatMoeda, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import {
   NEGOCIO_VIEWS, type NegocioView, isNegocioView,
-  statusPermitidosPorView, calcularStatsNegocios,
+  statusPermitidosPorView, calcularStatsNegocios, validarPrazoNegocio,
 } from "@/lib/crm/negocios";
 import { NegocioDialog } from "./NegocioDialog";
 import { OptionalFilters } from "@/components/OptionalFilters";
@@ -66,6 +68,10 @@ export type Negocio = {
   proximo_followup: string | null; probabilidade: number | null;
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
   perda_motivos: string[] | null;
+  /** Texto da próxima ação e prioridade — migration 20260713110000, só existem
+   * no banco/formulário quando PRAZO_OPORTUNIDADES_DISPONIVEL for true. */
+  proxima_acao?: string | null;
+  prioridade?: string | null;
 };
 export type NegocioForm = Partial<Negocio> & { contatoIds?: string[] };
 export type Empresa = { id: string; nome: string };
@@ -76,6 +82,9 @@ const EMPTY: NegocioForm = {
   nome: "", status: "Proposta em preparação", produto: "SIMUL8", moeda: "BRL",
   probabilidade: 20, inclui_suporte: false, inclui_treinamento: false, inclui_consultoria: false,
   contatoIds: [],
+  // "Média" por padrão (mesmo default da coluna no banco) — removido pelo
+  // protegerPatchPrazoNegocios enquanto a flag for false, sem efeito.
+  prioridade: "Média",
 };
 
 function NegociosPage() {
@@ -274,8 +283,17 @@ function NegociosPage() {
       if (payload.status === "Perdida" && !isPerdaMotivosValido(payload.perda_motivos)) {
         throw new Error("Selecione ao menos um motivo da perda antes de salvar.");
       }
+      // Validação de prazo só roda quando a migration está aplicada — antes disso
+      // os campos nem existem no formulário/banco.
+      if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
+        const erroPrazo = validarPrazoNegocio({
+          status: payload.status ?? "", proxima_acao: payload.proxima_acao,
+          proximo_followup: payload.proximo_followup, prioridade: payload.prioridade,
+        });
+        if (erroPrazo) throw new Error(erroPrazo);
+      }
       const { contatoIds, ...rest } = payload;
-      const clean = protegerPatchPerdaMotivos({ ...rest, nome: rest.nome!.trim() });
+      const clean = protegerPatchPrazoNegocios(protegerPatchPerdaMotivos({ ...rest, nome: rest.nome!.trim() }));
       let negocioId = payload.id;
       if (negocioId) {
         const { error } = await supabase.from("negocios").update(clean as never).eq("id", negocioId);
@@ -303,6 +321,9 @@ function NegociosPage() {
       qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
       qc.invalidateQueries({ queryKey: ["negocios-stats"] });
       qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
+      // Salvar aqui pode mudar proxima_acao/proximo_followup/prioridade/status,
+      // que afetam a central de Atividades.
+      qc.invalidateQueries({ queryKey: ["atividades"] });
       toast.success("Negócio salvo");
       setOpenDlg(false); setEditing(null);
     },
@@ -322,6 +343,7 @@ function NegociosPage() {
       qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
       qc.invalidateQueries({ queryKey: ["negocios-stats"] });
       qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
+      qc.invalidateQueries({ queryKey: ["atividades"] });
       toast.success("Negócio removido");
     },
     onError: (e: Error) => toast.error(e.message),

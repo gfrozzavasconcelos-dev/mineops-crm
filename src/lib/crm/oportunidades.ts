@@ -8,7 +8,7 @@
 // nunca deve ficar invisível no Kanban — o normalizador sempre resolve para uma
 // etapa oficial, nunca deixa a oportunidade "sem lar".
 // ---------------------------------------------------------------------------
-import { ETAPAS_FUNIL, type Etapa } from "./constants";
+import { ETAPAS_FUNIL, PRIORIDADE_EMPRESA, type Etapa } from "./constants";
 
 function normalizarChave(v: string): string {
   return v.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -95,4 +95,61 @@ export function calcularTotaisPipeline<T extends OportunidadeMin>(oportunidades:
     else if (o.etapa !== "Perdido") totalPipeline += valor;
   }
   return { totalPipeline, ganho };
+}
+
+// ---------------------------------------------------------------------------
+// Prazo de oportunidades (migration 20260713110000, ainda não aplicada) —
+// ativo/encerrado, validação e resolução da linha de "próxima ação" usada
+// pela central de Atividades e pelo Dashboard. Fonte única: nenhum dos dois
+// lugares deve refazer esta régua com suas próprias palavras (achado desta
+// tarefa: o Dashboard tinha uma cópia divergente que ainda usava
+// data_prevista_fechamento como data operacional — ver useAtividadesData.ts).
+// ---------------------------------------------------------------------------
+
+/** Etapas finais do funil — mesmas duas usadas em ETAPAS_FINAIS (oportunidades.tsx) antes desta extração. */
+export const ETAPAS_ENCERRADAS_OPORTUNIDADE = ["Ganho", "Perdido"] as const;
+
+/** true para qualquer etapa que ainda não seja um desfecho final (Ganho/Perdido). */
+export function isOportunidadeAtiva(etapa: string): boolean {
+  return !(ETAPAS_ENCERRADAS_OPORTUNIDADE as readonly string[]).includes(etapa);
+}
+
+/**
+ * Valida os campos de acompanhamento antes de salvar uma oportunidade ATIVA —
+ * `null` quando válido (ou quando a oportunidade já está encerrada, que nunca
+ * exige estes campos). Só deve ser chamada quando PRAZO_OPORTUNIDADES_DISPONIVEL
+ * for `true` (antes disso os campos nem existem no banco/formulário).
+ */
+export function validarPrazoOportunidade(o: {
+  etapa: string;
+  proxima_acao?: string | null;
+  proximo_followup?: string | null;
+  prioridade?: string | null;
+}): string | null {
+  if (!isOportunidadeAtiva(o.etapa)) return null;
+  if (!o.proxima_acao?.trim()) return "Informe a próxima ação antes de salvar.";
+  if (!o.proximo_followup) return "Informe a data da próxima ação antes de salvar.";
+  if (!o.prioridade || !(PRIORIDADE_EMPRESA as readonly string[]).includes(o.prioridade)) {
+    return "Selecione uma prioridade válida antes de salvar.";
+  }
+  return null;
+}
+
+/**
+ * Resolve {dataPrevista, prioridade, proximoPasso} de uma oportunidade para a
+ * central de Atividades/Dashboard — `proxima_acao` (texto) já é uma coluna
+ * real, sempre exibida; `proximo_followup`/`prioridade` só são usados quando
+ * `disponivel` (a migration aplicada) for true, NUNCA como fallback
+ * data_prevista_fechamento (forecast — conceito deliberadamente separado, ver
+ * Seção 2 da tarefa que criou esta função).
+ */
+export function proximaAcaoOportunidade(
+  o: { proxima_acao?: string | null; proximo_followup?: string | null; prioridade?: string | null },
+  disponivel: boolean,
+): { dataPrevista: string | null; prioridade: string | null; proximoPasso: string | null } {
+  return {
+    proximoPasso: o.proxima_acao ?? null,
+    dataPrevista: disponivel ? (o.proximo_followup ?? null) : null,
+    prioridade: disponivel ? (o.prioridade ?? null) : null,
+  };
 }
