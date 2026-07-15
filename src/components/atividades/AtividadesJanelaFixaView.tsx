@@ -10,10 +10,15 @@ import { ListPagination } from "@/components/ListPagination";
 import { PriorityBadge, StatusBadge } from "@/components/StatusBadge";
 import { InlineBadgeSelect } from "@/components/InlineEdit";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
-import { ExternalLink, Copy, Check, CheckCircle2, CalendarClock } from "lucide-react";
-import { isAtividadeAtrasada, getTransicoesValidasStatus, aplicarRegraFollowupPorStatus, podeReagendarCadencia } from "@/lib/crm/atividades";
+import { ExternalLink, Copy, Check, CheckCircle2, CalendarClock, UserX } from "lucide-react";
+import {
+  isAtividadeAtrasada, isAtividadeHoje, getTransicoesValidasStatus,
+  aplicarRegraFollowupPorStatus, podeReagendarCadencia,
+} from "@/lib/crm/atividades";
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
+import { podeRegistrarVerificacaoAceite, MAX_VERIFICACOES_ACEITE } from "@/lib/crm/verificacoesAceite";
+import { VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
@@ -77,6 +82,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     isLoading, isError, empresas, responsaveis, empresaMap, respMap,
     abordagensRows, tarefasRows, oportunidadesRows, contatoMensagem, resumoGlobal,
     reagendarContatoMut, alterarStatusCadenciaMut, reagendarTarefaMut, concluirTarefaMut,
+    registrarVerificacaoAceiteMut,
   } = useAtividadesData();
 
   function mudarStatusCadencia(a: { contatoId: string; statusCadencia: string; dataPrimeiraAbordagem: string | null; empresaId: string | null }, novoStatus: string) {
@@ -249,6 +255,16 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                     : a.tipo === "enviar_primeira_mensagem" ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
                     : null;
                   const podeReagendar = podeReagendarCadencia(a);
+                  // Ação explícita "Ainda não aceitou" (conta verificação — nunca o
+                  // reagendamento simples abaixo) — só para os status de CONVITE
+                  // (Convite enviado/Não aceitou), nunca para os de mensagem, e só
+                  // quando a migration/flag já estiverem ativas (com a flag false,
+                  // esta condição é sempre false e a linha se comporta EXATAMENTE
+                  // como antes desta tarefa: só o botão de reagendar simples).
+                  const podeVerificarAceite =
+                    VERIFICACOES_ACEITE_DISPONIVEL &&
+                    podeRegistrarVerificacaoAceite(a.statusCadencia) &&
+                    (isAtividadeHoje(a) || isAtividadeAtrasada(a));
                   return (
                     <TableRow key={a.contatoId}>
                       <TableCell className="text-sm">
@@ -284,10 +300,28 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                               <Copy className="h-4 w-4" />
                             </Button>
                           )}
-                          {podeReagendar && (
-                            <Button size="icon" variant="ghost" title={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia })}>
-                              <CalendarClock className="h-4 w-4 text-warning-foreground" />
+                          {podeVerificarAceite ? (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              disabled={registrarVerificacaoAceiteMut.isPending}
+                              title={`Ainda não aceitou — registra verificação ${a.verificacoesConvite + 1} de ${MAX_VERIFICACOES_ACEITE}`}
+                              onClick={() =>
+                                registrarVerificacaoAceiteMut.mutate({
+                                  id: a.contatoId,
+                                  contagemAtual: a.verificacoesConvite,
+                                  status: a.statusCadencia,
+                                })
+                              }
+                            >
+                              <UserX className="h-4 w-4 text-warning-foreground" />
                             </Button>
+                          ) : (
+                            podeReagendar && (
+                              <Button size="icon" variant="ghost" title={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia })}>
+                                <CalendarClock className="h-4 w-4 text-warning-foreground" />
+                              </Button>
+                            )
                           )}
                         </div>
                       </TableCell>

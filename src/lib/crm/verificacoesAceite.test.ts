@@ -10,6 +10,7 @@ import {
   registrarVerificacaoAceite,
   estaNaCategoriaEspecialVerificacao,
   reiniciarVerificacaoAceite,
+  podeRegistrarVerificacaoAceite,
   MAX_VERIFICACOES_ACEITE,
 } from "./verificacoesAceite";
 
@@ -61,4 +62,20 @@ test("estaNaCategoriaEspecialVerificacao: só true a partir de 3", () => {
 
 test("reiniciarVerificacaoAceite: sempre volta a 0 (nunca decrementa parcialmente)", () => {
   assert.equal(reiniciarVerificacaoAceite(), 0);
+});
+
+test("podeRegistrarVerificacaoAceite: só 'Convite enviado' e 'Não aceitou' são elegíveis", () => {
+  assert.equal(podeRegistrarVerificacaoAceite("Convite enviado"), true);
+  assert.equal(podeRegistrarVerificacaoAceite("Não aceitou"), true);
+});
+
+test("podeRegistrarVerificacaoAceite: status de mensagem (1º/2º MENSAGEM ENVIADA) nunca é elegível — reagendamento simples continua não contando", () => {
+  assert.equal(podeRegistrarVerificacaoAceite("1º MENSAGEM ENVIADA"), false);
+  assert.equal(podeRegistrarVerificacaoAceite("2º MENSAGEM ENVIADA"), false);
+});
+
+test("podeRegistrarVerificacaoAceite: qualquer outro status (Conectado, Em conversa, Não abordado) nunca é elegível", () => {
+  assert.equal(podeRegistrarVerificacaoAceite("Conectado"), false);
+  assert.equal(podeRegistrarVerificacaoAceite("Em conversa"), false);
+  assert.equal(podeRegistrarVerificacaoAceite("Não abordado"), false);
 });

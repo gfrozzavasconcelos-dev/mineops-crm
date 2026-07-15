@@ -15,6 +15,21 @@
 
 export const MAX_VERIFICACOES_ACEITE = 3;
 
+/**
+ * Status em que faz sentido confirmar "Ainda não aceitou" — só os dois
+ * relacionados a ACEITE DE CONVITE (mesmos dois cobertos hoje pelo rótulo
+ * "Ainda não aceitou — reagendar +2 dias" de getRotuloReagendarCadencia,
+ * atividades.ts). Os status de mensagem (1º/2º MENSAGEM ENVIADA) nunca
+ * contam verificação — são sobre resposta a mensagem, não aceite de convite;
+ * continuam só com o reagendamento simples existente (nunca conta).
+ */
+export const STATUS_ELEGIVEIS_VERIFICACAO_ACEITE = ["Convite enviado", "Não aceitou"];
+
+/** true quando o status atual do contato é elegível para a ação explícita "Ainda não aceitou". */
+export function podeRegistrarVerificacaoAceite(status: string): boolean {
+  return STATUS_ELEGIVEIS_VERIFICACAO_ACEITE.includes(status);
+}
+
 export type ResultadoVerificacaoAceite = {
   /** Nova contagem (0-3), nunca ultrapassa MAX_VERIFICACOES_ACEITE. */
   novaContagem: number;

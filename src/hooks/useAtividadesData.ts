@@ -17,13 +17,18 @@ import {
   protegerPatchPerdaMotivos, PRAZO_OPORTUNIDADES_DISPONIVEL,
   comSelectPrazoOportunidades, comSelectPrazoNegocios,
   protegerPatchPrazoOportunidades, protegerPatchPrazoNegocios,
+  comSelectVerificacoesAceite, protegerPatchVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
+import { registrarVerificacaoAceite, estaNaCategoriaEspecialVerificacao } from "@/lib/crm/verificacoesAceite";
 
 export type ContatoRow = {
   id: string; nome: string; empresa_id: string | null; cargo: string; area: string | null;
   senioridade: string | null; status: string; prioridade: string; proximo_followup: string | null;
   linkedin: string | null; responsavel_id: string | null; data_primeira_abordagem: string | null;
   idioma: string | null; pais: string | null; observacoes: string | null;
+  // Opcional — só vem preenchido quando VERIFICACOES_ACEITE_DISPONIVEL for true
+  // (comSelectVerificacoesAceite, ver query abaixo).
+  verificacoes_convite?: number;
 };
 type TarefaRow = {
   id: string; titulo: string; tipo: string | null; empresa_id: string | null;
@@ -58,6 +63,8 @@ export type AbordagemLinha = LinhaBase & {
   statusCadencia: string; tipo: TipoAtividade; acaoRecomendada: string;
   rotuloReagendar: string | null; linkedin: string | null;
   dataPrimeiraAbordagem: string | null;
+  /** Verificações de aceite de convite já registradas (0 até a flag VERIFICACOES_ACEITE_DISPONIVEL virar true e a coluna existir). */
+  verificacoesConvite: number;
 };
 
 export type TarefaLinha = LinhaBase & {
@@ -98,7 +105,9 @@ export function useAtividadesData() {
     queryKey: ["atividades", "contatos"],
     queryFn: () => fetchAllRows<ContatoRow>(
       "contatos",
-      "id,nome,empresa_id,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,responsavel_id,data_primeira_abordagem,idioma,pais,observacoes",
+      comSelectVerificacoesAceite(
+        "id,nome,empresa_id,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,responsavel_id,data_primeira_abordagem,idioma,pais,observacoes",
+      ),
       (q) => q.not("status", "in", `(${STATUS_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`),
     ),
   });
@@ -170,6 +179,13 @@ export function useAtividadesData() {
   ), [contatos, empresaMap]);
 
   const abordagensRows: AbordagemLinha[] = useMemo(() => contatos.reduce<AbordagemLinha[]>((acc, c) => {
+    // Categoria "3 verificações sem aceite" nunca aparece na lista normal de
+    // atividades (nem entra na contagem/badge de atrasadas, que é derivada
+    // desta mesma lista via resumoGlobal abaixo) — ver
+    // src/lib/crm/verificacoesAceite.ts. `verificacoes_convite` só existe
+    // quando VERIFICACOES_ACEITE_DISPONIVEL for true; com a flag false,
+    // `?? 0` nunca filtra ninguém.
+    if (estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0)) return acc;
     const tipo = getTipoAtividadeContato(c);
     if (!tipo) return acc;
     acc.push({
@@ -181,6 +197,7 @@ export function useAtividadesData() {
       responsavelId: c.responsavel_id, responsavelNome: respMap[c.responsavel_id ?? ""] ?? "—",
       empresaId: c.empresa_id, empresaNome: c.empresa_id ? empresaMap[c.empresa_id] ?? "—" : "—",
       tipoOrdem: DESCRICAO_ATIVIDADE[tipo],
+      verificacoesConvite: c.verificacoes_convite ?? 0,
     });
     return acc;
   }, []), [contatos, empresaMap, respMap]);
@@ -248,6 +265,61 @@ export function useAtividadesData() {
       qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
       qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Follow-up reagendado");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  /**
+   * Ação explícita "Ainda não aceitou" — a ÚNICA que conta verificação (nunca
+   * o reagendamento simples de reagendarContatoMut acima, que continua sem
+   * contar nada). Usa a mesma lógica pura/idempotente de
+   * src/lib/crm/verificacoesAceite.ts: 1ª/2ª verificação empurram
+   * proximo_followup (mesma régua de calcularProximoFollowupPorStatus) e
+   * mantêm o contato no fluxo normal; a 3ª não mexe na data e move o contato
+   * para a categoria "3 verificações sem aceite" (que passa a ser filtrada de
+   * abordagensRows/resumoGlobal acima assim que a query for refeita).
+   *
+   * Concorrência/duplicidade: o UPDATE só é aplicado
+   * `.eq("verificacoes_convite", contagemAtual)` — uma segunda chamada
+   * concorrente (clique duplo que escape ao `disabled` do botão, ou retry)
+   * eventualmente vê 0 linhas afetadas (o valor já mudou) e falha com um erro
+   * claro, em vez de incrementar duas vezes a partir do mesmo estado.
+   */
+  const registrarVerificacaoAceiteMut = useMutation({
+    mutationFn: async ({ id, contagemAtual, status }: { id: string; contagemAtual: number; status: string }) => {
+      const resultado = registrarVerificacaoAceite(contagemAtual);
+      const patch: Record<string, unknown> = {
+        verificacoes_convite: resultado.novaContagem,
+        verificacao_convite_em: new Date().toISOString(),
+      };
+      if (resultado.exigeNovaData) {
+        patch.proximo_followup = calcularProximoFollowupPorStatus(status);
+      }
+      const { data, error } = await supabase
+        .from("contatos")
+        .update(protegerPatchVerificacoesAceite(patch) as never)
+        .eq("id", id)
+        // Coluna ainda não existe no schema gerado (types.ts) enquanto a
+        // migration não for aplicada — mesmo cast já usado no patch acima.
+        .eq("verificacoes_convite" as never, contagemAtual)
+        .select("id");
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+      }
+      return resultado;
+    },
+    onSuccess: (resultado) => {
+      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos"] });
+      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "verificacoes-sem-aceite"] });
+      toast.success(
+        resultado.moverParaCategoriaEspecial
+          ? "3ª verificação registrada — contato movido para \"3 verificações sem aceite\"."
+          : `Verificação ${resultado.novaContagem} de 3 registrada — follow-up reagendado.`,
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -370,5 +442,6 @@ export function useAtividadesData() {
     contatoMensagem, resumoGlobal,
     reagendarContatoMut, alterarStatusCadenciaMut, reagendarTarefaMut, concluirTarefaMut,
     salvarProximaAcaoOportunidadeMut, salvarProximaAcaoNegocioMut,
+    registrarVerificacaoAceiteMut,
   };
 }

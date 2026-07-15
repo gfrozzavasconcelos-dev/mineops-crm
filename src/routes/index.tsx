@@ -24,7 +24,8 @@ import { STATUS_NEGOCIO_EM_ABERTO, proximaAcaoNegocio } from "@/lib/crm/negocios
 import { proximaAcaoOportunidade, isOportunidadeAtiva } from "@/lib/crm/oportunidades";
 import { ETAPAS_REUNIAO, ETAPAS_PROPOSTA_NEGOCIACAO } from "@/hooks/useAtividadesData";
 import { algumaFalhou, algumaCarregando } from "@/lib/crm/dashboardQueries";
-import { PRAZO_OPORTUNIDADES_DISPONIVEL, comSelectPrazoOportunidades, comSelectPrazoNegocios } from "@/lib/crm/schemaFlags";
+import { PRAZO_OPORTUNIDADES_DISPONIVEL, comSelectPrazoOportunidades, comSelectPrazoNegocios, comSelectVerificacoesAceite } from "@/lib/crm/schemaFlags";
+import { estaNaCategoriaEspecialVerificacao } from "@/lib/crm/verificacoesAceite";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
@@ -35,7 +36,14 @@ export const Route = createFileRoute("/")({
 // que usa e.id como chave de agrupamento de contatosPorEmpresa; as outras 4 nunca
 // referenciam .id em nenhum cálculo.
 type EmpresaStat = { id: string; mapeada: boolean; status: string; prioridade: string };
-type ContatoStat = { status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null };
+type ContatoStat = {
+  status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null;
+  // Opcional — só vem preenchido quando VERIFICACOES_ACEITE_DISPONIVEL for true
+  // (comSelectVerificacoesAceite). Usado só para excluir a categoria "3
+  // verificações sem aceite" do resumo de atividades abaixo — nunca some de
+  // outros cálculos do Dashboard (total de contatos, pipeline etc.).
+  verificacoes_convite?: number;
+};
 type TarefaStat = { status: string; data_vencimento: string | null; prioridade: string };
 type OportunidadeStat = {
   etapa: string; data_prevista_fechamento: string | null;
@@ -80,7 +88,7 @@ function useDashboardData() {
     // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria truncado
     // no limite padrão do PostgREST (a base de contatos já passou de 1000 linhas).
     // fetchAllRows já lança erro internamente se algum lote falhar.
-    queryFn: () => fetchAllRows<ContatoStat>("contatos", "status,prioridade,proximo_followup,empresa_id"),
+    queryFn: () => fetchAllRows<ContatoStat>("contatos", comSelectVerificacoesAceite("status,prioridade,proximo_followup,empresa_id")),
   });
   const tarefasQ = useQuery({
     queryKey: ["dashboard", "tarefas"],
@@ -355,8 +363,15 @@ function Dashboard() {
   // Memoizado (achado da auditoria de performance) — antes recomputava 4 filter+map
   // sobre toda a base a cada render do Dashboard.
   const resumoAtividades = useMemo(() => getResumoAtividades([
+    // Categoria "3 verificações sem aceite" (verificacoes_convite >= 3) nunca
+    // entra neste resumo — sai da contagem/badge de atividades hoje/atrasadas
+    // assim que atinge a 3ª verificação (ver src/lib/crm/verificacoesAceite.ts).
+    // `verificacoes_convite` só vem preenchido quando VERIFICACOES_ACEITE_DISPONIVEL
+    // for true; com a flag false, `?? 0` nunca filtra ninguém (zero mudança de
+    // comportamento até a migration ser aplicada).
     ...(contatos as ContatoParaAtividade[])
       .filter((c) => getTipoAtividadeContato(c) !== null)
+      .filter((c) => !estaNaCategoriaEspecialVerificacao((c as ContatoStat).verificacoes_convite ?? 0))
       .map((c) => ({ dataPrevista: c.proximo_followup ?? null, natureza: "abordagem" as NaturezaAtividade })),
     ...tarefas.filter((t) => !isTarefaSemAtividade(t.status))
       .map((t) => ({ dataPrevista: t.data_vencimento, natureza: "tarefa" as NaturezaAtividade })),
