@@ -16,6 +16,42 @@ import {
   agruparOportunidadesPorEtapa, calcularTotaisPipeline,
   isOportunidadeAtiva, validarPrazoOportunidade, proximaAcaoOportunidade,
 } from "./oportunidades";
+import { ETAPAS_FUNIL } from "./constants";
+
+// ---------------------------------------------------------------------------
+// Nova ordem oficial do funil (reorganização desta tarefa) — "Apresentação
+// inicial enviada" (antes "Apresentação realizada") passa a ser a 1ª etapa;
+// Ganho antes de Perdido, Perdido por último. Regressão de reordenação
+// indevida: nenhum teste cobria a ordem exata do array antes desta tarefa.
+// ---------------------------------------------------------------------------
+
+test("ETAPAS_FUNIL segue exatamente a nova ordem oficial (9 etapas, não alfabética)", () => {
+  assert.deepEqual(ETAPAS_FUNIL, [
+    "Apresentação inicial enviada", "Interesse confirmado", "Reunião agendada",
+    "Diagnóstico em andamento", "Proposta solicitada", "Proposta enviada",
+    "Negociação", "Ganho", "Perdido",
+  ]);
+});
+
+test("ETAPAS_FUNIL: primeira etapa é 'Apresentação inicial enviada', última é 'Perdido', Ganho vem antes de Perdido", () => {
+  assert.equal(ETAPAS_FUNIL[0], "Apresentação inicial enviada");
+  assert.equal(ETAPAS_FUNIL[ETAPAS_FUNIL.length - 1], "Perdido");
+  assert.ok(ETAPAS_FUNIL.indexOf("Ganho") < ETAPAS_FUNIL.indexOf("Perdido"));
+});
+
+test("normalizarEtapaOportunidade: etapa antiga 'Apresentação realizada' (nome anterior) mapeia para 'Apresentação inicial enviada'", () => {
+  assert.equal(normalizarEtapaOportunidade("Apresentação realizada"), "Apresentação inicial enviada");
+  assert.equal(normalizarEtapaOportunidade("Apresentacao realizada"), "Apresentação inicial enviada");
+});
+
+test("normalizarEtapaOportunidade: nova etapa oficial 'Apresentação inicial enviada' já mantém-se intacta", () => {
+  assert.equal(normalizarEtapaOportunidade("Apresentação inicial enviada"), "Apresentação inicial enviada");
+});
+
+test("isEtapaOficial: 'Apresentação realizada' (nome antigo) não é mais oficial; 'Apresentação inicial enviada' é", () => {
+  assert.equal(isEtapaOficial("Apresentação realizada"), false);
+  assert.equal(isEtapaOficial("Apresentação inicial enviada"), true);
+});
 
 test("normalizarEtapaOportunidade resolve alias legado 'Lead identificado' para etapa oficial", () => {
   assert.equal(normalizarEtapaOportunidade("Lead identificado"), "Interesse confirmado");

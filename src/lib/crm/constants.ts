@@ -108,13 +108,18 @@ export const TIPO_TAREFA = [
 export const STATUS_TAREFA = ["Aberta","Em andamento","Concluída","Cancelada","Vencida"] as const;
 
 /**
- * Pipeline de Oportunidades — controla o avanço comercial inicial (até diagnóstico/
- * apresentação). "Lead identificado" e "Abordagem iniciada" foram removidas por
- * pertencerem à prospecção de Contatos, não ao controle de oportunidade em si.
+ * Pipeline de Oportunidades — ordem oficial única (Kanban, listas, seletores,
+ * filtros, criação, edição, indicadores, Dashboard — nunca duplicar/reordenar
+ * em outro lugar). "Lead identificado" e "Abordagem iniciada" foram removidas
+ * por pertencerem à prospecção de Contatos, não ao controle de oportunidade em
+ * si. "Apresentação realizada" (nome antigo) foi renomeada para "Apresentação
+ * inicial enviada" e reposicionada como 1ª etapa — dado antigo com o nome
+ * anterior é normalizado na leitura (nunca alterado no banco), ver
+ * `normalizarEtapaOportunidade`/`ETAPA_ALIASES` em oportunidades.ts.
  */
 export const ETAPAS_FUNIL = [
-  "Interesse confirmado","Reunião agendada","Diagnóstico em andamento",
-  "Apresentação realizada","Proposta solicitada","Proposta enviada",
+  "Apresentação inicial enviada","Interesse confirmado","Reunião agendada",
+  "Diagnóstico em andamento","Proposta solicitada","Proposta enviada",
   "Negociação","Ganho","Perdido",
 ] as const;
 export type Etapa = (typeof ETAPAS_FUNIL)[number];

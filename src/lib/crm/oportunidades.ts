@@ -15,10 +15,16 @@ function normalizarChave(v: string): string {
 }
 
 const ETAPA_ALIASES: Record<Etapa, string[]> = {
+  // "Apresentação realizada" era o nome oficial anterior desta mesma etapa
+  // (reordenada para 1ª posição e renomeada nesta tarefa) — reconhecida aqui
+  // como alias para nunca deixar uma oportunidade real "sem lar" no Kanban.
+  "Apresentação inicial enviada": [
+    "Apresentação inicial enviada", "Apresentacao inicial enviada",
+    "Apresentação realizada", "Apresentacao realizada",
+  ],
   "Interesse confirmado": ["Interesse confirmado", "Lead identificado", "Abordagem iniciada"],
   "Reunião agendada": ["Reunião agendada", "Reuniao agendada"],
   "Diagnóstico em andamento": ["Diagnóstico em andamento", "Diagnostico em andamento"],
-  "Apresentação realizada": ["Apresentação realizada", "Apresentacao realizada"],
   "Proposta solicitada": ["Proposta solicitada"],
   "Proposta enviada": ["Proposta enviada"],
   "Negociação": ["Negociação", "Negociacao"],
