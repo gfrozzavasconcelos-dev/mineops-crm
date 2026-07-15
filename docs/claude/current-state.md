@@ -22,19 +22,59 @@ LinkedIn (`chore`/`feat`/`test`).
 
 ## Testes conhecidos
 
-Confirmado nesta sessão (2026-07-15), antes desta tarefa de documentação —
-revalidar se algum código em `src/lib/crm/`, `chrome-extension/` ou
-`chrome-extension-extrator/` mudar depois desta data:
+Confirmado em 2026-07-15, após a correção de reconhecimento de contatos pela
+extensão (ver seção abaixo) — revalidar se algum código em `src/lib/crm/`,
+`chrome-extension/` ou `chrome-extension-extrator/` mudar depois desta data:
 
-- `npm run test:crm` — 394 testes, 394 passando.
-- `npm run test:extension` — 215 testes, 215 passando.
-- `npm run test:extension-extrator` — 117 testes, 117 passando.
+- `npm run test:crm` — 405 testes, 405 passando (394 + 11 novos em
+  `src/lib/crm/dedupe.test.ts`).
+- `npm run test:extension` — 238 testes, 238 passando (215 + 23 novos entre
+  `background.test.mjs`/`content.test.mjs`/`linkedin-utils.test.mjs`).
+- `npm run test:extension-extrator` — não revalidado nesta tarefa (nenhum
+  arquivo de `chrome-extension-extrator/` foi tocado — extensão intencionalmente
+  sem integração com o Supabase, fora de escopo).
 - `npx tsc --noEmit` — sem erros.
 - `npm run build` — sucesso.
 
-Esta tarefa (reorganização de documentação) não alterou nenhum arquivo
-executável, então não foi necessário revalidar esses números — ver
-`docs/claude/testes.md` para a política de quando rodar cada um.
+## Correção: reconhecimento de contatos importados/manuais pela extensão (2026-07-15)
+
+**Causa raiz diagnosticada:** `scripts/import-contatos.ts` (fluxo completo de
+importação CSV) nunca gravava `contatos.linkedin_normalizado` no INSERT — só
+o script de backfill manual (`scripts/backfill-linkedin-normalizado.ts`)
+preenchia essa coluna, retroativamente. A extensão Chrome só reconhece um
+contato já cadastrado através dessa coluna (nunca de `linkedin`, a URL crua)
+— todo contato importado por CSV (ou cadastrado manualmente sem LinkedIn)
+ficava invisível para a extensão até alguém rodar o backfill à mão.
+
+**Corrigido:**
+- `src/lib/crm/dedupe.ts` ganhou `extrairSlugLinkedin` (mesma regra de
+  `chrome-extension/linkedin-utils.js`, mesmo slug) — fonte TS compartilhada.
+- `scripts/import-contatos.ts` agora grava `linkedin_normalizado` no INSERT e
+  usa o slug (além da URL crua) na deduplicação por LinkedIn.
+- `chrome-extension/background.js`: novo fallback de reconhecimento por
+  nome+empresa (`FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA` +
+  `buscarContatosPorNomeEmpresa`) para contatos já cadastrados SEM LinkedIn —
+  nunca confirma automaticamente por nome sozinho, só avisa (painel) e bloqueia
+  o cadastro automático (`handleCreateContactPayload`) quando há empresa como
+  segundo sinal. Sem sinal de empresa, nunca busca só por nome (evita falso
+  positivo entre homônimos).
+- `chrome-extension/background.js` (`handleGetContact`): validação cumulativa
+  por nome sobre um match por `linkedin_normalizado` — slug não é único no
+  banco (colisão real já documentada em
+  `supabase/migrations/20260710150000_*.sql`); nome totalmente divergente
+  reaproveita a mesma UI de "duplicidade" já existente, em vez de editar o
+  contato errado.
+- `chrome-extension/content.js`: painel avisa (`state.possibleMatch(es)`)
+  quando há candidato plausível na fase "não encontrado", sem nunca decidir
+  sozinho.
+- Cache revisado: nenhuma consulta de contato é cacheada (só as listas de
+  empresas/responsáveis, TTL 90s, não afetadas) — a extensão continua
+  consultando o Supabase ao vivo, funciona com o CRM fechado.
+- Migration `20260710150000_contatos_linkedin_normalizado.sql` **revisada, não
+  aplicada** — ver `docs/claude/supabase-e-migrations.md` (conflito
+  `[PENDENTE DE VALIDAÇÃO]` sobre se já está aplicada no banco real continua
+  em aberto; este código assume que a coluna já existe, mesma suposição que
+  `chrome-extension/background.js` já fazia antes desta tarefa).
 
 ## Migrations
 
