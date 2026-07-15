@@ -22,19 +22,61 @@ LinkedIn (`chore`/`feat`/`test`).
 
 ## Testes conhecidos
 
-Confirmado em 2026-07-15, após a correção de reconhecimento de contatos pela
-extensão (ver seção abaixo) — revalidar se algum código em `src/lib/crm/`,
-`chrome-extension/` ou `chrome-extension-extrator/` mudar depois desta data:
+Confirmado em 2026-07-15, após o pacote de funcionalidades de
+empresa/contato/atividades/oportunidades (ver seção abaixo) — revalidar se
+algum código em `src/lib/crm/`, `chrome-extension/` ou
+`chrome-extension-extrator/` mudar depois desta data:
 
-- `npm run test:crm` — 405 testes, 405 passando (394 + 11 novos em
-  `src/lib/crm/dedupe.test.ts`).
-- `npm run test:extension` — 238 testes, 238 passando (215 + 23 novos entre
-  `background.test.mjs`/`content.test.mjs`/`linkedin-utils.test.mjs`).
+- `npm run test:crm` — 457 testes, 457 passando.
+- `npm run test:extension` — 238 testes, 238 passando (sem mudança nesta
+  tarefa — nenhum arquivo de `chrome-extension/` foi tocado).
 - `npm run test:extension-extrator` — não revalidado nesta tarefa (nenhum
-  arquivo de `chrome-extension-extrator/` foi tocado — extensão intencionalmente
-  sem integração com o Supabase, fora de escopo).
+  arquivo do pacote foi tocado).
 - `npx tsc --noEmit` — sem erros.
 - `npm run build` — sucesso.
+
+## Pacote de funcionalidades: empresa/contato/atividades/oportunidades (2026-07-15)
+
+Implementado nesta tarefa (ver commits — `git log --oneline` a partir de
+`fix: extensao reconhece contatos importados...`):
+
+- **Oportunidades**: `ETAPAS_FUNIL` reordenado (1ª etapa agora
+  "Apresentação inicial enviada", antes "Apresentação realizada") — normalizado
+  na leitura via `ETAPA_ALIASES`, nenhum dado real alterado, sem migration
+  (coluna `etapa` é TEXT livre, sem CHECK/enum).
+- **Empresas**: Commodity removida só da listagem (`/empresas`) — campo
+  continua no banco/formulário/detalhe. Novo botão "Exportar contatos desta
+  empresa" (`empresas/$id.tsx`). Filtros de Área/Status/busca (lógica AND)
+  + contador "X de Y" + "Exibir mais" por seção de contato — lógica pura em
+  `src/lib/crm/filtrosContatoEmpresa.ts`.
+- **Exclusão de contatos**: mutation centralizada
+  (`src/hooks/useExcluirContato.ts`) usada no perfil, na listagem e nos
+  cards da empresa — nenhuma FK de `contatos(id)` é RESTRICT (confirmado nas
+  migrations: `interacoes`/`negocios_contatos` CASCADE,
+  `oportunidades`/tarefas SET NULL).
+- **Mensagens sugeridas**: seletor manual de idioma
+  (Português/Espanhol/Inglês) com proteção contra sobrescrever texto editado
+  (confirmação antes de trocar).
+- **Observações**: ícone de olho na listagem de contatos e nos cards da
+  empresa (`IconeObservacao`), navega até `#observacoes` no perfil do
+  contato.
+- **"3 verificações sem aceite"**: lógica pura e testada
+  (`src/lib/crm/verificacoesAceite.ts`), migration local **criada, NÃO
+  aplicada** (`20260715130000_verificacoes_aceite_convite.sql`), feature flag
+  `VERIFICACOES_ACEITE_DISPONIVEL = false` em `schemaFlags.ts`. Categoria
+  dedicada implementada (`VerificacoesSemAceiteSection.tsx`) e já plugada em
+  `atividades-atrasadas.tsx`, mas com a flag `false` a página se comporta
+  exatamente como antes. **Pendente**: o gatilho explícito ("Ainda não
+  aceitou") dentro da lista normal de atrasadas
+  (`AtividadesJanelaFixaView.tsx`) não foi implementado nesta tarefa —
+  decisão deliberada de não modificar esse componente grande e
+  compartilhado (3 rotas) sem uma auditoria completa dele.
+- **Extensão Chrome**: nenhuma mudança nesta tarefa (já corrigida em sessão
+  anterior — ver commits `fix: extensao reconhece contatos...`).
+
+**Migrations criadas e NÃO aplicadas** (aguardando autorização):
+`20260715130000_verificacoes_aceite_convite.sql` (contador de verificações
+de aceite de convite).
 
 ## Correção: reconhecimento de contatos importados/manuais pela extensão (2026-07-15)
 
