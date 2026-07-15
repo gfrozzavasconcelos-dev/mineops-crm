@@ -3,13 +3,13 @@
  * `linkedin` já existente (a URL completa do perfil) — nunca sobrescreve
  * `linkedin`, só preenche `linkedin_normalizado`, e só quando ele está NULL.
  *
- * Usa a MESMA lógica de normalização/extração de slug da extensão Chrome
- * (chrome-extension/linkedin-utils.js: normalizeLinkedinUrl + extrairSlugLinkedin),
- * reimplementada aqui porque scripts/*.ts roda em Node/TS e linkedin-utils.js
- * é um script clássico sem module.exports (carregado direto pelo manifest da
- * extensão, sem bundler — ver comentário no topo daquele arquivo, "Não usar
- * import/export aqui"). Manter as duas em sincronia se a regra mudar — mesma
- * nota já documentada lá.
+ * A classificação (dry-run e prévia do --apply) é 100% delegada a
+ * `analisarBackfillLinkedin` (src/lib/crm/backfillLinkedin.ts) — função pura,
+ * testada isoladamente (backfillLinkedin.test.ts), reaproveitando
+ * `extrairSlugLinkedin` de src/lib/crm/dedupe.ts (mesma regra de slug da
+ * extensão Chrome, chrome-extension/linkedin-utils.js). Este arquivo só cuida
+ * de I/O: buscar os contatos, imprimir/salvar o relatório e, só com --apply,
+ * gravar as linhas marcadas como seguras.
  *
  * Uso (dry-run por padrão — nunca grava nada sem a flag --apply):
  *   npm run backfill:linkedin
@@ -21,10 +21,12 @@
  * tratamento de erro abaixo, usado para gerar a prévia ANTES da migration).
  *
  * Nunca decide sozinho um caso ambíguo: contatos cujo slug normalizado colide
- * com o de outro contato ficam de fora do --apply e são só reportados, para
- * revisão manual.
+ * com o de outro contato AINDA não normalizado, OU com um contato que JÁ tem
+ * linkedin_normalizado preenchido, ficam de fora do --apply e são só
+ * reportados, para revisão manual.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { analisarBackfillLinkedin, type ContatoLinkedinBackfill } from "../src/lib/crm/backfillLinkedin";
 
 const args = process.argv.slice(2);
 const APLICAR = args.includes("--apply") || args.includes("--real");
@@ -69,34 +71,7 @@ const restHeaders = {
   "Content-Type": "application/json",
 };
 
-type ContatoLinkedin = { id: string; nome: string; linkedin: string | null; linkedin_normalizado?: string | null };
-
-// ---------------------------------------------------------------------------
-// MESMA lógica de chrome-extension/linkedin-utils.js — ver nota no topo do arquivo.
-// ---------------------------------------------------------------------------
-function normalizeLinkedinUrl(rawUrl: string | null | undefined): string | null {
-  if (!rawUrl || typeof rawUrl !== "string") return null;
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    return null;
-  }
-  if (!/^https?:$/.test(url.protocol)) return null;
-  if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return null;
-  const match = url.pathname.match(/^\/in\/([^/]+)\/?$/i);
-  if (!match || !match[1]) return null;
-  let slug: string;
-  try {
-    slug = decodeURIComponent(match[1]).toLowerCase().trim();
-  } catch {
-    slug = match[1].toLowerCase().trim();
-  }
-  return slug || null;
-}
-function extrairSlugLinkedin(rawUrl: string | null | undefined): string | null {
-  return normalizeLinkedinUrl(rawUrl);
-}
+type ContatoLinkedin = ContatoLinkedinBackfill;
 
 async function supaGetAllContatos(): Promise<{ rows: ContatoLinkedin[]; colunaExiste: boolean }> {
   const pageSize = 1000;
@@ -165,55 +140,27 @@ async function main() {
   }
   console.log();
 
-  const jaPreenchidos: ContatoLinkedin[] = [];
-  const semLinkedin: ContatoLinkedin[] = [];
-  const invalidos: ContatoLinkedin[] = [];
-  const candidatos: { contato: ContatoLinkedin; slug: string }[] = [];
+  const analise = analisarBackfillLinkedin(contatos, colunaExiste);
+  const { jaNormalizados, semLinkedin, invalidos, colisoes, pendentes, atualizacoesPrevistas, erros: errosAnalise } = analise;
+  const idsEmColisao = new Set(colisoes.flatMap((c) => c.contatos.map((x) => x.id)));
 
-  for (const c of contatos) {
-    if (colunaExiste && c.linkedin_normalizado) {
-      jaPreenchidos.push(c);
-      continue; // só atualiza registros com linkedin_normalizado nulo
-    }
-    const bruto = (c.linkedin || "").trim();
-    if (!bruto) {
-      semLinkedin.push(c);
-      continue;
-    }
-    const slug = extrairSlugLinkedin(bruto);
-    if (!slug) {
-      invalidos.push(c);
-      continue;
-    }
-    candidatos.push({ contato: c, slug });
-  }
-
-  // Duplicidades: mesmo slug em mais de um contato — nunca decide sozinho quem
-  // está certo, só reporta para revisão manual.
-  const porSlug = new Map<string, { contato: ContatoLinkedin; slug: string }[]>();
-  for (const cand of candidatos) {
-    const lista = porSlug.get(cand.slug) ?? [];
-    lista.push(cand);
-    porSlug.set(cand.slug, lista);
-  }
-  const duplicados = Array.from(porSlug.entries()).filter(([, lista]) => lista.length > 1);
-  const idsAmbiguos = new Set(duplicados.flatMap(([, lista]) => lista.map((c) => c.contato.id)));
-  const seguros = candidatos.filter((c) => !idsAmbiguos.has(c.contato.id));
-
-  console.log("================ PRÉVIA DO PREENCHIMENTO ================");
-  console.log(`Total de contatos analisados:          ${contatos.length}`);
-  console.log(`Já tinham linkedin_normalizado:         ${jaPreenchidos.length} (ignorados — nunca sobrescreve)`);
-  console.log(`Sem linkedin preenchido:                ${semLinkedin.length} (ignorados)`);
-  console.log(`linkedin preenchido mas inválido:       ${invalidos.length} (ignorados — não é /in/<slug>)`);
+  console.log("================ PRÉVIA DO PREENCHIMENTO (DRY-RUN) ================");
+  console.log(`Total analisado:                       ${analise.totalAnalisado}`);
+  console.log(`Já normalizados:                        ${jaNormalizados} (ignorados — nunca sobrescreve)`);
+  console.log(`Sem linkedin preenchido:                ${semLinkedin} (nada a normalizar)`);
+  console.log(`Pendentes (linkedin preenchido, ainda não normalizado): ${pendentes}`);
+  console.log(`Inválidos (não reconhecido como /in/<slug>):            ${invalidos.length}`);
   console.log(
-    `Possíveis duplicidades (mesmo slug):    ${duplicados.length} slug(s) / ${idsAmbiguos.size} contato(s) (NÃO atualizados automaticamente)`,
+    `Colisões de slug (entre pendentes, ou contra já normalizado): ${colisoes.length} slug(s) / ${idsEmColisao.size} contato(s) (NÃO atualizados automaticamente)`,
   );
-  console.log(`Seriam atualizados com segurança:       ${seguros.length}`);
+  console.log(`Atualizações previstas (seguras para --apply):          ${atualizacoesPrevistas.length}`);
+  console.log(`Erros:                                   ${errosAnalise.length} (análise é só leitura — erros só podem ocorrer durante --apply)`);
+  console.log(`Nenhuma escrita foi realizada nesta prévia.`);
 
-  if (duplicados.length > 0) {
-    console.log("\nDuplicidades encontradas (revisar manualmente):");
-    duplicados.forEach(([slug, lista]) => {
-      console.log(`  - slug "${slug}": ${lista.map((c) => `${c.contato.nome} (${c.contato.id})`).join(" | ")}`);
+  if (colisoes.length > 0) {
+    console.log("\nColisões encontradas (revisar manualmente):");
+    colisoes.forEach(({ slug, contatos: lista }) => {
+      console.log(`  - slug "${slug}": ${lista.map((c) => `${c.nome} (${c.id})`).join(" | ")}`);
     });
   }
 
@@ -232,15 +179,15 @@ async function main() {
       {
         aplicado: APLICAR,
         colunaJaExistia: colunaExiste,
-        totalContatos: contatos.length,
-        jaPreenchidos: jaPreenchidos.length,
-        semLinkedin: semLinkedin.length,
-        invalidos: invalidos.map((c) => ({ id: c.id, nome: c.nome, linkedin: c.linkedin })),
-        duplicados: duplicados.map(([slug, lista]) => ({
-          slug,
-          contatos: lista.map((c) => ({ id: c.contato.id, nome: c.contato.nome })),
-        })),
-        seguros: seguros.map((c) => ({ id: c.contato.id, nome: c.contato.nome, slug: c.slug })),
+        totalAnalisado: analise.totalAnalisado,
+        jaNormalizados,
+        semLinkedin,
+        pendentes,
+        invalidos,
+        colisoes,
+        atualizacoesPrevistas,
+        erros: errosAnalise,
+        escritaRealizada: false,
       },
       null,
       2,
@@ -259,29 +206,29 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`\nGravando linkedin_normalizado em ${seguros.length} contato(s) (duplicidades e inválidos ficam de fora)…`);
+  console.log(`\nGravando linkedin_normalizado em ${atualizacoesPrevistas.length} contato(s) (colisões e inválidos ficam de fora)…`);
   let atualizados = 0;
-  const erros: { id: string; motivo: string }[] = [];
-  await pMap(seguros, 8, async (cand, i) => {
+  const errosGravacao: { id: string; motivo: string }[] = [];
+  await pMap(atualizacoesPrevistas, 8, async (cand, i) => {
     try {
-      await supaPatchLinkedinNormalizado(cand.contato.id, cand.slug);
+      await supaPatchLinkedinNormalizado(cand.id, cand.slug);
       atualizados++;
     } catch (e) {
-      erros.push({ id: cand.contato.id, motivo: e instanceof Error ? e.message : String(e) });
+      errosGravacao.push({ id: cand.id, motivo: e instanceof Error ? e.message : String(e) });
     }
-    if ((i + 1) % 200 === 0) console.log(`  … ${i + 1}/${seguros.length} processados`);
+    if ((i + 1) % 200 === 0) console.log(`  … ${i + 1}/${atualizacoesPrevistas.length} processados`);
   });
 
   console.log("\n================ RESULTADO ================");
   console.log(`Contatos atualizados: ${atualizados}`);
-  console.log(`Erros de gravação:    ${erros.length}`);
-  if (erros.length > 0) {
+  console.log(`Erros de gravação:    ${errosGravacao.length}`);
+  if (errosGravacao.length > 0) {
     console.log("Erros (amostra):");
-    erros.slice(0, 10).forEach((e) => console.log(`  - ${e.id}: ${e.motivo}`));
+    errosGravacao.slice(0, 10).forEach((e) => console.log(`  - ${e.id}: ${e.motivo}`));
   }
 
   const resultPath = `${logDir}/backfill-linkedin-normalizado-real-result-${stamp}.json`;
-  writeFileSync(resultPath, JSON.stringify({ atualizados, erros }, null, 2), "utf8");
+  writeFileSync(resultPath, JSON.stringify({ atualizados, erros: errosGravacao }, null, 2), "utf8");
   console.log(`\nResultado salvo em: ${resultPath}`);
 }
 
