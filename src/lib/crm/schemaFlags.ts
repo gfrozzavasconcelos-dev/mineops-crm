@@ -15,6 +15,11 @@
 // direta das colunas — 200 OK; registros existentes receberam prioridade
 // "Média" via DEFAULT, nenhuma data foi inventada). Flag virada para `true`
 // nesta mesma tarefa — única alteração de código necessária.
+//
+// VERIFICACOES_ACEITE_DISPONIVEL: migration
+// 20260715130000_verificacoes_aceite_convite.sql CRIADA mas NÃO aplicada
+// (autorização pendente — ver CLAUDE.md Seção 6). Continua `false` até
+// alguém aplicar a migration e virar esta flag manualmente.
 // ---------------------------------------------------------------------------
 
 /** `contatos.perda_motivos` / `oportunidades.perda_motivos` / `negocios.perda_motivos` — migration 20260713100000 (aplicada). */
@@ -80,4 +85,27 @@ export function protegerPatchPrazoNegocios<T extends Record<string, unknown>>(pa
 /** Acrescenta ",proxima_acao,prioridade" a uma lista de colunas de SELECT de `negocios` só quando as colunas já existirem no banco. */
 export function comSelectPrazoNegocios(colunas: string): string {
   return PRAZO_OPORTUNIDADES_DISPONIVEL ? `${colunas},proxima_acao,prioridade` : colunas;
+}
+
+/** `contatos.verificacoes_convite` — migration 20260715130000 (criada, NÃO aplicada). Regra "3 verificações sem aceite", ver src/lib/crm/verificacoesAceite.ts. */
+export const VERIFICACOES_ACEITE_DISPONIVEL = false;
+
+/**
+ * Remove `verificacoes_convite`/`verificacao_convite_em` de um patch/insert
+ * antes de enviar ao Supabase, enquanto VERIFICACOES_ACEITE_DISPONIVEL for
+ * `false` — mesmo padrão de protegerPatchPerdaMotivos. Quando a flag virar
+ * `true`, devolve o objeto inalterado.
+ */
+export function protegerPatchVerificacoesAceite<T extends Record<string, unknown>>(patch: T): T {
+  if (VERIFICACOES_ACEITE_DISPONIVEL) return patch;
+  if (!("verificacoes_convite" in patch) && !("verificacao_convite_em" in patch)) return patch;
+  const resto = { ...patch };
+  delete (resto as Record<string, unknown>).verificacoes_convite;
+  delete (resto as Record<string, unknown>).verificacao_convite_em;
+  return resto as T;
+}
+
+/** Acrescenta ",verificacoes_convite,verificacao_convite_em" a uma lista de colunas de SELECT de `contatos` só quando as colunas já existirem no banco. */
+export function comSelectVerificacoesAceite(colunas: string): string {
+  return VERIFICACOES_ACEITE_DISPONIVEL ? `${colunas},verificacoes_convite,verificacao_convite_em` : colunas;
 }

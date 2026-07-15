@@ -84,7 +84,7 @@ test("registrarTransicaoStatus: uma falha ao gravar (error do Supabase) nunca la
 
 test("registrarTransicaoStatus: preserva a origem informada (pagina_contato/pagina_empresa/atividades_hoje/etc.)", async () => {
   const { client, chamadas } = supabaseFake();
-  for (const origem of ["pagina_contato", "pagina_empresa", "atividades_hoje", "extensao_linkedin", "automacao", "importacao", "manual"] as const) {
+  for (const origem of ["pagina_contato", "pagina_empresa", "atividades_hoje", "extensao_linkedin", "automacao", "importacao", "manual", "verificacoes_sem_aceite"] as const) {
     await registrarTransicaoStatus(client, {
       contatoId: "c1",
       statusAnterior: "Não abordado",
@@ -100,5 +100,6 @@ test("registrarTransicaoStatus: preserva a origem informada (pagina_contato/pagi
     "automacao",
     "importacao",
     "manual",
+    "verificacoes_sem_aceite",
   ]);
 });

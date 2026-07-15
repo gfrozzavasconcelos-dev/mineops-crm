@@ -19,7 +19,8 @@ export type OrigemAlteracaoStatus =
   | "extensao_linkedin"
   | "automacao"
   | "importacao"
-  | "manual";
+  | "manual"
+  | "verificacoes_sem_aceite";
 
 export type ParametrosRegistrarTransicao = {
   contatoId: string;
