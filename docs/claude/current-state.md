@@ -35,11 +35,24 @@ depois desta data:
 - `npx tsc --noEmit` — sem erros.
 - `npm run build` — sucesso.
 
+## Ativação em produção: 3 verificações sem aceite (2026-07-15)
+
+Migration `20260715130000_verificacoes_aceite_convite.sql` **aplicada** no
+projeto Supabase ativo (`biwzcyeziuggvnsvyyks`, via Management API) e
+`VERIFICACOES_ACEITE_DISPONIVEL` **virada para `true`** em `schemaFlags.ts`
+— a funcionalidade completa está em produção. Confirmado por leitura direta
+das colunas novas (`verificacoes_convite`/`verificacao_convite_em`, DEFAULT
+aplicado a todas as linhas existentes) e por validação manual ponta a ponta
+contra o banco real (contato sintético criado e apagado ao final — 1ª/2ª
+verificação reagendam e mantêm no fluxo normal, reagendamento simples nunca
+incrementa, clique duplo concorrente nunca duplica, 3ª verificação move para
+a categoria especial e é excluída de `abordagensRows`/Dashboard). Nenhum
+dado real alterado, nenhum RLS alterado, nenhum backfill executado.
+
 ## Conclusão: gatilho "Ainda não aceitou" das 3 verificações (2026-07-15)
 
-Fecha a pendência registrada na seção anterior — o pacote de 3 verificações
-sem aceite está **funcionalmente completo no código** (migration ainda não
-aplicada, flag ainda `false`):
+O pacote de 3 verificações sem aceite está **funcionalmente completo no
+código** (histórico desta tarefa antes da ativação acima):
 
 - `src/lib/crm/verificacoesAceite.ts`: `podeRegistrarVerificacaoAceite` +
   `STATUS_ELEGIVEIS_VERIFICACAO_ACEITE` (só "Convite enviado"/"Não aceitou").
@@ -55,12 +68,8 @@ aplicada, flag ainda `false`):
 - `routes/index.tsx` (Dashboard): mesma exclusão aplicada à consulta
   independente de resumo de atividades — categoria especial nunca conta ali
   também.
-- Com a flag `false` (estado atual), nenhuma das três telas muda de
-  comportamento — validado por `tsc`/`test:crm`/`build`, todos limpos.
-
-**Pendente para ativar de verdade**: aplicar a migration
-`20260715130000_verificacoes_aceite_convite.sql` e virar
-`VERIFICACOES_ACEITE_DISPONIVEL` para `true` em `schemaFlags.ts`.
+- A flag já está `true` (ver seção acima) — as três telas agora usam o
+  fluxo completo.
 
 ## Pacote de funcionalidades: empresa/contato/atividades/oportunidades (2026-07-15)
 
@@ -88,20 +97,13 @@ Implementado nesta tarefa (ver commits — `git log --oneline` a partir de
   empresa (`IconeObservacao`), navega até `#observacoes` no perfil do
   contato.
 - **"3 verificações sem aceite"**: lógica pura e testada
-  (`src/lib/crm/verificacoesAceite.ts`), migration local **criada, NÃO
-  aplicada** (`20260715130000_verificacoes_aceite_convite.sql`), feature flag
-  `VERIFICACOES_ACEITE_DISPONIVEL = false` em `schemaFlags.ts`. Categoria
-  dedicada implementada (`VerificacoesSemAceiteSection.tsx`) e já plugada em
-  `atividades-atrasadas.tsx`, mas com a flag `false` a página se comporta
-  exatamente como antes. Gatilho explícito ("Ainda não aceitou") conectado
-  em `AtividadesJanelaFixaView.tsx` numa tarefa seguinte — ver "Conclusão:
-  gatilho 'Ainda não aceitou'" mais abaixo.
+  (`src/lib/crm/verificacoesAceite.ts`), categoria dedicada
+  (`VerificacoesSemAceiteSection.tsx`) e gatilho explícito ("Ainda não
+  aceitou", `AtividadesJanelaFixaView.tsx`). Migration e feature flag
+  **já ativadas em produção** numa tarefa seguinte — ver "Ativação em
+  produção" no topo deste documento.
 - **Extensão Chrome**: nenhuma mudança nesta tarefa (já corrigida em sessão
   anterior — ver commits `fix: extensao reconhece contatos...`).
-
-**Migrations criadas e NÃO aplicadas** (aguardando autorização):
-`20260715130000_verificacoes_aceite_convite.sql` (contador de verificações
-de aceite de convite).
 
 ## Correção: reconhecimento de contatos importados/manuais pela extensão (2026-07-15)
 
