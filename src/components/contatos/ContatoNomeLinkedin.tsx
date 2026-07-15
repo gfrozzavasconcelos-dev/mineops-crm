@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { getLinkedinHref } from "@/lib/crm/format";
+import { IconeObservacao } from "@/components/IconeObservacao";
 
 /**
  * Célula padrão de "nome do contato" usada em toda tabela/lista do CRM: nome
@@ -14,19 +15,24 @@ import { getLinkedinHref } from "@/lib/crm/format";
  * nome aparece — nunca um link falso ou desabilitado.
  */
 export function ContatoNomeLinkedin({
-  id, nome, linkedin, className,
+  id, nome, linkedin, observacoes, className,
 }: {
   id: string;
   nome: string;
   linkedin?: string | null;
+  /** Opcional — só quem já carrega este campo na própria query mostra o ícone (nunca dispara uma consulta nova por linha). */
+  observacoes?: string | null;
   className?: string;
 }) {
   const href = getLinkedinHref(linkedin);
   return (
     <div className={className}>
-      <Link to="/contatos/$id" params={{ id }} className="font-medium hover:underline hover:text-accent">
-        {nome}
-      </Link>
+      <span className="inline-flex items-center gap-1">
+        <Link to="/contatos/$id" params={{ id }} className="font-medium hover:underline hover:text-accent">
+          {nome}
+        </Link>
+        <IconeObservacao contatoId={id} observacoes={observacoes} />
+      </span>
       {href && (
         <div>
           <a

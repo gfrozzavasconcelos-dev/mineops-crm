@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, QueryState } from "@/components/PageShell";
@@ -283,6 +283,20 @@ function ContatoDetailPage() {
     if (algumTextoEditado) setConfirmarTrocaIdioma(novo);
     else aplicarTrocaIdioma(novo);
   }
+
+  // Ícone de observação (IconeObservacao, na listagem/cards da empresa) leva
+  // até aqui via #observacoes — nunca abre o campo em edição sozinho, só
+  // rola até ele e destaca temporariamente para orientar onde olhar.
+  const [observacaoDestacada, setObservacaoDestacada] = useState(false);
+  useEffect(() => {
+    if (!contato || window.location.hash !== "#observacoes") return;
+    const el = document.getElementById("observacoes");
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    setObservacaoDestacada(true);
+    const timer = setTimeout(() => setObservacaoDestacada(false), 2000);
+    return () => clearTimeout(timer);
+  }, [contato]);
 
   if (isLoading || isError || !contato) {
     return (
@@ -641,7 +655,10 @@ function ContatoDetailPage() {
             </Card>
           )}
 
-          <Card>
+          <Card
+            id="observacoes"
+            className={observacaoDestacada ? "ring-2 ring-accent transition-shadow" : "transition-shadow"}
+          >
             <CardHeader className="pb-2"><CardTitle className="text-base">Observações</CardTitle></CardHeader>
             <CardContent className="text-sm">
               <InlineTextarea value={contato.observacoes} onSave={(v) => fieldMut.mutate({ observacoes: v || null })} />

@@ -1258,7 +1258,7 @@ function ContatosPage() {
                     />
                   </TableCell>
                   <TableCell>
-                    <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} />
+                    <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} observacoes={c.observacoes} />
                   </TableCell>
                   <TableCell className="text-sm">
                     {c.empresa_id && empresaMap[c.empresa_id] ? (

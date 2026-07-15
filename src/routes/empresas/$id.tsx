@@ -46,6 +46,7 @@ import {
 } from "@/components/FilterableColumnHeader";
 import { Input } from "@/components/ui/input";
 import { filtrarContatosSecao, statusPresentesNaSecao, OPCAO_SEM_AREA } from "@/lib/crm/filtrosContatoEmpresa";
+import { IconeObservacao } from "@/components/IconeObservacao";
 import {
   situacaoEmpresa,
   getProximaAcaoEmpresa,
@@ -1367,6 +1368,7 @@ function ContatoSection({
                   >
                     {c.nome}
                   </Link>
+                  <IconeObservacao contatoId={c.id} observacoes={c.observacoes} />
                   {podeEditar ? (
                     <InlineBadgeSelect
                       value={c.status}
