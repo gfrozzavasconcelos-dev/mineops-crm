@@ -17,9 +17,11 @@
 // nesta mesma tarefa — única alteração de código necessária.
 //
 // VERIFICACOES_ACEITE_DISPONIVEL: migration
-// 20260715130000_verificacoes_aceite_convite.sql CRIADA mas NÃO aplicada
-// (autorização pendente — ver CLAUDE.md Seção 6). Continua `false` até
-// alguém aplicar a migration e virar esta flag manualmente.
+// 20260715130000_verificacoes_aceite_convite.sql aplicada em 2026-07-15
+// (Supabase Management API, confirmada via leitura direta das 2 colunas —
+// 200 OK, valores DEFAULT em todas as linhas existentes: verificacoes_convite=0,
+// verificacao_convite_em=null). Flag virada para `true` nesta mesma tarefa —
+// única alteração de código necessária para destravar a funcionalidade.
 // ---------------------------------------------------------------------------
 
 /** `contatos.perda_motivos` / `oportunidades.perda_motivos` / `negocios.perda_motivos` — migration 20260713100000 (aplicada). */
@@ -87,8 +89,8 @@ export function comSelectPrazoNegocios(colunas: string): string {
   return PRAZO_OPORTUNIDADES_DISPONIVEL ? `${colunas},proxima_acao,prioridade` : colunas;
 }
 
-/** `contatos.verificacoes_convite` — migration 20260715130000 (criada, NÃO aplicada). Regra "3 verificações sem aceite", ver src/lib/crm/verificacoesAceite.ts. */
-export const VERIFICACOES_ACEITE_DISPONIVEL = false;
+/** `contatos.verificacoes_convite`/`verificacao_convite_em` — migration 20260715130000 (aplicada em 2026-07-15). Regra "3 verificações sem aceite", ver src/lib/crm/verificacoesAceite.ts. */
+export const VERIFICACOES_ACEITE_DISPONIVEL = true;
 
 /**
  * Remove `verificacoes_convite`/`verificacao_convite_em` de um patch/insert
