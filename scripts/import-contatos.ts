@@ -14,13 +14,27 @@ import { parseCSV } from "../src/lib/crm/csv";
 import { classificarAreaContato, normalizarCanaisConversa } from "../src/lib/crm/classify";
 import { isValidUrl } from "../src/lib/crm/format";
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "../src/lib/crm/situacao";
+import {
+  classificarLoteMinimo,
+  resolverCabecalhosMinimo,
+  type LinhaBrutaMinima,
+  type ContatoExistenteMinimo,
+  type EmpresaExistenteMinima,
+  type ResultadoLinhaMinima,
+} from "../src/lib/crm/importMinimo";
 
 // ---------------------------------------------------------------------------
 // CLI args
 // ---------------------------------------------------------------------------
 const args = process.argv.slice(2);
 const DRY_RUN = args.includes("--dry-run");
-const csvPath = args.find((a) => !a.startsWith("--")) ?? "imports/notion/contatos_lovable.csv";
+// --minimo: importação mínima (nome/cargo/empresa/e-mail/telefone apenas — ver
+// rodarImportacaoMinima). Aceita 1+ caminhos de CSV; sem --minimo, o
+// comportamento é EXATAMENTE o de antes (só o primeiro caminho, ou o default).
+const MODO_MINIMO = args.includes("--minimo");
+const csvPathsArg = args.filter((a) => !a.startsWith("--"));
+const csvPath = csvPathsArg[0] ?? "imports/notion/contatos_lovable.csv";
+const csvPaths = MODO_MINIMO ? (csvPathsArg.length > 0 ? csvPathsArg : [csvPath]) : [csvPath];
 
 // ---------------------------------------------------------------------------
 // Env / Supabase REST helpers
@@ -73,6 +87,18 @@ async function supaInsertOne<T>(table: string, row: Record<string, unknown>): Pr
     body: JSON.stringify(row),
   });
   if (!res.ok) throw new Error(`POST ${table} falhou: ${res.status} ${await res.text()}`);
+  const data = (await res.json()) as T[];
+  return data[0];
+}
+
+/** PATCH parcial por id — usado só pela importação mínima (--minimo) para completar campos vazios de um contato já existente, nunca para sobrescrever um valor já preenchido. */
+async function supaPatchOne<T>(table: string, id: string, patch: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { ...restHeaders, Prefer: "return=representation" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`PATCH ${table} falhou: ${res.status} ${await res.text()}`);
   const data = (await res.json()) as T[];
   return data[0];
 }
@@ -167,7 +193,186 @@ function resolveEmpresaAlias(nome: string): string {
   return EMPRESA_ALIASES[nome.toLowerCase().trim()] ?? nome;
 }
 
+// ---------------------------------------------------------------------------
+// --minimo — importação mínima (nome, cargo, empresa, e-mail e/ou telefone
+// apenas). NUNCA lê/grava status, área, prioridade, país, observações, fonte,
+// tags — a classificação pura (classificarLoteMinimo, src/lib/crm/importMinimo.ts)
+// nem aceita esses campos. Contatos já existentes só recebem PATCH dos campos
+// que estavam vazios; nunca são sobrescritos. Modo completamente isolado do
+// fluxo antigo (acima) — nada abaixo altera o comportamento de import:contatos
+// sem --minimo.
+// ---------------------------------------------------------------------------
+async function rodarImportacaoMinima(caminhos: string[]) {
+  console.log(`${DRY_RUN ? "[DRY-RUN] " : ""}[MÍNIMO] Importando contatos (nome/cargo/empresa/e-mail/telefone) de: ${caminhos.join(", ")}\n`);
+
+  const linhas: LinhaBrutaMinima[] = [];
+  const arquivosComErro: { caminho: string; motivo: string }[] = [];
+
+  for (const caminho of caminhos) {
+    if (!existsSync(caminho)) {
+      arquivosComErro.push({ caminho, motivo: "arquivo_nao_encontrado" });
+      console.error(`Arquivo não encontrado (pulado): ${caminho}`);
+      continue;
+    }
+    const texto = readFileSync(caminho, "utf8");
+    const rows = parseCSV(texto);
+    if (rows.length === 0) continue;
+    const headers = Object.keys(rows[0]);
+    const cab = resolverCabecalhosMinimo(headers);
+    if (!cab.nome) {
+      arquivosComErro.push({ caminho, motivo: `coluna_nome_nao_encontrada (colunas: ${headers.join(" | ")})` });
+      console.error(`Coluna "Nome" não encontrada em ${caminho}. Colunas disponíveis: ${headers.join(", ")}`);
+      continue;
+    }
+    console.log(`${caminho} — colunas reconhecidas:`, cab);
+    rows.forEach((row, idx) => {
+      linhas.push({
+        linha: idx + 2,
+        arquivoOrigem: caminho,
+        nome: row[cab.nome as string] ?? "",
+        cargo: cab.cargo ? row[cab.cargo] ?? "" : "",
+        empresa: cab.empresa ? row[cab.empresa] ?? "" : "",
+        email: cab.email ? row[cab.email] ?? "" : "",
+        telefone: cab.telefone ? row[cab.telefone] ?? "" : "",
+      });
+    });
+  }
+
+  console.log(`\nLinhas lidas (todos os arquivos): ${linhas.length}`);
+  if (linhas.length === 0) {
+    console.log("Nenhuma linha para processar.");
+    return;
+  }
+
+  console.log("\nConsultando contatos e empresas existentes no Supabase…");
+  const existentesContatos = await supaGetAll<ContatoExistenteMinimo>("contatos", "id,nome,email,telefone,cargo,empresa_id");
+  const existentesEmpresas = await supaGetAll<EmpresaExistenteMinima>("empresas", "id,nome");
+
+  const { resultados, empresasNovas } = classificarLoteMinimo(linhas, existentesContatos, existentesEmpresas);
+
+  const bloqueados = resultados.filter((r): r is ResultadoLinhaMinima & { tipo: "bloqueado" } => r.tipo === "bloqueado");
+  const novos = resultados.filter((r) => r.tipo === "novo");
+  const atualizacoes = resultados.filter((r): r is ResultadoLinhaMinima & { tipo: "atualizacao" } => r.tipo === "atualizacao");
+  const mesclados = resultados.filter((r) => r.tipo === "mesclado_no_lote");
+  const atualizacoesComCampos = atualizacoes.filter((r) => Object.keys(r.camposAPreencher).length > 0);
+
+  console.log("\n================ RESUMO (importação mínima) ================");
+  console.log(`Linhas lidas:                    ${linhas.length}`);
+  console.log(`Arquivos com erro:                ${arquivosComErro.length}`);
+  console.log(`Bloqueados:                       ${bloqueados.length}`);
+  console.log(`Contatos já existentes (match):   ${atualizacoes.length}`);
+  console.log(`  — com campo vazio a preencher:  ${atualizacoesComCampos.length}`);
+  console.log(`Contatos novos a criar:            ${novos.length}`);
+  console.log(`Mesclados dentro do próprio lote:  ${mesclados.length}`);
+  console.log(`Empresas novas a criar:            ${empresasNovas.length}`);
+  if (arquivosComErro.length > 0) {
+    console.log("\nArquivos com erro:");
+    arquivosComErro.forEach((e) => console.log(`  - ${e.caminho}: ${e.motivo}`));
+  }
+  if (bloqueados.length > 0) {
+    console.log("\nBloqueados (amostra):");
+    bloqueados.slice(0, 15).forEach((b) => console.log(`  - Linha ${b.linha.linha} (${b.linha.arquivoOrigem}) "${b.linha.nome}": ${b.motivo}`));
+  }
+  if (empresasNovas.length > 0) {
+    console.log("\nEmpresas novas (amostra):");
+    empresasNovas.slice(0, 15).forEach((n) => console.log(`  - ${n}`));
+  }
+
+  const logDir = "imports/notion/logs";
+  if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const logPath = `${logDir}/import-minimo-${DRY_RUN ? "dryrun" : "real"}-${stamp}.json`;
+  writeFileSync(
+    logPath,
+    JSON.stringify(
+      {
+        caminhos, dryRun: DRY_RUN, linhasLidas: linhas.length, arquivosComErro,
+        resumo: { bloqueados: bloqueados.length, existentes: atualizacoes.length, novos: novos.length, mesclados: mesclados.length, empresasNovas: empresasNovas.length },
+        resultados, empresasNovas,
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+  console.log(`\nLog salvo em: ${logPath}`);
+
+  if (DRY_RUN) {
+    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode sem --dry-run para importar de verdade.");
+    return;
+  }
+
+  // --- Importação real (--minimo, sem --dry-run) ----------------------------
+  console.log("\nGravando no Supabase (importação mínima)…");
+  const empresaIdCache = new Map<string, string>();
+  let empresasCriadas = 0;
+  let contatosCriados = 0;
+  let contatosAtualizados = 0;
+  const errosGravacao: { linha: number; arquivoOrigem: string; nome: string; motivo: string }[] = [];
+
+  for (const r of resultados) {
+    try {
+      if (r.tipo === "novo") {
+        let empresaId = r.empresaId;
+        if (!empresaId && r.empresaNovaNome) {
+          const chave = r.empresaNovaNome.toLowerCase().trim();
+          if (empresaIdCache.has(chave)) {
+            empresaId = empresaIdCache.get(chave)!;
+          } else {
+            const nova = await supaInsertOne<{ id: string }>("empresas", { nome: r.empresaNovaNome });
+            empresaId = nova.id;
+            empresaIdCache.set(chave, empresaId);
+            empresasCriadas++;
+          }
+        }
+        // Só os 5 campos permitidos (Seção 6) — status/área/prioridade/fonte/tags
+        // nunca entram aqui; ficam com o valor padrão já definido pelo schema.
+        await supaInsertOne("contatos", {
+          nome: r.nome,
+          cargo: r.cargo || "",
+          empresa_id: empresaId,
+          email: r.email,
+          telefone: r.telefone,
+        });
+        contatosCriados++;
+      } else if (r.tipo === "atualizacao") {
+        if (Object.keys(r.camposAPreencher).length === 0) continue; // nada vazio a preencher — não faz PATCH à toa
+        await supaPatchOne("contatos", r.contatoExistenteId, r.camposAPreencher);
+        contatosAtualizados++;
+      }
+      // "bloqueado" e "mesclado_no_lote" nunca geram gravação.
+    } catch (e) {
+      errosGravacao.push({
+        linha: r.linha.linha,
+        arquivoOrigem: r.linha.arquivoOrigem,
+        nome: r.linha.nome,
+        motivo: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+
+  console.log("\n================ RESULTADO DA IMPORTAÇÃO MÍNIMA ================");
+  console.log(`Contatos criados:      ${contatosCriados}`);
+  console.log(`Contatos atualizados:  ${contatosAtualizados}`);
+  console.log(`Empresas criadas:      ${empresasCriadas}`);
+  console.log(`Bloqueados (não gravados): ${bloqueados.length}`);
+  console.log(`Erros de gravação:     ${errosGravacao.length}`);
+  if (errosGravacao.length > 0) {
+    console.log("Erros de gravação (amostra):");
+    errosGravacao.slice(0, 10).forEach((e) => console.log(`  - Linha ${e.linha} (${e.arquivoOrigem}, ${e.nome}): ${e.motivo}`));
+  }
+
+  const resultPath = `${logDir}/import-minimo-real-result-${stamp}.json`;
+  writeFileSync(resultPath, JSON.stringify({ contatosCriados, contatosAtualizados, empresasCriadas, errosGravacao }, null, 2), "utf8");
+  console.log(`\nResultado salvo em: ${resultPath}`);
+}
+
 async function main() {
+  if (MODO_MINIMO) {
+    await rodarImportacaoMinima(csvPaths);
+    return;
+  }
+
   console.log(`${DRY_RUN ? "[DRY-RUN] " : ""}Importando contatos de: ${csvPath}\n`);
 
   if (!existsSync(csvPath)) {
