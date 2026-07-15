@@ -22,18 +22,45 @@ LinkedIn (`chore`/`feat`/`test`).
 
 ## Testes conhecidos
 
-Confirmado em 2026-07-15, após o pacote de funcionalidades de
-empresa/contato/atividades/oportunidades (ver seção abaixo) — revalidar se
-algum código em `src/lib/crm/`, `chrome-extension/` ou
-`chrome-extension-extrator/` mudar depois desta data:
+Confirmado em 2026-07-15, após conectar o gatilho "Ainda não aceitou" das 3
+verificações (ver seção abaixo) — revalidar se algum código em
+`src/lib/crm/`, `chrome-extension/` ou `chrome-extension-extrator/` mudar
+depois desta data:
 
-- `npm run test:crm` — 457 testes, 457 passando.
+- `npm run test:crm` — 460 testes, 460 passando.
 - `npm run test:extension` — 238 testes, 238 passando (sem mudança nesta
   tarefa — nenhum arquivo de `chrome-extension/` foi tocado).
 - `npm run test:extension-extrator` — não revalidado nesta tarefa (nenhum
   arquivo do pacote foi tocado).
 - `npx tsc --noEmit` — sem erros.
 - `npm run build` — sucesso.
+
+## Conclusão: gatilho "Ainda não aceitou" das 3 verificações (2026-07-15)
+
+Fecha a pendência registrada na seção anterior — o pacote de 3 verificações
+sem aceite está **funcionalmente completo no código** (migration ainda não
+aplicada, flag ainda `false`):
+
+- `src/lib/crm/verificacoesAceite.ts`: `podeRegistrarVerificacaoAceite` +
+  `STATUS_ELEGIVEIS_VERIFICACAO_ACEITE` (só "Convite enviado"/"Não aceitou").
+- `useAtividadesData.ts`: `registrarVerificacaoAceiteMut` — 1ª/2ª
+  verificação reagenda +2 dias e mantém no fluxo normal; 3ª não reagenda e
+  move para a categoria especial. Proteção contra concorrência/retry via
+  compare-and-swap (`UPDATE ... WHERE verificacoes_convite = <valor lido>`).
+  `abordagensRows` agora exclui a categoria especial (nunca conta como
+  atraso).
+- `AtividadesJanelaFixaView.tsx`: botão "Ainda não aceitou" (ícone `UserX`)
+  substitui o reagendar simples SÓ nas linhas Convite enviado/Não aceitou, e
+  só quando `VERIFICACOES_ACEITE_DISPONIVEL` for `true`.
+- `routes/index.tsx` (Dashboard): mesma exclusão aplicada à consulta
+  independente de resumo de atividades — categoria especial nunca conta ali
+  também.
+- Com a flag `false` (estado atual), nenhuma das três telas muda de
+  comportamento — validado por `tsc`/`test:crm`/`build`, todos limpos.
+
+**Pendente para ativar de verdade**: aplicar a migration
+`20260715130000_verificacoes_aceite_convite.sql` e virar
+`VERIFICACOES_ACEITE_DISPONIVEL` para `true` em `schemaFlags.ts`.
 
 ## Pacote de funcionalidades: empresa/contato/atividades/oportunidades (2026-07-15)
 
@@ -66,11 +93,9 @@ Implementado nesta tarefa (ver commits — `git log --oneline` a partir de
   `VERIFICACOES_ACEITE_DISPONIVEL = false` em `schemaFlags.ts`. Categoria
   dedicada implementada (`VerificacoesSemAceiteSection.tsx`) e já plugada em
   `atividades-atrasadas.tsx`, mas com a flag `false` a página se comporta
-  exatamente como antes. **Pendente**: o gatilho explícito ("Ainda não
-  aceitou") dentro da lista normal de atrasadas
-  (`AtividadesJanelaFixaView.tsx`) não foi implementado nesta tarefa —
-  decisão deliberada de não modificar esse componente grande e
-  compartilhado (3 rotas) sem uma auditoria completa dele.
+  exatamente como antes. Gatilho explícito ("Ainda não aceitou") conectado
+  em `AtividadesJanelaFixaView.tsx` numa tarefa seguinte — ver "Conclusão:
+  gatilho 'Ainda não aceitou'" mais abaixo.
 - **Extensão Chrome**: nenhuma mudança nesta tarefa (já corrigida em sessão
   anterior — ver commits `fix: extensao reconhece contatos...`).
 
