@@ -42,7 +42,7 @@ import { BulkActionBar } from "@/components/BulkActionBar";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, X } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
-import { SEGMENTOS, COMMODITIES, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { SEGMENTOS, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
   contatosStats,
   classificarSituacaoEmpresa,
@@ -738,21 +738,6 @@ function EmpresasPage() {
                   )}
                 </FilterableColumnHeader>
               </TableHead>
-              <TableHead>
-                <FilterableColumnHeader
-                  label="Commodity"
-                  active={fCommodityList.length > 0}
-                  onClear={() => setFiltro({ commodity: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fCommodityList}
-                      options={COMMODITIES.map((s) => ({ value: s, label: s }))}
-                      onToggle={(v) => toggleFiltroLista("commodity", fCommodityList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-              </TableHead>
               <TableHead>País/UF</TableHead>
               <TableHead>
                 <FilterableColumnHeader
@@ -811,21 +796,21 @@ function EmpresasPage() {
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
                   Carregando…
                 </TableCell>
               </TableRow>
             )}
             {isError && (
               <TableRow>
-                <TableCell colSpan={12} className="text-center text-destructive py-8">
+                <TableCell colSpan={11} className="text-center text-destructive py-8">
                   Erro ao carregar empresas — tente atualizar a página.
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && !isError && total === 0 && (
               <TableRow>
-                <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
                   Nenhuma empresa encontrada.
                 </TableCell>
               </TableRow>
@@ -885,14 +870,6 @@ function EmpresasPage() {
                       placeholder="Selecionar"
                       options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
                       onSave={(v) => fieldMut.mutate({ id: e.id, patch: { segmento: v } })}
-                    />
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    <InlineSelect
-                      value={e.commodity ?? ""}
-                      placeholder="Selecionar"
-                      options={COMMODITIES.map((s) => ({ value: s, label: s }))}
-                      onSave={(v) => fieldMut.mutate({ id: e.id, patch: { commodity: v } })}
                     />
                   </TableCell>
                   <TableCell className="text-sm">
