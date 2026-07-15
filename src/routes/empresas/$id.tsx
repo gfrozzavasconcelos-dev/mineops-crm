@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, QueryState } from "@/components/PageShell";
@@ -37,7 +37,15 @@ import {
   STATUS_CONTATO,
   PRIORIDADE_CONTATO,
   CANAIS_CONVERSA,
+  AREAS,
 } from "@/lib/crm/constants";
+import {
+  FilterableColumnHeader,
+  MultiSelectFilterList,
+  ActiveFilterChip,
+} from "@/components/FilterableColumnHeader";
+import { Input } from "@/components/ui/input";
+import { filtrarContatosSecao, statusPresentesNaSecao, OPCAO_SEM_AREA } from "@/lib/crm/filtrosContatoEmpresa";
 import {
   situacaoEmpresa,
   getProximaAcaoEmpresa,
@@ -1205,15 +1213,50 @@ function ContatoSection({
   edicao: EdicaoContatos;
 }) {
   const [expandido, setExpandido] = useState(false);
+  // Estado de filtro INDEPENDENTE por seção (uma instância de ContatoSection
+  // por card — React nunca compartilha useState entre instâncias): mudar
+  // busca/Área/Status numa seção nunca afeta as demais.
+  const [busca, setBusca] = useState("");
+  const [areasSelecionadas, setAreasSelecionadas] = useState<string[]>([]);
+  const [statusSelecionados, setStatusSelecionados] = useState<string[]>([]);
   const borderClass =
     tone === "success"
       ? "border-success/30"
       : tone === "destructive"
         ? "border-destructive/30"
         : "";
-  const restantes = contatos.length - LIMITE_CONTATOS_VISIVEIS;
-  const visiveis = expandido ? contatos : contatos.slice(0, LIMITE_CONTATOS_VISIVEIS);
+
+  // Status realmente presentes nesta seção (cada seção já vem pré-filtrada por
+  // status via agruparContatosEmpresa — oferecer a lista oficial inteira
+  // mostraria opções que nunca aparecem aqui).
+  const statusDisponiveis = useMemo(() => statusPresentesNaSecao(contatos), [contatos]);
+
+  // Busca + Área + Status combinam como AND (cada dimensão marcada precisa
+  // bater); dentro da MESMA dimensão, várias opções marcadas combinam como OU
+  // — mesmo modelo já usado em /empresas e /contatos (lógica pura testada em
+  // src/lib/crm/filtrosContatoEmpresa.ts). Filtra em memória (dados já
+  // carregados pela query desta página) — nenhuma consulta nova por filtro.
+  const filtrados = useMemo(
+    () => filtrarContatosSecao(contatos, { busca, areas: areasSelecionadas, status: statusSelecionados }),
+    [contatos, busca, areasSelecionadas, statusSelecionados],
+  );
+
+  // Ao mudar Área ou Status, reinicia a quantidade visível da seção (nunca
+  // deixa "Exibir mais" travado numa contagem do filtro anterior) — busca
+  // também reinicia, por segurança (evita mostrar 0 escondendo resultado já
+  // carregado quando o novo texto filtra menos itens que o corte atual).
+  useEffect(() => {
+    setExpandido(false);
+  }, [busca, areasSelecionadas, statusSelecionados]);
+
+  const restantes = filtrados.length - LIMITE_CONTATOS_VISIVEIS;
+  const visiveis = expandido ? filtrados : filtrados.slice(0, LIMITE_CONTATOS_VISIVEIS);
   const { podeEditar, salvando, responsaveis, onMudarStatus, onSalvarCampo } = edicao;
+  const opcoesArea = [
+    ...AREAS.map((a) => ({ value: a as string, label: a as string })),
+    { value: OPCAO_SEM_AREA, label: "Sem área" },
+  ];
+  const opcoesStatusFiltro = statusDisponiveis.map((s) => ({ value: s, label: s }));
   const opcoesResponsavel = [
     { value: "none", label: "—" },
     ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
@@ -1235,12 +1278,80 @@ function ContatoSection({
   return (
     <Card className={`mb-4 ${borderClass}`}>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center justify-between">
+        <CardTitle className="text-base flex items-center justify-between flex-wrap gap-1">
           <span>{titulo}</span>
-          <span className="text-xs text-muted-foreground font-normal">{contatos.length}</span>
+          <span className="text-xs text-muted-foreground font-normal">
+            {visiveis.length} de {filtrados.length}
+          </span>
         </CardTitle>
+        <div className="flex flex-wrap items-center gap-2 mt-2">
+          <Input
+            placeholder="Buscar por nome…"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            className="h-7 text-xs max-w-[220px]"
+            aria-label={`Buscar por nome em ${titulo}`}
+          />
+          <FilterableColumnHeader
+            label="Área"
+            active={areasSelecionadas.length > 0}
+            onClear={() => setAreasSelecionadas([])}
+          >
+            {() => (
+              <MultiSelectFilterList
+                options={opcoesArea}
+                values={areasSelecionadas}
+                onToggle={(v) =>
+                  setAreasSelecionadas((prev) =>
+                    prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v],
+                  )
+                }
+              />
+            )}
+          </FilterableColumnHeader>
+          <FilterableColumnHeader
+            label="Status"
+            active={statusSelecionados.length > 0}
+            onClear={() => setStatusSelecionados([])}
+          >
+            {() => (
+              <MultiSelectFilterList
+                options={opcoesStatusFiltro}
+                values={statusSelecionados}
+                onToggle={(v) =>
+                  setStatusSelecionados((prev) =>
+                    prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v],
+                  )
+                }
+              />
+            )}
+          </FilterableColumnHeader>
+        </div>
+        {(areasSelecionadas.length > 0 || statusSelecionados.length > 0) && (
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {areasSelecionadas.map((v) => (
+              <ActiveFilterChip
+                key={`area-${v}`}
+                label={`Área: ${v === OPCAO_SEM_AREA ? "Sem área" : v}`}
+                onRemove={() => setAreasSelecionadas((prev) => prev.filter((x) => x !== v))}
+              />
+            ))}
+            {statusSelecionados.map((v) => (
+              <ActiveFilterChip
+                key={`status-${v}`}
+                label={`Status: ${v}`}
+                onRemove={() => setStatusSelecionados((prev) => prev.filter((x) => x !== v))}
+              />
+            ))}
+          </div>
+        )}
       </CardHeader>
       <CardContent className="space-y-1.5">
+        {filtrados.length === 0 && (
+          <div className="text-xs text-muted-foreground py-2">
+            Nenhum contato corresponde aos filtros.
+          </div>
+        )}
         {visiveis.map((c) => {
           const vencido = c.proximo_followup
             ? isFollowupVencido({ proximo_followup: c.proximo_followup })
@@ -1362,7 +1473,7 @@ function ContatoSection({
             </div>
           );
         })}
-        {contatos.length > LIMITE_CONTATOS_VISIVEIS && (
+        {filtrados.length > LIMITE_CONTATOS_VISIVEIS && (
           <Button
             variant="ghost"
             size="sm"
