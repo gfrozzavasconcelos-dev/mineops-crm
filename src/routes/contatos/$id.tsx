@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, QueryState } from "@/components/PageShell";
@@ -31,7 +31,7 @@ import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { isAbordado, isConversaAtiva, isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
 import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
-import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
+import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
@@ -242,14 +242,47 @@ function ContatoDetailPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // Idioma escolhido manualmente no seletor (null = detecção automática, a
+  // mesma usada antes desta funcionalidade existir). A troca nunca consulta
+  // nem escreve no Supabase — só recalcula os templates localmente.
+  const [idiomaEscolha, setIdiomaEscolha] = useState<Idioma | null>(null);
+  // Rascunho de cada mensagem (null = ainda não editado manualmente, usa o
+  // texto gerado). Fica no componente pai (não em MensagemSugeridaCard) para
+  // que a troca de idioma saiba, antes de aplicar, se há algo editado.
+  const [draftConexao, setDraftConexao] = useState<string | null>(null);
+  const [draftPrimeiroContato, setDraftPrimeiroContato] = useState<string | null>(null);
+  const [confirmarTrocaIdioma, setConfirmarTrocaIdioma] = useState<Idioma | null>(null);
+
   const mensagens = useMemo(() => {
     if (!contato) return null;
-    return gerarMensagensSugeridasContato({
-      nome: contato.nome, idioma: contato.idioma, pais: contato.pais,
-      empresa: contato.empresa_id ? empresaMap[contato.empresa_id] : null,
-      observacoes: contato.observacoes, cargo: contato.cargo,
-    });
-  }, [contato, empresaMap]);
+    return gerarMensagensSugeridasContato(
+      {
+        nome: contato.nome, idioma: contato.idioma, pais: contato.pais,
+        empresa: contato.empresa_id ? empresaMap[contato.empresa_id] : null,
+        observacoes: contato.observacoes, cargo: contato.cargo,
+      },
+      idiomaEscolha ?? undefined,
+    );
+  }, [contato, empresaMap, idiomaEscolha]);
+
+  const textoConexaoVisivel = draftConexao ?? mensagens?.mensagemConexao ?? "";
+  const textoPrimeiroContatoVisivel = draftPrimeiroContato ?? mensagens?.mensagemPrimeiroContato ?? "";
+  const algumTextoEditado =
+    (draftConexao !== null && draftConexao !== mensagens?.mensagemConexao) ||
+    (draftPrimeiroContato !== null && draftPrimeiroContato !== mensagens?.mensagemPrimeiroContato);
+
+  function aplicarTrocaIdioma(novo: Idioma) {
+    setIdiomaEscolha(novo);
+    setDraftConexao(null);
+    setDraftPrimeiroContato(null);
+    setConfirmarTrocaIdioma(null);
+  }
+
+  function solicitarTrocaIdioma(novo: Idioma) {
+    if (novo === (idiomaEscolha ?? mensagens?.idioma)) return;
+    if (algumTextoEditado) setConfirmarTrocaIdioma(novo);
+    else aplicarTrocaIdioma(novo);
+  }
 
   if (isLoading || isError || !contato) {
     return (
@@ -267,9 +300,9 @@ function ContatoDetailPage() {
   const atraso = contato.proximo_followup && vencido ? diasDeAtraso(contato.proximo_followup) : null;
   const proximaAcao = getProximaAcaoContato(contato);
   const acaoRapidaMensagem = contato.status === "Não abordado"
-    ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
+    ? { label: "Copiar mensagem de conexão", texto: textoConexaoVisivel }
     : contato.status === "Convite enviado"
-    ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
+    ? { label: "Copiar primeira mensagem", texto: textoPrimeiroContatoVisivel }
     : null;
 
   return (
@@ -404,10 +437,10 @@ function ContatoDetailPage() {
             )}
             {mensagens && (
               <>
-                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => copiarTexto(mensagens.mensagemConexao, "Mensagem de conexão")}>
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => copiarTexto(textoConexaoVisivel, "Mensagem de conexão")}>
                   <Copy className="h-3 w-3 mr-1" /> Copiar conexão
                 </Button>
-                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => copiarTexto(mensagens.mensagemPrimeiroContato, "Primeira mensagem")}>
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => copiarTexto(textoPrimeiroContatoVisivel, "Primeira mensagem")}>
                   <Copy className="h-3 w-3 mr-1" /> Copiar 1ª mensagem
                 </Button>
               </>
@@ -576,10 +609,34 @@ function ContatoDetailPage() {
         <div className="space-y-4">
           {mensagens && (
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-base">Mensagens sugeridas</CardTitle></CardHeader>
+              <CardHeader className="pb-2 flex-row items-center justify-between space-y-0">
+                <CardTitle className="text-base">Mensagens sugeridas</CardTitle>
+                <Select value={mensagens.idioma} onValueChange={(v) => solicitarTrocaIdioma(v as Idioma)}>
+                  <SelectTrigger className="h-7 w-[140px] text-xs" aria-label="Idioma das mensagens sugeridas">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {IDIOMAS_DISPONIVEIS.map((i) => (
+                      <SelectItem key={i} value={i}>{i}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </CardHeader>
               <CardContent className="space-y-3">
-                <MensagemSugeridaCard label="Pedido de conexão" idioma={mensagens.idioma} texto={mensagens.mensagemConexao} />
-                <MensagemSugeridaCard label="Primeiro contato (pós-aceite)" idioma={mensagens.idioma} texto={mensagens.mensagemPrimeiroContato} />
+                <MensagemSugeridaCard
+                  label="Pedido de conexão"
+                  idioma={mensagens.idioma}
+                  valor={textoConexaoVisivel}
+                  textoGerado={mensagens.mensagemConexao}
+                  onChange={setDraftConexao}
+                />
+                <MensagemSugeridaCard
+                  label="Primeiro contato (pós-aceite)"
+                  idioma={mensagens.idioma}
+                  valor={textoPrimeiroContatoVisivel}
+                  textoGerado={mensagens.mensagemPrimeiroContato}
+                  onChange={setDraftPrimeiroContato}
+                />
               </CardContent>
             </Card>
           )}
@@ -674,6 +731,32 @@ function ContatoDetailPage() {
         }}
       />
 
+      <AlertDialog
+        open={confirmarTrocaIdioma !== null}
+        onOpenChange={(o) => { if (!o) setConfirmarTrocaIdioma(null); }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Trocar idioma?</AlertDialogTitle>
+            <AlertDialogDescription>
+              A troca de idioma substituirá o texto editado. Deseja continuar?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setConfirmarTrocaIdioma(null)}>
+              Manter texto atual
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmarTrocaIdioma) aplicarTrocaIdioma(confirmarTrocaIdioma);
+              }}
+            >
+              Trocar idioma
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={confirmarExclusao} onOpenChange={setConfirmarExclusao}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -701,22 +784,39 @@ function ContatoDetailPage() {
 }
 
 /** Mensagem sugerida (conexão ou primeiro contato): texto editável localmente + botão de copiar. */
-function MensagemSugeridaCard({ label, idioma, texto }: { label: string; idioma: string; texto: string }) {
-  const [draft, setDraft] = useState(texto);
-
-  useEffect(() => { setDraft(texto); }, [texto]);
-
+/**
+ * Mensagem sugerida (conexão ou primeiro contato): texto editável, mas
+ * CONTROLADO pelo pai (ContatoDetailPage) — o rascunho vive lá para que a
+ * troca de idioma saiba, antes de aplicar, se há algo editado (nunca
+ * sobrescreve silenciosamente, ver solicitarTrocaIdioma). "Copiar" sempre
+ * copia exatamente o texto visível (`valor`), nunca o template original.
+ */
+function MensagemSugeridaCard({
+  label,
+  idioma,
+  valor,
+  textoGerado,
+  onChange,
+}: {
+  label: string;
+  idioma: string;
+  /** Texto atualmente exibido (rascunho editado, ou o texto gerado se ainda não editado). */
+  valor: string;
+  /** Texto gerado pelo idioma/contato atuais — usado só para o botão "Restaurar sugestão". */
+  textoGerado: string;
+  onChange: (v: string) => void;
+}) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium">{label}</span>
         <span className="text-xs text-muted-foreground shrink-0">Idioma: {idioma}</span>
       </div>
-      <Textarea rows={4} value={draft} onChange={(e) => setDraft(e.target.value)} className="text-sm" />
+      <Textarea rows={4} value={valor} onChange={(e) => onChange(e.target.value)} className="text-sm" />
       <div className="flex items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => copiarTexto(draft, label)}><Copy className="h-3.5 w-3.5 mr-1" /> Copiar</Button>
-        {draft !== texto && (
-          <Button size="sm" variant="ghost" onClick={() => setDraft(texto)}>Restaurar sugestão</Button>
+        <Button size="sm" variant="outline" onClick={() => copiarTexto(valor, label)}><Copy className="h-3.5 w-3.5 mr-1" /> Copiar</Button>
+        {valor !== textoGerado && (
+          <Button size="sm" variant="ghost" onClick={() => onChange(textoGerado)}>Restaurar sugestão</Button>
         )}
       </div>
     </div>

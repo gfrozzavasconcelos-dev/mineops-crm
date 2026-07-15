@@ -1,5 +1,8 @@
 export type Idioma = "Português" | "Espanhol" | "Inglês";
 
+/** Idiomas oferecidos no seletor manual (mensagens sugeridas) — mesma ordem exibida na UI. */
+export const IDIOMAS_DISPONIVEIS: Idioma[] = ["Português", "Espanhol", "Inglês"];
+
 export type MensagensSugeridas = {
   idioma: Idioma;
   mensagemConexao: string;
@@ -109,17 +112,24 @@ const MENSAGEM_PRIMEIRO_CONTATO: Record<Idioma, string> = {
  * Gera as mensagens sugeridas (pedido de conexão e primeiro contato pós-aceite)
  * para um contato, adaptando nome e idioma. Função centralizada — reutilizar em
  * qualquer tela que precise oferecer mensagens prontas para LinkedIn.
+ *
+ * `idiomaForcado` (opcional): sobrepõe a detecção automática — usado pelo
+ * seletor manual de idioma da tela de contato. Nunca escreve/consulta nada;
+ * é só uma escolha de qual conjunto de templates usar nesta geração.
  */
-export function gerarMensagensSugeridasContato(contato: {
-  nome?: string | null;
-  idioma?: string | null;
-  pais?: string | null;
-  empresa?: string | null;
-  observacoes?: string | null;
-  mensagemSugerida?: string | null;
-  cargo?: string | null;
-}): MensagensSugeridas {
-  const idioma = detectarIdiomaContato(contato);
+export function gerarMensagensSugeridasContato(
+  contato: {
+    nome?: string | null;
+    idioma?: string | null;
+    pais?: string | null;
+    empresa?: string | null;
+    observacoes?: string | null;
+    mensagemSugerida?: string | null;
+    cargo?: string | null;
+  },
+  idiomaForcado?: Idioma,
+): MensagensSugeridas {
+  const idioma = idiomaForcado ?? detectarIdiomaContato(contato);
   const nome = primeiroNome(contato.nome);
   const saudacao = nome ? SAUDACAO_COM_NOME[idioma](nome) : SAUDACAO_SEM_NOME[idioma];
 
