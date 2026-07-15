@@ -29,7 +29,7 @@ import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
 import { ProximaAcaoDialog, type ProximaAcaoFormValues } from "@/components/empresas/ProximaAcaoDialog";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, ArrowRight, Pencil, Plus, ExternalLink, CheckCircle2, CalendarClock, XCircle, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Pencil, Plus, ExternalLink, CheckCircle2, CalendarClock, XCircle, Trash2, Download } from "lucide-react";
 import { toast } from "sonner";
 import {
   STATUS_EMPRESA,
@@ -50,6 +50,7 @@ import {
 } from "@/lib/crm/situacao";
 import { protegerPatchPerdaMotivos, comSelectPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { formatDateBR, formatMoeda, getLinkedinHref } from "@/lib/crm/format";
+import { toCSV, downloadCSV, slugifyNomeEmpresa } from "@/lib/crm/csv";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
 import {
   getProximoContatoParaAbordagem,
@@ -60,6 +61,11 @@ import {
 } from "@/lib/crm/atividades";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
+import { useExcluirContato } from "@/hooks/useExcluirContato";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/empresas/$id")({
   component: EmpresaDetailPage,
@@ -313,6 +319,61 @@ function EmpresaDetailPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // Exportação de TODOS os contatos desta empresa — consulta dedicada (nunca
+  // reaproveita `contatos`/nenhuma seção/filtro/paginação da tela: sempre a
+  // empresa inteira, por empresa_id, na hora do clique). Nunca escreve no banco.
+  // Exclui somente Status/Prioridade (regra permanente de exportação de
+  // contatos); mantém os demais campos seguros disponíveis, mesmo os que esta
+  // página nem exibe hoje (email/telefone/canal/fonte).
+  const exportarContatosMut = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase
+        .from("contatos")
+        .select("nome,cargo,area,senioridade,linkedin,email,telefone,canal_principal,canais_conversa,fonte,observacoes")
+        .eq("empresa_id", id)
+        .order("nome");
+      if (error) throw error;
+      return data as {
+        nome: string;
+        cargo: string;
+        area: string | null;
+        senioridade: string | null;
+        linkedin: string | null;
+        email: string | null;
+        telefone: string | null;
+        canal_principal: string | null;
+        canais_conversa: string[] | null;
+        fonte: string | null;
+        observacoes: string | null;
+      }[];
+    },
+    onSuccess: (rows) => {
+      if (!rows || rows.length === 0) {
+        toast.info("Nenhum contato para exportar nesta empresa.");
+        return;
+      }
+      const linhas = rows.map((c) => ({
+        Nome: c.nome,
+        Empresa: empresa!.nome,
+        Cargo: c.cargo,
+        Área: c.area ?? "",
+        Senioridade: c.senioridade ?? "",
+        LinkedIn: c.linkedin ?? "",
+        "E-mail": c.email ?? "",
+        Telefone: c.telefone ?? "",
+        Canal: c.canal_principal ?? "",
+        "Canais de conversa": (c.canais_conversa ?? []).join("; "),
+        Fonte: c.fonte ?? "",
+        Observações: c.observacoes ?? "",
+      }));
+      const csv = toCSV(linhas);
+      const data = new Date().toISOString().slice(0, 10);
+      downloadCSV(`contatos-${slugifyNomeEmpresa(empresa!.nome)}-${data}.csv`, csv);
+      toast.success(`${rows.length} contato${rows.length === 1 ? "" : "s"} exportado${rows.length === 1 ? "" : "s"}`);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   // Edição rápida (chips) dos contatos direto nesta página — mesmo padrão e
   // MESMA invalidação de queries já usados em contatos/index.tsx (fieldMut),
   // acrescida de "contatos-por-empresa" (a query própria desta página) para o
@@ -360,6 +421,14 @@ function EmpresaDetailPage() {
     patch: PatchRegraFollowup;
     statusAnterior: string;
   } | null>(null);
+
+  // Exclusão segura de contato direto do card — mesma mutation centralizada
+  // (src/hooks/useExcluirContato.ts) usada no perfil do contato e na
+  // listagem. Invalida "contatos-por-empresa" (já feito pelo hook), então o
+  // card some e os contadores desta página atualizam sozinhos, sem recarregar
+  // a página nem perder os filtros das seções.
+  const [contatoParaExcluir, setContatoParaExcluir] = useState<Contato | null>(null);
+  const excluirContatoMut = useExcluirContato({ onSuccess: () => setContatoParaExcluir(null) });
 
   // Próxima ação comercial MANUAL da empresa (tabela proxima_acao_empresa) —
   // sempre que existir uma ação pendente/reagendada, ela PREVALECE sobre a
@@ -485,6 +554,8 @@ function EmpresaDetailPage() {
     responsaveis,
     onMudarStatus: mudarStatusContato,
     onSalvarCampo: salvarCampoContato,
+    onExcluir: (contato) => setContatoParaExcluir(contato),
+    excluindo: excluirContatoMut.isPending,
   };
 
   if (isLoading || isError || !empresa) {
@@ -642,6 +713,16 @@ function EmpresaDetailPage() {
                 </a>
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              disabled={exportarContatosMut.isPending}
+              onClick={() => exportarContatosMut.mutate()}
+            >
+              <Download className="h-3 w-3 mr-1" />
+              {exportarContatosMut.isPending ? "Exportando…" : "Exportar contatos desta empresa"}
+            </Button>
           </div>
         </div>
       </div>
@@ -1028,6 +1109,30 @@ function EmpresaDetailPage() {
           setPerdaPendenteContato(null);
         }}
       />
+
+      <AlertDialog open={!!contatoParaExcluir} onOpenChange={(o) => { if (!o) setContatoParaExcluir(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir contato?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {contatoParaExcluir
+                ? `Tem certeza de que deseja excluir permanentemente o contato "${contatoParaExcluir.nome}"?`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={excluirContatoMut.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={excluirContatoMut.isPending}
+              onClick={() => {
+                if (contatoParaExcluir) excluirContatoMut.mutate(contatoParaExcluir.id);
+              }}
+            >
+              {excluirContatoMut.isPending ? "Excluindo…" : "Excluir contato"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }
@@ -1080,6 +1185,8 @@ type EdicaoContatos = {
   responsaveis: Responsavel[];
   onMudarStatus: (contato: Contato, novoStatus: string) => void;
   onSalvarCampo: (contatoId: string, patch: Partial<Contato>) => void;
+  onExcluir: (contato: Contato) => void;
+  excluindo: boolean;
 };
 
 function ContatoSection({
@@ -1233,11 +1340,25 @@ function ContatoSection({
                   </span>
                 </div>
               </div>
-              <Button size="sm" variant="ghost" asChild className="shrink-0 h-7 text-xs">
-                <Link to="/contatos/$id" params={{ id: c.id }}>
-                  Abrir <ArrowRight className="h-3 w-3 ml-1" />
-                </Link>
-              </Button>
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <Button size="sm" variant="ghost" asChild className="h-7 text-xs">
+                  <Link to="/contatos/$id" params={{ id: c.id }}>
+                    Abrir <ArrowRight className="h-3 w-3 ml-1" />
+                  </Link>
+                </Button>
+                {podeEditar && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="h-7 w-7"
+                    disabled={edicao.excluindo}
+                    onClick={() => edicao.onExcluir(c)}
+                    aria-label={`Excluir ${c.nome}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                  </Button>
+                )}
+              </div>
             </div>
           );
         })}

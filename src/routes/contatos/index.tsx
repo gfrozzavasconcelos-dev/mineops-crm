@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useExcluirContato } from "@/hooks/useExcluirContato";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -754,35 +755,10 @@ function ContatosPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const delMut = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("contatos").delete().eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
-      // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
-      // não invalidava sozinha até agora (achado da auditoria de publicação).
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      // Só invalida a entidade que este arquivo altera (contatos) — o Dashboard tem
-      // 5 consultas independentes sob o prefixo "dashboard" (empresas/contatos/tarefas/
-      // oportunidades/negocios); invalidar o prefixo inteiro aqui forçaria as outras 4
-      // a recarregar sem necessidade, mesmo elas não tendo mudado (achado desta auditoria).
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar;
-      // editar status/prioridade/follow-up de um contato não atualizava a central de
-      // Atividades/Alta prioridade nem o índice nome->id de Interações até o staleTime
-      // expirar sozinho (achado da auditoria de performance).
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
-      toast.success("Contato removido");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
+  // Mutation centralizada (src/hooks/useExcluirContato.ts) — reutilizada
+  // também no perfil do contato e nos cards da página da empresa. Nunca
+  // duplicar o `.delete()` de contatos em outro lugar.
+  const delMut = useExcluirContato();
 
   const bulkDelMut = useMutation({
     mutationFn: async (ids: string[]) => {
@@ -1497,7 +1473,12 @@ function ContatosPage() {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button size="icon" variant="ghost" onClick={() => setToDelete(c)}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        disabled={delMut.isPending}
+                        onClick={() => setToDelete(c)}
+                      >
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
                     </div>
@@ -1529,22 +1510,23 @@ function ContatosPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remover contato?</AlertDialogTitle>
+            <AlertDialogTitle>Excluir contato?</AlertDialogTitle>
             <AlertDialogDescription>
               {toDelete
-                ? `"${toDelete.nome}" será removido permanentemente, junto com o histórico de interações registradas para ele.`
+                ? `Tem certeza de que deseja excluir permanentemente o contato "${toDelete.nome}"?`
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogCancel disabled={delMut.isPending}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
+              disabled={delMut.isPending}
               onClick={() => {
                 if (toDelete) delMut.mutate(toDelete.id);
                 setToDelete(null);
               }}
             >
-              Remover
+              {delMut.isPending ? "Excluindo…" : "Excluir contato"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

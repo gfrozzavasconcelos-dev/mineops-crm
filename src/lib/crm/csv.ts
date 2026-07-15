@@ -11,6 +11,22 @@ export function toCSV(rows: Record<string, unknown>[]): string {
   return `${head}\n${body}`;
 }
 
+/**
+ * Slug de nome de empresa para nome de arquivo de exportação (ex.:
+ * "contatos-{slug}-{data}.csv") — minúsculas, sem acento, só letras/números/
+ * hífen, nunca vazio (cai em "empresa" quando o nome não sobra nenhum
+ * caractere válido, ex.: nome só com símbolos).
+ */
+export function slugifyNomeEmpresa(nome: string): string {
+  const slug = nome
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "empresa";
+}
+
 export function downloadCSV(filename: string, csv: string) {
   const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);

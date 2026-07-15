@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,13 +13,17 @@ import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineTextarea, InlineMultiSelect } from "@/components/InlineEdit";
 import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { TaskLink } from "@/components/tarefas/TaskLink";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Pencil, Copy, ExternalLink } from "lucide-react";
+import { ArrowLeft, Pencil, Copy, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
@@ -30,6 +34,7 @@ import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
+import { useExcluirContato } from "@/hooks/useExcluirContato";
 
 export const Route = createFileRoute("/contatos/$id")({
   component: ContatoDetailPage,
@@ -70,11 +75,17 @@ function copiarTexto(texto: string, label: string) {
 function ContatoDetailPage() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [openEdit, setOpenEdit] = useState(false);
   const [edit, setEdit] = useState<Partial<Contato> | null>(null);
   const [perdaPendente, setPerdaPendente] = useState<
     { patch: Partial<Contato>; statusAnterior: string } | null
   >(null);
+  const [confirmarExclusao, setConfirmarExclusao] = useState(false);
+  // Mutation centralizada (src/hooks/useExcluirContato.ts) — mesma usada na
+  // listagem e nos cards da página da empresa. Após sucesso, sai desta
+  // página (o contato não existe mais) para uma rota segura.
+  const excluirMut = useExcluirContato({ onSuccess: () => navigate({ to: "/contatos" }) });
 
   const { data: contato, isLoading, isError, error: contatoError } = useQuery({
     queryKey: ["contato", id],
@@ -368,6 +379,14 @@ function ContatoDetailPage() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={excluirMut.isPending}
+            onClick={() => setConfirmarExclusao(true)}
+          >
+            <Trash2 className="h-4 w-4 text-destructive" />
+          </Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-2">
@@ -654,6 +673,29 @@ function ContatoDetailPage() {
           setPerdaPendente(null);
         }}
       />
+
+      <AlertDialog open={confirmarExclusao} onOpenChange={setConfirmarExclusao}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir contato?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {`Tem certeza de que deseja excluir permanentemente o contato "${contato.nome}"?`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={excluirMut.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={excluirMut.isPending}
+              onClick={() => {
+                excluirMut.mutate(id);
+                setConfirmarExclusao(false);
+              }}
+            >
+              {excluirMut.isPending ? "Excluindo…" : "Excluir contato"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }
