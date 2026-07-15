@@ -67,6 +67,57 @@ function extrairSlugLinkedin(rawUrlOuNormalizado) {
   return match ? match[1] : null;
 }
 
+/**
+ * Mesma normalização de src/lib/crm/dedupe.ts (normalizeNomeChave) — remove
+ * acentos, baixa a caixa, colapsa espaços. Usada para comparar o nome extraído
+ * do perfil do LinkedIn com o nome de um contato já cadastrado (nunca compara
+ * texto cru) — tanto no fallback de reconhecimento por nome+empresa (contato
+ * sem LinkedIn cadastrado) quanto na checagem de divergência sobre um match
+ * por LinkedIn (ver nomesMuitoDiferentesExt abaixo).
+ */
+function normalizeNomeChaveExt(nome) {
+  if (!nome) return null;
+  const v = nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  return v || null;
+}
+
+/**
+ * Mesma chave de `empresas.nome_normalizado` (coluna gerada no banco:
+ * lower(trim(nome)) — ver supabase/migrations/20260706225833_*.sql). Usada
+ * para casar o texto de empresa extraído do cabeçalho do perfil do LinkedIn
+ * com uma empresa já cadastrada, sem duplicar a régua de normalização de
+ * empresa (a mesma já usada por resolverEmpresaId, mais abaixo).
+ */
+function normalizeEmpresaChaveExt(empresa) {
+  if (!empresa) return null;
+  const v = empresa.trim().toLowerCase();
+  return v || null;
+}
+
+/**
+ * Mesma heurística de src/lib/crm/importMinimo.ts (nomesMuitoDiferentes):
+ * "muito diferentes" = nenhuma palavra de 3+ letras em comum entre os dois
+ * nomes. Nomes com dado insuficiente (um dos lados vazio) nunca contam como
+ * divergência — falta de dado não é evidência de divergência. Usada para
+ * nunca confiar cegamente num match por LinkedIn quando o slug (não único no
+ * banco — ver supabase/migrations/20260710150000_*.sql) colide entre duas
+ * pessoas diferentes.
+ */
+function nomesMuitoDiferentesExt(nomeA, nomeB) {
+  const palavras = (s) =>
+    new Set(
+      String(s || "")
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((p) => p.length >= 3),
+    );
+  const a = palavras(nomeA);
+  const b = palavras(nomeB);
+  if (a.size === 0 || b.size === 0) return false;
+  for (const p of a) if (b.has(p)) return false;
+  return true;
+}
+
 // STATUS_CONTATO:GENERATED:START
 // Não editar manualmente — gerado a partir de src/lib/crm/situacao.ts
 // (STATUS_ABORDAGEM_OFICIAIS/STATUS_ABORDAGEM_ALIASES) e constants.ts

@@ -72,6 +72,35 @@ test("extrairSlugLinkedin: comportamento seguro para URL inválida/não é perfi
   assert.equal(extrairSlugLinkedin("não é uma url"), null);
 });
 
+test("normalizeNomeChaveExt: remove acentos, baixa a caixa e colapsa espaços (mesma régua de src/lib/crm/dedupe.ts)", () => {
+  const { normalizeNomeChaveExt } = carregarSandbox();
+  assert.equal(normalizeNomeChaveExt("João  da   Silva"), "joao da silva");
+  assert.equal(normalizeNomeChaveExt("JOÃO DA SILVA"), "joao da silva");
+  assert.equal(normalizeNomeChaveExt(""), null);
+  assert.equal(normalizeNomeChaveExt(null), null);
+});
+
+test("normalizeEmpresaChaveExt: mesma chave de empresas.nome_normalizado (lower(trim(nome)))", () => {
+  const { normalizeEmpresaChaveExt } = carregarSandbox();
+  assert.equal(normalizeEmpresaChaveExt("  Vale S.A.  "), "vale s.a.");
+  assert.equal(normalizeEmpresaChaveExt("VALE S.A."), "vale s.a.");
+  assert.equal(normalizeEmpresaChaveExt(""), null);
+  assert.equal(normalizeEmpresaChaveExt(null), null);
+});
+
+test("nomesMuitoDiferentesExt: sem nenhuma palavra de 3+ letras em comum -> true", () => {
+  const { nomesMuitoDiferentesExt } = carregarSandbox();
+  assert.equal(nomesMuitoDiferentesExt("Carlos Alberto Lopes", "Carlos Eduardo Souza"), false);
+  assert.equal(nomesMuitoDiferentesExt("Maria Souza", "João Pereira"), true);
+});
+
+test("nomesMuitoDiferentesExt: dado insuficiente (nome vazio de um dos lados) nunca conta como divergência", () => {
+  const { nomesMuitoDiferentesExt } = carregarSandbox();
+  assert.equal(nomesMuitoDiferentesExt("", "Maria Souza"), false);
+  assert.equal(nomesMuitoDiferentesExt("Maria Souza", ""), false);
+  assert.equal(nomesMuitoDiferentesExt(null, undefined), false);
+});
+
 test("linkedin-utils.js continua um script clássico (sem import/export)", () => {
   assert.doesNotMatch(source, /\bimport\s+[^"'\n]*\bfrom\b/);
   assert.doesNotMatch(source, /\bexport\s+(default|const|function|class)\b/);

@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseCSV } from "../src/lib/crm/csv";
 import { classificarAreaContato, normalizarCanaisConversa } from "../src/lib/crm/classify";
 import { isValidUrl } from "../src/lib/crm/format";
+import { extrairSlugLinkedin } from "../src/lib/crm/dedupe";
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "../src/lib/crm/situacao";
 import {
   classificarLoteMinimo,
@@ -164,12 +165,25 @@ type NormalizedContato = {
   cargo: string;
   empresaNome: string | null;
   linkedin: string | null;
+  // Slug normalizado (contatos.linkedin_normalizado) — mesma regra de
+  // chrome-extension/linkedin-utils.js (ver extrairSlugLinkedin em
+  // src/lib/crm/dedupe.ts). Gravado no INSERT: sem isso, a extensão Chrome
+  // (que só reconhece contatos já cadastrados por esta coluna, nunca por
+  // `linkedin` cru) trata todo contato importado como "não cadastrado" até
+  // alguém rodar o backfill manual (scripts/backfill-linkedin-normalizado.ts).
+  linkedinSlug: string | null;
   status: string;
   data_primeira_abordagem: string | null;
   area: string;
   canaisConversa: string[];
 };
-type ExistenteContato = { id: string; nome: string; linkedin: string | null; empresa_id: string | null };
+type ExistenteContato = {
+  id: string;
+  nome: string;
+  linkedin: string | null;
+  linkedin_normalizado: string | null;
+  empresa_id: string | null;
+};
 type ExistenteEmpresa = { id: string; nome: string };
 
 /**
@@ -429,11 +443,16 @@ async function main() {
     if (!empresaNome) semEmpresaCount++;
 
     const linkedin: string | null = colLinkedin ? row[colLinkedin]?.trim() || null : null;
+    let linkedinSlug: string | null = null;
     if (linkedin) {
       const looksLikeLinkedin = /linkedin\.com/i.test(linkedin) || isValidUrl(linkedin);
       if (!looksLikeLinkedin) {
         linkedinSuspeitoCount++;
         avisos.push(`Linha ${linha}: LinkedIn com formato suspeito: "${linkedin}"`);
+      }
+      linkedinSlug = extrairSlugLinkedin(linkedin);
+      if (!linkedinSlug) {
+        avisos.push(`Linha ${linha}: LinkedIn não reconhecido como perfil de pessoa (/in/<slug>) — linkedin_normalizado ficará vazio: "${linkedin}"`);
       }
     }
 
@@ -454,17 +473,26 @@ async function main() {
     const canaisConversa = colCanal ? normalizarCanaisConversa(row[colCanal] ?? "") : [];
 
     validos.push({
-      linha, nome, cargo: cargo || "—", empresaNome, linkedin, status,
+      linha, nome, cargo: cargo || "—", empresaNome, linkedin, linkedinSlug, status,
       data_primeira_abordagem: dataAbordagem, area, canaisConversa,
     });
   });
 
   // --- Dedupe ---------------------------------------------------------------
   console.log("\nConsultando contatos e empresas existentes no Supabase…");
-  const existentesContatos = await supaGetAll<ExistenteContato>("contatos", "id,nome,linkedin,empresa_id");
+  const existentesContatos = await supaGetAll<ExistenteContato>(
+    "contatos",
+    "id,nome,linkedin,linkedin_normalizado,empresa_id",
+  );
   const existentesEmpresas = await supaGetAll<ExistenteEmpresa>("empresas", "id,nome");
 
   const linkedinExistente = new Set(existentesContatos.filter((c) => c.linkedin).map((c) => c.linkedin!.toLowerCase()));
+  // Slug normalizado (contatos.linkedin_normalizado) — pega variações de
+  // protocolo/www/barra final/query string que o Set acima (comparação crua,
+  // só lowercase) não detecta como o mesmo perfil.
+  const linkedinSlugExistente = new Set(
+    existentesContatos.filter((c) => c.linkedin_normalizado).map((c) => c.linkedin_normalizado as string),
+  );
   const nomeEmpresaExistente = new Set(
     existentesContatos.map((c) => `${c.nome.toLowerCase()}|${c.empresa_id ?? "sem-empresa"}`),
   );
@@ -473,6 +501,7 @@ async function main() {
   const duplicados: { linha: number; nome: string; motivo: string }[] = [];
   const paraImportar: NormalizedContato[] = [];
   const linkedinVistosNoBatch = new Set<string>();
+  const linkedinSlugVistosNoBatch = new Set<string>();
   const nomeEmpresaVistosNoBatch = new Set<string>();
   const empresasNovasNomes = new Set<string>();
   const empresasExistentesUsadas = new Set<string>();
@@ -482,7 +511,17 @@ async function main() {
     const empresaExistente = empresaKeyNorm ? empresaPorNomeNormalizado.get(empresaKeyNorm) : undefined;
     const empresaJaMarcadaNova = empresaKeyNorm ? empresasNovasNomes.has(empresaKeyNorm) : false;
 
-    // 1) Duplicidade por LinkedIn, quando houver.
+    // 1) Duplicidade por LinkedIn, quando houver — pelo slug normalizado
+    // primeiro (pega variações de protocolo/www/barra final/query string que a
+    // comparação crua abaixo não detectaria como o mesmo perfil) e, cumulativamente,
+    // pela URL crua em minúsculas (mantido por segurança: cobre um LinkedIn com
+    // formato inválido/fora de /in/<slug>, onde o slug normalizado é null).
+    if (c.linkedinSlug) {
+      if (linkedinSlugExistente.has(c.linkedinSlug) || linkedinSlugVistosNoBatch.has(c.linkedinSlug)) {
+        duplicados.push({ linha: c.linha, nome: c.nome, motivo: `LinkedIn já cadastrado (${c.linkedin})` });
+        continue;
+      }
+    }
     if (c.linkedin) {
       const key = c.linkedin.toLowerCase();
       if (linkedinExistente.has(key) || linkedinVistosNoBatch.has(key)) {
@@ -502,6 +541,7 @@ async function main() {
       continue;
     }
 
+    if (c.linkedinSlug) linkedinSlugVistosNoBatch.add(c.linkedinSlug);
     if (c.linkedin) linkedinVistosNoBatch.add(c.linkedin.toLowerCase());
     nomeEmpresaVistosNoBatch.add(nomeEmpresaKey);
 
@@ -602,6 +642,7 @@ async function main() {
         empresa_id: empresaId,
         area: c.area,
         linkedin: c.linkedin,
+        linkedin_normalizado: c.linkedinSlug,
         status: c.status,
         data_primeira_abordagem: c.data_primeira_abordagem,
         fonte: "LinkedIn",

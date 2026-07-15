@@ -32,6 +32,43 @@ export function normalizeNomeChave(raw: string | null | undefined): string | nul
   return v || null;
 }
 
+/**
+ * Slug do perfil (ex.: "joao-silva") a partir de uma URL do LinkedIn — MESMA
+ * regra de chrome-extension/linkedin-utils.js (normalizeLinkedinUrl +
+ * extrairSlugLinkedin): só aceita https://<opcional-www.>linkedin.com/in/<slug>,
+ * remove query string/hash/barra final, força minúsculas. Retorna null para
+ * qualquer URL que não seja perfil de pessoa (empresa, feed, busca etc.) ou que
+ * não seja uma URL válida.
+ *
+ * É a chave gravada em `contatos.linkedin_normalizado` — a extensão Chrome só
+ * reconhece um contato já cadastrado através desta coluna (nunca da coluna
+ * `linkedin`, que guarda a URL como foi digitada/importada, com variações de
+ * protocolo/www/barra final). Um contato importado sem este valor preenchido
+ * fica invisível para a extensão mesmo já tendo LinkedIn cadastrado — por isso
+ * scripts/import-contatos.ts grava este valor no momento da importação, em vez
+ * de depender só do backfill manual (scripts/backfill-linkedin-normalizado.ts).
+ */
+export function extrairSlugLinkedin(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return null;
+  const match = url.pathname.match(/^\/in\/([^/]+)\/?$/i);
+  if (!match || !match[1]) return null;
+  let slug: string;
+  try {
+    slug = decodeURIComponent(match[1]).toLowerCase().trim();
+  } catch {
+    slug = match[1].toLowerCase().trim();
+  }
+  return slug || null;
+}
+
 // ---------------------------------------------------------------------------
 // Contatos
 // ---------------------------------------------------------------------------

@@ -103,6 +103,14 @@ const state = {
   // background.js/buscarContatoPorLinkedin) — lista de contatos em conflito,
   // exibida na fase "duplicate". Nenhuma edição é permitida nesse estado.
   duplicateContacts: [],
+  // Fallback de reconhecimento por nome+empresa (fase "not_found") — contato
+  // já cadastrado sem LinkedIn (importado por CSV ou cadastro manual antigo),
+  // invisível para a busca por linkedin_normalizado. Nunca confirmado
+  // automaticamente (nunca vira phase "found" sozinho) — só um aviso para o
+  // usuário revisar manualmente no CRM antes de cadastrar um novo. Um único
+  // candidato plausível: possibleMatch. 2+ (homônimos): possibleMatches.
+  possibleMatch: null,
+  possibleMatches: null,
   // true assim que o usuário edita manualmente Nome/Cargo no cadastro — a
   // partir daí a extração em segundo plano (tentarCompletarExtracao) nunca
   // mais sobrescreve o campo, mesmo que ache um valor "melhor" depois.
@@ -1094,9 +1102,25 @@ function renderPanel() {
   if (state.phase === "not_found") {
     const extraido = state.extracted || {};
     const nomeValido = Boolean(extraido.nome && extraido.nome.trim());
+    // Aviso de possível duplicidade por nome+empresa (contato já cadastrado
+    // sem LinkedIn — ver verificarPossivelDuplicataNomeEmpresa) — NUNCA troca
+    // de fase nem impede o cadastro: só avisa, a decisão final é do usuário.
+    const avisoPossivelDuplicataHtml = state.possibleMatch
+      ? `<div class="mineops-crm-aviso mineops-crm-aviso-erro">
+          Possível contato já cadastrado sem LinkedIn: <strong>${escapeHtml(state.possibleMatch.nome)}</strong>${state.possibleMatch.cargo ? ` — ${escapeHtml(state.possibleMatch.cargo)}` : ""}.
+          Verifique manualmente no CRM antes de cadastrar um novo (evita duplicidade).
+          ${renderLinkAbrirNoCrm(state.possibleMatch.id)}
+        </div>`
+      : state.possibleMatches && state.possibleMatches.length > 0
+        ? `<div class="mineops-crm-aviso mineops-crm-aviso-erro">
+            Existem ${state.possibleMatches.length} contatos com esse nome nesta empresa já cadastrados sem LinkedIn.
+            Verifique manualmente no CRM antes de cadastrar um novo (evita duplicidade).
+          </div>`
+        : "";
     corpo.innerHTML = `
       ${msgHtml}
       <div class="mineops-crm-titulo">Contato não encontrado no CRM</div>
+      ${avisoPossivelDuplicataHtml}
       <label class="mineops-crm-label">Nome</label>
       <input type="text" id="mineops-crm-nome-novo" class="mineops-crm-select" value="${escapeHtml(extraido.nome)}" ${state.busy ? "disabled" : ""} />
       <label class="mineops-crm-label">Cargo</label>
@@ -1252,6 +1276,8 @@ async function consultarContatoAtual() {
   } else {
     state.phase = "not_found";
     state.contact = null;
+    state.possibleMatch = null;
+    state.possibleMatches = null;
     state.extractionEditadoManualmente = false;
     // Uma exceção aqui (ex.: DOM do LinkedIn mudou de um jeito inesperado) nunca
     // deve impedir o painel de mostrar o formulário de cadastro (com campos
@@ -1280,6 +1306,15 @@ async function consultarContatoAtual() {
     // renderizar (SPA) — tenta completar em segundo plano, sem bloquear a
     // exibição imediata do que já foi extraído.
     if (!state.extracted.nome) tentarCompletarExtracao(minhaGeracao);
+    // Fonte de verdade continua sendo o Supabase: fallback de reconhecimento
+    // por nome+empresa para o caso de o contato já estar cadastrado (CSV/
+    // manual) SEM LinkedIn — invisível para a busca acima, que só olha
+    // linkedin_normalizado. Só dispara com os dois sinais disponíveis (nunca
+    // busca só por nome, para não arriscar falso positivo entre homônimos);
+    // nunca decide sozinho — só avisa, o usuário decide se cadastra mesmo assim.
+    if (dadosExtraidos.nome && dadosExtraidos.empresa) {
+      verificarPossivelDuplicataNomeEmpresa(minhaGeracao, dadosExtraidos.nome, dadosExtraidos.empresa);
+    }
     garantirEmpresasCarregadas().then(() => {
       if (state.phase === "not_found") renderPanel();
     });
@@ -1288,6 +1323,28 @@ async function consultarContatoAtual() {
     });
   }
   renderPanel();
+}
+
+/**
+ * Fallback de reconhecimento por nome+empresa (fase "not_found") — pergunta ao
+ * background se já existe um contato cadastrado sem LinkedIn com nome e
+ * empresa compatíveis (ver background.js: handleFindPossibleDuplicate).
+ * Sempre best-effort: uma falha aqui nunca bloqueia o formulário de cadastro
+ * (o usuário continua podendo cadastrar normalmente), e o resultado nunca
+ * confirma um contato sozinho — só populariza state.possibleMatch(es) para o
+ * aviso do painel, a decisão final é sempre do usuário.
+ */
+async function verificarPossivelDuplicataNomeEmpresa(minhaGeracao, nome, empresa) {
+  const resp = await enviarMensagem({
+    type: "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA",
+    nome,
+    empresa,
+  });
+  if (minhaGeracao !== requestGeneration || state.phase !== "not_found") return;
+  if (!resp.ok) return;
+  state.possibleMatch = resp.possibleMatch || null;
+  state.possibleMatches = resp.ambiguous && Array.isArray(resp.matches) ? resp.matches : null;
+  if (state.possibleMatch || state.possibleMatches) renderPanel();
 }
 
 const TENTATIVAS_EXTRACAO = 5;
@@ -1652,6 +1709,8 @@ function resetarEstadoParaNovoPerfil() {
   state.observacoesErro = null;
   state.observacoesNovoContato = "";
   state.duplicateContacts = [];
+  state.possibleMatch = null;
+  state.possibleMatches = null;
   state.extractionEditadoManualmente = false;
 }
 

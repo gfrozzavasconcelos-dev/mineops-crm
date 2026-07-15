@@ -593,6 +593,118 @@ test("consultarContatoAtual: erro de extração não remove o botão CRM do docu
   assert.equal(sandbox.estaWidgetMontado(), true, "o botão CRM deveria continuar no documento mesmo com erro de extração");
 });
 
+// ---------------------------------------------------------------------------
+// Diagnóstico/correção (auditoria "extensão não reconhece contato importado
+// por CSV/cadastro manual"): fallback de reconhecimento por nome+empresa
+// quando o contato já está cadastrado SEM LinkedIn — nunca decide sozinho
+// (nunca confirma phase "found"), só avisa o usuário via state.possibleMatch(es).
+// ---------------------------------------------------------------------------
+
+test("consultarContatoAtual: not_found com nome+empresa extraídos dispara FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA com o nome/empresa extraídos", async () => {
+  let mensagemEnviada = null;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      if (msg.type === "GET_CONTACT_BY_LINKEDIN") {
+        cb({ ok: true, found: false });
+        return;
+      }
+      if (msg.type === "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA") {
+        mensagemEnviada = msg;
+        cb({ ok: true, found: false });
+      }
+    },
+  });
+  sandbox.extractLinkedinProfileData = () => ({ nome: "Fulano de Tal", cargo: "Gerente", empresa: "ACME" });
+  await sandbox.consultarContatoAtual();
+  // Dá chance à promise fire-and-forget (verificarPossivelDuplicataNomeEmpresa,
+  // disparada sem await dentro de consultarContatoAtual — mesmo padrão de
+  // garantirEmpresasCarregadas().then(...)) de rodar até o fim antes de checar.
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.ok(mensagemEnviada, "deveria ter enviado FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA");
+  assert.equal(mensagemEnviada.nome, "Fulano de Tal");
+  assert.equal(mensagemEnviada.empresa, "ACME");
+});
+
+test("consultarContatoAtual: not_found SEM empresa extraída nunca dispara a consulta de possível duplicata (evita busca só por nome, entre homônimos)", async () => {
+  let chamouFallback = false;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      if (msg.type === "GET_CONTACT_BY_LINKEDIN") {
+        cb({ ok: true, found: false });
+        return;
+      }
+      if (msg.type === "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA") {
+        chamouFallback = true;
+        cb({ ok: true, found: false });
+      }
+    },
+  });
+  sandbox.extractLinkedinProfileData = () => ({ nome: "Fulano de Tal", cargo: "Gerente", empresa: "" });
+  await sandbox.consultarContatoAtual();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(chamouFallback, false);
+});
+
+test("verificarPossivelDuplicataNomeEmpresa: guarda possibleMatch retornado pelo background", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) =>
+      cb({ ok: true, found: false, possibleMatch: { id: "c1", nome: "Fulano de Tal", cargo: "Gerente" } }),
+  });
+  sandbox.state.phase = "not_found";
+  await sandbox.verificarPossivelDuplicataNomeEmpresa(0, "Fulano de Tal", "ACME");
+  assert.equal(sandbox.state.possibleMatch.id, "c1");
+  assert.equal(sandbox.state.possibleMatches, null);
+});
+
+test("verificarPossivelDuplicataNomeEmpresa: guarda possibleMatches (ambíguo) quando o background retorna ambiguous:true — nunca escolhe um sozinho", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) =>
+      cb({ ok: true, found: false, ambiguous: true, matches: [{ id: "a" }, { id: "b" }] }),
+  });
+  sandbox.state.phase = "not_found";
+  await sandbox.verificarPossivelDuplicataNomeEmpresa(0, "Carlos Lima", "ACME");
+  assert.equal(sandbox.state.possibleMatch, null);
+  assert.equal(sandbox.state.possibleMatches.length, 2);
+});
+
+test("verificarPossivelDuplicataNomeEmpresa: falha do background (ok:false) nunca lança e nunca preenche possibleMatch (best-effort, nunca bloqueia o cadastro)", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: false, code: "NETWORK_ERROR", message: "sem rede" }),
+  });
+  sandbox.state.phase = "not_found";
+  await assert.doesNotReject(() => sandbox.verificarPossivelDuplicataNomeEmpresa(0, "Fulano", "ACME"));
+  assert.equal(sandbox.state.possibleMatch, null);
+});
+
+test("verificarPossivelDuplicataNomeEmpresa: descarta resposta desatualizada se o perfil mudou (requestGeneration)", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, found: false, possibleMatch: { id: "c1", nome: "Fulano" } }),
+  });
+  sandbox.state.phase = "not_found";
+  await sandbox.verificarPossivelDuplicataNomeEmpresa(999, "Fulano", "ACME");
+  assert.equal(sandbox.state.possibleMatch, null);
+});
+
+test("verificarPossivelDuplicataNomeEmpresa: descarta resposta se a fase já não é mais 'not_found'", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, found: false, possibleMatch: { id: "c1", nome: "Fulano" } }),
+  });
+  sandbox.state.phase = "found";
+  await sandbox.verificarPossivelDuplicataNomeEmpresa(0, "Fulano", "ACME");
+  assert.equal(sandbox.state.possibleMatch, null);
+});
+
+test("resetarEstadoParaNovoPerfil: limpa possibleMatch/possibleMatches (nunca vaza aviso do perfil anterior)", () => {
+  const sandbox = carregarSandbox();
+  sandbox.state.possibleMatch = { id: "c1", nome: "Fulano" };
+  sandbox.state.possibleMatches = [{ id: "a" }, { id: "b" }];
+  sandbox.resetarEstadoParaNovoPerfil();
+  assert.equal(sandbox.state.possibleMatch, null);
+  assert.equal(sandbox.state.possibleMatches, null);
+});
+
 test("navegação SPA (troca de perfil sem reload): o botão CRM permanece o mesmo elemento único, nunca duplica", async () => {
   const sandbox = carregarSandbox({
     href: "https://www.linkedin.com/in/joao-silva",

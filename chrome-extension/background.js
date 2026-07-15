@@ -403,7 +403,33 @@ async function handleGetContact(msg) {
   // contatos.linkedin_normalizado guarda só o slug (ex.: "joao-silva"), não a
   // URL completa — ver extrairSlugLinkedin em linkedin-utils.js.
   const slug = extrairSlugLinkedin(normalized);
-  const resultado = await buscarContatoPorLinkedin(slug);
+  let resultado = await buscarContatoPorLinkedin(slug);
+
+  // Validação cumulativa por nome — o slug de linkedin_normalizado NÃO é
+  // único no banco (ver nota em buscarContatoPorLinkedin: já existe pelo
+  // menos 1 colisão real confirmada). Um match único por slug cujo nome
+  // diverge completamente do nome do perfil aberto agora é sinal de colisão
+  // entre pessoas DIFERENTES, não do mesmo contato — nunca confia cegamente
+  // só no LinkedIn nesse caso. Reaproveita a mesma resposta/UI já usada para
+  // duplicidade real (bloqueia edição, pede resolução manual no CRM) em vez
+  // de arriscar mostrar/editar o contato ERRADO.
+  if (
+    resultado.ok &&
+    resultado.found &&
+    !resultado.duplicate &&
+    msg.nome &&
+    nomesMuitoDiferentesExt(msg.nome, resultado.contact.nome)
+  ) {
+    resultado = {
+      ok: true,
+      found: true,
+      duplicate: true,
+      nomeDivergente: true,
+      contacts: [resultado.contact],
+      contact: null,
+    };
+  }
+
   await logExtensionEvent({
     action: "GET_CONTACT_BY_LINKEDIN",
     linkedin_normalizado: slug,
@@ -417,6 +443,58 @@ async function handleGetContact(msg) {
       : resultado.code,
   });
   return resultado;
+}
+
+/**
+ * Fallback de reconhecimento quando o LinkedIn está ausente no contato já
+ * cadastrado (importado por CSV ou cadastrado manualmente sem LinkedIn — a
+ * busca por linkedin_normalizado acima nunca encontra esses registros).
+ * Nunca decide sozinho que é o mesmo contato (nunca confirma automaticamente
+ * só por nome): quem chama trata o resultado como uma SUGESTÃO para revisão
+ * manual, nunca como um match confirmado. `empresaId` (mais preciso, quando o
+ * usuário já escolheu uma empresa existente no painel) tem prioridade sobre
+ * `empresaTexto` (texto extraído do cabeçalho do perfil, cadastro de empresa
+ * nova). Sem nenhum sinal de empresa, retorna vazio de propósito — nunca
+ * busca só por nome (evita falso positivo entre homônimos).
+ */
+async function buscarContatosPorNomeEmpresa(nome, { empresaId, empresaTexto } = {}) {
+  const nomeChave = normalizeNomeChaveExt(nome);
+  if (!nomeChave) return { ok: true, matches: [] };
+
+  const selectBase = "id,nome,cargo,empresa_id,linkedin,status";
+  let path;
+  if (empresaId) {
+    path = `contatos?select=${encodeURIComponent(selectBase)}&linkedin_normalizado=is.null&empresa_id=eq.${encodeURIComponent(empresaId)}`;
+  } else {
+    const empresaChave = normalizeEmpresaChaveExt(empresaTexto);
+    if (!empresaChave) return { ok: true, matches: [] };
+    const select = `${selectBase},empresas!inner(id,nome)`;
+    path = `contatos?select=${encodeURIComponent(select)}&linkedin_normalizado=is.null&empresas.nome_normalizado=eq.${encodeURIComponent(empresaChave)}`;
+  }
+
+  const resp = await supabaseRequest(path);
+  if (!resp.ok) return resp;
+  const linhas = Array.isArray(resp.data) ? resp.data : [];
+  const matches = linhas.filter((c) => normalizeNomeChaveExt(c.nome) === nomeChave);
+  return { ok: true, matches };
+}
+
+/**
+ * Consulta explícita do painel (fase "not_found") para avisar o usuário de um
+ * possível contato já cadastrado sem LinkedIn, antes de deixá-lo cadastrar um
+ * novo. Sempre `found:false` — nunca confirma automaticamente por nome, só
+ * informa; quem decide é sempre o usuário, revisando manualmente no CRM.
+ * Homônimos (2+ candidatos) nunca são resolvidos sozinhos: `ambiguous:true` +
+ * a lista completa, para nunca escolher um dos dois errado.
+ */
+async function handleFindPossibleDuplicate(msg) {
+  const resultado = await buscarContatosPorNomeEmpresa(msg.nome, { empresaTexto: msg.empresa });
+  if (!resultado.ok) return resultado;
+  if (resultado.matches.length === 0) return { ok: true, found: false };
+  if (resultado.matches.length > 1) {
+    return { ok: true, found: false, ambiguous: true, matches: resultado.matches };
+  }
+  return { ok: true, found: false, possibleMatch: resultado.matches[0] };
 }
 
 /**
@@ -602,6 +680,36 @@ async function handleCreateContactPayload(msg, normalized, slug) {
       contact: existente.contact,
       code: "CONTACT_ALREADY_EXISTS",
       message: "Contato já cadastrado no CRM.",
+    };
+  }
+
+  // Nenhum contato com este LinkedIn — mas o contato pode já estar cadastrado
+  // SEM LinkedIn (importado por CSV ou cadastrado manualmente antes desta
+  // extensão existir), invisível para a busca acima. Nunca confirma
+  // automaticamente por nome sozinho (evita falso positivo entre homônimos):
+  // só bloqueia o cadastro automático quando há também um sinal de empresa
+  // (empresa já escolhida no painel ou nome de empresa nova confirmado pelo
+  // usuário), pedindo revisão manual no CRM em vez de arriscar duplicar.
+  const possivelDuplicata = await buscarContatosPorNomeEmpresa(nome, {
+    empresaId: msg.empresaId || null,
+    empresaTexto: msg.novaEmpresaNome || null,
+  });
+  if (!possivelDuplicata.ok) return possivelDuplicata;
+  if (possivelDuplicata.matches.length > 0) {
+    await logExtensionEvent({
+      action: "CREATE_CONTACT_IF_NOT_EXISTS",
+      linkedin_normalizado: slug,
+      result: "possible_duplicate_nome_empresa",
+      code: "POSSIBLE_DUPLICATE_NOME_EMPRESA",
+    });
+    return {
+      ok: false,
+      code: "POSSIBLE_DUPLICATE_NOME_EMPRESA",
+      contacts: possivelDuplicata.matches,
+      message:
+        possivelDuplicata.matches.length > 1
+          ? "Já existem contatos com o mesmo nome nesta empresa, sem LinkedIn registrado. Verifique manualmente no CRM antes de cadastrar (evita duplicidade)."
+          : "Já existe um contato com o mesmo nome nesta empresa, sem LinkedIn registrado. Verifique manualmente no CRM antes de cadastrar (evita duplicidade).",
     };
   }
 
@@ -1075,6 +1183,8 @@ async function handleMessage(msg) {
   switch (msg.type) {
     case "GET_CONTACT_BY_LINKEDIN":
       return handleGetContact(msg);
+    case "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA":
+      return handleFindPossibleDuplicate(msg);
     case "CREATE_CONTACT_IF_NOT_EXISTS":
       return handleCreateContact(msg);
     case "UPDATE_CONTACT_STATUS":

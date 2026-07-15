@@ -1137,3 +1137,225 @@ test("getConfig() cai no valor LEGADO quando a chave nova nunca foi salva nesta 
   assert.equal(config.url, "https://projeto-configurado-antes.supabase.co");
   assert.equal(config.key, "sb_publishable_antiga");
 });
+
+// ---------------------------------------------------------------------------
+// Diagnóstico/correção (auditoria "extensão não reconhece contato importado
+// por CSV/cadastro manual"): contatos sem linkedin_normalizado (importados
+// sem backfill, ou sem LinkedIn cadastrado) ficam invisíveis para a busca
+// por LinkedIn — a extensão precisa de um fallback por nome+empresa, e nunca
+// pode confiar cegamente num match por LinkedIn cujo slug colidiu entre
+// pessoas diferentes (ver supabase/migrations/20260710150000_*.sql).
+// ---------------------------------------------------------------------------
+
+test("handleGetContact: match por LinkedIn com nome TOTALMENTE divergente é tratado como colisão de slug (nunca confia cegamente), reaproveitando a mesma UI de duplicidade", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async (url) => {
+    if (String(url).includes("/rest/v1/contatos")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: "a", nome: "Pessoa Completamente Diferente", linkedin_normalizado: "slug-colidido" }],
+      };
+    }
+    throw new Error(`fetch inesperado: ${url}`);
+  };
+  const resp = await sandbox.handleGetContact({
+    linkedinUrl: "https://www.linkedin.com/in/slug-colidido",
+    nome: "Maria Souza Pereira",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.found, true);
+  assert.equal(resp.duplicate, true);
+  assert.equal(resp.nomeDivergente, true);
+  assert.equal(resp.contact, null);
+  assert.equal(resp.contacts.length, 1);
+});
+
+test("handleGetContact: match por LinkedIn com nome compatível (palavra em comum) continua sendo tratado como encontrado normalmente", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async (url) => {
+    if (String(url).includes("/rest/v1/contatos")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: "a", nome: "Maria Aparecida Souza", linkedin_normalizado: "maria-souza" }],
+      };
+    }
+    throw new Error(`fetch inesperado: ${url}`);
+  };
+  const resp = await sandbox.handleGetContact({
+    linkedinUrl: "https://www.linkedin.com/in/maria-souza",
+    nome: "Maria Souza",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.found, true);
+  assert.equal(resp.duplicate, false);
+  assert.equal(resp.contact.id, "a");
+});
+
+test("handleGetContact: sem msg.nome (compatibilidade), match por LinkedIn continua funcionando sem a checagem de divergência", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [{ id: "a", nome: "Qualquer Nome", linkedin_normalizado: "x" }],
+  });
+  const resp = await sandbox.handleGetContact({ linkedinUrl: "https://www.linkedin.com/in/x" });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.found, true);
+  assert.equal(resp.contact.id, "a");
+});
+
+test("FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA: nenhum contato correspondente -> found:false, sem possibleMatch", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
+  const resp = await sandbox.handleMessage({
+    type: "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA",
+    nome: "Fulano de Tal",
+    empresa: "Vale",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.found, false);
+  assert.equal(resp.possibleMatch, undefined);
+});
+
+test("FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA: 1 candidato com mesmo nome normalizado -> possibleMatch (nunca found:true — nunca confirma automaticamente só por nome)", async () => {
+  const sandbox = carregarSandbox();
+  let urlChamada = null;
+  sandbox.fetch = async (url) => {
+    urlChamada = String(url);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{ id: "c1", nome: "João Da Silva", empresa_id: "e1" }],
+    };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA",
+    nome: "joão   da  silva",
+    empresa: "Vale S.A.",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.found, false);
+  assert.equal(resp.possibleMatch.id, "c1");
+  assert.match(urlChamada, /linkedin_normalizado=is\.null/);
+  assert.match(urlChamada, /empresas\.nome_normalizado=eq\./);
+  assert.match(urlChamada, /empresas!inner/);
+});
+
+test("FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA: 2+ candidatos (homônimos na mesma empresa) -> ambiguous:true, nunca escolhe um sozinho", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [
+      { id: "c1", nome: "Carlos Lima", empresa_id: "e1" },
+      { id: "c2", nome: "Carlos Lima", empresa_id: "e1" },
+    ],
+  });
+  const resp = await sandbox.handleMessage({
+    type: "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA",
+    nome: "Carlos Lima",
+    empresa: "ACME",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.found, false);
+  assert.equal(resp.ambiguous, true);
+  assert.equal(resp.matches.length, 2);
+});
+
+test("FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA: sem empresa (texto vazio) nunca busca só por nome (evita falso positivo entre homônimos)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async () => {
+    chamadas++;
+    return { ok: true, status: 200, json: async () => [] };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA",
+    nome: "Fulano de Tal",
+    empresa: "",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.found, false);
+  assert.equal(chamadas, 0, "nunca deveria chamar a rede sem nenhum sinal de empresa");
+});
+
+test("handleCreateContact: bloqueia cadastro quando já existe contato com mesmo nome na MESMA empresa (empresaId), sem LinkedIn registrado — nunca cria automaticamente", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasPost = 0;
+  sandbox.fetch = async (url, opts) => {
+    const metodo = (opts && opts.method) || "GET";
+    if (metodo === "GET" && String(url).includes("linkedin_normalizado=eq.")) {
+      return { ok: true, status: 200, json: async () => [] }; // sem match por LinkedIn
+    }
+    if (metodo === "GET" && String(url).includes("empresa_id=eq.")) {
+      return { ok: true, status: 200, json: async () => [{ id: "existente-1", nome: "Fulano de Tal", empresa_id: "e1" }] };
+    }
+    if (metodo === "POST") {
+      chamadasPost++;
+      return { ok: true, status: 201, json: async () => [{ id: "novo" }] };
+    }
+    throw new Error(`fetch inesperado: ${url} ${metodo}`);
+  };
+  const resp = await sandbox.handleCreateContact({
+    nome: "Fulano de Tal",
+    linkedinUrl: "https://www.linkedin.com/in/fulano-novo-slug",
+    empresaId: "e1",
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "POSSIBLE_DUPLICATE_NOME_EMPRESA");
+  assert.equal(resp.contacts[0].id, "existente-1");
+  assert.equal(chamadasPost, 0, "nunca deveria criar um contato quando há um possível duplicado por nome+empresa");
+});
+
+test("handleCreateContact: bloqueia cadastro quando já existe contato com mesmo nome na empresa NOVA (novaEmpresaNome, texto), sem LinkedIn registrado", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasPost = 0;
+  sandbox.fetch = async (url, opts) => {
+    const metodo = (opts && opts.method) || "GET";
+    if (metodo === "GET" && String(url).includes("linkedin_normalizado=eq.")) {
+      return { ok: true, status: 200, json: async () => [] };
+    }
+    if (metodo === "GET" && String(url).includes("empresas.nome_normalizado=eq.")) {
+      return { ok: true, status: 200, json: async () => [{ id: "existente-2", nome: "Maria Souza", empresa_id: "e9" }] };
+    }
+    if (metodo === "POST") {
+      chamadasPost++;
+      return { ok: true, status: 201, json: async () => [{ id: "novo" }] };
+    }
+    throw new Error(`fetch inesperado: ${url} ${metodo}`);
+  };
+  const resp = await sandbox.handleCreateContact({
+    nome: "Maria Souza",
+    linkedinUrl: "https://www.linkedin.com/in/maria-souza-novo",
+    novaEmpresaNome: "Vale",
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "POSSIBLE_DUPLICATE_NOME_EMPRESA");
+  assert.equal(chamadasPost, 0);
+});
+
+test("handleCreateContact: sem nenhum sinal de empresa (nem empresaId, nem novaEmpresaNome), cria normalmente sem checar nome sozinho (evita falso positivo entre homônimos)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasGet = 0;
+  sandbox.fetch = async (url, opts) => {
+    const metodo = (opts && opts.method) || "GET";
+    if (metodo === "GET") {
+      chamadasGet++;
+      return { ok: true, status: 200, json: async () => [] };
+    }
+    return { ok: true, status: 201, json: async () => [{ id: "novo", nome: "Fulano" }] };
+  };
+  const resp = await sandbox.handleCreateContact({
+    nome: "Fulano",
+    linkedinUrl: "https://www.linkedin.com/in/fulano-sem-empresa",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.created, true);
+  assert.equal(chamadasGet, 1, "só a checagem por LinkedIn deveria rodar — nunca uma busca só por nome");
+});
+
+test("roteamento de mensagens inclui FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA", () => {
+  assert.match(backgroundSource, /case "FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA":/);
+});
