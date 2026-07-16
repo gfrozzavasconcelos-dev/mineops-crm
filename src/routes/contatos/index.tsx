@@ -1329,7 +1329,7 @@ function ContatosPage() {
                       <InlineBadgeSelect
                         value={c.status}
                         options={STATUS_CONTATO}
-                        renderBadge={(v) => <StatusBadge value={v} />}
+                        renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
                         disabled={fieldMut.isPending}
                         onSave={(v) => {
                           const patch = aplicarRegraFollowupPorStatus(c, v);

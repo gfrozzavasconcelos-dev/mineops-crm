@@ -2,13 +2,32 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   SITUACAO_LABEL,
+  MOTIVO_PERDA_LABEL,
   type SituacaoEmpresa,
   type SituacaoContatosEmpresa,
+  type MotivoPerda,
 } from "@/lib/crm/situacao";
 import type { SituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 
-export function StatusBadge({ value }: { value: string | null | undefined }) {
+/**
+ * `perdaMotivos`: quando o status for "Perdido"/"Perdida" e houver ao menos um
+ * motivo estruturado, mostra uma miniatura compacta ("Perdido · Sem interesse")
+ * ao lado do badge — nunca a observação completa (ver MotivoPerdaDialog/perfil
+ * do contato para o texto integral). Passar `undefined`/`[]` para qualquer
+ * status que não seja de perda simplesmente não mostra nada extra.
+ */
+export function StatusBadge({
+  value,
+  perdaMotivos,
+}: {
+  value: string | null | undefined;
+  perdaMotivos?: string[] | null;
+}) {
   if (!value) return <span className="text-xs text-muted-foreground">—</span>;
+  const ehPerda = value === "Perdido" || value === "Perdida";
+  const primeiroMotivo = ehPerda && perdaMotivos && perdaMotivos.length > 0
+    ? MOTIVO_PERDA_LABEL[perdaMotivos[0] as MotivoPerda] ?? perdaMotivos[0]
+    : null;
   const positive = [
     "Cliente",
     "Ganho",
@@ -48,9 +67,16 @@ export function StatusBadge({ value }: { value: string | null | undefined }) {
         ? "bg-warning/15 text-warning-foreground border-warning/40"
         : "bg-secondary text-secondary-foreground border-border";
   return (
-    <Badge variant="outline" className={cn("font-normal", cls)}>
-      {value}
-    </Badge>
+    <span className="inline-flex items-center gap-1">
+      <Badge variant="outline" className={cn("font-normal", cls)}>
+        {value}
+      </Badge>
+      {primeiroMotivo && (
+        <span className="text-xs text-muted-foreground truncate max-w-[140px]" title={primeiroMotivo}>
+          · {primeiroMotivo}
+        </span>
+      )}
+    </span>
   );
 }
 

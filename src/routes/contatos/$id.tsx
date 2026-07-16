@@ -28,7 +28,7 @@ import { toast } from "sonner";
 import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
-import { isAbordado, isConversaAtiva, isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import { isAbordado, isConversaAtiva, isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, type MotivoPerda } from "@/lib/crm/situacao";
 import { protegerPatchPerdaMotivos } from "@/lib/crm/schemaFlags";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
@@ -110,6 +110,28 @@ function ContatoDetailPage() {
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
+  });
+  // "Perda comercial" (Seção 8) — data e responsável vêm do histórico de
+  // transições (historico_transicoes_status, só-acréscimo), não de colunas
+  // novas em contatos: a trilha já registra data_transicao/responsavel_id
+  // toda vez que o status muda para "Perdido", sem exigir migration nem
+  // campo redundante. Só busca quando o contato já está Perdido — nas
+  // demais situações a seção nem aparece.
+  const { data: ultimaPerda } = useQuery({
+    queryKey: ["contato", id, "ultima-perda"],
+    enabled: contato?.status === "Perdido",
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("historico_transicoes_status")
+        .select("data_transicao,responsavel_id")
+        .eq("contato_id", id)
+        .eq("status_novo", "Perdido")
+        .order("data_transicao", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data as { data_transicao: string; responsavel_id: string | null } | null;
+    },
   });
   const { data: interacoes = [] } = useQuery({
     queryKey: ["interacoes-por-contato", id],
@@ -651,6 +673,38 @@ function ContatoDetailPage() {
                   textoGerado={mensagens.mensagemPrimeiroContato}
                   onChange={setDraftPrimeiroContato}
                 />
+              </CardContent>
+            </Card>
+          )}
+
+          {contato.status === "Perdido" && (contato.perda_motivos?.length || contato.motivo_perda || ultimaPerda) && (
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Perda comercial</CardTitle></CardHeader>
+              <CardContent className="text-sm space-y-3">
+                {!!contato.perda_motivos?.length && (
+                  <div>
+                    <div className="text-xs text-muted-foreground">Motivo</div>
+                    <div>{contato.perda_motivos.map((m) => MOTIVO_PERDA_LABEL[m as MotivoPerda] ?? m).join(", ")}</div>
+                  </div>
+                )}
+                {contato.motivo_perda && (
+                  <div>
+                    <div className="text-xs text-muted-foreground">Observação</div>
+                    <div className="whitespace-pre-wrap">{contato.motivo_perda}</div>
+                  </div>
+                )}
+                {ultimaPerda?.data_transicao && (
+                  <div>
+                    <div className="text-xs text-muted-foreground">Data</div>
+                    <div>{formatDateBR(ultimaPerda.data_transicao)}</div>
+                  </div>
+                )}
+                {ultimaPerda?.responsavel_id && respMap[ultimaPerda.responsavel_id] && (
+                  <div>
+                    <div className="text-xs text-muted-foreground">Responsável pela alteração</div>
+                    <div>{respMap[ultimaPerda.responsavel_id]}</div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}

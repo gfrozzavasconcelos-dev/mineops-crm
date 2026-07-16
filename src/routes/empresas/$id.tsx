@@ -1373,13 +1373,13 @@ function ContatoSection({
                     <InlineBadgeSelect
                       value={c.status}
                       options={STATUS_CONTATO}
-                      renderBadge={(v) => <StatusBadge value={v} />}
+                      renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
                       disabled={salvando}
                       ariaLabel={`Alterar status de ${c.nome}`}
                       onSave={(v) => onMudarStatus(c, v)}
                     />
                   ) : (
-                    <StatusBadge value={c.status} />
+                    <StatusBadge value={c.status} perdaMotivos={c.perda_motivos} />
                   )}
                   {podeEditar ? (
                     <InlineBadgeSelect
