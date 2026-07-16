@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test:extension": "node --test chrome-extension/*.test.mjs",
+    "test:linkedin-extension": "node --test \"LinkedIn Profile Extension/*.test.mjs\"",
     "test:extension-extrator": "node --test chrome-extension-extrator/**/*.test.mjs",
     "test:crm": "tsx --test src/lib/crm/*.test.ts",
     "import:contatos": "tsx scripts/import-contatos.ts",

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "MineOps CRM LinkedIn Connector",
+  "version": "1.0.1",
+  "description": "Conecta perfis do LinkedIn ao MineOps CRM (CRM SIMUL8 - EC Projetos) para consultar e atualizar contatos comerciais sem sair do LinkedIn.",
+  "permissions": ["storage", "scripting"],
+  "host_permissions": [
+    "https://www.linkedin.com/*",
+    "https://*.linkedin.com/*",
+    "https://biwzcyeziuggvnsvyyks.supabase.co/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.linkedin.com/*", "https://*.linkedin.com/*"],
+      "js": ["linkedin-utils.js", "content.js"],
+      "css": ["panel.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html",
+  "action": {
+    "default_title": "MineOps CRM — abrir configurações"
+  }
+}
