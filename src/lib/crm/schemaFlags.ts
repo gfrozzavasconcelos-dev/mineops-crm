@@ -111,3 +111,29 @@ export function protegerPatchVerificacoesAceite<T extends Record<string, unknown
 export function comSelectVerificacoesAceite(colunas: string): string {
   return VERIFICACOES_ACEITE_DISPONIVEL ? `${colunas},verificacoes_convite,verificacao_convite_em` : colunas;
 }
+
+/** `contatos.servico_produto` — migration 20260716120000 (criada, NÃO aplicada). Vira `true` só depois da migration ser aplicada. */
+export const SERVICO_PRODUTO_DISPONIVEL = false;
+
+/**
+ * Remove `servico_produto` de um patch/insert antes de enviar ao Supabase,
+ * enquanto SERVICO_PRODUTO_DISPONIVEL for `false` — mesmo padrão de
+ * protegerPatchPerdaMotivos. Quando a flag virar `true`, devolve o objeto
+ * inalterado, sem precisar tocar nenhum call-site.
+ */
+export function protegerPatchServicoProduto<T extends Record<string, unknown>>(patch: T): T {
+  if (SERVICO_PRODUTO_DISPONIVEL) return patch;
+  if (!("servico_produto" in patch)) return patch;
+  const { servico_produto, ...resto } = patch;
+  return resto as T;
+}
+
+/** Acrescenta ",servico_produto" a uma lista de colunas de SELECT de `contatos` só quando a coluna já existir no banco. */
+export function comSelectServicoProduto(colunas: string): string {
+  return SERVICO_PRODUTO_DISPONIVEL ? `${colunas},servico_produto` : colunas;
+}
+
+/** Aplica a mesma proteção a um filtro `.in`/`.eq` de `servico_produto` — enquanto a flag for `false`, nunca envia a cláusula (a coluna não existe no banco real ainda). */
+export function podeFiltrarServicoProduto(): boolean {
+  return SERVICO_PRODUTO_DISPONIVEL;
+}

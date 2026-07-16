@@ -26,10 +26,11 @@ import {
 import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBadge";
 import { InlineBadgeSelect, InlineSelect, InlineMultiSelect } from "@/components/InlineEdit";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import { ImportarContatosEmpresaDialog } from "@/components/importacao/ImportarContatosEmpresaDialog";
 import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
 import { ProximaAcaoDialog, type ProximaAcaoFormValues } from "@/components/empresas/ProximaAcaoDialog";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, ArrowRight, Pencil, Plus, ExternalLink, CheckCircle2, CalendarClock, XCircle, Trash2, Download } from "lucide-react";
+import { ArrowLeft, ArrowRight, Pencil, Plus, ExternalLink, CheckCircle2, CalendarClock, XCircle, Trash2, Download, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
   STATUS_EMPRESA,
@@ -57,7 +58,7 @@ import {
   isContatoJaAbordado,
   STATUS_MENSAGEM_OU_ALEM,
 } from "@/lib/crm/situacao";
-import { protegerPatchPerdaMotivos, comSelectPerdaMotivos } from "@/lib/crm/schemaFlags";
+import { protegerPatchPerdaMotivos, comSelectPerdaMotivos, comSelectServicoProduto } from "@/lib/crm/schemaFlags";
 import { formatDateBR, formatMoeda, getLinkedinHref } from "@/lib/crm/format";
 import { toCSV, downloadCSV, slugifyNomeEmpresa } from "@/lib/crm/csv";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
@@ -114,6 +115,7 @@ type Contato = {
   canais_conversa: string[] | null;
   motivo_perda?: string | null;
   perda_motivos?: string[] | null;
+  servico_produto?: string | null;
 };
 type Oportunidade = { id: string; etapa: string };
 type Negocio = {
@@ -138,6 +140,7 @@ function EmpresaDetailPage() {
   const qc = useQueryClient();
   const [openEdit, setOpenEdit] = useState(false);
   const [edit, setEdit] = useState<Partial<Empresa> | null>(null);
+  const [importarContatosOpen, setImportarContatosOpen] = useState(false);
 
   const {
     data: empresa,
@@ -161,16 +164,19 @@ function EmpresaDetailPage() {
       const { data, error } = await supabase
         .from("contatos")
         .select(
-          comSelectPerdaMotivos(
-            "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,canais_conversa,motivo_perda",
+          comSelectServicoProduto(
+            comSelectPerdaMotivos(
+              "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,canais_conversa,motivo_perda",
+            ),
           ),
         )
         .eq("empresa_id", id)
         .order("nome");
       if (error) throw error;
-      // `comSelectPerdaMotivos` monta o select em runtime (não é um literal) — o
-      // gerador de tipos do supabase-js não consegue inferir a forma exata nesse
-      // caso e cai num tipo de erro genérico; o formato real bate com `Contato[]`.
+      // `comSelectPerdaMotivos`/`comSelectServicoProduto` montam o select em runtime
+      // (não são um literal) — o gerador de tipos do supabase-js não consegue inferir
+      // a forma exata nesse caso e cai num tipo de erro genérico; o formato real bate
+      // com `Contato[]`.
       return data as unknown as Contato[];
     },
     // Extensão Chrome grava direto no Supabase nestes mesmos contatos — sem isso,
@@ -338,11 +344,17 @@ function EmpresaDetailPage() {
     mutationFn: async () => {
       const { data, error } = await supabase
         .from("contatos")
-        .select("nome,cargo,area,senioridade,linkedin,email,telefone,canal_principal,canais_conversa,fonte,observacoes")
+        .select(
+          comSelectServicoProduto(
+            "nome,cargo,area,senioridade,linkedin,email,telefone,canal_principal,canais_conversa,fonte,observacoes",
+          ),
+        )
         .eq("empresa_id", id)
         .order("nome");
       if (error) throw error;
-      return data as {
+      // `comSelectServicoProduto` monta o select em runtime — mesmo caso do
+      // comentário acima na query `contatos-por-empresa`.
+      return data as unknown as {
         nome: string;
         cargo: string;
         area: string | null;
@@ -354,6 +366,7 @@ function EmpresaDetailPage() {
         canais_conversa: string[] | null;
         fonte: string | null;
         observacoes: string | null;
+        servico_produto?: string | null;
       }[];
     },
     onSuccess: (rows) => {
@@ -373,6 +386,7 @@ function EmpresaDetailPage() {
         Canal: c.canal_principal ?? "",
         "Canais de conversa": (c.canais_conversa ?? []).join("; "),
         Fonte: c.fonte ?? "",
+        "Serviço/Produto": c.servico_produto ?? "",
         Observações: c.observacoes ?? "",
       }));
       const csv = toCSV(linhas);
@@ -731,6 +745,15 @@ function EmpresaDetailPage() {
             >
               <Download className="h-3 w-3 mr-1" />
               {exportarContatosMut.isPending ? "Exportando…" : "Exportar contatos desta empresa"}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              onClick={() => setImportarContatosOpen(true)}
+            >
+              <Upload className="h-3 w-3 mr-1" />
+              Importar contatos para esta empresa
             </Button>
           </div>
         </div>
@@ -1103,6 +1126,13 @@ function EmpresaDetailPage() {
         </Card>
       )}
 
+      <ImportarContatosEmpresaDialog
+        open={importarContatosOpen}
+        onOpenChange={setImportarContatosOpen}
+        empresaId={id}
+        empresaNome={empresa.nome}
+      />
+
       <MotivoPerdaDialog
         open={!!perdaPendenteContato}
         pending={fieldMutContato.isPending}
@@ -1410,6 +1440,11 @@ function ContatoSection({
                       >
                         LinkedIn
                       </a>
+                    </span>
+                  )}
+                  {c.servico_produto && (
+                    <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">
+                      {c.servico_produto}
                     </span>
                   )}
                   <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">

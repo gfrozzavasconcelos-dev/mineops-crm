@@ -17,6 +17,7 @@ import {
   normalizeLinkedinUrl,
   normalizeNomeChave,
   normalizeEmailChave,
+  normalizarServicoProduto,
   analisarContatosParaImportar,
 } from "./dedupe";
 
@@ -100,4 +101,41 @@ test("analisarContatosParaImportar: marca ambíguo quando 2+ contatos já cadast
     ],
   );
   assert.equal(resultado[0].acao, "ambiguo");
+});
+
+test("analisarContatosParaImportar: mesmo LinkedIn cadastrado em OUTRA empresa vira 'conflito' (nunca troca a empresa sozinho)", () => {
+  const resultado = analisarContatosParaImportar(
+    [{ linha: 2, nome: "Ana Paula", linkedin: "https://linkedin.com/in/ana-paula", email: null, empresaId: "e-nova" }],
+    [{ id: "c1", nome: "Ana Paula", linkedin: "https://linkedin.com/in/ana-paula", email: null, empresa_id: "e-antiga" }],
+  );
+  assert.equal(resultado[0].acao, "conflito");
+  assert.equal(resultado[0].contatoExistenteId, "c1");
+});
+
+test("analisarContatosParaImportar: mesmo LinkedIn na MESMA empresa continua 'existente' (não é conflito)", () => {
+  const resultado = analisarContatosParaImportar(
+    [{ linha: 2, nome: "Ana Paula", linkedin: "https://linkedin.com/in/ana-paula", email: null, empresaId: "e1" }],
+    [{ id: "c1", nome: "Ana Paula", linkedin: "https://linkedin.com/in/ana-paula", email: null, empresa_id: "e1" }],
+  );
+  assert.equal(resultado[0].acao, "existente");
+});
+
+test("normalizarServicoProduto: aceita SIMUL8/Consultoria em qualquer caixa e sempre persiste a grafia oficial", () => {
+  assert.deepEqual(normalizarServicoProduto("simul8"), { valor: "SIMUL8", invalido: false });
+  assert.deepEqual(normalizarServicoProduto("SIMUL8"), { valor: "SIMUL8", invalido: false });
+  assert.deepEqual(normalizarServicoProduto("Simul8"), { valor: "SIMUL8", invalido: false });
+  assert.deepEqual(normalizarServicoProduto("consultoria"), { valor: "Consultoria", invalido: false });
+  assert.deepEqual(normalizarServicoProduto("CONSULTORIA"), { valor: "Consultoria", invalido: false });
+});
+
+test("normalizarServicoProduto: célula vazia é válida (sem definição) e nunca marca inválido", () => {
+  assert.deepEqual(normalizarServicoProduto(null), { valor: null, invalido: false });
+  assert.deepEqual(normalizarServicoProduto(undefined), { valor: null, invalido: false });
+  assert.deepEqual(normalizarServicoProduto("   "), { valor: null, invalido: false });
+});
+
+test("normalizarServicoProduto: valor não reconhecido marca inválido e nunca inventa um valor aproximado", () => {
+  const r = normalizarServicoProduto("Software");
+  assert.equal(r.valor, null);
+  assert.equal(r.invalido, true);
 });

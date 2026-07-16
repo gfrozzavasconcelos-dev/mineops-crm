@@ -65,6 +65,10 @@ export type Database = {
           proximo_followup: string | null
           responsavel_id: string | null
           senioridade: string | null
+          // servico_produto: migration 20260716120000_contatos_servico_produto.sql
+          // criada, NÃO aplicada — coluna ainda não existe no banco real (ver
+          // schemaFlags.ts, SERVICO_PRODUTO_DISPONIVEL).
+          servico_produto: string | null
           status: string
           tags: string[] | null
           telefone: string | null
@@ -94,6 +98,7 @@ export type Database = {
           proximo_followup?: string | null
           responsavel_id?: string | null
           senioridade?: string | null
+          servico_produto?: string | null
           status?: string
           tags?: string[] | null
           telefone?: string | null
@@ -123,6 +128,7 @@ export type Database = {
           proximo_followup?: string | null
           responsavel_id?: string | null
           senioridade?: string | null
+          servico_produto?: string | null
           status?: string
           tags?: string[] | null
           telefone?: string | null

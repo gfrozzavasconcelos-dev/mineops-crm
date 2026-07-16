@@ -73,11 +73,15 @@ import {
   PRIORIDADE_CONTATO,
   STATUS_CONTATO,
   CANAIS_CONVERSA,
+  SERVICOS_PRODUTOS_CONTATO,
 } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
-import { protegerPatchPerdaMotivos, comSelectPerdaMotivos } from "@/lib/crm/schemaFlags";
+import {
+  protegerPatchPerdaMotivos, comSelectPerdaMotivos,
+  protegerPatchServicoProduto, comSelectServicoProduto, SERVICO_PRODUTO_DISPONIVEL,
+} from "@/lib/crm/schemaFlags";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
 import { sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
@@ -134,6 +138,7 @@ export type ContatosSearch = {
   followupAte?: string;
   q?: string; // busca textual — sincronizada com debounce, não a cada tecla
   view?: string;
+  servicoProduto?: string; // lista cumulativa "SIMUL8,Consultoria,none" — "none" = sem definição
 };
 
 const FOLLOWUP_PRESET_VALUES = new Set(FOLLOWUP_PRESETS.map((p) => p.value));
@@ -158,6 +163,7 @@ export const Route = createFileRoute("/contatos/")({
     followupAte: typeof search.followupAte === "string" ? search.followupAte : undefined,
     q: typeof search.q === "string" ? search.q : undefined,
     view: typeof search.view === "string" ? search.view : undefined,
+    servicoProduto: typeof search.servicoProduto === "string" ? search.servicoProduto : undefined,
   }),
 });
 
@@ -195,6 +201,10 @@ export type Contato = {
   /** Motivos estruturados da perda (checkboxes) — coluna proposta nesta tarefa,
    * ver supabase/migrations/*_perda_motivos.sql (criada, aguardando aplicação). */
   perda_motivos?: string[] | null;
+  /** Serviço/Produto de interesse — "SIMUL8" | "Consultoria" | null. Coluna
+   * proposta nesta tarefa, ver supabase/migrations/*_servico_produto.sql
+   * (criada, aguardando aplicação — schemaFlags.ts). */
+  servico_produto?: string | null;
 };
 export type Empresa = { id: string; nome: string };
 export type Responsavel = { id: string; nome: string; ativo?: boolean };
@@ -300,6 +310,7 @@ function ContatosPage() {
   const fPrioList = useMemo(() => parseListaFiltro(search.prioridade), [search.prioridade]);
   const fAreaList = useMemo(() => parseListaFiltro(search.area), [search.area]);
   const fRespList = useMemo(() => parseListaFiltro(search.responsavelId), [search.responsavelId]);
+  const fServicoProdutoList = useMemo(() => parseListaFiltro(search.servicoProduto), [search.servicoProduto]);
   const fSen = search.nivel ?? "all";
   const fCanal = search.canal ?? "all";
   const view: View =
@@ -347,6 +358,7 @@ function ContatosPage() {
     search.followup,
     search.followupDe,
     search.followupAte,
+    search.servicoProduto,
   ]);
 
   const { data: empresas = [] } = useQuery({
@@ -399,6 +411,7 @@ function ContatosPage() {
     fCanal,
     view,
     fStatusList,
+    fServicoProdutoList,
     linkedin: search.linkedin ?? null,
     followup: search.followup ?? null,
     followupDe: search.followupDe ?? null,
@@ -432,6 +445,18 @@ function ContatosPage() {
     }
     if (fStatusList.length > 0) q = q.in("status", fStatusList);
     if (fPrioList.length > 0) q = q.in("prioridade", fPrioList);
+
+    // Guardado pela flag: a coluna só existe de fato no banco depois da
+    // migration ser aplicada (ver schemaFlags.ts) — sem isso, um filtro por
+    // uma coluna inexistente derrubaria a query inteira (42703).
+    if (SERVICO_PRODUTO_DISPONIVEL && fServicoProdutoList.length > 0) {
+      const valores = fServicoProdutoList.filter((v) => v !== "none");
+      const semDefinicao = fServicoProdutoList.includes("none");
+      if (semDefinicao && valores.length > 0)
+        q = q.or(`servico_produto.is.null,servico_produto.in.(${valores.join(",")})`);
+      else if (semDefinicao) q = q.is("servico_produto", null);
+      else q = q.in("servico_produto", valores);
+    }
 
     if (fCanal !== "all") q = q.contains("canais_conversa", [fCanal]);
 
@@ -549,9 +574,9 @@ function ContatosPage() {
             // true (depois da migration aplicada) — confirmado empiricamente que
             // selecionar uma coluna inexistente derruba a query INTEIRA (Postgrest
             // 42703), não só aquele campo. Ver src/lib/crm/schemaFlags.ts.
-            comSelectPerdaMotivos(
+            comSelectServicoProduto(comSelectPerdaMotivos(
               "id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,tags,fonte,canais_conversa,motivo_perda",
-            ),
+            )),
           )
           .abortSignal(signal),
       );
@@ -666,13 +691,13 @@ function ContatosPage() {
           areaOriginal: area,
           observacoes: payload.observacoes,
         });
-      const clean = protegerPatchPerdaMotivos({
+      const clean = protegerPatchServicoProduto(protegerPatchPerdaMotivos({
         ...payload,
         nome: payload.nome.trim(),
         cargo: payload.cargo.trim(),
         area,
         senioridade,
-      });
+      }));
       if (payload.id) {
         const { error } = await supabase
           .from("contatos")
@@ -717,7 +742,7 @@ function ContatosPage() {
     }) => {
       const { error } = await supabase
         .from("contatos")
-        .update(protegerPatchPerdaMotivos(patch) as never)
+        .update(protegerPatchServicoProduto(protegerPatchPerdaMotivos(patch)) as never)
         .eq("id", id);
       if (error) throw error;
       if (historicoStatusAnterior !== undefined && patch.status) {
@@ -792,7 +817,7 @@ function ContatosPage() {
   });
 
   const isAtividadesView = view === "atividades-hoje";
-  const colSpanTabela = isAtividadesView ? 11 : 9;
+  const colSpanTabela = isAtividadesView ? 12 : 10;
 
   // Chips de filtro ativo — uma única lista derivada da MESMA fonte de verdade
   // (search/URL) usada pelos cabeçalhos e pelo Card do topo. Substitui os dois
@@ -1134,6 +1159,24 @@ function ContatosPage() {
               </TableHead>
               <TableHead>
                 <FilterableColumnHeader
+                  label="Serviço/Produto"
+                  active={fServicoProdutoList.length > 0}
+                  onClear={() => setFiltro({ servicoProduto: undefined })}
+                >
+                  {() => (
+                    <MultiSelectFilterList
+                      values={fServicoProdutoList}
+                      options={[
+                        { value: "none", label: "Não definido" },
+                        ...SERVICOS_PRODUTOS_CONTATO.map((s) => ({ value: s, label: s })),
+                      ]}
+                      onToggle={(v) => toggleFiltroLista("servicoProduto", fServicoProdutoList, v)}
+                    />
+                  )}
+                </FilterableColumnHeader>
+              </TableHead>
+              <TableHead>
+                <FilterableColumnHeader
                   label="Status"
                   active={fStatusList.length > 0}
                   onClear={() => setFiltro({ status: undefined })}
@@ -1323,6 +1366,18 @@ function ContatosPage() {
                         />
                       </span>
                     </div>
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    <InlineSelect
+                      value={c.servico_produto ?? "none"}
+                      placeholder="Serviço/Produto"
+                      ariaLabel={`Serviço/Produto de ${c.nome}`}
+                      options={[
+                        { value: "none", label: "Não definido" },
+                        ...SERVICOS_PRODUTOS_CONTATO.map((s) => ({ value: s, label: s })),
+                      ]}
+                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { servico_produto: v === "none" ? null : v } })}
+                    />
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-col gap-1 items-start">

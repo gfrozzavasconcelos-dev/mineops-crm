@@ -1,11 +1,14 @@
 /**
  * Deduplicação para a importação via UI de Contatos e Empresas em /importar
- * (auditoria F-04). Mesma prioridade de correspondência já usada em
- * scripts/import-contatos.ts e scripts/update-contact-status-from-csv.ts:
- * LinkedIn > e-mail > Nome + Empresa (só quando inequívoco). Puramente análise —
- * nenhuma função aqui grava no Supabase; o resultado decide o que é seguro
- * importar antes de qualquer escrita real.
+ * (auditoria F-04), reutilizada também pela importação de contatos dentro da
+ * página de uma empresa (empresa_id fixo pelo contexto da página). Mesma
+ * prioridade de correspondência já usada em scripts/import-contatos.ts e
+ * scripts/update-contact-status-from-csv.ts: LinkedIn > e-mail > Nome + Empresa
+ * (só quando inequívoco). Puramente análise — nenhuma função aqui grava no
+ * Supabase; o resultado decide o que é seguro importar antes de qualquer
+ * escrita real.
  */
+import { SERVICOS_PRODUTOS_CONTATO, type ServicoProdutoContato } from "./constants";
 
 export function normalizeLinkedinUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -69,6 +72,24 @@ export function extrairSlugLinkedin(raw: string | null | undefined): string | nu
   return slug || null;
 }
 
+/**
+ * Normaliza o valor bruto da coluna "Serviço/Produto" do CSV — aceita
+ * variações de caixa ("SIMUL8"/"Simul8"/"simul8", "Consultoria"/"consultoria")
+ * e sempre persiste com a grafia oficial (SERVICOS_PRODUTOS_CONTATO). Célula
+ * vazia é um valor válido (`valor: null`, "sem definição"); só marca
+ * `invalido: true` para texto não vazio que não corresponda a nenhuma opção
+ * oficial — nunca inventa um valor aproximado.
+ */
+export function normalizarServicoProduto(
+  raw: string | null | undefined,
+): { valor: ServicoProdutoContato | null; invalido: boolean } {
+  if (!raw) return { valor: null, invalido: false };
+  const v = raw.trim();
+  if (!v) return { valor: null, invalido: false };
+  const encontrado = SERVICOS_PRODUTOS_CONTATO.find((s) => s.toLowerCase() === v.toLowerCase());
+  return encontrado ? { valor: encontrado, invalido: false } : { valor: null, invalido: true };
+}
+
 // ---------------------------------------------------------------------------
 // Contatos
 // ---------------------------------------------------------------------------
@@ -83,7 +104,7 @@ export type LinhaContatoParaAnalise = {
   empresaId: string | null;
 };
 
-export type AcaoContato = "novo" | "existente" | "ambiguo" | "invalido";
+export type AcaoContato = "novo" | "existente" | "ambiguo" | "invalido" | "conflito";
 
 export type ResultadoAnaliseContato = {
   linha: number;
@@ -161,7 +182,24 @@ export function analisarContatosParaImportar(
       continue;
     }
     if (candidatos.length === 1) {
-      resultados.push({ linha: l.linha, nome: l.nome, acao: "existente", contatoExistenteId: candidatos[0].id, metodo });
+      const existente = candidatos[0];
+      // Mesmo LinkedIn já cadastrado em OUTRA empresa — nunca troca a empresa
+      // automaticamente nem decide sozinho qual é a correta; sinaliza como
+      // conflito para revisão manual (Seção 17 do pedido). Só se aplica
+      // quando a linha tem um destino conhecido (empresaId) — sem isso, não
+      // há "outra empresa" para comparar.
+      if (metodo === "linkedin" && l.empresaId && existente.empresa_id && existente.empresa_id !== l.empresaId) {
+        resultados.push({
+          linha: l.linha,
+          nome: l.nome,
+          acao: "conflito",
+          contatoExistenteId: existente.id,
+          metodo,
+          motivo: "Este LinkedIn já está cadastrado em outro contato, em outra empresa",
+        });
+        continue;
+      }
+      resultados.push({ linha: l.linha, nome: l.nome, acao: "existente", contatoExistenteId: existente.id, metodo });
       continue;
     }
 

@@ -42,6 +42,16 @@ export const SENIORIDADES = [
 export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const;
 
 /**
+ * Serviço/Produto de interesse do contato — seleção única, campo opcional
+ * (contatos antigos permanecem `null`, nunca um valor inventado). Fonte única
+ * usada em cadastro, edição, filtro, CSV, cards e perfil — nunca duplicar este
+ * array em outro componente. Ver `contatos.servico_produto` (migration
+ * 20260716120000, criada e ainda não aplicada — schemaFlags.ts).
+ */
+export const SERVICOS_PRODUTOS_CONTATO = ["SIMUL8", "Consultoria"] as const;
+export type ServicoProdutoContato = (typeof SERVICOS_PRODUTOS_CONTATO)[number];
+
+/**
  * Régua oficial e única de status de abordagem de Contatos (padronizada — ver
  * normalizarStatusAbordagem em situacao.ts, que converte status antigos/variações
  * do Notion/CSV para esta lista). Não adicionar valores fora desta lista.

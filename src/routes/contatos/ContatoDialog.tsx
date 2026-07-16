@@ -6,7 +6,7 @@ import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/compon
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Wand2 } from "lucide-react";
-import { AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES } from "@/lib/crm/constants";
+import { AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES, SERVICOS_PRODUTOS_CONTATO } from "@/lib/crm/constants";
 import { classificarContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import type { Contato, Empresa, Responsavel } from "./index";
@@ -116,6 +116,19 @@ export function ContatoDialog({
           <Select value={value.fonte ?? ""} onValueChange={(v) => set("fonte", v)}>
             <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{FONTES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="contato-servico-produto">Serviço/Produto</Label>
+          <Select
+            value={value.servico_produto ?? "none"}
+            onValueChange={(v) => set("servico_produto", v === "none" ? null : v)}
+          >
+            <SelectTrigger id="contato-servico-produto" aria-label="Serviço/Produto"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Não definido</SelectItem>
+              {SERVICOS_PRODUTOS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
         <div><Label>1ª abordagem</Label><Input type="date" value={value.data_primeira_abordagem ?? ""} onChange={(e) => set("data_primeira_abordagem", e.target.value || null)} /></div>
