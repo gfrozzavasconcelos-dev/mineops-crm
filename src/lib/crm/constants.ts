@@ -1,12 +1,35 @@
+/**
+ * Lista oficial de segmentos/tipo de empresa (padronizada — não adicionar
+ * valores fora desta lista sem atualizar aqui primeiro). "Indústria
+ * Farmacêutica" adicionada nesta tarefa como tipo oficial de empresa — grafia
+ * exata, com acentos, sempre persistida assim (ver `normalizarSegmentoEmpresa`
+ * abaixo, usada pela importação para reconhecer variações sem acento/caixa na
+ * leitura, mas nunca gravar nada diferente da grafia oficial).
+ */
 export const SEGMENTOS = [
   "Mineração","Siderurgia","Fertilizantes","Logística","Infraestrutura",
-  "Portos","Ferrovias","Indústria","Energia","Outros",
+  "Portos","Ferrovias","Indústria","Indústria Farmacêutica","Energia","Outros",
 ] as const;
 
-export const COMMODITIES = [
-  "Minério de ferro","Ouro","Cobre","Níquel","Lítio","Bauxita","Nióbio",
-  "Fosfato","Zinco","Prata","Terras raras","Fertilizantes","Outros",
-] as const;
+function dobrarAcentos(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+
+/**
+ * Reconhece um segmento oficial mesmo sem acento/caixa correta (CSV de
+ * importação) — usado sobretudo para "Indústria Farmacêutica" ("Industria
+ * Farmaceutica"/"indústria farmacêutica" etc.), mas vale para qualquer valor
+ * de SEGMENTOS. Sempre retorna a grafia oficial ou `null` (nunca inventa um
+ * valor fora da lista) — quem chama decide o fallback para texto não
+ * reconhecido (ex.: manter o valor legado como veio, sem normalizar).
+ */
+export function normalizarSegmentoEmpresa(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const alvo = dobrarAcentos(raw);
+  if (!alvo) return null;
+  const encontrado = SEGMENTOS.find((s) => dobrarAcentos(s) === alvo);
+  return encontrado ?? null;
+}
 
 export const STATUS_EMPRESA = [
   "Não iniciada","Em mapeamento","Contatos identificados","Abordagem iniciada",
@@ -42,14 +65,115 @@ export const SENIORIDADES = [
 export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const;
 
 /**
- * Serviço/Produto de interesse do contato — seleção única, campo opcional
- * (contatos antigos permanecem `null`, nunca um valor inventado). Fonte única
- * usada em cadastro, edição, filtro, CSV, cards e perfil — nunca duplicar este
- * array em outro componente. Ver `contatos.servico_produto` (migration
- * 20260716120000, criada e ainda não aplicada — schemaFlags.ts).
+ * Serviços/produtos de interesse do contato — MULTIVALORADO (um contato pode
+ * ter nenhum, um, ou os dois simultaneamente). Ordem oficial: SIMUL8 primeiro,
+ * Consultoria depois — sempre exibido/gravado nesta ordem, nunca a ordem em
+ * que o usuário clicou. Fonte única usada em cadastro, edição, filtro, CSV,
+ * cards e perfil — nunca duplicar este array em outro componente. Ver
+ * `contatos.servicos_produtos` (`text[]`, migration
+ * 20260717090000_contatos_servicos_produtos.sql, criada e ainda não aplicada
+ * — schemaFlags.ts). Substitui o campo singular `servico_produto` (migration
+ * 20260716120000), que nunca chegou a ser aplicada no banco real e nunca
+ * funcionou de fato (ver diagnóstico desta tarefa).
  */
 export const SERVICOS_PRODUTOS_CONTATO = ["SIMUL8", "Consultoria"] as const;
 export type ServicoProdutoContato = (typeof SERVICOS_PRODUTOS_CONTATO)[number];
+
+function ehServicoProdutoValido(v: string): v is ServicoProdutoContato {
+  return (SERVICOS_PRODUTOS_CONTATO as readonly string[]).includes(v);
+}
+
+/**
+ * Filtra/ordena qualquer array bruto (vindo do banco, de um payload, etc.)
+ * para conter só valores oficiais, na ordem oficial, sem duplicatas — usar
+ * SEMPRE antes de exibir ou enviar `servicos_produtos`, nunca confiar no
+ * array como veio (defesa contra dado legado/corrompido/fora de ordem).
+ */
+export function normalizarArrayServicosProduto(
+  valores: readonly (string | null | undefined)[] | null | undefined,
+): ServicoProdutoContato[] {
+  const validos = new Set((valores ?? []).filter((v): v is string => !!v).filter(ehServicoProdutoValido));
+  return SERVICOS_PRODUTOS_CONTATO.filter((s) => validos.has(s));
+}
+
+/**
+ * Adiciona/remove um valor do array atual, mantendo ordem oficial e sem
+ * duplicatas — usado pela célula/seletor multi-select (marcar SIMUL8 não
+ * apaga Consultoria já marcado, e vice-versa).
+ */
+export function alternarServicoProduto(
+  atuais: readonly (string | null | undefined)[] | null | undefined,
+  valor: ServicoProdutoContato,
+): ServicoProdutoContato[] {
+  const atual = new Set(normalizarArrayServicosProduto(atuais));
+  if (atual.has(valor)) atual.delete(valor); else atual.add(valor);
+  return SERVICOS_PRODUTOS_CONTATO.filter((s) => atual.has(s));
+}
+
+/**
+ * Formata o array para exibição (perfil, cards, tabela) — "Não definido"
+ * quando vazio, ou os valores oficiais unidos por " · " na ordem oficial
+ * (ex.: "SIMUL8 · Consultoria"). Única função de formatação — usar em toda
+ * tela que exiba o campo, nunca reimplementar o join em outro componente.
+ */
+export function formatarServicosProduto(valores: readonly (string | null | undefined)[] | null | undefined): string {
+  const validos = normalizarArrayServicosProduto(valores);
+  return validos.length === 0 ? "Não definido" : validos.join(" · ");
+}
+
+/**
+ * Formata o array para CSV (exportação) — célula vazia quando não definido
+ * (nunca "Não definido", que é só para exibição em tela), valores oficiais na
+ * ordem oficial separados por "; " (ex.: "SIMUL8; Consultoria") — mesmo
+ * separador aceito de volta pela importação (ver normalizarServicosProduto em
+ * dedupe.ts), garantindo round-trip exportar→importar sem perda.
+ */
+export function formatarServicosProdutoCSV(valores: readonly (string | null | undefined)[] | null | undefined): string {
+  return normalizarArrayServicosProduto(valores).join("; ");
+}
+
+/**
+ * Decide QUAL cláusula de filtro `servicos_produtos` (coluna array) o
+ * cabeçalho cumulativo da coluna deve montar — pura, sem tocar no Supabase,
+ * para o filtro cumulativo (Seção 11) ser testável sem mockar o cliente.
+ * `selecionados` é a lista bruta do filtro (pode incluir "none" = "Não
+ * definido"). Combinações possíveis:
+ * - nenhuma opção marcada -> não filtra;
+ * - só "none" -> array vazio (equivalente a igualdade com `{}`);
+ * - só valores oficiais -> overlap (OR: contato com QUALQUER um dos valores);
+ * - "none" + valores oficiais -> overlap OU array vazio (OR combinado).
+ */
+export type ClausulaFiltroServicosProdutos =
+  | { tipo: "nenhuma" }
+  | { tipo: "vazio" }
+  | { tipo: "overlap"; valores: ServicoProdutoContato[] }
+  | { tipo: "vazio_ou_overlap"; valores: ServicoProdutoContato[] };
+
+export function construirClausulaFiltroServicosProdutos(
+  selecionados: readonly string[],
+): ClausulaFiltroServicosProdutos {
+  if (selecionados.length === 0) return { tipo: "nenhuma" };
+  const semDefinicao = selecionados.includes("none");
+  const valores = normalizarArrayServicosProduto(selecionados.filter((v) => v !== "none"));
+  if (semDefinicao && valores.length > 0) return { tipo: "vazio_ou_overlap", valores };
+  if (semDefinicao) return { tipo: "vazio" };
+  return { tipo: "overlap", valores };
+}
+
+/**
+ * Regra de transformação do backfill de SIMUL8 (Seção 14/15 do pedido) — mesma
+ * lógica do UPDATE em supabase/backfills/20260717_backfill_simul8_contatos.sql,
+ * espelhada aqui em TS só para ser testável sem banco. Nunca remove
+ * Consultoria; nunca duplica SIMUL8; idempotente (aplicar 2x dá o mesmo
+ * resultado). Não é chamada pelo app em runtime — o backfill real roda via SQL
+ * set-based, nunca por contato; esta função existe só como documentação viva
+ * da regra e para cobertura de teste.
+ */
+export function calcularBackfillSimul8(atual: readonly (string | null | undefined)[] | null | undefined): ServicoProdutoContato[] {
+  const validos = normalizarArrayServicosProduto(atual);
+  if (validos.includes("SIMUL8")) return validos;
+  return normalizarArrayServicosProduto([...validos, "SIMUL8"]);
+}
 
 /**
  * Régua oficial e única de status de abordagem de Contatos (padronizada — ver

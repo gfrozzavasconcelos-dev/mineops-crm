@@ -17,7 +17,7 @@ import {
   normalizeLinkedinUrl,
   normalizeNomeChave,
   normalizeEmailChave,
-  normalizarServicoProduto,
+  normalizarServicosProduto,
   analisarContatosParaImportar,
 } from "./dedupe";
 
@@ -120,22 +120,39 @@ test("analisarContatosParaImportar: mesmo LinkedIn na MESMA empresa continua 'ex
   assert.equal(resultado[0].acao, "existente");
 });
 
-test("normalizarServicoProduto: aceita SIMUL8/Consultoria em qualquer caixa e sempre persiste a grafia oficial", () => {
-  assert.deepEqual(normalizarServicoProduto("simul8"), { valor: "SIMUL8", invalido: false });
-  assert.deepEqual(normalizarServicoProduto("SIMUL8"), { valor: "SIMUL8", invalido: false });
-  assert.deepEqual(normalizarServicoProduto("Simul8"), { valor: "SIMUL8", invalido: false });
-  assert.deepEqual(normalizarServicoProduto("consultoria"), { valor: "Consultoria", invalido: false });
-  assert.deepEqual(normalizarServicoProduto("CONSULTORIA"), { valor: "Consultoria", invalido: false });
+test("normalizarServicosProduto: aceita SIMUL8/Consultoria em qualquer caixa e sempre persiste a grafia oficial", () => {
+  assert.deepEqual(normalizarServicosProduto("simul8"), { valores: ["SIMUL8"], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto("SIMUL8"), { valores: ["SIMUL8"], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto("Simul8"), { valores: ["SIMUL8"], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto("consultoria"), { valores: ["Consultoria"], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto("CONSULTORIA"), { valores: ["Consultoria"], invalidos: [] });
 });
 
-test("normalizarServicoProduto: célula vazia é válida (sem definição) e nunca marca inválido", () => {
-  assert.deepEqual(normalizarServicoProduto(null), { valor: null, invalido: false });
-  assert.deepEqual(normalizarServicoProduto(undefined), { valor: null, invalido: false });
-  assert.deepEqual(normalizarServicoProduto("   "), { valor: null, invalido: false });
+test("normalizarServicosProduto: célula vazia é válida (sem definição) e nunca marca inválido", () => {
+  assert.deepEqual(normalizarServicosProduto(null), { valores: [], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto(undefined), { valores: [], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto("   "), { valores: [], invalidos: [] });
 });
 
-test("normalizarServicoProduto: valor não reconhecido marca inválido e nunca inventa um valor aproximado", () => {
-  const r = normalizarServicoProduto("Software");
-  assert.equal(r.valor, null);
-  assert.equal(r.invalido, true);
+test("normalizarServicosProduto: valor não reconhecido vai para invalidos e nunca inventa um valor aproximado", () => {
+  const r = normalizarServicosProduto("Software");
+  assert.deepEqual(r.valores, []);
+  assert.deepEqual(r.invalidos, ["Software"]);
+});
+
+test("normalizarServicosProduto: aceita múltiplos valores separados por ; ou , em qualquer ordem, sempre devolve na ordem oficial", () => {
+  assert.deepEqual(normalizarServicosProduto("SIMUL8; Consultoria"), { valores: ["SIMUL8", "Consultoria"], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto("Consultoria; SIMUL8"), { valores: ["SIMUL8", "Consultoria"], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto("SIMUL8, Consultoria"), { valores: ["SIMUL8", "Consultoria"], invalidos: [] });
+  assert.deepEqual(normalizarServicosProduto("consultoria;simul8"), { valores: ["SIMUL8", "Consultoria"], invalidos: [] });
+});
+
+test("normalizarServicosProduto: nunca duplica quando o mesmo valor aparece 2x na célula", () => {
+  assert.deepEqual(normalizarServicosProduto("SIMUL8; SIMUL8"), { valores: ["SIMUL8"], invalidos: [] });
+});
+
+test("normalizarServicosProduto: mistura de valor válido e inválido preserva o válido e reporta o inválido", () => {
+  const r = normalizarServicosProduto("SIMUL8; Software");
+  assert.deepEqual(r.valores, ["SIMUL8"]);
+  assert.deepEqual(r.invalidos, ["Software"]);
 });

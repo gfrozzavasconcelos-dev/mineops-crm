@@ -4,9 +4,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Wand2 } from "lucide-react";
-import { AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES, SERVICOS_PRODUTOS_CONTATO } from "@/lib/crm/constants";
+import {
+  AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
+  SERVICOS_PRODUTOS_CONTATO, alternarServicoProduto, normalizarArrayServicosProduto,
+} from "@/lib/crm/constants";
 import { classificarContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import type { Contato, Empresa, Responsavel } from "./index";
@@ -119,17 +123,26 @@ export function ContatoDialog({
           </Select>
         </div>
         <div>
-          <Label htmlFor="contato-servico-produto">Serviço/Produto</Label>
-          <Select
-            value={value.servico_produto ?? "none"}
-            onValueChange={(v) => set("servico_produto", v === "none" ? null : v)}
+          <Label id="contato-servico-produto-label">Serviço/Produto</Label>
+          <div
+            role="group"
+            aria-labelledby="contato-servico-produto-label"
+            className="flex flex-col gap-1.5 pt-1.5"
           >
-            <SelectTrigger id="contato-servico-produto" aria-label="Serviço/Produto"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Não definido</SelectItem>
-              {SERVICOS_PRODUTOS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-            </SelectContent>
-          </Select>
+            {SERVICOS_PRODUTOS_CONTATO.map((s) => {
+              const atuais = normalizarArrayServicosProduto(value.servicos_produtos);
+              return (
+                <label key={s} className="flex items-center gap-2 text-sm cursor-pointer">
+                  <Checkbox
+                    aria-label={s}
+                    checked={atuais.includes(s)}
+                    onCheckedChange={() => set("servicos_produtos", alternarServicoProduto(atuais, s))}
+                  />
+                  {s}
+                </label>
+              );
+            })}
+          </div>
         </div>
         <div><Label>1ª abordagem</Label><Input type="date" value={value.data_primeira_abordagem ?? ""} onChange={(e) => set("data_primeira_abordagem", e.target.value || null)} /></div>
         <div><Label>Última interação</Label><Input type="date" value={value.data_ultima_interacao ?? ""} onChange={(e) => set("data_ultima_interacao", e.target.value || null)} /></div>

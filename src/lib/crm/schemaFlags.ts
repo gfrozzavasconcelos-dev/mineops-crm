@@ -112,28 +112,61 @@ export function comSelectVerificacoesAceite(colunas: string): string {
   return VERIFICACOES_ACEITE_DISPONIVEL ? `${colunas},verificacoes_convite,verificacao_convite_em` : colunas;
 }
 
-/** `contatos.servico_produto` — migration 20260716120000 (criada, NÃO aplicada). Vira `true` só depois da migration ser aplicada. */
-export const SERVICO_PRODUTO_DISPONIVEL = false;
+/**
+ * `contatos.servicos_produtos` (`text[]`) — migration
+ * 20260717090000_contatos_servicos_produtos.sql (criada, NÃO aplicada). Vira
+ * `true` só depois da migration ser aplicada. Substitui a flag
+ * `SERVICO_PRODUTO_DISPONIVEL` (campo singular `servico_produto`, migration
+ * 20260716120000) — aquela migration nunca foi aplicada e o campo nunca
+ * funcionou de fato (a coluna nunca existiu no banco real, então toda edição
+ * era descartada em silêncio pelo protegerPatch correspondente antes de
+ * chegar ao Supabase — ver diagnóstico desta tarefa). Não reintroduzir
+ * `servico_produto`/`SERVICO_PRODUTO_DISPONIVEL`: uma única fonte de verdade.
+ */
+export const SERVICOS_PRODUTOS_DISPONIVEL = false;
 
 /**
- * Remove `servico_produto` de um patch/insert antes de enviar ao Supabase,
- * enquanto SERVICO_PRODUTO_DISPONIVEL for `false` — mesmo padrão de
+ * Remove `servicos_produtos` de um patch/insert antes de enviar ao Supabase,
+ * enquanto SERVICOS_PRODUTOS_DISPONIVEL for `false` — mesmo padrão de
  * protegerPatchPerdaMotivos. Quando a flag virar `true`, devolve o objeto
  * inalterado, sem precisar tocar nenhum call-site.
  */
-export function protegerPatchServicoProduto<T extends Record<string, unknown>>(patch: T): T {
-  if (SERVICO_PRODUTO_DISPONIVEL) return patch;
-  if (!("servico_produto" in patch)) return patch;
-  const { servico_produto, ...resto } = patch;
+export function protegerPatchServicosProduto<T extends Record<string, unknown>>(patch: T): T {
+  if (SERVICOS_PRODUTOS_DISPONIVEL) return patch;
+  if (!("servicos_produtos" in patch)) return patch;
+  const { servicos_produtos, ...resto } = patch;
   return resto as T;
 }
 
-/** Acrescenta ",servico_produto" a uma lista de colunas de SELECT de `contatos` só quando a coluna já existir no banco. */
-export function comSelectServicoProduto(colunas: string): string {
-  return SERVICO_PRODUTO_DISPONIVEL ? `${colunas},servico_produto` : colunas;
+/** Acrescenta ",servicos_produtos" a uma lista de colunas de SELECT de `contatos` só quando a coluna já existir no banco. */
+export function comSelectServicosProdutos(colunas: string): string {
+  return SERVICOS_PRODUTOS_DISPONIVEL ? `${colunas},servicos_produtos` : colunas;
 }
 
-/** Aplica a mesma proteção a um filtro `.in`/`.eq` de `servico_produto` — enquanto a flag for `false`, nunca envia a cláusula (a coluna não existe no banco real ainda). */
-export function podeFiltrarServicoProduto(): boolean {
-  return SERVICO_PRODUTO_DISPONIVEL;
+/** Aplica a mesma proteção a um filtro `.overlaps`/`.is` de `servicos_produtos` — enquanto a flag for `false`, nunca envia a cláusula (a coluna não existe no banco real ainda). */
+export function podeFiltrarServicosProdutos(): boolean {
+  return SERVICOS_PRODUTOS_DISPONIVEL;
+}
+
+/**
+ * Lança um erro explícito quando um patch tinha campos, mas ficou
+ * COMPLETAMENTE vazio depois de um (ou mais) `protegerPatch*` remover
+ * colunas ainda indisponíveis — sem esta checagem, `.update({})` no Supabase
+ * responde com sucesso (200) sem gravar nada, e a mutation mostraria "Salvo"
+ * mesmo sem nenhuma alteração real persistida. Esta foi a causa raiz do bug
+ * de Serviço/Produto diagnosticado nesta tarefa: a coluna nunca existia no
+ * banco, o patch virava `{}`, o Supabase confirmava sucesso do UPDATE vazio,
+ * e o toast "Salvo" aparecia mesmo assim.
+ *
+ * Chamar logo após aplicar os protegerPatch*, ANTES do `.update()`/`.insert()`
+ * ir para o Supabase — em mutations de campo único (inline edit), onde um
+ * patch vazio significa "nada para esta tela fazer". Não usar em mutations
+ * multi-campo (cadastro/edição completa), onde perder só um campo ainda
+ * indisponível não deve bloquear o resto do salvamento — nesses casos, avisar
+ * separadamente (toast complementar), nunca lançar erro.
+ */
+export function garantirPatchNaoVazio(original: Record<string, unknown>, filtrado: Record<string, unknown>): void {
+  if (Object.keys(original).length > 0 && Object.keys(filtrado).length === 0) {
+    throw new Error("Este campo ainda não está disponível neste ambiente (migration pendente) — nenhuma alteração foi salva.");
+  }
 }

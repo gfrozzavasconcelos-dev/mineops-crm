@@ -25,11 +25,17 @@ import { TaskLink } from "@/components/tarefas/TaskLink";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Pencil, Copy, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA, SERVICOS_PRODUTOS_CONTATO } from "@/lib/crm/constants";
+import {
+  STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA,
+  SERVICOS_PRODUTOS_CONTATO, normalizarArrayServicosProduto,
+} from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { isAbordado, isConversaAtiva, isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, type MotivoPerda } from "@/lib/crm/situacao";
-import { protegerPatchPerdaMotivos, protegerPatchServicoProduto, comSelectServicoProduto } from "@/lib/crm/schemaFlags";
+import {
+  protegerPatchPerdaMotivos, protegerPatchServicosProduto, comSelectServicosProdutos,
+  garantirPatchNaoVazio,
+} from "@/lib/crm/schemaFlags";
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
@@ -51,7 +57,7 @@ type Contato = {
   observacoes: string | null; canais_conversa: string[] | null;
   motivo_perda: string | null;
   perda_motivos: string[] | null;
-  servico_produto: string | null;
+  servicos_produtos: string[] | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -92,10 +98,10 @@ function ContatoDetailPage() {
     queryKey: ["contato", id],
     queryFn: async () => {
       const { data, error } = await supabase.from("contatos")
-        .select(comSelectServicoProduto("id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos"))
+        .select(comSelectServicosProdutos("id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos"))
         .eq("id", id).single();
       if (error) throw error;
-      // `comSelectServicoProduto` monta o select em runtime (não é um literal) — o
+      // `comSelectServicosProdutos` monta o select em runtime (não é um literal) — o
       // gerador de tipos do supabase-js não consegue inferir a forma exata nesse
       // caso e cai num tipo de erro genérico; o formato real bate com `Contato`.
       return data as unknown as Contato;
@@ -239,7 +245,9 @@ function ContatoDetailPage() {
       patch: Partial<Contato> & { historicoStatusAnterior?: string },
     ) => {
       const { historicoStatusAnterior, ...patchReal } = patch;
-      const { error } = await supabase.from("contatos").update(protegerPatchServicoProduto(protegerPatchPerdaMotivos(patchReal)) as never).eq("id", id);
+      const patchProtegido = protegerPatchServicosProduto(protegerPatchPerdaMotivos(patchReal));
+      garantirPatchNaoVazio(patchReal, patchProtegido);
+      const { error } = await supabase.from("contatos").update(patchProtegido as never).eq("id", id);
       if (error) throw error;
       if (historicoStatusAnterior !== undefined && patchReal.status) {
         await registrarTransicaoStatus(supabase, {
@@ -612,15 +620,14 @@ function ContatoDetailPage() {
                 />
               </Field>
               <Field label="Serviço/Produto">
-                <InlineSelect
-                  value={contato.servico_produto ?? "none"}
-                  placeholder="Não definido"
-                  ariaLabel="Serviço/Produto"
-                  options={[
-                    { value: "none", label: "Não definido" },
-                    ...SERVICOS_PRODUTOS_CONTATO.map((s) => ({ value: s, label: s })),
-                  ]}
-                  onSave={(v) => fieldMut.mutate({ servico_produto: v === "none" ? null : v })}
+                <InlineMultiSelect
+                  value={contato.servicos_produtos ?? []}
+                  options={SERVICOS_PRODUTOS_CONTATO}
+                  emptyLabel="Não definido"
+                  align="start"
+                  disabled={fieldMut.isPending}
+                  ariaLabel="Alterar Serviço/Produto"
+                  onSave={(v) => fieldMut.mutate({ servicos_produtos: normalizarArrayServicosProduto(v) })}
                 />
               </Field>
               <Field label="Canais de conversa">

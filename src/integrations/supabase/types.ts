@@ -65,10 +65,11 @@ export type Database = {
           proximo_followup: string | null
           responsavel_id: string | null
           senioridade: string | null
-          // servico_produto: migration 20260716120000_contatos_servico_produto.sql
+          // servicos_produtos: migration 20260717090000_contatos_servicos_produtos.sql
           // criada, NÃO aplicada — coluna ainda não existe no banco real (ver
-          // schemaFlags.ts, SERVICO_PRODUTO_DISPONIVEL).
-          servico_produto: string | null
+          // schemaFlags.ts, SERVICOS_PRODUTOS_DISPONIVEL). Substitui o antigo
+          // servico_produto (singular, nunca aplicado/nunca funcional).
+          servicos_produtos: string[]
           status: string
           tags: string[] | null
           telefone: string | null
@@ -98,7 +99,7 @@ export type Database = {
           proximo_followup?: string | null
           responsavel_id?: string | null
           senioridade?: string | null
-          servico_produto?: string | null
+          servicos_produtos?: string[]
           status?: string
           tags?: string[] | null
           telefone?: string | null
@@ -128,7 +129,7 @@ export type Database = {
           proximo_followup?: string | null
           responsavel_id?: string | null
           senioridade?: string | null
-          servico_produto?: string | null
+          servicos_produtos?: string[]
           status?: string
           tags?: string[] | null
           telefone?: string | null
@@ -153,7 +154,10 @@ export type Database = {
       }
       empresas: {
         Row: {
-          commodity: string | null
+          // commodity: removida do banco pela migration
+          // 20260717091000_remove_commodity_empresas.sql (NÃO aplicada — a
+          // coluna ainda existe no banco real até a migration ser aplicada,
+          // mas nenhum código deste projeto lê/grava mais este campo).
           created_at: string
           estado: string | null
           id: string
@@ -173,7 +177,6 @@ export type Database = {
           website: string | null
         }
         Insert: {
-          commodity?: string | null
           created_at?: string
           estado?: string | null
           id?: string
@@ -193,7 +196,6 @@ export type Database = {
           website?: string | null
         }
         Update: {
-          commodity?: string | null
           created_at?: string
           estado?: string | null
           id?: string

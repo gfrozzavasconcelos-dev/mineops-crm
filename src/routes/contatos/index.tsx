@@ -74,13 +74,16 @@ import {
   STATUS_CONTATO,
   CANAIS_CONVERSA,
   SERVICOS_PRODUTOS_CONTATO,
+  normalizarArrayServicosProduto,
+  construirClausulaFiltroServicosProdutos,
 } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import {
   protegerPatchPerdaMotivos, comSelectPerdaMotivos,
-  protegerPatchServicoProduto, comSelectServicoProduto, SERVICO_PRODUTO_DISPONIVEL,
+  protegerPatchServicosProduto, comSelectServicosProdutos, SERVICOS_PRODUTOS_DISPONIVEL,
+  garantirPatchNaoVazio,
 } from "@/lib/crm/schemaFlags";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
@@ -201,10 +204,12 @@ export type Contato = {
   /** Motivos estruturados da perda (checkboxes) — coluna proposta nesta tarefa,
    * ver supabase/migrations/*_perda_motivos.sql (criada, aguardando aplicação). */
   perda_motivos?: string[] | null;
-  /** Serviço/Produto de interesse — "SIMUL8" | "Consultoria" | null. Coluna
-   * proposta nesta tarefa, ver supabase/migrations/*_servico_produto.sql
-   * (criada, aguardando aplicação — schemaFlags.ts). */
-  servico_produto?: string | null;
+  /** Serviços/produtos de interesse — array multivalorado ("SIMUL8"/"Consultoria",
+   * nenhum, um ou ambos). Coluna proposta nesta tarefa, ver
+   * supabase/migrations/20260717090000_contatos_servicos_produtos.sql (criada,
+   * aguardando aplicação — schemaFlags.ts). Substitui o antigo campo singular
+   * servico_produto, que nunca funcionou (diagnóstico desta tarefa). */
+  servicos_produtos?: string[] | null;
 };
 export type Empresa = { id: string; nome: string };
 export type Responsavel = { id: string; nome: string; ativo?: boolean };
@@ -449,13 +454,15 @@ function ContatosPage() {
     // Guardado pela flag: a coluna só existe de fato no banco depois da
     // migration ser aplicada (ver schemaFlags.ts) — sem isso, um filtro por
     // uma coluna inexistente derrubaria a query inteira (42703).
-    if (SERVICO_PRODUTO_DISPONIVEL && fServicoProdutoList.length > 0) {
-      const valores = fServicoProdutoList.filter((v) => v !== "none");
-      const semDefinicao = fServicoProdutoList.includes("none");
-      if (semDefinicao && valores.length > 0)
-        q = q.or(`servico_produto.is.null,servico_produto.in.(${valores.join(",")})`);
-      else if (semDefinicao) q = q.is("servico_produto", null);
-      else q = q.in("servico_produto", valores);
+    // `servicos_produtos` é array (text[], NOT NULL DEFAULT '{}') — "Não definido"
+    // = array vazio (nunca null), e múltiplos valores usam overlap (OR: contato
+    // com QUALQUER um dos valores selecionados aparece, uma única vez).
+    if (SERVICOS_PRODUTOS_DISPONIVEL && fServicoProdutoList.length > 0) {
+      const clausula = construirClausulaFiltroServicosProdutos(fServicoProdutoList);
+      if (clausula.tipo === "vazio_ou_overlap")
+        q = q.or(`servicos_produtos.eq.{},servicos_produtos.ov.{${clausula.valores.join(",")}}`);
+      else if (clausula.tipo === "vazio") q = q.filter("servicos_produtos", "eq", "{}");
+      else if (clausula.tipo === "overlap") q = q.overlaps("servicos_produtos", clausula.valores);
     }
 
     if (fCanal !== "all") q = q.contains("canais_conversa", [fCanal]);
@@ -574,7 +581,7 @@ function ContatosPage() {
             // true (depois da migration aplicada) — confirmado empiricamente que
             // selecionar uma coluna inexistente derruba a query INTEIRA (Postgrest
             // 42703), não só aquele campo. Ver src/lib/crm/schemaFlags.ts.
-            comSelectServicoProduto(comSelectPerdaMotivos(
+            comSelectServicosProdutos(comSelectPerdaMotivos(
               "id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,tags,fonte,canais_conversa,motivo_perda",
             )),
           )
@@ -691,13 +698,21 @@ function ContatosPage() {
           areaOriginal: area,
           observacoes: payload.observacoes,
         });
-      const clean = protegerPatchServicoProduto(protegerPatchPerdaMotivos({
+      const clean = protegerPatchServicosProduto(protegerPatchPerdaMotivos({
         ...payload,
         nome: payload.nome.trim(),
         cargo: payload.cargo.trim(),
         area,
         senioridade,
       }));
+      // Cadastro/edição têm muitos outros campos além de Serviço/Produto —
+      // nunca bloquear o salvamento inteiro só porque este campo ainda não
+      // está disponível (diferente de fieldMut, onde um patch vazio é o
+      // próprio pedido inteiro). Em vez disso, avisa separadamente no
+      // onSuccess quando o usuário de fato selecionou algo que não pôde ser
+      // persistido — nunca finge que foi salvo.
+      const servicosProdutosBloqueado =
+        !SERVICOS_PRODUTOS_DISPONIVEL && (payload.servicos_produtos?.length ?? 0) > 0;
       if (payload.id) {
         const { error } = await supabase
           .from("contatos")
@@ -708,8 +723,9 @@ function ContatosPage() {
         const { error } = await supabase.from("contatos").insert(clean as never);
         if (error) throw error;
       }
+      return { servicosProdutosBloqueado };
     },
-    onSuccess: () => {
+    onSuccess: (resultado) => {
       qc.invalidateQueries({ queryKey: ["contatos"] });
       // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
       // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
@@ -730,6 +746,9 @@ function ContatosPage() {
       qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
       qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Contato salvo");
+      if (resultado?.servicosProdutosBloqueado) {
+        toast.warning("Serviço/Produto ainda não pôde ser salvo neste ambiente (migration pendente).");
+      }
       setOpenDlg(false);
       setEditing(null);
     },
@@ -740,9 +759,11 @@ function ContatosPage() {
     mutationFn: async ({ id, patch, historicoStatusAnterior, empresaId }: {
       id: string; patch: Partial<Contato>; historicoStatusAnterior?: string; empresaId?: string | null;
     }) => {
+      const patchProtegido = protegerPatchServicosProduto(protegerPatchPerdaMotivos(patch));
+      garantirPatchNaoVazio(patch, patchProtegido);
       const { error } = await supabase
         .from("contatos")
-        .update(protegerPatchServicoProduto(protegerPatchPerdaMotivos(patch)) as never)
+        .update(patchProtegido as never)
         .eq("id", id);
       if (error) throw error;
       if (historicoStatusAnterior !== undefined && patch.status) {
@@ -1368,15 +1389,14 @@ function ContatosPage() {
                     </div>
                   </TableCell>
                   <TableCell className="text-sm">
-                    <InlineSelect
-                      value={c.servico_produto ?? "none"}
-                      placeholder="Serviço/Produto"
-                      ariaLabel={`Serviço/Produto de ${c.nome}`}
-                      options={[
-                        { value: "none", label: "Não definido" },
-                        ...SERVICOS_PRODUTOS_CONTATO.map((s) => ({ value: s, label: s })),
-                      ]}
-                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { servico_produto: v === "none" ? null : v } })}
+                    <InlineMultiSelect
+                      value={normalizarArrayServicosProduto(c.servicos_produtos)}
+                      options={SERVICOS_PRODUTOS_CONTATO}
+                      emptyLabel="Não definido"
+                      align="start"
+                      disabled={fieldMut.isPending}
+                      ariaLabel={`Alterar Serviço/Produto de ${c.nome}`}
+                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { servicos_produtos: normalizarArrayServicosProduto(v) } })}
                     />
                   </TableCell>
                   <TableCell>

@@ -39,6 +39,9 @@ import {
   PRIORIDADE_CONTATO,
   CANAIS_CONVERSA,
   AREAS,
+  SERVICOS_PRODUTOS_CONTATO,
+  normalizarArrayServicosProduto,
+  formatarServicosProdutoCSV,
 } from "@/lib/crm/constants";
 import {
   FilterableColumnHeader,
@@ -58,7 +61,10 @@ import {
   isContatoJaAbordado,
   STATUS_MENSAGEM_OU_ALEM,
 } from "@/lib/crm/situacao";
-import { protegerPatchPerdaMotivos, comSelectPerdaMotivos, comSelectServicoProduto } from "@/lib/crm/schemaFlags";
+import {
+  protegerPatchPerdaMotivos, comSelectPerdaMotivos,
+  comSelectServicosProdutos, protegerPatchServicosProduto, garantirPatchNaoVazio,
+} from "@/lib/crm/schemaFlags";
 import { formatDateBR, formatMoeda, getLinkedinHref } from "@/lib/crm/format";
 import { toCSV, downloadCSV, slugifyNomeEmpresa } from "@/lib/crm/csv";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
@@ -87,7 +93,6 @@ type Empresa = {
   pais: string | null;
   estado: string | null;
   segmento: string | null;
-  commodity: string | null;
   tipo_operacao: string | null;
   porte: string | null;
   website: string | null;
@@ -115,7 +120,7 @@ type Contato = {
   canais_conversa: string[] | null;
   motivo_perda?: string | null;
   perda_motivos?: string[] | null;
-  servico_produto?: string | null;
+  servicos_produtos?: string[] | null;
 };
 type Oportunidade = { id: string; etapa: string };
 type Negocio = {
@@ -151,7 +156,7 @@ function EmpresaDetailPage() {
     queryKey: ["empresa", id],
     queryFn: async () => {
       const { data, error } = await supabase.from("empresas")
-        .select("id,nome,pais,estado,segmento,commodity,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id,mapeada")
+        .select("id,nome,pais,estado,segmento,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id,mapeada")
         .eq("id", id).single();
       if (error) throw error;
       return data as Empresa;
@@ -164,7 +169,7 @@ function EmpresaDetailPage() {
       const { data, error } = await supabase
         .from("contatos")
         .select(
-          comSelectServicoProduto(
+          comSelectServicosProdutos(
             comSelectPerdaMotivos(
               "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,canais_conversa,motivo_perda",
             ),
@@ -173,7 +178,7 @@ function EmpresaDetailPage() {
         .eq("empresa_id", id)
         .order("nome");
       if (error) throw error;
-      // `comSelectPerdaMotivos`/`comSelectServicoProduto` montam o select em runtime
+      // `comSelectPerdaMotivos`/`comSelectServicosProdutos` montam o select em runtime
       // (não são um literal) — o gerador de tipos do supabase-js não consegue inferir
       // a forma exata nesse caso e cai num tipo de erro genérico; o formato real bate
       // com `Contato[]`.
@@ -345,14 +350,14 @@ function EmpresaDetailPage() {
       const { data, error } = await supabase
         .from("contatos")
         .select(
-          comSelectServicoProduto(
+          comSelectServicosProdutos(
             "nome,cargo,area,senioridade,linkedin,email,telefone,canal_principal,canais_conversa,fonte,observacoes",
           ),
         )
         .eq("empresa_id", id)
         .order("nome");
       if (error) throw error;
-      // `comSelectServicoProduto` monta o select em runtime — mesmo caso do
+      // `comSelectServicosProdutos` monta o select em runtime — mesmo caso do
       // comentário acima na query `contatos-por-empresa`.
       return data as unknown as {
         nome: string;
@@ -366,7 +371,7 @@ function EmpresaDetailPage() {
         canais_conversa: string[] | null;
         fonte: string | null;
         observacoes: string | null;
-        servico_produto?: string | null;
+        servicos_produtos?: string[] | null;
       }[];
     },
     onSuccess: (rows) => {
@@ -386,7 +391,7 @@ function EmpresaDetailPage() {
         Canal: c.canal_principal ?? "",
         "Canais de conversa": (c.canais_conversa ?? []).join("; "),
         Fonte: c.fonte ?? "",
-        "Serviço/Produto": c.servico_produto ?? "",
+        "Serviço/Produto": formatarServicosProdutoCSV(c.servicos_produtos),
         Observações: c.observacoes ?? "",
       }));
       const csv = toCSV(linhas);
@@ -413,9 +418,11 @@ function EmpresaDetailPage() {
       // no histórico de transições (best-effort, nunca bloqueia esta mutation).
       historicoStatusAnterior?: string;
     }) => {
+      const patchProtegido = protegerPatchServicosProduto(protegerPatchPerdaMotivos(patch));
+      garantirPatchNaoVazio(patch, patchProtegido);
       const { error } = await supabase
         .from("contatos")
-        .update(protegerPatchPerdaMotivos(patch) as never)
+        .update(patchProtegido as never)
         .eq("id", contatoId);
       if (error) throw error;
       if (historicoStatusAnterior !== undefined && patch.status) {
@@ -713,7 +720,6 @@ function EmpresaDetailPage() {
           <span className="text-sm text-muted-foreground">
             {[
               empresa.segmento,
-              empresa.commodity,
               empresa.tipo_operacao,
               [empresa.pais, empresa.estado].filter(Boolean).join("/"),
               respMap[empresa.responsavel_id ?? ""],
@@ -1442,9 +1448,21 @@ function ContatoSection({
                       </a>
                     </span>
                   )}
-                  {c.servico_produto && (
+                  {(podeEditar || normalizarArrayServicosProduto(c.servicos_produtos).length > 0) && (
                     <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">
-                      {c.servico_produto}
+                      {podeEditar ? (
+                        <InlineMultiSelect
+                          value={normalizarArrayServicosProduto(c.servicos_produtos)}
+                          options={SERVICOS_PRODUTOS_CONTATO}
+                          emptyLabel="Serviço/Produto: —"
+                          align="start"
+                          disabled={salvando}
+                          ariaLabel={`Alterar Serviço/Produto de ${c.nome}`}
+                          onSave={(v) => onSalvarCampo(c.id, { servicos_produtos: normalizarArrayServicosProduto(v) })}
+                        />
+                      ) : (
+                        normalizarArrayServicosProduto(c.servicos_produtos).join(" · ")
+                      )}
                     </span>
                   )}
                   <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">

@@ -159,6 +159,7 @@ export function InlineMultiSelect({
   onSave,
   options,
   labels,
+  emptyLabel = "—",
   align = "end",
   disabled,
   ariaLabel,
@@ -169,6 +170,9 @@ export function InlineMultiSelect({
   /** Rótulo de exibição por valor (ex.: código "sem_fit" → "Sem fit") — opcional;
    * sem isso, exibe o próprio valor (comportamento original, inalterado). */
   labels?: Record<string, string>;
+  /** Texto exibido quando `value` está vazio — "—" por padrão (comportamento
+   * original, inalterado para os usos existentes como canais_conversa). */
+  emptyLabel?: string;
   align?: "start" | "end";
   disabled?: boolean;
   ariaLabel?: string;
@@ -262,7 +266,7 @@ export function InlineMultiSelect({
       className={`flex flex-wrap gap-1 ${alignClass} hover:bg-muted rounded px-1.5 py-0.5 -mx-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed`}
     >
       {value.length === 0 ? (
-        <span className="text-muted-foreground text-sm">—</span>
+        <span className="text-muted-foreground text-sm">{emptyLabel}</span>
       ) : (
         value.map((v) => (
           <span

@@ -73,21 +73,29 @@ export function extrairSlugLinkedin(raw: string | null | undefined): string | nu
 }
 
 /**
- * Normaliza o valor bruto da coluna "Serviço/Produto" do CSV — aceita
- * variações de caixa ("SIMUL8"/"Simul8"/"simul8", "Consultoria"/"consultoria")
- * e sempre persiste com a grafia oficial (SERVICOS_PRODUTOS_CONTATO). Célula
- * vazia é um valor válido (`valor: null`, "sem definição"); só marca
- * `invalido: true` para texto não vazio que não corresponda a nenhuma opção
- * oficial — nunca inventa um valor aproximado.
+ * Normaliza o valor bruto (multivalorado) da coluna "Serviço/Produto" do CSV
+ * — aceita um ou mais valores separados por `;` ou `,` ("SIMUL8", "SIMUL8;
+ * Consultoria", "Consultoria, SIMUL8", variações de caixa/espaço), sempre
+ * devolvendo a grafia oficial na ORDEM OFICIAL de SERVICOS_PRODUTOS_CONTATO
+ * (nunca a ordem em que apareceram no arquivo). Célula vazia é válida
+ * (`valores: []`, "sem definição"); tokens não reconhecidos vão para
+ * `invalidos` (nunca inventa um valor aproximado, nunca bloqueia os tokens
+ * reconhecidos da mesma célula). Nunca duplica um valor já presente.
  */
-export function normalizarServicoProduto(
+export function normalizarServicosProduto(
   raw: string | null | undefined,
-): { valor: ServicoProdutoContato | null; invalido: boolean } {
-  if (!raw) return { valor: null, invalido: false };
-  const v = raw.trim();
-  if (!v) return { valor: null, invalido: false };
-  const encontrado = SERVICOS_PRODUTOS_CONTATO.find((s) => s.toLowerCase() === v.toLowerCase());
-  return encontrado ? { valor: encontrado, invalido: false } : { valor: null, invalido: true };
+): { valores: ServicoProdutoContato[]; invalidos: string[] } {
+  if (!raw) return { valores: [], invalidos: [] };
+  const tokens = raw.split(/[;,]/).map((t) => t.trim()).filter(Boolean);
+  const reconhecidos = new Set<ServicoProdutoContato>();
+  const invalidos: string[] = [];
+  for (const t of tokens) {
+    const encontrado = SERVICOS_PRODUTOS_CONTATO.find((s) => s.toLowerCase() === t.toLowerCase());
+    if (encontrado) reconhecidos.add(encontrado);
+    else invalidos.push(t);
+  }
+  const valores = SERVICOS_PRODUTOS_CONTATO.filter((s) => reconhecidos.has(s));
+  return { valores, invalidos };
 }
 
 // ---------------------------------------------------------------------------
