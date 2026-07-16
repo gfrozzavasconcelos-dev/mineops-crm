@@ -141,7 +141,18 @@ function AtividadesPage() {
     reagendarContatoMut, reagendarTarefaMut, concluirTarefaMut,
   } = useAtividadesData();
 
-  const filtrosComuns = { somentePrioridadeAlta, responsavel: fResponsavel, empresaId: fEmpresa };
+  // Esta página (central completa) continua com seleção única de
+  // responsável/empresa via URL — só adapta para o formato compartilhado de
+  // FiltrosComuns (agora multi-seleção, usado pelas visões dedicadas de
+  // Hoje/Atrasadas). "all" sempre vira lista vazia (nenhum filtro).
+  const filtrosComuns = {
+    somentePrioridadeAlta,
+    responsaveis: fResponsavel === "all" ? [] : [fResponsavel],
+    empresas: fEmpresa === "all" ? [] : [fEmpresa],
+    prioridades: [],
+    dataDe: "",
+    dataAte: "",
+  };
 
   const abordagensNaJanela = useMemo(() => filtrarPorJanela(abordagensRows, viewJanela), [abordagensRows, viewJanela]);
   const tarefasNaJanela = useMemo(() => filtrarPorJanela(tarefasRows, viewJanela), [tarefasRows, viewJanela]);

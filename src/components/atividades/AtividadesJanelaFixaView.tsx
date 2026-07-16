@@ -1,16 +1,17 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
 import { PriorityBadge, StatusBadge } from "@/components/StatusBadge";
 import { InlineBadgeSelect } from "@/components/InlineEdit";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
-import { ExternalLink, Copy, Check, CheckCircle2, CalendarClock, UserX } from "lucide-react";
+import { AbrirLinkedinsButton } from "./AbrirLinkedinsButton";
+import { Search, ExternalLink, Copy, Check, CheckCircle2, CalendarClock, UserX, ArrowUp, ArrowDown } from "lucide-react";
 import {
   isAtividadeAtrasada, isAtividadeHoje, getTransicoesValidasStatus,
   aplicarRegraFollowupPorStatus, podeReagendarCadencia,
@@ -23,10 +24,14 @@ import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { TaskLink } from "@/components/tarefas/TaskLink";
-import { compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto } from "./atividadesHelpers";
-import { OptionalFilters } from "@/components/OptionalFilters";
-import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
-import { Label } from "@/components/ui/label";
+import {
+  compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto,
+  FILTROS_COMUNS_VAZIO, FILTROS_ABORDAGEM_VAZIO, normalizarBusca, PLACEHOLDER_BUSCA_ATIVIDADES,
+  buscaBateAbordagem, buscaBateTarefa, buscaBateOportunidade, aplicarFiltrosAbordagem, ordenarLinhas,
+  type FiltrosComuns, type FiltrosAbordagem, type Ordenacao, type CampoOrdenavel,
+} from "./atividadesHelpers";
+import { FilterableColumnHeader, SelectFilterList, MultiSelectFilterList, ActiveFilterChip } from "@/components/FilterableColumnHeader";
+import { AREAS, PRIORIDADE_CONTATO, STATUS_CONTATO } from "@/lib/crm/constants";
 
 const PAGE_SIZE = 25;
 
@@ -65,17 +70,14 @@ const TEXTOS: Record<"hoje" | "atrasadas", { title: string; subtitle: string; em
 export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasadas" }) {
   const [natureza, setNatureza] = useState<Natureza>("abordagens");
   const [acao, setAcao] = useState<AcaoAbordagem>("todas");
-  const [somentePrioridadeAlta, setSomentePrioridadeAlta] = useState(false);
-  const [fResponsavel, setFResponsavel] = useState("all");
-  const [fEmpresa, setFEmpresa] = useState("all");
+  const [busca, setBusca] = useState("");
+  const [comuns, setComuns] = useState<FiltrosComuns>(FILTROS_COMUNS_VAZIO);
+  const [fAbordagem, setFAbordagem] = useState<FiltrosAbordagem>(FILTROS_ABORDAGEM_VAZIO);
+  const [ordenacao, setOrdenacao] = useState<Ordenacao>(null);
   // "Tipo" só se aplica à aba Oportunidades e negociações — distingue as duas
   // origens que essa aba mistura (oportunidades vs. negocios, ver OportunidadeLinha.origem).
   const [fTipo, setFTipo] = useState<"all" | "oportunidade" | "negocio">("all");
   const [page, setPage] = useState(1);
-  // Rascunho do painel "Filtros adicionais" — só grava em fResponsavel/fEmpresa ao Aplicar.
-  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
-  const [draftResponsavel, setDraftResponsavel] = useState(fResponsavel);
-  const [draftEmpresa, setDraftEmpresa] = useState(fEmpresa);
   const [perdaPendente, setPerdaPendente] = useState<{ contatoId: string; statusAtual: string; dataPrimeiraAbordagem: string | null; empresaId: string | null } | null>(null);
 
   const {
@@ -98,45 +100,120 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     });
   }
 
-  const filtrosComuns = { somentePrioridadeAlta, responsavel: fResponsavel, empresaId: fEmpresa };
+  const buscaNorm = useMemo(() => normalizarBusca(busca), [busca]);
 
   const abordagensNaJanela = useMemo(() => filtrarPorJanela(abordagensRows, janela), [abordagensRows, janela]);
   const tarefasNaJanela = useMemo(() => filtrarPorJanela(tarefasRows, janela), [tarefasRows, janela]);
   const oportunidadesNaJanela = useMemo(() => filtrarPorJanela(oportunidadesRows, janela), [oportunidadesRows, janela]);
 
-  const abordagensExibidas = useMemo(() => {
-    const base = acao === "todas" ? abordagensNaJanela : abordagensNaJanela.filter((a) => a.tipo === acao);
-    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela));
-  }, [abordagensNaJanela, acao, somentePrioridadeAlta, fResponsavel, fEmpresa, janela]);
+  // Contadores "N total · M exibidos" (Seção 5) — total é o conjunto da janela
+  // antes de qualquer filtro/busca do usuário (nunca o total real armazenado é
+  // alterado, só o que aparece na tela).
+  const abordagensTotalJanela = abordagensNaJanela.length;
+  const tarefasTotalJanela = tarefasNaJanela.length;
+  const oportunidadesTotalJanela = oportunidadesNaJanela.length;
 
-  const tarefasExibidas = useMemo(
-    () => aplicarFiltrosComuns(tarefasNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela)),
-    [tarefasNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, janela],
-  );
+  const abordagensExibidas = useMemo(() => {
+    const porAcao = acao === "todas" ? abordagensNaJanela : abordagensNaJanela.filter((a) => a.tipo === acao);
+    const porBusca = buscaNorm ? porAcao.filter((a) => buscaBateAbordagem(a, buscaNorm)) : porAcao;
+    const porComuns = aplicarFiltrosComuns(porBusca, comuns);
+    const porColuna = aplicarFiltrosAbordagem(porComuns, fAbordagem);
+    const ordenada = ordenacao ? ordenarLinhas(porColuna, ordenacao, (a) => a.contatoNome) : [...porColuna].sort((a, b) => compararLinhas(a, b, janela));
+    return ordenada;
+  }, [abordagensNaJanela, acao, buscaNorm, comuns, fAbordagem, ordenacao, janela]);
+
+  const tarefasExibidas = useMemo(() => {
+    const porBusca = buscaNorm ? tarefasNaJanela.filter((t) => buscaBateTarefa(t, buscaNorm)) : tarefasNaJanela;
+    const porComuns = aplicarFiltrosComuns(porBusca, comuns);
+    const ordenada = ordenacao ? ordenarLinhas(porComuns, ordenacao) : [...porComuns].sort((a, b) => compararLinhas(a, b, janela));
+    return ordenada;
+  }, [tarefasNaJanela, buscaNorm, comuns, ordenacao, janela]);
+
   const oportunidadesExibidas = useMemo(() => {
     const base = fTipo === "all" ? oportunidadesNaJanela : oportunidadesNaJanela.filter((o) => o.origem === fTipo);
-    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) => compararLinhas(a, b, janela));
-  }, [oportunidadesNaJanela, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa, janela]);
+    const porBusca = buscaNorm ? base.filter((o) => buscaBateOportunidade(o, buscaNorm)) : base;
+    const porComuns = aplicarFiltrosComuns(porBusca, comuns);
+    const ordenada = ordenacao ? ordenarLinhas(porComuns, ordenacao) : [...porComuns].sort((a, b) => compararLinhas(a, b, janela));
+    return ordenada;
+  }, [oportunidadesNaJanela, fTipo, buscaNorm, comuns, ordenacao, janela]);
   // Oportunidades/negócios ativos sem próxima ação/data (nunca aparecem em Hoje
   // nem Atrasadas — não têm data para julgar isso — mas também nunca podem
   // simplesmente desaparecer: contamos aqui para avisar, em vez de esconder).
   const oportunidadesSemData = useMemo(
-    () => aplicarFiltrosComuns(oportunidadesRows.filter((o) => !o.dataPrevista), filtrosComuns),
-    [oportunidadesRows, somentePrioridadeAlta, fResponsavel, fEmpresa],
+    () => aplicarFiltrosComuns(oportunidadesRows.filter((o) => !o.dataPrevista), comuns),
+    [oportunidadesRows, comuns],
   );
 
-  useEffect(() => { setPage(1); }, [natureza, acao, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa]);
+  const filtrosAtivos =
+    Boolean(busca) ||
+    comuns.somentePrioridadeAlta || comuns.responsaveis.length > 0 || comuns.empresas.length > 0 ||
+    comuns.prioridades.length > 0 || Boolean(comuns.dataDe) || Boolean(comuns.dataAte) ||
+    Boolean(fAbordagem.contato) || Boolean(fAbordagem.cargoArea) || fAbordagem.areas.length > 0 ||
+    fAbordagem.status.length > 0 || fAbordagem.acoes.length > 0;
+
+  function limparTodosOsFiltros() {
+    setBusca("");
+    setComuns(FILTROS_COMUNS_VAZIO);
+    setFAbordagem(FILTROS_ABORDAGEM_VAZIO);
+  }
+
+  function alternarOrdenacao(campo: CampoOrdenavel) {
+    setOrdenacao((atual) => {
+      if (!atual || atual.campo !== campo) return { campo, direcao: "asc" };
+      if (atual.direcao === "asc") return { campo, direcao: "desc" };
+      return null;
+    });
+  }
+
+  useEffect(() => { setPage(1); }, [natureza, acao, fTipo, busca, comuns, fAbordagem, ordenacao]);
   const totalNatureza = natureza === "abordagens" ? abordagensExibidas.length : natureza === "tarefas" ? tarefasExibidas.length : oportunidadesExibidas.length;
   const totalPaginas = Math.max(1, Math.ceil(totalNatureza / PAGE_SIZE));
   const abordagensPagina = useMemo(() => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [abordagensExibidas, page]);
   const tarefasPagina = useMemo(() => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [tarefasExibidas, page]);
   const oportunidadesPagina = useMemo(() => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [oportunidadesExibidas, page]);
 
+  // "Abrir LinkedIns" (Seção 11) — sempre o conjunto FILTRADO da natureza ativa
+  // (nunca só a página visível), com a mesma lógica de extração de contatos
+  // por tipo de linha (abordagem: 1 por linha; tarefa: 0+ via t.contatos;
+  // oportunidade: nenhum contato direto nesta visão, lista sempre vazia).
+  const contatosParaLinkedin = useMemo(() => {
+    if (natureza === "abordagens") {
+      return abordagensExibidas.map((a) => ({ id: a.contatoId, nome: a.contatoNome, linkedin: a.linkedin }));
+    }
+    if (natureza === "tarefas") {
+      return tarefasExibidas.flatMap((t) => t.contatos.map((c) => ({ id: c.id, nome: c.nome, linkedin: c.linkedin })));
+    }
+    return [];
+  }, [natureza, abordagensExibidas, tarefasExibidas]);
+
   const textos = TEXTOS[janela];
   const mostrarColunaAtraso = janela === "atrasadas";
 
   function EstadoVazioSecao() {
     return <EmptyState icon={CheckCircle2} title={textos.empty.title} description={textos.empty.description} />;
+  }
+
+  /** Seta de ordenação — só aparece na coluna que está de fato ordenando. */
+  function IconeOrdenacao({ campo }: { campo: CampoOrdenavel }) {
+    if (!ordenacao || ordenacao.campo !== campo) return null;
+    return ordenacao.direcao === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />;
+  }
+
+  /** Cabeçalho ordenável (sem filtro próprio) — clique alterna asc/desc/nenhum. */
+  function ThOrdenavel({ campo, children }: { campo: CampoOrdenavel; children: ReactNode }) {
+    return (
+      <TableHead>
+        <button
+          type="button"
+          onClick={() => alternarOrdenacao(campo)}
+          aria-label={`Ordenar por ${children}`}
+          className="inline-flex items-center gap-1 hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+        >
+          <span>{children}</span>
+          <IconeOrdenacao campo={campo} />
+        </button>
+      </TableHead>
+    );
   }
 
   return (
@@ -155,68 +232,75 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
         </TabsList>
       </Tabs>
 
-      {/* Responsável/Empresa não têm equivalente em aba/categoria/coluna aqui — ficam
-          em "Filtros adicionais". "Alta prioridade" continua um toggle compacto e
-          visível (não é uma faixa de selects, é 1 controle binário isolado). */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
+        <div className="relative max-w-sm w-full">
+          <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="pl-8"
+            placeholder={PLACEHOLDER_BUSCA_ATIVIDADES}
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            aria-label={PLACEHOLDER_BUSCA_ATIVIDADES}
+          />
+        </div>
         <Button
-          variant={somentePrioridadeAlta ? "default" : "outline"}
-          onClick={() => setSomentePrioridadeAlta((v) => !v)}
+          variant={comuns.somentePrioridadeAlta ? "default" : "outline"}
+          onClick={() => setComuns((f) => ({ ...f, somentePrioridadeAlta: !f.somentePrioridadeAlta }))}
         >
           Alta prioridade
         </Button>
-        <OptionalFilters
-          open={optFiltersOpen}
-          onOpenChange={(o) => {
-            if (o) {
-              setDraftResponsavel(fResponsavel);
-              setDraftEmpresa(fEmpresa);
-            }
-            setOptFiltersOpen(o);
-          }}
-          activeCount={(fResponsavel !== "all" ? 1 : 0) + (fEmpresa !== "all" ? 1 : 0)}
-          onApply={() => {
-            setFResponsavel(draftResponsavel);
-            setFEmpresa(draftEmpresa);
-          }}
-          onClear={() => {
-            setFResponsavel("all");
-            setFEmpresa("all");
-          }}
-        >
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="opt-filtro-resp-atividade">Responsável</Label>
-            <Select value={draftResponsavel} onValueChange={setDraftResponsavel}>
-              <SelectTrigger id="opt-filtro-resp-atividade"><SelectValue placeholder="Responsável" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos os responsáveis</SelectItem>
-                {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="opt-filtro-empresa-atividade">Empresa</Label>
-            <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
-              <SelectTrigger id="opt-filtro-empresa-atividade"><SelectValue placeholder="Empresa" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as empresas</SelectItem>
-                {empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        </OptionalFilters>
-        {fResponsavel !== "all" && (
+        {(natureza === "abordagens" || natureza === "tarefas" || natureza === "oportunidades") && (
+          <AbrirLinkedinsButton contatos={contatosParaLinkedin} />
+        )}
+        {filtrosAtivos && (
+          <Button variant="ghost" size="sm" onClick={limparTodosOsFiltros} aria-label="Limpar todos os filtros">
+            Limpar todos
+          </Button>
+        )}
+        <span className="text-xs text-muted-foreground" aria-live="polite">
+          {filtrosAtivos
+            ? `${natureza === "abordagens" ? abordagensTotalJanela : natureza === "tarefas" ? tarefasTotalJanela : oportunidadesTotalJanela} total · ${totalNatureza} exibidos`
+            : `${totalNatureza} no total`}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 mb-3">
+        {comuns.empresas.map((id) => (
           <ActiveFilterChip
-            label={`Responsável: ${responsaveis.find((r) => r.id === fResponsavel)?.nome ?? "—"}`}
-            onRemove={() => setFResponsavel("all")}
+            key={id}
+            label={`Empresa: ${empresas.find((e) => e.id === id)?.nome ?? "—"}`}
+            onRemove={() => setComuns((f) => ({ ...f, empresas: f.empresas.filter((v) => v !== id) }))}
+          />
+        ))}
+        {comuns.responsaveis.map((id) => (
+          <ActiveFilterChip
+            key={id}
+            label={`Responsável: ${id === "none" ? "Sem responsável" : responsaveis.find((r) => r.id === id)?.nome ?? "—"}`}
+            onRemove={() => setComuns((f) => ({ ...f, responsaveis: f.responsaveis.filter((v) => v !== id) }))}
+          />
+        ))}
+        {comuns.prioridades.map((p) => (
+          <ActiveFilterChip key={p} label={`Prioridade: ${p}`} onRemove={() => setComuns((f) => ({ ...f, prioridades: f.prioridades.filter((v) => v !== p) }))} />
+        ))}
+        {(comuns.dataDe || comuns.dataAte) && (
+          <ActiveFilterChip
+            label={`Data prevista: ${comuns.dataDe || "…"} a ${comuns.dataAte || "…"}`}
+            onRemove={() => setComuns((f) => ({ ...f, dataDe: "", dataAte: "" }))}
           />
         )}
-        {fEmpresa !== "all" && (
+        {fAbordagem.areas.map((a) => (
+          <ActiveFilterChip key={a} label={`Área: ${a}`} onRemove={() => setFAbordagem((f) => ({ ...f, areas: f.areas.filter((v) => v !== a) }))} />
+        ))}
+        {fAbordagem.status.map((s) => (
+          <ActiveFilterChip key={s} label={`Status: ${s}`} onRemove={() => setFAbordagem((f) => ({ ...f, status: f.status.filter((v) => v !== s) }))} />
+        ))}
+        {fAbordagem.acoes.map((a) => (
           <ActiveFilterChip
-            label={`Empresa: ${empresas.find((e) => e.id === fEmpresa)?.nome ?? "—"}`}
-            onRemove={() => setFEmpresa("all")}
+            key={a}
+            label={`Ação: ${ACOES_ABORDAGEM.find((x) => x.key === a)?.label ?? a}`}
+            onRemove={() => setFAbordagem((f) => ({ ...f, acoes: f.acoes.filter((v) => v !== a) }))}
           />
-        )}
+        ))}
       </div>
 
       {natureza === "abordagens" && (
@@ -231,15 +315,187 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Contato</TableHead>
-                  <TableHead>Empresa</TableHead>
-                  <TableHead>Cargo / Área</TableHead>
-                  <TableHead>Status da cadência</TableHead>
-                  <TableHead>Próxima ação</TableHead>
-                  <TableHead>Data prevista</TableHead>
+                  <TableHead>
+                    <div className="flex items-center gap-1">
+                      <FilterableColumnHeader
+                        label="Contato"
+                        active={Boolean(fAbordagem.contato)}
+                        onClear={() => setFAbordagem((f) => ({ ...f, contato: "" }))}
+                      >
+                        {() => (
+                          <Input
+                            autoFocus
+                            placeholder="Nome do contato…"
+                            value={fAbordagem.contato}
+                            onChange={(e) => setFAbordagem((f) => ({ ...f, contato: e.target.value }))}
+                            className="h-8 text-sm"
+                          />
+                        )}
+                      </FilterableColumnHeader>
+                      <button type="button" onClick={() => alternarOrdenacao("contato")} aria-label="Ordenar por Contato" className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                        <IconeOrdenacao campo="contato" />
+                      </button>
+                    </div>
+                  </TableHead>
+                  <TableHead>
+                    <div className="flex items-center gap-1">
+                      <FilterableColumnHeader
+                        label="Empresa"
+                        active={comuns.empresas.length > 0}
+                        onClear={() => setComuns((f) => ({ ...f, empresas: [] }))}
+                      >
+                        {() => (
+                          <MultiSelectFilterList
+                            values={comuns.empresas}
+                            options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
+                            onToggle={(v) => setComuns((f) => ({
+                              ...f,
+                              empresas: f.empresas.includes(v) ? f.empresas.filter((x) => x !== v) : [...f.empresas, v],
+                            }))}
+                          />
+                        )}
+                      </FilterableColumnHeader>
+                      <button type="button" onClick={() => alternarOrdenacao("empresa")} aria-label="Ordenar por Empresa" className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                        <IconeOrdenacao campo="empresa" />
+                      </button>
+                    </div>
+                  </TableHead>
+                  <TableHead>
+                    <FilterableColumnHeader
+                      label="Cargo / Área"
+                      active={Boolean(fAbordagem.cargoArea) || fAbordagem.areas.length > 0}
+                      onClear={() => setFAbordagem((f) => ({ ...f, cargoArea: "", areas: [] }))}
+                    >
+                      {() => (
+                        <div className="flex flex-col gap-2">
+                          <Input
+                            autoFocus
+                            placeholder="Cargo…"
+                            value={fAbordagem.cargoArea}
+                            onChange={(e) => setFAbordagem((f) => ({ ...f, cargoArea: e.target.value }))}
+                            className="h-8 text-sm"
+                          />
+                          <MultiSelectFilterList
+                            values={fAbordagem.areas}
+                            options={AREAS.map((a) => ({ value: a, label: a }))}
+                            onToggle={(v) => setFAbordagem((f) => ({
+                              ...f,
+                              areas: f.areas.includes(v) ? f.areas.filter((x) => x !== v) : [...f.areas, v],
+                            }))}
+                          />
+                        </div>
+                      )}
+                    </FilterableColumnHeader>
+                  </TableHead>
+                  <TableHead>
+                    <FilterableColumnHeader
+                      label="Status da cadência"
+                      active={fAbordagem.status.length > 0}
+                      onClear={() => setFAbordagem((f) => ({ ...f, status: [] }))}
+                    >
+                      {() => (
+                        <MultiSelectFilterList
+                          values={fAbordagem.status}
+                          options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
+                          onToggle={(v) => setFAbordagem((f) => ({
+                            ...f,
+                            status: f.status.includes(v) ? f.status.filter((x) => x !== v) : [...f.status, v],
+                          }))}
+                        />
+                      )}
+                    </FilterableColumnHeader>
+                  </TableHead>
+                  <TableHead>
+                    <FilterableColumnHeader
+                      label="Próxima ação"
+                      active={fAbordagem.acoes.length > 0}
+                      onClear={() => setFAbordagem((f) => ({ ...f, acoes: [] }))}
+                    >
+                      {() => (
+                        <MultiSelectFilterList
+                          values={fAbordagem.acoes}
+                          options={ACOES_ABORDAGEM.filter((a) => a.key !== "todas").map((a) => ({ value: a.key, label: a.label }))}
+                          onToggle={(v) => setFAbordagem((f) => ({
+                            ...f,
+                            acoes: f.acoes.includes(v) ? f.acoes.filter((x) => x !== v) : [...f.acoes, v],
+                          }))}
+                        />
+                      )}
+                    </FilterableColumnHeader>
+                  </TableHead>
+                  <TableHead>
+                    <div className="flex items-center gap-2">
+                      <FilterableColumnHeader
+                        label="Data prevista"
+                        active={Boolean(comuns.dataDe) || Boolean(comuns.dataAte)}
+                        onClear={() => setComuns((f) => ({ ...f, dataDe: "", dataAte: "" }))}
+                      >
+                        {() => (
+                          <div className="flex flex-col gap-1.5">
+                            <label className="text-xs text-muted-foreground" htmlFor="ativ-data-de">De</label>
+                            <Input id="ativ-data-de" type="date" className="h-8 text-sm" value={comuns.dataDe} onChange={(e) => setComuns((f) => ({ ...f, dataDe: e.target.value }))} />
+                            <label className="text-xs text-muted-foreground" htmlFor="ativ-data-ate">Até</label>
+                            <Input id="ativ-data-ate" type="date" className="h-8 text-sm" value={comuns.dataAte} onChange={(e) => setComuns((f) => ({ ...f, dataAte: e.target.value }))} />
+                          </div>
+                        )}
+                      </FilterableColumnHeader>
+                      <button
+                        type="button"
+                        onClick={() => alternarOrdenacao("dataPrevista")}
+                        aria-label="Ordenar por Data prevista"
+                        className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
+                        <IconeOrdenacao campo="dataPrevista" />
+                      </button>
+                    </div>
+                  </TableHead>
                   {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
-                  <TableHead>Prioridade</TableHead>
-                  <TableHead>Responsável</TableHead>
+                  <TableHead>
+                    <div className="flex items-center gap-1">
+                      <FilterableColumnHeader
+                        label="Prioridade"
+                        active={comuns.prioridades.length > 0}
+                        onClear={() => setComuns((f) => ({ ...f, prioridades: [] }))}
+                      >
+                        {() => (
+                          <MultiSelectFilterList
+                            values={comuns.prioridades}
+                            options={PRIORIDADE_CONTATO.map((p) => ({ value: p, label: p }))}
+                            onToggle={(v) => setComuns((f) => ({
+                              ...f,
+                              prioridades: f.prioridades.includes(v) ? f.prioridades.filter((x) => x !== v) : [...f.prioridades, v],
+                            }))}
+                          />
+                        )}
+                      </FilterableColumnHeader>
+                      <button type="button" onClick={() => alternarOrdenacao("prioridade")} aria-label="Ordenar por Prioridade" className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                        <IconeOrdenacao campo="prioridade" />
+                      </button>
+                    </div>
+                  </TableHead>
+                  <TableHead>
+                    <div className="flex items-center gap-1">
+                      <FilterableColumnHeader
+                        label="Responsável"
+                        active={comuns.responsaveis.length > 0}
+                        onClear={() => setComuns((f) => ({ ...f, responsaveis: [] }))}
+                      >
+                        {() => (
+                          <MultiSelectFilterList
+                            values={comuns.responsaveis}
+                            options={[{ value: "none", label: "Sem responsável" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
+                            onToggle={(v) => setComuns((f) => ({
+                              ...f,
+                              responsaveis: f.responsaveis.includes(v) ? f.responsaveis.filter((x) => x !== v) : [...f.responsaveis, v],
+                            }))}
+                          />
+                        )}
+                      </FilterableColumnHeader>
+                      <button type="button" onClick={() => alternarOrdenacao("responsavel")} aria-label="Ordenar por Responsável" className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                        <IconeOrdenacao campo="responsavel" />
+                      </button>
+                    </div>
+                  </TableHead>
                   <TableHead className="w-32">Ações</TableHead>
                 </TableRow>
               </TableHeader>
@@ -342,13 +598,13 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
               <TableRow>
                 <TableHead>Tarefa</TableHead>
                 <TableHead>Tipo</TableHead>
-                <TableHead>Empresa relacionada</TableHead>
+                <ThOrdenavel campo="empresa">Empresa relacionada</ThOrdenavel>
                 <TableHead>Contato relacionado</TableHead>
-                <TableHead>Vencimento</TableHead>
+                <ThOrdenavel campo="dataPrevista">Vencimento</ThOrdenavel>
                 {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
-                <TableHead>Prioridade</TableHead>
+                <ThOrdenavel campo="prioridade">Prioridade</ThOrdenavel>
                 <TableHead>Status</TableHead>
-                <TableHead>Responsável</TableHead>
+                <ThOrdenavel campo="responsavel">Responsável</ThOrdenavel>
                 <TableHead className="w-28">Ações</TableHead>
               </TableRow>
             </TableHeader>
@@ -426,14 +682,14 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
             <TableHeader>
               <TableRow>
                 <TableHead>Oportunidade / Negócio</TableHead>
-                <TableHead>Empresa</TableHead>
+                <ThOrdenavel campo="empresa">Empresa</ThOrdenavel>
                 <TableHead>Etapa / Status</TableHead>
                 <TableHead>Valor</TableHead>
                 <TableHead>Probabilidade</TableHead>
                 <TableHead>Próximo passo</TableHead>
-                <TableHead>Próximo follow-up</TableHead>
+                <ThOrdenavel campo="dataPrevista">Próximo follow-up</ThOrdenavel>
                 {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
-                <TableHead>Responsável</TableHead>
+                <ThOrdenavel campo="responsavel">Responsável</ThOrdenavel>
                 <TableHead className="w-40">Ações</TableHead>
               </TableRow>
             </TableHeader>
