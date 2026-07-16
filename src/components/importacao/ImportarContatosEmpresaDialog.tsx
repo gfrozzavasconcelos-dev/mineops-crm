@@ -11,7 +11,7 @@ import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { prepararLinhaContatoCSV, type LinhaContatoPreparada } from "@/lib/crm/prepararContatoImportacao";
 import { analisarContatosParaImportar, type ResultadoAnaliseContato } from "@/lib/crm/dedupe";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
-import { protegerPatchServicoProduto } from "@/lib/crm/schemaFlags";
+import { protegerPatchServicosProduto } from "@/lib/crm/schemaFlags";
 import { PreviewImportacao } from "./PreviewImportacao";
 
 type ContatoExistenteMin = { id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null };
@@ -23,7 +23,7 @@ type PreviewContatosEmpresa = {
 
 const MODELO_CSV =
   "Nome,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Canal,Canais de conversa,Fonte,Observações,Serviço/Produto\n"
-  + "Exemplo Silva,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,LinkedIn,LinkedIn,LinkedIn,,SIMUL8";
+  + "Exemplo Silva,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,LinkedIn,LinkedIn,LinkedIn,,SIMUL8; Consultoria";
 
 /**
  * Importação de contatos direto da página de uma empresa (Seções 12-22 do
@@ -95,7 +95,7 @@ export function ImportarContatosEmpresaDialog({
     const payloads = novos
       .map((r) => porLinha.get(r.linha)?.payload)
       .filter((p): p is Record<string, unknown> => !!p)
-      .map((p) => protegerPatchServicoProduto(p));
+      .map((p) => protegerPatchServicosProduto(p));
     const { ok, fail } = await inserirEmLotes("contatos", payloads);
     setImportando(false);
     setResultado(
@@ -128,8 +128,9 @@ export function ImportarContatosEmpresaDialog({
           <p className="text-xs text-muted-foreground">
             Todos os contatos deste arquivo serão vinculados automaticamente a esta empresa.
             Colunas esperadas: Nome, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Canal,
-            Canais de conversa, Fonte, Observações, Serviço/Produto. Uma coluna "Empresa" não é
-            necessária — se vier no arquivo, é ignorada (o destino é sempre {empresaNome}).
+            Canais de conversa, Fonte, Observações, Serviço/Produto (aceita SIMUL8, Consultoria, ou
+            os dois separados por ";"). Uma coluna "Empresa" não é necessária — se vier no arquivo,
+            é ignorada (o destino é sempre {empresaNome}).
           </p>
           {!preview && (
             <>

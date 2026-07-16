@@ -10,7 +10,7 @@
  */
 import { classificarAreaContatoDetalhado, classificarSenioridadeContato, normalizarCanaisConversa } from "./classify";
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "./situacao";
-import { normalizarServicoProduto } from "./dedupe";
+import { normalizarServicosProduto } from "./dedupe";
 
 export type LinhaContatoPreparada = {
   linha: number;
@@ -24,7 +24,8 @@ export type LinhaContatoPreparada = {
   fallbackArea?: boolean;
   senioridadeInferida?: boolean;
   statusNaoReconhecido?: boolean;
-  servicoProdutoInvalido?: boolean;
+  /** Tokens da célula "Serviço/Produto" não reconhecidos (nunca bloqueiam a linha, só entram no aviso do preview). */
+  servicosProdutoInvalidos?: string[];
 };
 
 export function prepararLinhaContatoCSV(
@@ -70,18 +71,19 @@ export function prepararLinhaContatoCSV(
   const canais_conversa = normalizarCanaisConversa(canaisConversaRaw);
   const observacoes = r["Observações"] ?? r["Observacoes"] ?? r["observacoes"] ?? null;
   const servicoProdutoRaw = r["Serviço/Produto"] ?? r["Servico/Produto"] ?? r["servico_produto"] ?? null;
-  const { valor: servico_produto, invalido: servicoProdutoInvalido } = normalizarServicoProduto(servicoProdutoRaw);
+  const { valores: servicos_produtos, invalidos: servicosProdutoInvalidos } = normalizarServicosProduto(servicoProdutoRaw);
 
   const payload: Record<string, unknown> = {
     nome, cargo, empresa_id: empresaId, area, senioridade,
     linkedin, email, telefone: r["Telefone"] ?? null,
     status, prioridade: r["Prioridade"] ?? "Média",
     canal_principal: r["Canal"] ?? null, fonte: r["Fonte"] ?? "LinkedIn",
-    canais_conversa, observacoes, servico_produto,
+    canais_conversa, observacoes, servicos_produtos,
   };
 
   return {
     linha, nome, linkedin, email, empresaId, payload,
-    avisoEmpresaDivergente, fallbackArea, senioridadeInferida, statusNaoReconhecido, servicoProdutoInvalido,
+    avisoEmpresaDivergente, fallbackArea, senioridadeInferida, statusNaoReconhecido,
+    servicosProdutoInvalidos: servicosProdutoInvalidos.length > 0 ? servicosProdutoInvalidos : undefined,
   };
 }

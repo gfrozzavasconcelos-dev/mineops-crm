@@ -14,7 +14,8 @@ import { normalizarEtapaOportunidade } from "@/lib/crm/oportunidades";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
 import { prepararLinhaContatoCSV, type LinhaContatoPreparada } from "@/lib/crm/prepararContatoImportacao";
-import { protegerPatchServicoProduto } from "@/lib/crm/schemaFlags";
+import { protegerPatchServicosProduto } from "@/lib/crm/schemaFlags";
+import { formatarServicosProdutoCSV, normalizarSegmentoEmpresa } from "@/lib/crm/constants";
 import { PreviewImportacao } from "@/components/importacao/PreviewImportacao";
 import {
   analisarContatosParaImportar, analisarEmpresasParaImportar,
@@ -152,7 +153,7 @@ function ImportPage() {
       entidade: "empresas", loading: empresasLoading, error: empresasError, rows: empresas,
       nomeArquivo: `empresas_${new Date().toISOString().slice(0,10)}.csv`,
       linhas: () => (empresas as Record<string, unknown>[]).map((e) => ({
-        Nome: e.nome, País: e.pais, UF: e.estado, Segmento: e.segmento, Commodity: e.commodity,
+        Nome: e.nome, País: e.pais, UF: e.estado, Segmento: e.segmento,
         Porte: e.porte, Status: e.status, Prioridade: e.prioridade, Website: e.website, LinkedIn: e.linkedin,
       })),
     });
@@ -165,7 +166,7 @@ function ImportPage() {
         Nome: c.nome, Empresa: empMap[c.empresa_id as string] ?? "", Cargo: c.cargo, Área: c.area,
         Senioridade: c.senioridade, LinkedIn: c.linkedin, Email: c.email, Telefone: c.telefone,
         Status: c.status, Prioridade: c.prioridade, Canal: c.canal_principal, Fonte: c.fonte,
-        "Serviço/Produto": c.servico_produto ?? "",
+        "Serviço/Produto": formatarServicosProdutoCSV(c.servicos_produtos as string[] | null),
         "Próx. follow-up": c.proximo_followup,
       })),
     });
@@ -233,7 +234,7 @@ function ImportPage() {
   async function analisarContatos(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
-    let fallbackArea = 0, senioridadeInferida = 0, statusNaoReconhecido = 0, servicoProdutoInvalido = 0;
+    let fallbackArea = 0, senioridadeInferida = 0, statusNaoReconhecido = 0, servicosProdutoInvalidos = 0;
     const linhas: LinhaContatoPreparada[] = rows.map((r, idx) =>
       prepararLinhaContatoCSV(r, idx + 2, { empresaIdByName }),
     );
@@ -241,7 +242,7 @@ function ImportPage() {
       if (l.fallbackArea) fallbackArea++;
       if (l.senioridadeInferida) senioridadeInferida++;
       if (l.statusNaoReconhecido) statusNaoReconhecido++;
-      if (l.servicoProdutoInvalido) servicoProdutoInvalido++;
+      if (l.servicosProdutoInvalidos?.length) servicosProdutoInvalidos++;
     }
 
     const resultados = analisarContatosParaImportar(
@@ -259,7 +260,7 @@ function ImportPage() {
       contatosAvisos: (fallbackArea > 0 ? `${fallbackArea} contato(s) sem indício claro de área no cargo — cairiam em "Outro" (revisar manualmente). ` : "")
         + (senioridadeInferida > 0 ? `${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo. ` : "")
         + (statusNaoReconhecido > 0 ? `${statusNaoReconhecido} contato(s) com status desconhecido — cairiam em "Não abordado" (revisar manualmente). ` : "")
-        + (servicoProdutoInvalido > 0 ? `${servicoProdutoInvalido} contato(s) com Serviço/Produto não reconhecido — ficará sem definição (revisar manualmente).` : ""),
+        + (servicosProdutoInvalidos > 0 ? `${servicosProdutoInvalidos} contato(s) com algum valor de Serviço/Produto não reconhecido — só o(s) valor(es) reconhecido(s) da célula é(são) aplicado(s) (revisar manualmente).` : ""),
     }));
   }
 
@@ -272,7 +273,7 @@ function ImportPage() {
     const payloads = novos
       .map((r) => porLinha.get(r.linha)?.payload)
       .filter((p): p is Record<string, unknown> => !!p)
-      .map((p) => protegerPatchServicoProduto(p));
+      .map((p) => protegerPatchServicosProduto(p));
     const { ok, fail } = await inserirEmLotes("contatos", payloads);
     setImportando(false);
     setResults((prev) => ({
@@ -301,6 +302,11 @@ function ImportPage() {
     const rows = parseCSV(text);
     const linhas = rows.map((r, idx) => {
       const nome = (r["Nome"] ?? r["nome"] ?? "").trim();
+      const segmentoRaw = r["Segmento"] ?? r["segmento"] ?? null;
+      // Reconhece o segmento oficial mesmo sem acento/caixa correta (ex.: "Industria
+      // Farmaceutica" -> "Indústria Farmacêutica"); mantém o texto original quando não
+      // reconhecido, para não perder um valor legado fora da lista oficial.
+      const segmento = normalizarSegmentoEmpresa(segmentoRaw) ?? segmentoRaw;
       return {
         linha: idx + 2,
         nome,
@@ -308,8 +314,7 @@ function ImportPage() {
           nome,
           pais: r["País"] ?? r["Pais"] ?? r["pais"] ?? null,
           estado: r["UF"] ?? r["Estado"] ?? r["estado"] ?? null,
-          segmento: r["Segmento"] ?? null,
-          commodity: r["Commodity"] ?? null,
+          segmento,
           porte: r["Porte"] ?? null,
           status: r["Status"] ?? "Não iniciada",
           prioridade: r["Prioridade"] ?? "Média",
@@ -432,8 +437,8 @@ function ImportPage() {
           <ImportCard
             title="Importar contatos"
             columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte, Observações, Serviço/Produto"
-            note='A empresa precisa existir cadastrada (pelo nome). Ao selecionar o arquivo, um resumo aparece para revisão — nada é gravado até confirmar. Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente. "Serviço/Produto" é opcional (aceita SIMUL8/Consultoria em qualquer caixa); valor não reconhecido fica sem definição, sem bloquear a linha.'
-            sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Observações,Serviço/Produto\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn,,SIMUL8"
+            note='A empresa precisa existir cadastrada (pelo nome). Ao selecionar o arquivo, um resumo aparece para revisão — nada é gravado até confirmar. Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente. "Serviço/Produto" é opcional e multivalorado (aceita SIMUL8, Consultoria, ou os dois separados por ";" ou ",", em qualquer caixa); valor não reconhecido é ignorado (sem bloquear os demais valores/linha).'
+            sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Observações,Serviço/Produto\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn,,SIMUL8; Consultoria"
             sampleName="modelo_contatos.csv"
             onFile={analisarContatos}
             result={results.contatos}
@@ -462,9 +467,9 @@ function ImportPage() {
         <div className="space-y-3">
           <ImportCard
             title="Importar empresas"
-            columns="Nome, País, UF, Segmento, Commodity, Porte, Status, Prioridade, Website, LinkedIn"
-            note="Nomes já cadastrados (mesmo nome normalizado) são ignorados, não duplicados. Ao selecionar o arquivo, um resumo aparece para revisão antes de gravar."
-            sample="Nome,País,UF,Segmento,Commodity,Porte,Status,Prioridade,Website,LinkedIn\nExemplo Mineração,Brasil,MG,Mineração,Minério de ferro,Grande,Não iniciada,Alta,https://exemplo.com,https://linkedin.com/company/exemplo"
+            columns="Nome, País, UF, Segmento, Porte, Status, Prioridade, Website, LinkedIn"
+            note='Nomes já cadastrados (mesmo nome normalizado) são ignorados, não duplicados. Ao selecionar o arquivo, um resumo aparece para revisão antes de gravar. "Segmento" reconhece variações sem acento/caixa dos valores oficiais (ex.: "Industria Farmaceutica" vira "Indústria Farmacêutica").'
+            sample="Nome,País,UF,Segmento,Porte,Status,Prioridade,Website,LinkedIn\nExemplo Farmacêutica,Brasil,SP,Indústria Farmacêutica,Grande,Não iniciada,Alta,https://exemplo.com,https://linkedin.com/company/exemplo"
             sampleName="modelo_empresas.csv"
             onFile={analisarEmpresas}
             result={results.empresas}

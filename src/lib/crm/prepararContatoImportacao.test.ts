@@ -90,28 +90,37 @@ test("prepararLinhaContatoCSV: Serviço/Produto aceito (qualquer caixa) normaliz
     2,
     { empresaFixa: { id: "emp-1", nome: "Vale" } },
   );
-  assert.equal(linha.payload?.servico_produto, "SIMUL8");
-  assert.equal(linha.servicoProdutoInvalido, false);
+  assert.deepEqual(linha.payload?.servicos_produtos, ["SIMUL8"]);
+  assert.equal(linha.servicosProdutoInvalidos, undefined);
 });
 
-test("prepararLinhaContatoCSV: Serviço/Produto vazio persiste null (nunca bloqueia a linha)", () => {
+test("prepararLinhaContatoCSV: Serviço/Produto aceita múltiplos valores separados por ; e persiste na ordem oficial", () => {
+  const linha = prepararLinhaContatoCSV(
+    { Nome: "João Silva", "Serviço/Produto": "Consultoria; SIMUL8" },
+    2,
+    { empresaFixa: { id: "emp-1", nome: "Vale" } },
+  );
+  assert.deepEqual(linha.payload?.servicos_produtos, ["SIMUL8", "Consultoria"]);
+});
+
+test("prepararLinhaContatoCSV: Serviço/Produto vazio persiste array vazio (nunca bloqueia a linha)", () => {
   const linha = prepararLinhaContatoCSV(
     { Nome: "João Silva" },
     2,
     { empresaFixa: { id: "emp-1", nome: "Vale" } },
   );
-  assert.equal(linha.payload?.servico_produto, null);
-  assert.equal(linha.servicoProdutoInvalido, false);
+  assert.deepEqual(linha.payload?.servicos_produtos, []);
+  assert.equal(linha.servicosProdutoInvalidos, undefined);
 });
 
-test("prepararLinhaContatoCSV: Serviço/Produto não reconhecido fica null e marca aviso, mas não bloqueia a linha", () => {
+test("prepararLinhaContatoCSV: Serviço/Produto não reconhecido fica fora do array e marca aviso, mas não bloqueia a linha", () => {
   const linha = prepararLinhaContatoCSV(
     { Nome: "João Silva", "Serviço/Produto": "Software" },
     2,
     { empresaFixa: { id: "emp-1", nome: "Vale" } },
   );
-  assert.equal(linha.payload?.servico_produto, null);
-  assert.equal(linha.servicoProdutoInvalido, true);
+  assert.deepEqual(linha.payload?.servicos_produtos, []);
+  assert.deepEqual(linha.servicosProdutoInvalidos, ["Software"]);
   assert.notEqual(linha.payload, null);
 });
 
