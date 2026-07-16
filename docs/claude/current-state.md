@@ -158,6 +158,67 @@ confirmar contra o projeto Supabase ativo.
 Nenhuma confirmada nesta reorganização (não foi feita varredura ampla para
 descobrir). Registrar aqui quando uma for identificada com confiança.
 
+## Nova extensão: "LinkedIn Profile Extension" substitui `chrome-extension/`
+
+Em algum momento após a reorganização acima, `chrome-extension/` e
+`chrome-extension-extrator/` foram **removidas do disco** (permanecem só
+como deleção pendente no `git status`, nunca commitada) e uma nova pasta,
+`LinkedIn Profile Extension/`, passou a ser o único conector individual
+LinkedIn ↔ CRM (o extrator multiempresa não foi recriado). Esta pasta era
+uma cópia da versão de `chrome-extension/` anterior à correção de
+reconhecimento por nome+empresa (faltavam `buscarContatosPorNomeEmpresa`,
+`handleFindPossibleDuplicate`, a checagem de divergência de nome e os
+helpers `normalizeNomeChaveExt`/`normalizeEmpresaChaveExt`/
+`nomesMuitoDiferentesExt` em `linkedin-utils.js`) — todos portados de volta
+nesta tarefa, mais uma correção definitiva do caso real que motivou a
+tarefa: contato com `linkedin_normalizado` vazio (importado antes do
+backfill, ou cadastrado/editado manualmente antes desta coluna existir)
+não era encontrado mesmo com `linkedin` (URL original) correto.
+
+**Corrigido/adicionado em `LinkedIn Profile Extension/`:**
+- Busca em 4 níveis (`background.js`, `handleGetContact`): (1)
+  `linkedin_normalizado` exato; (2) campo `linkedin` original normalizado
+  (novo — `buscarContatoPorLinkedinBruto`, filtro `ilike` barato + exato no
+  cliente); (3) nome+empresa exigindo os dois; (4) nome sozinho, nunca
+  confirma automaticamente (`possible_match`/`ambiguous`).
+- Resultado tipado: `exact_linkedin | linkedin_original_match |
+  linkedin_and_name | exact_name_and_company | possible_match | ambiguous |
+  not_found`, sempre com `contact`/`candidates`, `criterio`, `confianca`,
+  `conflitos` e `verificadoEm`. Erro de rede/permissão nunca vira
+  `not_found` (`ok:false` intacto).
+- Desambiguação de colisão de slug (2+ contatos com o mesmo
+  `linkedin_normalizado`/`linkedin`) exige igualdade EXATA de nome
+  normalizado (ou de empresa) — nunca a heurística frouxa
+  `nomesMuitoDiferentesExt` (essa continua reservada para rejeitar um match
+  único claramente errado, não para escolher entre 2+ candidatos reais).
+- `SYNC_LINKEDIN_AND_OPEN` (novo): preenche só `linkedin`/`linkedin_normalizado`
+  ausentes, nunca sobrescreve um LinkedIn diferente já cadastrado
+  (`LINKEDIN_CONFLICT`), nunca mescla contatos nem toca outros campos.
+- `content.js`: novas fases `found_by_name_company`/`possible_match`/
+  `ambiguous` (renomeada de `duplicate`); botão renomeado para "Atualizar
+  verificação"; reverificação automática ao retomar o foco da aba
+  (`visibilitychange`, só se a última consulta tiver mais de 60s); nome/
+  empresa extraídos e enviados em toda consulta (ativa a checagem de
+  divergência de nome mesmo no nível 1/2); diagnóstico técnico removido da
+  UI normal (vai só para `console` via `logDiag`, nunca para o painel).
+- `saveMut`/edição inline de LinkedIn no CRM **não foram alteradas nesta
+  tarefa** (ficaram de fora do escopo: só a extensão + helpers
+  compartilhados + importador, ver pedido original) — `linkedin_normalizado`
+  continua sendo gravado apenas por `scripts/import-contatos.ts` e pelo
+  backfill manual no lado do CRM.
+- `package.json`: novo script `test:linkedin-extension` (aponta para
+  `"LinkedIn Profile Extension/*.test.mjs"`, entre aspas por causa do
+  espaço no nome da pasta). 250 testes passando.
+
+**Pendência conhecida, fora do escopo desta tarefa:** `src/lib/crm/
+areaSync.test.ts` e `src/lib/crm/statusSync.test.ts` (parte de `npm run
+test:crm`) leem `chrome-extension/linkedin-utils.js` para conferir paridade
+de régua — como a pasta foi removida do disco, os dois falham com ENOENT.
+Não é regressão desta tarefa (a pasta já estava removida antes de começar);
+precisa de decisão do usuário: apontar os dois testes para `LinkedIn Profile
+Extension/linkedin-utils.js`, ou formalizar a remoção de `chrome-extension/`
+(`git rm`) e decidir o destino de `chrome-extension-extrator/`.
+
 ## Trabalho em andamento
 
 No momento desta reorganização, o `git status` mostrava apenas os arquivos
