@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SEGMENTOS, COMMODITIES, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { SEGMENTOS, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { isEmpresaNaoMapeada } from "@/lib/crm/situacao";
 import type { Empresa, Responsavel } from "./index";
 
@@ -40,13 +40,6 @@ export function EmpresaDialog({
           <Select value={value.segmento ?? ""} onValueChange={(v) => set("segmento", v)}>
             <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{SEGMENTOS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Commodity</Label>
-          <Select value={value.commodity ?? ""} onValueChange={(v) => set("commodity", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{COMMODITIES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div><Label>Tipo de operação</Label><Input value={value.tipo_operacao ?? ""} onChange={(e) => set("tipo_operacao", e.target.value)} /></div>

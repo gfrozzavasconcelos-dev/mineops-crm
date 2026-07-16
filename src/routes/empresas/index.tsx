@@ -69,7 +69,6 @@ import { EMPRESAS_VIEWS, isEmpresaView, type EmpresaView } from "@/lib/crm/views
 export type EmpresasSearch = {
   status?: string;
   segmento?: string;
-  commodity?: string;
   prioridade?: string;
   responsavelId?: string;
   q?: string;
@@ -81,7 +80,6 @@ export const Route = createFileRoute("/empresas/")({
   validateSearch: (search: Record<string, unknown>): EmpresasSearch => ({
     status: typeof search.status === "string" ? search.status : undefined,
     segmento: typeof search.segmento === "string" ? search.segmento : undefined,
-    commodity: typeof search.commodity === "string" ? search.commodity : undefined,
     prioridade: typeof search.prioridade === "string" ? search.prioridade : undefined,
     responsavelId: typeof search.responsavelId === "string" ? search.responsavelId : undefined,
     q: typeof search.q === "string" ? search.q : undefined,
@@ -97,7 +95,6 @@ export type Empresa = {
   pais: string | null;
   estado: string | null;
   segmento: string | null;
-  commodity: string | null;
   tipo_operacao: string | null;
   porte: string | null;
   website: string | null;
@@ -175,12 +172,11 @@ function EmpresasPage() {
   function toggleFiltroLista(campo: keyof EmpresasSearch, atual: string[], valor: string) {
     setFiltro({ [campo]: serializarListaFiltro(alternarValorLista(atual, valor)) });
   }
-  // Status/Segmento/Commodity/Prioridade/Responsável são filtros CUMULATIVOS: a URL
+  // Status/Segmento/Prioridade/Responsável são filtros CUMULATIVOS: a URL
   // guarda uma lista separada por vírgula e cada campo combina suas opções como OU
   // (Rodada 8, Parte 1 do pedido) — mesmo modelo de contatos/index.tsx.
   const fStatusList = useMemo(() => parseListaFiltro(search.status), [search.status]);
   const fSegmentoList = useMemo(() => parseListaFiltro(search.segmento), [search.segmento]);
-  const fCommodityList = useMemo(() => parseListaFiltro(search.commodity), [search.commodity]);
   const fPrioridadeList = useMemo(() => parseListaFiltro(search.prioridade), [search.prioridade]);
   const fRespList = useMemo(() => parseListaFiltro(search.responsavelId), [search.responsavelId]);
   const view: View = isView(search.view) ? search.view : "geral";
@@ -209,7 +205,6 @@ function EmpresasPage() {
     buscaDebounced,
     search.status,
     search.segmento,
-    search.commodity,
     search.prioridade,
     search.responsavelId,
     view,
@@ -310,7 +305,6 @@ function EmpresasPage() {
     !buscaSan &&
     fStatusList.length === 0 &&
     fSegmentoList.length === 0 &&
-    fCommodityList.length === 0 &&
     fPrioridadeList.length === 0 &&
     fRespList.length === 0;
   const { data: totalEmpresasCadastradas = 0 } = useQuery({
@@ -325,7 +319,7 @@ function EmpresasPage() {
     },
   });
 
-  // Aplica os filtros de WHERE (busca, status, segmento, commodity, prioridade,
+  // Aplica os filtros de WHERE (busca, status, segmento, prioridade,
   // responsável, view) — compartilhado pela contagem e pela busca de linhas,
   // para as duas nunca divergirem sobre o que é "resultado".
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -335,7 +329,6 @@ function EmpresasPage() {
     // nunca substituem umas às outras.
     if (fStatusList.length > 0) q = q.in("status", fStatusList);
     if (fSegmentoList.length > 0) q = q.in("segmento", fSegmentoList);
-    if (fCommodityList.length > 0) q = q.in("commodity", fCommodityList);
     if (fPrioridadeList.length > 0) q = q.in("prioridade", fPrioridadeList);
     if (fRespList.length > 0) {
       const idsReais = fRespList.filter((v) => v !== "none");
@@ -391,7 +384,6 @@ function EmpresasPage() {
     buscaSan,
     fStatusList,
     fSegmentoList,
-    fCommodityList,
     fPrioridadeList,
     fRespList,
     view,
@@ -445,7 +437,7 @@ function EmpresasPage() {
         supabase
           .from("empresas")
           .select(
-            "id,nome,pais,estado,segmento,commodity,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id,mapeada",
+            "id,nome,pais,estado,segmento,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id,mapeada",
           )
           .abortSignal(signal),
       );
@@ -601,13 +593,6 @@ function EmpresasPage() {
         onRemove: () => toggleFiltroLista("segmento", fSegmentoList, v),
       }),
     );
-    fCommodityList.forEach((v) =>
-      list.push({
-        key: `commodity-${v}`,
-        label: `Commodity: ${v}`,
-        onRemove: () => toggleFiltroLista("commodity", fCommodityList, v),
-      }),
-    );
     fPrioridadeList.forEach((v) =>
       list.push({
         key: `prioridade-${v}`,
@@ -627,13 +612,12 @@ function EmpresasPage() {
     // limpeza de interface). "Limpar todos" continua voltando view para geral.
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fStatusList, fSegmentoList, fCommodityList, fPrioridadeList, fRespList, view, respMap]);
+  }, [fStatusList, fSegmentoList, fPrioridadeList, fRespList, view, respMap]);
 
   function limparTodosFiltros() {
     setFiltro({
       status: undefined,
       segmento: undefined,
-      commodity: undefined,
       prioridade: undefined,
       responsavelId: undefined,
       view: undefined,
