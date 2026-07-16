@@ -4,6 +4,60 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## Revisão ponta a ponta: Serviço/Produto multivalorado (2026-07-17)
+
+**Causa raiz do bug relatado** ("coluna Serviço/Produto não funciona"): a
+migration `20260716120000_contatos_servico_produto.sql` (campo singular
+`servico_produto`, tarefa anterior) nunca foi aplicada no banco real, e a
+flag `SERVICO_PRODUTO_DISPONIVEL` já estava `false` — todo `.update()` que
+tentasse gravar esse campo tinha o campo removido em silêncio pelo
+`protegerPatchServicoProduto` correspondente ANTES de chegar ao Supabase.
+Como o patch resultante ficava vazio mas o `.update({})` mesmo assim
+retornava sucesso, o toast "Salvo" aparecia sempre, mesmo sem nenhuma
+gravação real — e o `select` também nunca pedia a coluna de volta, então o
+valor exibido revertia para "Não definido" após qualquer refresh.
+
+**Corrigido nesta tarefa:**
+- Campo redesenhado como multivalorado: `servicos_produtos text[]`
+  (substitui `servico_produto` — nunca aplicado, nunca funcional). Nova
+  migration `20260717090000_contatos_servicos_produtos.sql` (criada, **não
+  aplicada**) e flag `SERVICOS_PRODUTOS_DISPONIVEL` (`schemaFlags.ts`, ainda
+  `false`).
+- Nova salvaguarda genérica `garantirPatchNaoVazio` (`schemaFlags.ts`):
+  qualquer mutation de campo único que fique vazia depois de um
+  `protegerPatch*` agora lança erro explícito em vez de deixar o Supabase
+  responder sucesso a um `.update({})` sem efeito — corrige a causa raiz de
+  forma reutilizável para qualquer flag futura no mesmo padrão.
+  Mutations multi-campo (cadastro/edição completa) continuam salvando os
+  demais campos normalmente, com aviso complementar (`toast.warning`)
+  quando Serviço/Produto especificamente não pôde ser persistido.
+  Distribuído em: `contatos/index.tsx` (`fieldMut`, `saveMut`),
+  `contatos/$id.tsx` (`fieldMut`), `empresas/$id.tsx` (`fieldMutContato`).
+- Célula/perfil/cadastro passam a usar `InlineMultiSelect`/checkboxes reais
+  (nenhum/SIMUL8/Consultoria/ambos), sempre enviando o array completo
+  normalizado (`normalizarArrayServicosProduto`, ordem oficial, sem
+  duplicata) — nunca só a opção clicada.
+- Filtro da coluna (já era `MultiSelectFilterList`, cumulativo) passou a usar
+  `overlaps`/`eq "{}"` (`construirClausulaFiltroServicosProdutos`,
+  `constants.ts`) em vez de `.in()`/`.is(null)` (incompatível com array).
+- Importação/exportação (geral e por empresa) aceitam múltiplos valores
+  separados por `;`/`,` (`normalizarServicosProduto`, `dedupe.ts`) e
+  exportam com o mesmo separador (`formatarServicosProdutoCSV`) — round-trip
+  preservado.
+- Backfill de SIMUL8 para todos os contatos existentes (preservando
+  Consultoria) preparado em `supabase/backfills/20260717_backfill_simul8_contatos.sql`
+  — SQL set-based, com prévia/auditoria/rollback, **não executado**.
+- Commodity removida de todo o sistema (código/tipos/filtros/cadastro/
+  importação/exportação) — migration de remoção
+  `20260717091000_remove_commodity_empresas.sql` criada, **não aplicada**.
+- "Indústria Farmacêutica" adicionada a `SEGMENTOS` (tipo de empresa) — sem
+  migration (coluna `segmento` já é TEXT livre); importação reconhece
+  variações sem acento/caixa via `normalizarSegmentoEmpresa`.
+
+Nenhuma migration foi aplicada, nenhum backfill foi executado, nenhum dado
+real foi alterado. Ver `docs/claude/contatos-e-cadencia.md` e
+`docs/claude/empresas.md` para o estado detalhado de cada campo.
+
 ## Branch canônica
 
 Branch em uso no momento desta reorganização: `feature/extrator-multiempresa-simul8`
@@ -22,16 +76,17 @@ LinkedIn (`chore`/`feat`/`test`).
 
 ## Testes conhecidos
 
-Confirmado em 2026-07-15, após conectar o gatilho "Ainda não aceitou" das 3
-verificações (ver seção abaixo) — revalidar se algum código em
-`src/lib/crm/`, `chrome-extension/` ou `chrome-extension-extrator/` mudar
-depois desta data:
+Confirmado em 2026-07-17 (revisão de Serviço/Produto) — revalidar se algum
+código em `src/lib/crm/` mudar depois desta data:
 
-- `npm run test:crm` — 460 testes, 460 passando.
-- `npm run test:extension` — 238 testes, 238 passando (sem mudança nesta
-  tarefa — nenhum arquivo de `chrome-extension/` foi tocado).
-- `npm run test:extension-extrator` — não revalidado nesta tarefa (nenhum
-  arquivo do pacote foi tocado).
+- `npm run test:crm` — 523 testes, 521 passando. As 2 falhas
+  (`areaSync.test.ts`/`statusSync.test.ts`) são pré-existentes e sem relação
+  com este código — leem `chrome-extension/linkedin-utils.js`, pasta já
+  removida do disco antes desta tarefa (só deleção pendente no `git status`,
+  nunca commitada; ver seção "Nova extensão" abaixo).
+- `npm run test:extension` — 0 testes coletados (glob `chrome-extension/*.test.mjs`
+  não encontra arquivos pelo mesmo motivo acima; não é regressão desta
+  tarefa).
 - `npx tsc --noEmit` — sem erros.
 - `npm run build` — sucesso.
 

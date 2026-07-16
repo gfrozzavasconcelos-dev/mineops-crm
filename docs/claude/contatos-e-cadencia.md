@@ -67,6 +67,28 @@ status, canal_principal, data_primeira_abordagem, data_ultima_interacao,
 proximo_followup, responsavel_id, observacoes, tags, fonte,
 canais_conversa, linkedin_normalizado.
 
+## [PENDENTE DE VALIDAÇÃO] Serviço/Produto (`servicos_produtos`)
+
+Campo multivalorado (`text[]`) — nenhum, SIMUL8, Consultoria, ou os dois
+simultaneamente. Fonte única: `SERVICOS_PRODUTOS_CONTATO` em
+`src/lib/crm/constants.ts` (ordem oficial: SIMUL8, depois Consultoria), com
+helpers de normalização/toggle/formatação no mesmo arquivo e a análise de
+importação em `src/lib/crm/dedupe.ts` (`normalizarServicosProduto`).
+
+Migration `supabase/migrations/20260717090000_contatos_servicos_produtos.sql`
+criada, **não aplicada** — a coluna ainda não existe no banco real, e a flag
+`SERVICOS_PRODUTOS_DISPONIVEL` (`schemaFlags.ts`) está `false`. Até a
+migration ser aplicada, qualquer tentativa de editar o campo é bloqueada
+com um erro explícito (nunca finge sucesso) — ver diagnóstico da tarefa que
+corrigiu este campo (2026-07-17): a versão anterior (campo singular
+`servico_produto`) mostrava "Salvo" mesmo sem gravar nada, porque a
+migration correspondente nunca chegou a ser aplicada.
+
+Backfill de SIMUL8 para todos os contatos existentes preparado em
+`supabase/backfills/20260717_backfill_simul8_contatos.sql` (SQL set-based,
+com prévia/auditoria/rollback) — **não executado**, depende de autorização
+explícita e da migration de schema já aplicada antes.
+
 ## [ATUAL] Normalizações
 
 - LinkedIn: `linkedin_normalizado` guarda só o slug (`src/lib/crm/dedupe.ts`

@@ -5,15 +5,25 @@
 
 ## [ATUAL] Campos principais
 
-nome, pais, estado, segmento, commodity, tipo_operacao, porte, website,
+nome, pais, estado, segmento, tipo_operacao, porte, website,
 linkedin, status, prioridade, responsavel_id, observacoes, mapeada
 (booleana — controla o card "Empresas não mapeadas" do Dashboard, nunca a
 contagem de contatos).
 
+## [OBSOLETO] Coluna "Commodity"
+
+Removida de todo o sistema (código, tipos, filtros, cadastro/edição,
+importação/exportação) em 2026-07-17, a pedido explícito. A coluna
+`empresas.commodity` ainda existe no banco real até uma migration local ser
+aplicada (`supabase/migrations/20260717091000_remove_commodity_empresas.sql`,
+criada e **não aplicada**) — nenhum código deste projeto lê/grava mais este
+campo. Não confundir com Segmento (tipo de empresa) nem com Serviço/Produto
+do contato.
+
 ## [ATUAL] Rotas
 
 - Listagem: `src/routes/empresas/index.tsx` — filtros cumulativos por
-  status, segmento, commodity, prioridade e responsável; views agregadas
+  status, segmento, prioridade e responsável; views agregadas
   resolvidas por `resolverIdsPorViewAgregada` (`situacao.ts`).
 - Detalhe: `src/routes/empresas/$id.tsx` — mostra contatos vinculados
   agrupados (`agruparContatosEmpresa`: conversa ativa, conectados, ainda não
@@ -21,14 +31,15 @@ contagem de contatos).
   vinculados, edição de campos.
 - Formulário: `src/routes/empresas/EmpresaDialog.tsx`.
 
-## [ATUAL] Coluna "Commodity"
+## [ATUAL] Segmento (tipo de empresa)
 
-Existe no banco e é usada como **filtro** na listagem (`commodity` no
-`select`, chips de filtro `Commodity: <valor>`). **Não aparece hoje como
-coluna própria** na tabela principal de listagem (confirmado — não há
-`TableHead` para Commodity em `index.tsx`) — já corresponde ao
-comportamento desejado descrito na tarefa de reorganização. Continua visível
-no detalhe da empresa (`$id.tsx`) e no formulário de edição.
+Fonte única: `SEGMENTOS` em `src/lib/crm/constants.ts` — Select em
+cadastro/edição/filtro, sem CHECK no banco (`segmento TEXT` livre). Inclui
+"Indústria Farmacêutica" (adicionada em 2026-07-17, grafia oficial exata,
+com acentos). A importação CSV reconhece variações sem acento/caixa via
+`normalizarSegmentoEmpresa` (mesmo arquivo), sempre persistindo a grafia
+oficial; valor não reconhecido mantém o texto original do arquivo (nunca
+inventa nem bloqueia a linha).
 
 ## [ATUAL] Situação da empresa (coluna calculada)
 
