@@ -91,11 +91,23 @@ explícita e da migration de schema já aplicada antes.
 
 ## [ATUAL] Normalizações
 
-- LinkedIn: `linkedin_normalizado` guarda só o slug (`src/lib/crm/dedupe.ts`
-  `normalizeLinkedinUrl`), índice único no banco.
+- LinkedIn: fonte única `src/lib/crm/linkedinIdentity.ts`
+  (`normalizarUrlLinkedin`) — decode repetido (cobre encoding duplicado),
+  NFKC, hífen Unicode, chave agressiva de comparação. `dedupe.ts`
+  (`extrairSlugLinkedin`/`normalizeLinkedinUrl`) delega a esse módulo, nunca
+  duplica a regra. `linkedin_normalizado` guarda só o slug; índice hoje NÃO é
+  único (colisão real conhecida — ver `docs/claude/supabase-e-migrations.md`).
+  Ver `docs/claude/extensao-linkedin.md` para a reconstrução completa da
+  detecção de contatos (2026-07-19).
 - E-mail: `normalizeEmailChave` (trim + lowercase).
 - Nome: `normalizeNomeChave` (NFD, remove acento, lowercase, colapsa espaço)
-  — usado só para comparação/dedup, nunca para exibição.
+  — usado só para comparação/dedup, nunca para exibição. Variantes mais
+  ricas (tokens, títulos acadêmicos, similaridade) em
+  `src/lib/crm/identidadeNome.ts` — nunca remove Júnior/Filho/Neto (sufixos
+  genealógicos ambíguos que também são sobrenome real).
+- Empresa: chave estrita/solta + aliases confirmados (vazio por padrão) em
+  `src/lib/crm/identidadeEmpresa.ts` — nunca trata nomes parecidos como a
+  mesma empresa sem confirmação explícita.
 
 ## [ATUAL] Próxima ação e follow-up
 

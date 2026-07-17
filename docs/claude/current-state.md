@@ -4,6 +4,51 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## Reconstrução da detecção de contatos LinkedIn ↔ CRM (2026-07-19)
+
+**Causa raiz do caso real** ("adilson-júnior-5941b2231" não reconhecido):
+`linkedin_normalizado` nunca preenchido para o contato + o fallback por
+`linkedin` bruto (`buscarContatoPorLinkedinBruto`, background.js) construía
+o filtro `ILIKE` a partir do slug já DECODIFICADO, enquanto o valor gravado
+no banco ainda tinha o acento percent-encoded como texto literal — `ILIKE`
+nunca decodifica, as duas representações da mesma URL nunca batiam. Ver
+`docs/claude/extensao-linkedin.md` para o detalhamento completo.
+
+**Corrigido nesta tarefa:**
+- Normalizador canônico único (`src/lib/crm/linkedinIdentity.ts`) —
+  substitui as duas implementações divergentes que existiam em `dedupe.ts`.
+  Decode repetido (cobre encoding duplicado), NFKC, hífen Unicode, slug
+  isolado, chave agressiva de comparação. Espelhado (mesma convenção
+  hand-mirrored já usada para status/área) em `linkedin-utils.js`.
+- `buscarContatoPorLinkedinBruto` corrigido: âncora ASCII do slug em vez do
+  slug decodificado inteiro no `ILIKE` — imune a diferença de encoding entre
+  o valor buscado e o valor armazenado.
+- Correção automática segura de `linkedin_normalizado`/`linkedin` quando o
+  nível 2 encontra 1 candidato exato — não exige mais clique manual em
+  "Sincronizar LinkedIn" para o caso evidente.
+- Motor de pontuação de confiança (`src/lib/crm/linkedinResolucao.ts`,
+  espelhado em `linkedin-utils.js`) — score explícito e explicável, 4 faixas
+  de confiança. Nunca confirma automaticamente por nome quando há homônimos.
+- `identidadeNome.ts`/`identidadeEmpresa.ts` — normalização de nome (nunca
+  remove Júnior/Filho/Neto) e empresa (aliases confirmados vazios por
+  padrão — "EroBrasil"/"Ero Brasil S.A." nunca são tratadas como iguais
+  automaticamente).
+- Edição manual de LinkedIn em `contatos/$id.tsx` agora também grava
+  `linkedin_normalizado` (antes só gravava `linkedin`, deixando o contato
+  invisível para a extensão até um backfill manual).
+- Migration `20260719100000_contatos_linkedin_chave_nome_normalizado.sql`
+  (colunas geradas `linkedin_chave`/`nome_normalizado` + índices) criada,
+  **não aplicada**. `backfillLinkedin.ts` estendido com auditoria de colisão
+  por chave agressiva (além de por slug) e diagnóstico de correções — só
+  leitura, nenhuma escrita realizada.
+- 82 testes novos/atualizados (`linkedinIdentity.test.ts`,
+  `identidadeNome.test.ts`, `identidadeEmpresa.test.ts`,
+  `linkedinResolucao.test.ts`, ampliação de `dedupe.test.ts`,
+  `backfillLinkedin.test.ts`, `linkedin-utils.test.mjs`,
+  `background.test.mjs`) — inclui o caso real anonimizado ponta a ponta.
+
+Nenhuma migration aplicada, nenhum dado real alterado, nenhum RLS alterado.
+
 ## Consolidação para publicação no GitHub (2026-07-17/18)
 
 Tarefa de fechamento técnico antes de abrir o repositório para consolidação.
@@ -157,15 +202,19 @@ LinkedIn (`chore`/`feat`/`test`).
 
 ## Testes conhecidos
 
-Confirmado em 2026-07-18 (consolidação para publicação) — revalidar se algum
-código em `src/lib/crm/` ou nas extensões mudar depois desta data:
+Confirmado em 2026-07-19 (reconstrução da detecção de contatos LinkedIn) —
+revalidar se algum código em `src/lib/crm/` ou nas extensões mudar depois
+desta data:
 
-- `npm run test:crm` — **545 testes, 545 passando** (0 falhas). Inclui os 13
-  testes novos desta tarefa (`negocioContatos.test.ts`, `cacheKeys.test.ts`,
-  ampliação de `historico.test.ts` com o compare-and-swap).
-- `npm run test:linkedin-extension` — **250 testes, 250 passando** (0
-  falhas). `areaSync.test.ts`/`statusSync.test.ts` já apontam para
-  `LinkedIn Profile Extension/linkedin-utils.js` (corrigido nesta tarefa).
+- `npm run test:crm` — **591 testes, 591 passando** (0 falhas). Inclui os
+  ~46 testes novos desta tarefa (`linkedinIdentity.test.ts`,
+  `identidadeNome.test.ts`, `identidadeEmpresa.test.ts`,
+  `linkedinResolucao.test.ts`, ampliação de `dedupe.test.ts` e
+  `backfillLinkedin.test.ts`).
+- `npm run test:linkedin-extension` — **258 testes, 258 passando** (0
+  falhas). Inclui 8 testes novos de equivalência com o lado TS
+  (`linkedin-utils.test.mjs`) e a ampliação do teste de nível 2 em
+  `background.test.mjs` (auto-correção de `linkedin_normalizado`).
 - `npm run typecheck` (`tsc --noEmit` + `typecheck:scripts`) — sem erros.
 - `npm run build` — sucesso.
 - Scripts obsoletos (`test:extension`, `test:extension-extrator`) removidos

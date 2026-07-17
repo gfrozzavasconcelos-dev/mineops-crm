@@ -42,6 +42,58 @@ heuristicamente colar uma chave que pareça `service_role`/`secret`.
 Credenciais nunca hardcoded no código — configuradas via
 `chrome.storage.local` pelo usuário.
 
+## [ATUAL] Identidade de perfil e resolução de contatos (2026-07-19)
+
+Reconstrução completa da detecção de contatos entre LinkedIn e CRM, motivada
+por um caso real: um perfil com acento (`adilson-júnior-5941b2231`) não era
+reconhecido porque (1) `linkedin_normalizado` nunca tinha sido preenchido
+para esse contato e (2) o fallback por `linkedin` bruto construía o filtro
+`ILIKE` a partir do slug já DECODIFICADO, enquanto o valor gravado no banco
+ainda tinha o acento percent-encoded como texto literal — `ILIKE` compara
+texto/bytes, nunca decodifica, então as duas representações da mesma URL
+nunca batiam.
+
+**Fonte única de normalização** — `src/lib/crm/linkedinIdentity.ts`
+(`normalizarUrlLinkedin`, `safeDecodeURIComponent`, `extrairAncoraAsciiSlug`),
+`identidadeNome.ts` (tokens, títulos acadêmicos, similaridade — nunca remove
+Júnior/Filho/Neto, sufixos genealógicos ambíguos que também são sobrenome
+real) e `identidadeEmpresa.ts` (chave estrita/solta, aliases confirmados
+vazios por padrão). `dedupe.ts` (`extrairSlugLinkedin`/`normalizeLinkedinUrl`)
+e `backfillLinkedin.ts` delegam a esses módulos — nunca duplicam a regra.
+Espelhados à mão (mesma convenção de `normalizeNomeChaveExt` etc., já que a
+extensão é script clássico sem bundler) em `linkedin-utils.js` — equivalência
+testada bit a bit em `linkedinIdentity.test.ts`/`linkedin-utils.test.mjs`.
+
+**Motor de pontuação de confiança** — `src/lib/crm/linkedinResolucao.ts`
+(`pontuarCandidato`/`resolverContato`), espelhado como
+`pontuarCandidatoExt`/`resolverContatoExt` em `linkedin-utils.js`. Score
+explícito e explicável (sinais positivos/negativos registrados, nunca só o
+número final); faixas: ≥95 exato, ≥80 seguro, ≥40 possível, abaixo não
+encontrado. Nunca confirma automaticamente só por nome quando há homônimos.
+
+**Correção do bug** (`background.js`):
+- `buscarContatoPorLinkedinBruto` usa `extrairAncoraAsciiSlug` (maior trecho
+  puramente ASCII do slug) como âncora do `ILIKE`, em vez do slug decodificado
+  inteiro — percent-encoding nunca altera caracteres ASCII, só os não-ASCII,
+  então a âncora aparece igual nas duas formas (decodificada ou ainda
+  codificada) do valor armazenado. A comparação EXATA continua sendo feita no
+  cliente depois (`extrairSlugLinkedin`), nunca só o `ILIKE`.
+- **Correção automática segura** (`autoCorrigirLinkedinSeSeguro`): quando o
+  nível 2 encontra exatamente 1 candidato, `linkedin_normalizado` é
+  preenchido automaticamente (e `linkedin` corrigido para a forma canônica,
+  se necessário) — SEM exigir clique manual em "Sincronizar LinkedIn". Seguro
+  porque o nível 1 (rodado antes) já confirmou que nenhum outro contato tem
+  esse slug. `SYNC_LINKEDIN_AND_OPEN` continua existindo para o caso manual
+  (usuário confirma explicitamente uma correspondência que a extensão não
+  encontrou sozinha).
+
+**Pendente de schema** — `contatos.linkedin_chave` (chave agressiva) e
+`contatos.nome_normalizado`, colunas GERADAS que permitiriam um lookup exato
+indexado em vez do fallback por `ILIKE`: migration criada, **não aplicada**
+(`supabase/migrations/20260719100000_contatos_linkedin_chave_nome_normalizado.sql`).
+Auditoria de colisões (slug e chave) estendida em `backfillLinkedin.ts`/
+`scripts/backfill-linkedin-normalizado.ts` — continua só leitura por padrão.
+
 ## [ATUAL] Cache e deduplicação
 
 Deduplicação por LinkedIn normalizado (`linkedin_normalizado`, coluna

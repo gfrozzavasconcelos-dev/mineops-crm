@@ -8,17 +8,20 @@
 
 ## [ATUAL] Migrations versionadas
 
-19 arquivos em `supabase/migrations/` (de `20260706225833_...` a
-`20260717091000_remove_commodity_empresas.sql`) — cobrem: schema base
-(empresas/contatos/responsaveis), `negocios`, `canais_conversa`, índices de
-performance, `linkedin_normalizado` (+ índice único), `motivo_perda`,
+22 arquivos em `supabase/migrations/` (de `20260706225833_...` a
+`20260719100000_contatos_linkedin_chave_nome_normalizado.sql`) — cobrem:
+schema base (empresas/contatos/responsaveis), `negocios`, `canais_conversa`,
+índices de performance, `linkedin_normalizado` (+ índice único), `motivo_perda`,
 `empresas.mapeada`, `tarefa_contatos`, `historico_transicoes_status`,
 `proxima_acao_empresa`, `perda_motivos`, `prazo_oportunidades_negocios`,
 `verificacoes_aceite_convite`, o campo singular `servico_produto` (obsoleto
 por design, nunca aplicado, substituído pela migration seguinte),
-`servicos_produtos` (multivalorado) e a remoção de `commodity`. Backfill
-separado (fora de `supabase/migrations/`, nunca aplicado automaticamente
-por `supabase db push`): `supabase/backfills/20260717_backfill_simul8_contatos.sql`.
+`servicos_produtos` (multivalorado), a remoção de `commodity`, índices de
+busca/segmento e `contatos.linkedin_chave`/`nome_normalizado` (colunas
+GERADAS — ver `docs/claude/extensao-linkedin.md`, reconstrução da detecção de
+contatos, 2026-07-19; **não aplicada**). Backfill separado (fora de
+`supabase/migrations/`, nunca aplicado automaticamente por `supabase db
+push`): `supabase/backfills/20260717_backfill_simul8_contatos.sql`.
 
 ## [ATUAL] `20260710150000_contatos_linkedin_normalizado.sql` — confirmado aplicado
 
