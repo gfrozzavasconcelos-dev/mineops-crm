@@ -40,6 +40,7 @@ import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
+import { normalizarUrlLinkedin } from "@/lib/crm/linkedinIdentity";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
 
@@ -50,6 +51,7 @@ export const Route = createFileRoute("/contatos/$id")({
 type Contato = {
   id: string; nome: string; empresa_id: string | null; cargo: string;
   area: string | null; senioridade: string | null; linkedin: string | null;
+  linkedin_normalizado: string | null;
   email: string | null; telefone: string | null; pais: string | null;
   idioma: string | null; prioridade: string; status: string;
   canal_principal: string | null; fonte: string | null;
@@ -99,7 +101,7 @@ function ContatoDetailPage() {
     queryKey: ["contato", id],
     queryFn: async () => {
       const { data, error } = await supabase.from("contatos")
-        .select(comSelectServicosProdutos("id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos"))
+        .select(comSelectServicosProdutos("id,nome,empresa_id,cargo,area,senioridade,linkedin,linkedin_normalizado,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos"))
         .eq("id", id).single();
       if (error) throw error;
       // `comSelectServicosProdutos` monta o select em runtime (não é um literal) — o
@@ -571,8 +573,21 @@ function ContatoDetailPage() {
                   disabled={salvandoCampo.has("linkedin")}
                   onSave={(v) => {
                     const trimmed = v.trim();
-                    if (trimmed && !isValidUrl(trimmed)) { toast.error("LinkedIn deve ser uma URL válida (ex: https://linkedin.com/in/...)"); return; }
-                    salvarCampo("linkedin", { linkedin: trimmed || null });
+                    if (!trimmed) { salvarCampo("linkedin", { linkedin: null, linkedin_normalizado: null }); return; }
+                    if (!isValidUrl(trimmed)) { toast.error("LinkedIn deve ser uma URL válida (ex: https://linkedin.com/in/...)"); return; }
+                    // Grava também linkedin_normalizado (fonte única:
+                    // normalizarUrlLinkedin, linkedinIdentity.ts) — sem isso, o
+                    // valor digitado/colado manualmente aqui fica invisível
+                    // para a LinkedIn Profile Extension (nível 1 de busca) até
+                    // alguém rodar o backfill manual. Perfis que não são
+                    // /in/<slug> (URL de empresa, texto solto etc.) gravam a
+                    // URL exatamente como digitada e linkedin_normalizado
+                    // fica null — mesmo comportamento de antes para esse caso.
+                    const normalizado = normalizarUrlLinkedin(trimmed);
+                    salvarCampo("linkedin", {
+                      linkedin: normalizado.valido ? normalizado.urlCanonica : trimmed,
+                      linkedin_normalizado: normalizado.slugCanonico,
+                    });
                   }}
                 />
               </Field>
