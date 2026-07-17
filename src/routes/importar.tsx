@@ -19,15 +19,19 @@ import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { formatarServicosProdutoCSV, normalizarSegmentoEmpresa } from "@/lib/crm/constants";
 import { PreviewImportacao } from "@/components/importacao/PreviewImportacao";
 import {
-  analisarContatosParaImportar, analisarEmpresasParaImportar,
+  analisarContatosParaImportar, analisarEmpresasParaImportar, resolverEmpresasDaImportacao,
   type ResultadoAnaliseContato, type ResultadoAnaliseEmpresa,
+  type ResolucaoEmpresaImportacao, type EmpresaExistenteParaResolucao,
 } from "@/lib/crm/dedupe";
+import { normalizarEmpresaChaveComparacao } from "@/lib/crm/identidadeEmpresa";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
 type PreviewContatos = {
   linhas: LinhaContatoPreparada[];
   resultados: ResultadoAnaliseContato[];
+  /** Resolução de cada nome de empresa distinto do CSV (existing/new/ambiguous/invalid) — Seção 5/8 do pedido. */
+  resolucoesEmpresa: ResolucaoEmpresaImportacao[];
 };
 type PreviewEmpresas = {
   linhas: { linha: number; nome: string; payload: Record<string, unknown> }[];
@@ -249,9 +253,33 @@ function ImportPage() {
   async function analisarContatos(file: File) {
     const text = await file.text();
     const rows = parseCSV(text);
+
+    // Resolve TODOS os nomes de empresa do arquivo em memória, uma única vez
+    // (Seção 6 do pedido) — nunca uma consulta por linha. Empresa ausente no
+    // CRM nunca invalida o contato: vira "new" (será criada na confirmação).
+    const nomesEmpresaCsv = rows.map((r) => r["Empresa"] ?? r["empresa"] ?? "");
+    const resolucoesEmpresa = resolverEmpresasDaImportacao(
+      nomesEmpresaCsv,
+      empresas as EmpresaExistenteParaResolucao[],
+    );
+    const porChaveEmpresa = new Map(
+      resolucoesEmpresa.filter((r): r is ResolucaoEmpresaImportacao & { chave: string } => r.chave !== null)
+        .map((r) => [r.chave, r]),
+    );
+    const resolverEmpresaPorNome = (nomeCsv: string): ResolucaoEmpresaImportacao | null => {
+      const chave = normalizarEmpresaChaveComparacao(nomeCsv);
+      if (!chave) {
+        return {
+          chave: null, nomeExibicao: nomeCsv.trim(), status: "invalid", empresaId: null,
+          motivo: "Nome de empresa sem conteúdo útil (só pontuação/símbolos)",
+        };
+      }
+      return porChaveEmpresa.get(chave) ?? null;
+    };
+
     let fallbackArea = 0, senioridadeInferida = 0, statusNaoReconhecido = 0, servicosProdutoInvalidos = 0;
     const linhas: LinhaContatoPreparada[] = rows.map((r, idx) =>
-      prepararLinhaContatoCSV(r, idx + 2, { empresaIdByName }),
+      prepararLinhaContatoCSV(r, idx + 2, { resolverEmpresaPorNome }),
     );
     for (const l of linhas) {
       if (l.fallbackArea) fallbackArea++;
@@ -264,12 +292,13 @@ function ImportPage() {
       linhas.filter((l) => l.payload).map((l) => ({ linha: l.linha, nome: l.nome, linkedin: l.linkedin, email: l.email, empresaId: l.empresaId })),
       contatos as Array<{ id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null }>,
     );
-    // Linhas inválidas antes mesmo do dedup (nome vazio, empresa não encontrada) entram no resumo também.
+    // Linhas inválidas antes mesmo do dedup (nome vazio, empresa ambígua/inválida) entram no resumo também.
+    // Empresa NOVA nunca produz uma linha inválida aqui — payload já vem preenchido (empresa_id só fica null até a confirmação).
     const invalidas: ResultadoAnaliseContato[] = linhas
       .filter((l) => !l.payload)
       .map((l) => ({ linha: l.linha, nome: l.nome, acao: "invalido", motivo: l.motivoInvalido }));
 
-    setPreviewContatos({ linhas, resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha) });
+    setPreviewContatos({ linhas, resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha), resolucoesEmpresa });
     setResults((prev) => ({
       ...prev,
       contatosAvisos: (fallbackArea > 0 ? `${fallbackArea} contato(s) sem indício claro de área no cargo — cairiam em "Outro" (revisar manualmente). ` : "")
@@ -279,27 +308,110 @@ function ImportPage() {
     }));
   }
 
-  /** Etapa 2: grava só as linhas marcadas como "novo" no preview — existentes/ambíguos/inválidos nunca são gravados. */
+  /**
+   * Etapa 2 (Seção 10 do pedido): grava só as linhas marcadas como "novo" no
+   * preview — existentes/ambíguos/inválidos nunca são gravados. Ordem
+   * obrigatória: (1) revalida empresas contra o estado FRESCO (evita corrida
+   * com outra sessão entre o preview e agora); (2) cria só as que CONTINUAM
+   * novas; (3) obtém os IDs criados; (4) monta o mapa chave->empresa_id; (5)
+   * atribui empresa_id a cada contato; (6) só então cria os contatos; (7)
+   * invalidação consolidada; (8) relatório. Nunca cria contato antes de ter o
+   * empresa_id definitivo de sua empresa (nova ou existente).
+   */
   async function confirmarImportarContatos() {
     if (!previewContatos) return;
     setImportando(true);
+
+    // (1) Revalida empresas contra o estado FRESCO do banco — outra sessão
+    // pode ter criado a mesma empresa entre o preview e esta confirmação.
+    const empresasFrescas = await fetchAllRows<{ id: string; nome: string }>("empresas", "id,nome");
+    const nomesPendentes = previewContatos.resolucoesEmpresa
+      .filter((r) => r.status === "new")
+      .map((r) => r.nomeExibicao);
+    const resolucoesFrescas = resolverEmpresasDaImportacao(nomesPendentes, empresasFrescas);
+
+    const empresaIdPorChave = new Map<string, string>();
+    for (const r of resolucoesFrescas) {
+      if (r.status === "existing" && r.empresaId) empresaIdPorChave.set(r.chave as string, r.empresaId);
+    }
+
+    // (2) Cria em lote só as que CONTINUAM novas depois da revalidação.
+    const aindaNovas = resolucoesFrescas.filter((r) => r.status === "new");
+    let empresasCriadas = 0;
+    const empresasComFalha: string[] = [];
+    if (aindaNovas.length > 0) {
+      const payloadsEmpresas = aindaNovas.map((r) => ({
+        nome: r.nomeExibicao, status: "Não iniciada", prioridade: "Média",
+      }));
+      // (3) Insert em lote com retorno de linhas — precisa do id gerado.
+      const { ok, linhas: linhasCriadas } = await inserirEmLotes("empresas", payloadsEmpresas, { retornarLinhas: true });
+      empresasCriadas = ok;
+      // (4) Mapa chave->empresa_id a partir do nome realmente gravado.
+      for (const linha of linhasCriadas) {
+        const chave = normalizarEmpresaChaveComparacao(String(linha.nome ?? ""));
+        if (chave && linha.id) empresaIdPorChave.set(chave, String(linha.id));
+      }
+      // Concorrência (Seção 12): um insert que falhou (ex.: outra sessão
+      // criou a MESMA empresa entre a revalidação e este insert, disparando o
+      // índice único de nome_normalizado) reconsulta uma última vez antes de
+      // desistir — reaproveita a empresa da outra sessão em vez de duplicar
+      // ou falhar a importação inteira sem necessidade.
+      const semId = aindaNovas.filter((r) => !empresaIdPorChave.has(r.chave as string));
+      if (semId.length > 0) {
+        const reconsulta = await fetchAllRows<{ id: string; nome: string }>("empresas", "id,nome");
+        const reresolvido = resolverEmpresasDaImportacao(semId.map((r) => r.nomeExibicao), reconsulta);
+        for (const r of reresolvido) {
+          if (r.status === "existing" && r.empresaId) empresaIdPorChave.set(r.chave as string, r.empresaId);
+          else empresasComFalha.push(r.nomeExibicao);
+        }
+      }
+    }
+
+    // (5) Atribui empresa_id final a cada contato — nunca cria um contato
+    // cuja empresa dependente falhou (Seção 15: nunca vincula à empresa
+    // errada, nunca deixa "sem empresa" por acidente/silêncio).
     const novos = previewContatos.resultados.filter((r) => r.acao === "novo");
     const porLinha = new Map(previewContatos.linhas.map((l) => [l.linha, l]));
-    const payloads = novos
-      .map((r) => porLinha.get(r.linha)?.payload)
-      .filter((p): p is Record<string, unknown> => !!p)
-      .map((p) => protegerPatchServicosProduto(p));
+    const linhasBloqueadasPorEmpresa: number[] = [];
+    const payloads: Record<string, unknown>[] = [];
+    for (const r of novos) {
+      const l = porLinha.get(r.linha);
+      if (!l?.payload) continue;
+      let payload = l.payload;
+      if (l.empresaNovaPendente) {
+        const idResolvido = empresaIdPorChave.get(l.empresaNovaPendente.chave);
+        if (!idResolvido) {
+          linhasBloqueadasPorEmpresa.push(r.linha);
+          continue;
+        }
+        payload = { ...payload, empresa_id: idResolvido };
+      }
+      payloads.push(protegerPatchServicosProduto(payload));
+    }
+
+    // (6) Só agora cria os contatos — todo empresa_id necessário já é conhecido.
     const { ok, fail } = await inserirEmLotes("contatos", payloads);
     setImportando(false);
+
+    const empresasReaproveitadas = resolucoesFrescas.filter((r) => r.status === "existing").length;
+    const empresasAmbiguas = previewContatos.resolucoesEmpresa.filter((r) => r.status === "ambiguous").length;
+
+    // (8) Relatório detalhado (Seção 18) — nunca mostra sucesso antes do fim.
     setResults((prev) => ({
       ...prev,
-      contatos: `${ok} importados, ${fail} falharam ao gravar, `
-        + `${previewContatos.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados), `
-        + `${previewContatos.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados), `
-        + `${previewContatos.resultados.filter((r) => r.acao === "conflito").length} em conflito de empresa (ignorados), `
-        + `${previewContatos.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
+      contatos: `Empresas: ${empresasCriadas} criada(s), ${empresasReaproveitadas} reaproveitada(s)`
+        + (empresasComFalha.length > 0 ? `, ${empresasComFalha.length} falharam (${empresasComFalha.join(", ")})` : "")
+        + (empresasAmbiguas > 0 ? `, ${empresasAmbiguas} ambígua(s) (ignoradas)` : "")
+        + `. Contatos: ${ok} criado(s)`
+        + (fail > 0 ? `, ${fail} falharam ao gravar` : "")
+        + (linhasBloqueadasPorEmpresa.length > 0 ? `, ${linhasBloqueadasPorEmpresa.length} não criado(s) por falha na empresa dependente (linhas ${linhasBloqueadasPorEmpresa.join(", ")})` : "")
+        + `, ${previewContatos.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados)`
+        + `, ${previewContatos.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados)`
+        + `, ${previewContatos.resultados.filter((r) => r.acao === "conflito").length} em conflito de empresa (ignorados)`
+        + `, ${previewContatos.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
     }));
     setPreviewContatos(null);
+    // (7) Invalidação consolidada — uma única vez ao final, nunca por linha.
     // Mesmo conjunto de invalidação usado por cadastro/edição/exclusão em
     // contatos/index.tsx (fonte única — antes esta tela invalidava só um
     // subconjunto, deixando os contadores "sem empresa"/"atividade vencida"/
@@ -309,7 +421,14 @@ function ImportPage() {
     // contatos ou importar tarefas/oportunidades logo depois ainda veria a lista
     // de antes do import, até o staleTime de 30s expirar.
     qc.invalidateQueries({ queryKey: ["importar", "contatos"] });
-    toast.success(`${ok} contatos importados`);
+    if (empresasCriadas > 0) {
+      // Empresas novas criadas — atualiza listagem/Dashboard/filtros de empresa
+      // e o cache local desta página, nunca só o de contatos.
+      qc.invalidateQueries({ queryKey: ["empresas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
+      qc.invalidateQueries({ queryKey: ["importar", "empresas"] });
+    }
+    toast.success(`${ok} contatos importados${empresasCriadas > 0 ? `, ${empresasCriadas} empresas criadas` : ""}`);
   }
 
   /** Etapa 1 (análise/preview): classifica cada linha por nome normalizado, sem gravar nada. */
@@ -465,10 +584,19 @@ function ImportPage() {
               itens={[
                 { label: "Novos (serão importados)", qtd: previewContatos.resultados.filter((r) => r.acao === "novo").length, tone: "success" },
                 { label: "Já existentes (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "existente").length },
+                { label: "Empresas novas", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "new").length, tone: "success" },
+                { label: "Empresas existentes", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "existing").length },
+                { label: "Empresas ambíguas", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "ambiguous").length, tone: "warning" },
                 { label: "Ambíguos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "ambiguo").length, tone: "warning" },
                 { label: "Em conflito de empresa (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "conflito").length, tone: "danger" },
                 { label: "Inválidos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "invalido").length, tone: "warning" },
               ]}
+              empresasNovas={previewContatos.resolucoesEmpresa
+                .filter((r) => r.status === "new")
+                .map((r) => ({
+                  nome: r.nomeExibicao,
+                  quantidade: previewContatos.linhas.filter((l) => l.empresaNovaPendente?.chave === r.chave).length,
+                }))}
               amostraProblemas={previewContatos.resultados.filter((r) => r.acao === "ambiguo" || r.acao === "invalido" || r.acao === "conflito").slice(0, 8).map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`)}
               avisoExtra={results.contatosAvisos}
               podeConfirmar={previewContatos.resultados.some((r) => r.acao === "novo")}

@@ -10,7 +10,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { prepararLinhaContatoCSV } from "./prepararContatoImportacao";
-import { analisarContatosParaImportar, type ContatoExistenteMin } from "./dedupe";
+import {
+  analisarContatosParaImportar, resolverEmpresasDaImportacao,
+  type ContatoExistenteMin, type ResolucaoEmpresaImportacao,
+} from "./dedupe";
+import { normalizarEmpresaChaveComparacao } from "./identidadeEmpresa";
+
+/** Monta o `resolverEmpresaPorNome` exatamente como importar.tsx monta na prática — resolve o lote uma vez, indexa por chave. */
+function fabricarResolver(nomesCsv: string[], existentes: { id: string; nome: string }[]) {
+  const resolucoes = resolverEmpresasDaImportacao(nomesCsv, existentes);
+  const porChave = new Map(
+    resolucoes.filter((r): r is ResolucaoEmpresaImportacao & { chave: string } => r.chave !== null).map((r) => [r.chave, r]),
+  );
+  return (nomeCsv: string): ResolucaoEmpresaImportacao | null => {
+    const chave = normalizarEmpresaChaveComparacao(nomeCsv);
+    if (!chave) return { chave: null, nomeExibicao: nomeCsv.trim(), status: "invalid", empresaId: null, motivo: "sem conteúdo útil" };
+    return porChave.get(chave) ?? null;
+  };
+}
 
 test("prepararLinhaContatoCSV (importação geral): resolve empresa_id pelo nome via empresaIdByName", () => {
   const linha = prepararLinhaContatoCSV(
@@ -21,6 +38,66 @@ test("prepararLinhaContatoCSV (importação geral): resolve empresa_id pelo nome
   assert.equal(linha.empresaId, "emp-1");
   assert.equal(linha.payload?.empresa_id, "emp-1");
   assert.equal(linha.motivoInvalido, undefined);
+});
+
+test("prepararLinhaContatoCSV + resolverEmpresaPorNome: empresa AUSENTE do CRM NUNCA invalida a linha — payload sai preenchido com empresaNovaPendente (correção desta tarefa)", () => {
+  const resolver = fabricarResolver(["Fogas"], [{ id: "e1", nome: "Vale" }]);
+  const linha = prepararLinhaContatoCSV(
+    { Nome: "João Silva", Empresa: "Fogas", Cargo: "Gerente" },
+    2,
+    { resolverEmpresaPorNome: resolver },
+  );
+  assert.notEqual(linha.payload, null, "empresa nova nunca deveria invalidar a linha");
+  assert.equal(linha.motivoInvalido, undefined);
+  assert.equal(linha.empresaId, null, "ainda não tem empresa_id — só é resolvido na confirmação");
+  assert.equal(linha.empresaNovaPendente?.nomeExibicao, "Fogas");
+  assert.equal(linha.payload?.empresa_id, null);
+});
+
+test("prepararLinhaContatoCSV + resolverEmpresaPorNome: empresa EXISTENTE resolve empresa_id imediatamente, sem empresaNovaPendente", () => {
+  const resolver = fabricarResolver(["Vale"], [{ id: "e1", nome: "Vale" }]);
+  const linha = prepararLinhaContatoCSV(
+    { Nome: "João Silva", Empresa: "Vale", Cargo: "Gerente" },
+    2,
+    { resolverEmpresaPorNome: resolver },
+  );
+  assert.equal(linha.empresaId, "e1");
+  assert.equal(linha.payload?.empresa_id, "e1");
+  assert.equal(linha.empresaNovaPendente, undefined);
+});
+
+test("prepararLinhaContatoCSV + resolverEmpresaPorNome: empresa AMBÍGUA invalida a linha, exige revisão manual", () => {
+  const resolver = fabricarResolver(["Acme"], [{ id: "a1", nome: "Acme Ltda" }, { id: "a2", nome: "Acme Corp" }]);
+  const linha = prepararLinhaContatoCSV(
+    { Nome: "João Silva", Empresa: "Acme", Cargo: "Gerente" },
+    2,
+    { resolverEmpresaPorNome: resolver },
+  );
+  assert.equal(linha.payload, null);
+  assert.match(linha.motivoInvalido ?? "", /ambígua/);
+});
+
+test("prepararLinhaContatoCSV + resolverEmpresaPorNome: célula Empresa vazia continua invalidando a linha (fora do escopo desta correção)", () => {
+  const resolver = fabricarResolver([], []);
+  const linha = prepararLinhaContatoCSV(
+    { Nome: "João Silva", Cargo: "Gerente" },
+    2,
+    { resolverEmpresaPorNome: resolver },
+  );
+  assert.equal(linha.payload, null);
+  assert.match(linha.motivoInvalido ?? "", /não encontrada/);
+});
+
+test("prepararLinhaContatoCSV + resolverEmpresaPorNome: várias linhas da MESMA empresa nova compartilham a mesma chave pendente", () => {
+  const resolver = fabricarResolver(["Foundever", "FOUNDEVER", "foundever"], []);
+  const linhas = [
+    prepararLinhaContatoCSV({ Nome: "A", Empresa: "Foundever" }, 2, { resolverEmpresaPorNome: resolver }),
+    prepararLinhaContatoCSV({ Nome: "B", Empresa: "FOUNDEVER" }, 3, { resolverEmpresaPorNome: resolver }),
+    prepararLinhaContatoCSV({ Nome: "C", Empresa: "foundever" }, 4, { resolverEmpresaPorNome: resolver }),
+  ];
+  const chaves = new Set(linhas.map((l) => l.empresaNovaPendente?.chave));
+  assert.equal(chaves.size, 1, "as 3 linhas deveriam apontar para a MESMA empresa nova pendente");
+  assert.ok(linhas.every((l) => l.payload !== null));
 });
 
 test("prepararLinhaContatoCSV (importação geral): empresa não encontrada marca inválido, nunca inventa", () => {
@@ -147,4 +224,45 @@ test("prepararLinhaContatoCSV + analisarContatosParaImportar: volume de 500 linh
   assert.equal(resultados.filter((r) => r.acao === "novo").length, 498);
   assert.equal(resultados.filter((r) => r.acao === "existente").length, 1);
   assert.equal(resultados.filter((r) => r.acao === "conflito").length, 1);
+});
+
+test("volume (Seção 21): 500 contatos distribuídos em 100 empresas novas — pipeline completo (resolverEmpresasDaImportacao + prepararLinhaContatoCSV + analisarContatosParaImportar) sem nenhuma query por linha", () => {
+  const nomesEmpresa = Array.from({ length: 100 }, (_, i) => `Empresa Nova ${i}`);
+  const linhasCru = Array.from({ length: 500 }, (_, i) => ({
+    Nome: `Contato ${i}`,
+    Empresa: nomesEmpresa[i % 100],
+    LinkedIn: `https://linkedin.com/in/contato-${i}`,
+  }));
+
+  const resolucoesEmpresa = resolverEmpresasDaImportacao(linhasCru.map((r) => r.Empresa), []);
+  assert.equal(resolucoesEmpresa.length, 100, "100 empresas distintas, mesmo com 500 linhas");
+  assert.ok(resolucoesEmpresa.every((r) => r.status === "new"));
+
+  const porChave = new Map(
+    resolucoesEmpresa.filter((r): r is ResolucaoEmpresaImportacao & { chave: string } => r.chave !== null).map((r) => [r.chave, r]),
+  );
+  const resolver = (nomeCsv: string): ResolucaoEmpresaImportacao | null => {
+    const chave = normalizarEmpresaChaveComparacao(nomeCsv);
+    return chave ? (porChave.get(chave) ?? null) : null;
+  };
+
+  const linhas = linhasCru.map((r, i) => prepararLinhaContatoCSV(r, i + 2, { resolverEmpresaPorNome: resolver }));
+  assert.equal(linhas.length, 500);
+  assert.ok(linhas.every((l) => l.payload !== null), "empresa nova nunca invalida a linha, nem em volume");
+  assert.ok(linhas.every((l) => l.empresaNovaPendente), "todas as 500 linhas apontam para alguma empresa nova pendente");
+
+  // Cada empresa nova deveria ter exatamente 5 contatos vinculados (500 / 100).
+  const contagemPorChave = new Map<string, number>();
+  for (const l of linhas) {
+    const chave = l.empresaNovaPendente!.chave;
+    contagemPorChave.set(chave, (contagemPorChave.get(chave) ?? 0) + 1);
+  }
+  assert.equal(contagemPorChave.size, 100);
+  assert.ok([...contagemPorChave.values()].every((qtd) => qtd === 5));
+
+  const resultados = analisarContatosParaImportar(
+    linhas.map((l) => ({ linha: l.linha, nome: l.nome, linkedin: l.linkedin, email: l.email, empresaId: l.empresaId })),
+    [],
+  );
+  assert.equal(resultados.filter((r) => r.acao === "novo").length, 500);
 });

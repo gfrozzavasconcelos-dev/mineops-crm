@@ -7,10 +7,17 @@
  * Quando `empresaFixa` é informada (fluxo da página da empresa), a coluna
  * "Empresa" do CSV NUNCA resolve nem substitui a empresa de destino — o
  * `empresa_id` da página sempre prevalece; uma divergência só gera aviso.
+ *
+ * Quando `resolverEmpresaPorNome` é informada (importação geral — ver
+ * `resolverEmpresasDaImportacao`, dedupe.ts), uma empresa ausente do CRM
+ * NUNCA invalida a linha: vira `empresaNovaPendente` (chave + nome de
+ * exibição), resolvida para um `empresa_id` real só na confirmação, depois
+ * que as empresas novas forem criadas em lote. Empresa AMBÍGUA ou com nome
+ * inválido continua invalidando a linha (nunca escolhe sozinha).
  */
 import { classificarAreaContatoDetalhado, classificarSenioridadeContato, normalizarCanaisConversa } from "./classify";
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "./situacao";
-import { normalizarServicosProduto } from "./dedupe";
+import { normalizarServicosProduto, type ResolucaoEmpresaImportacao } from "./dedupe";
 
 export type LinhaContatoPreparada = {
   linha: number;
@@ -18,6 +25,8 @@ export type LinhaContatoPreparada = {
   linkedin: string | null;
   email: string | null;
   empresaId: string | null;
+  /** Empresa nova ainda sem `empresa_id` — resolvida na confirmação (importação geral). */
+  empresaNovaPendente?: { chave: string; nomeExibicao: string };
   payload: Record<string, unknown> | null;
   motivoInvalido?: string;
   avisoEmpresaDivergente?: string;
@@ -31,7 +40,11 @@ export type LinhaContatoPreparada = {
 export function prepararLinhaContatoCSV(
   r: Record<string, string>,
   linha: number,
-  ctx: { empresaIdByName?: Record<string, string>; empresaFixa?: { id: string; nome: string } },
+  ctx: {
+    empresaIdByName?: Record<string, string>;
+    empresaFixa?: { id: string; nome: string };
+    resolverEmpresaPorNome?: (nomeCsv: string) => ResolucaoEmpresaImportacao | null;
+  },
 ): LinhaContatoPreparada {
   const nome = (r["Nome"] ?? r["nome"] ?? "").trim();
   const empresaCsvNome = (r["Empresa"] ?? r["empresa"] ?? "").trim();
@@ -40,10 +53,38 @@ export function prepararLinhaContatoCSV(
 
   let empresaId: string | null = null;
   let avisoEmpresaDivergente: string | undefined;
+  let empresaNovaPendente: { chave: string; nomeExibicao: string } | undefined;
+
   if (ctx.empresaFixa) {
     empresaId = ctx.empresaFixa.id;
     if (empresaCsvNome && empresaCsvNome.toLowerCase().trim() !== ctx.empresaFixa.nome.toLowerCase().trim()) {
       avisoEmpresaDivergente = `Empresa "${empresaCsvNome}" no arquivo será substituída por "${ctx.empresaFixa.nome}" (empresa desta página)`;
+    }
+  } else if (ctx.resolverEmpresaPorNome) {
+    if (!nome) {
+      // Segue para a checagem de nome vazio abaixo, sem gastar resolução de empresa.
+    } else if (!empresaCsvNome) {
+      // Mesmo comportamento de antes desta tarefa: célula "Empresa" vazia
+      // continua invalidando a linha (fora do escopo desta correção, que é
+      // especificamente sobre uma empresa NOMEADA que ainda não existe).
+      return { linha, nome, linkedin, email, empresaId: null, payload: null, motivoInvalido: 'Empresa "—" não encontrada' };
+    } else {
+      const resolucao = ctx.resolverEmpresaPorNome(empresaCsvNome);
+      if (!resolucao) {
+        return { linha, nome, linkedin, email, empresaId: null, payload: null, motivoInvalido: `Empresa "${empresaCsvNome}" não encontrada` };
+      } else if (resolucao.status === "existing") {
+        empresaId = resolucao.empresaId;
+      } else if (resolucao.status === "new") {
+        empresaNovaPendente = { chave: resolucao.chave as string, nomeExibicao: resolucao.nomeExibicao };
+      } else if (resolucao.status === "ambiguous") {
+        const nomesCandidatos = (resolucao.candidatos ?? []).map((c) => c.nome).join(", ");
+        return {
+          linha, nome, linkedin, email, empresaId: null, payload: null,
+          motivoInvalido: `Empresa "${empresaCsvNome}" é ambígua (candidatas: ${nomesCandidatos}) — revisão manual necessária`,
+        };
+      } else {
+        return { linha, nome, linkedin, email, empresaId: null, payload: null, motivoInvalido: `Nome de empresa inválido: "${empresaCsvNome}"` };
+      }
     }
   } else {
     const chave = empresaCsvNome.toLowerCase().trim();
@@ -51,7 +92,7 @@ export function prepararLinhaContatoCSV(
   }
 
   if (!nome) return { linha, nome, linkedin, email, empresaId, payload: null, motivoInvalido: "Nome vazio" };
-  if (!empresaId) {
+  if (!ctx.resolverEmpresaPorNome && !ctx.empresaFixa && !empresaId) {
     return {
       linha, nome, linkedin, email, empresaId, payload: null,
       motivoInvalido: `Empresa "${empresaCsvNome || "—"}" não encontrada`,
@@ -82,7 +123,7 @@ export function prepararLinhaContatoCSV(
   };
 
   return {
-    linha, nome, linkedin, email, empresaId, payload,
+    linha, nome, linkedin, email, empresaId, empresaNovaPendente, payload,
     avisoEmpresaDivergente, fallbackArea, senioridadeInferida, statusNaoReconhecido,
     servicosProdutoInvalidos: servicosProdutoInvalidos.length > 0 ? servicosProdutoInvalidos : undefined,
   };

@@ -9,12 +9,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
  * nunca são importadas automaticamente, mesmo depois da confirmação.
  */
 export function PreviewImportacao({
-  titulo, bannerEmpresaDestino, itens, amostraProblemas, avisoExtra, podeConfirmar, importando, onConfirmar, onCancelar,
+  titulo, bannerEmpresaDestino, itens, empresasNovas, amostraProblemas, avisoExtra, podeConfirmar, importando, onConfirmar, onCancelar,
 }: {
   titulo: string;
   /** Seção 14: banner fixo com a empresa de destino, quando a importação tem empresa fixa (por página de empresa). */
   bannerEmpresaDestino?: string;
   itens: { label: string; qtd: number; tone?: "success" | "warning" | "danger" }[];
+  /** Seção 8 do pedido de criação automática de empresas — lista "Empresas que serão criadas", com quantidade de contatos vinculados a cada uma. */
+  empresasNovas?: { nome: string; quantidade: number }[];
   amostraProblemas: string[];
   avisoExtra?: string;
   podeConfirmar: boolean;
@@ -48,6 +50,17 @@ export function PreviewImportacao({
             </div>
           ))}
         </div>
+        {empresasNovas && empresasNovas.length > 0 && (
+          <div className="text-xs space-y-1 border rounded p-2 bg-success/5">
+            <div className="font-medium text-success">Empresas que serão criadas</div>
+            {empresasNovas.map((e) => (
+              <div key={e.nome} className="flex items-center justify-between text-muted-foreground">
+                <span>{e.nome}</span>
+                <span>{e.quantidade} contato{e.quantidade === 1 ? "" : "s"}</span>
+              </div>
+            ))}
+          </div>
+        )}
         {avisoExtra && <div className="text-xs text-muted-foreground">{avisoExtra}</div>}
         {amostraProblemas.length > 0 && (
           <div className="text-xs text-muted-foreground space-y-0.5">
