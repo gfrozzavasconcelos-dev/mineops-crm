@@ -14,7 +14,8 @@ import { normalizarEtapaOportunidade } from "@/lib/crm/oportunidades";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
 import { prepararLinhaContatoCSV, type LinhaContatoPreparada } from "@/lib/crm/prepararContatoImportacao";
-import { protegerPatchServicosProduto } from "@/lib/crm/schemaFlags";
+import { protegerPatchServicosProduto, comSelectServicosProdutos } from "@/lib/crm/schemaFlags";
+import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { formatarServicosProdutoCSV, normalizarSegmentoEmpresa } from "@/lib/crm/constants";
 import { PreviewImportacao } from "@/components/importacao/PreviewImportacao";
 import {
@@ -61,12 +62,21 @@ function ImportPage() {
   // (como contatos, com quase 2900 registros) ficam truncadas pelo limite padrão
   // do PostgREST, e a exportação/importação por nome (empMap/contMap) perde
   // registros silenciosamente.
+  // Colunas explícitas (não `select("*")`) — só o que esta página de fato lê:
+  // mapas id->nome, resolução por nome, dedup na análise de importação, e os
+  // campos exportados em exportEmpresas/exportContatos. `select("*")` buscava
+  // toda coluna de toda linha das duas maiores tabelas do banco por padrão,
+  // mesmo quando a ação do usuário (ex.: só importar tarefas) não precisava
+  // de nenhuma delas.
   const {
     data: empresas = [], isLoading: empresasLoading, isError: empresasError,
   } = useQuery({
     queryKey: ["importar", "empresas"],
     queryFn: async () => {
-      const rows = await fetchAllRows<Record<string, unknown>>("empresas", "*");
+      const rows = await fetchAllRows<Record<string, unknown>>(
+        "empresas",
+        "id,nome,pais,estado,segmento,porte,website,linkedin,status,prioridade",
+      );
       return rows.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
     },
   });
@@ -75,7 +85,12 @@ function ImportPage() {
   } = useQuery({
     queryKey: ["importar", "contatos"],
     queryFn: async () => {
-      const rows = await fetchAllRows<Record<string, unknown>>("contatos", "*");
+      const rows = await fetchAllRows<Record<string, unknown>>(
+        "contatos",
+        comSelectServicosProdutos(
+          "id,nome,cargo,area,senioridade,linkedin,email,telefone,status,prioridade,canal_principal,fonte,proximo_followup,empresa_id",
+        ),
+      );
       return rows.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
     },
   });
@@ -285,10 +300,11 @@ function ImportPage() {
         + `${previewContatos.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
     }));
     setPreviewContatos(null);
-    qc.invalidateQueries({ queryKey: ["contatos"] });
-    qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-    qc.invalidateQueries({ queryKey: ["atividades"] });
+    // Mesmo conjunto de invalidação usado por cadastro/edição/exclusão em
+    // contatos/index.tsx (fonte única — antes esta tela invalidava só um
+    // subconjunto, deixando os contadores "sem empresa"/"atividade vencida"/
+    // "alta prioridade" desatualizados até o staleTime expirar sozinho).
+    invalidarCacheContatos(qc);
     // Cache local desta página (empMap/contMap/exportação) — sem isso, exportar
     // contatos ou importar tarefas/oportunidades logo depois ainda veria a lista
     // de antes do import, até o staleTime de 30s expirar.

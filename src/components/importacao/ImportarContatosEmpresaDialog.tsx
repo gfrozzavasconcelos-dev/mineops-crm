@@ -12,6 +12,7 @@ import { prepararLinhaContatoCSV, type LinhaContatoPreparada } from "@/lib/crm/p
 import { analisarContatosParaImportar, type ResultadoAnaliseContato } from "@/lib/crm/dedupe";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
 import { protegerPatchServicosProduto } from "@/lib/crm/schemaFlags";
+import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { PreviewImportacao } from "./PreviewImportacao";
 
 type ContatoExistenteMin = { id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null };
@@ -106,12 +107,10 @@ export function ImportarContatosEmpresaDialog({
       + `${preview.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
     );
     setPreview(null);
-    // Uma única invalidação por cache ao final — nunca por linha.
+    // Uma única invalidação por cache ao final — nunca por linha. Mesmo
+    // conjunto usado por contatos/index.tsx/importar.tsx (fonte única).
     qc.invalidateQueries({ queryKey: ["contatos-por-empresa", empresaId] });
-    qc.invalidateQueries({ queryKey: ["contatos"] });
-    qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-    qc.invalidateQueries({ queryKey: ["atividades"] });
+    invalidarCacheContatos(qc);
     qc.invalidateQueries({ queryKey: ["importar", "contatos"] });
     toast.success(`${ok} contato${ok === 1 ? "" : "s"} importado${ok === 1 ? "" : "s"} para ${empresaNome}`);
   }
