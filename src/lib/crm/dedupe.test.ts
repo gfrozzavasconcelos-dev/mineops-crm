@@ -44,9 +44,16 @@ test("extrairSlugLinkedin: retorna null para qualquer URL que não seja perfil d
   assert.equal(extrairSlugLinkedin("não é uma url"), null);
 });
 
-test("normalizeLinkedinUrl (dedupe da tela /importar): remove protocolo, www e barra final", () => {
-  assert.equal(normalizeLinkedinUrl("https://www.linkedin.com/in/joao-silva/"), "linkedin.com/in/joao-silva");
-  assert.equal(normalizeLinkedinUrl("http://linkedin.com/in/joao-silva"), "linkedin.com/in/joao-silva");
+test("normalizeLinkedinUrl (dedupe da tela /importar): delega ao normalizador canônico — devolve a chave agressiva de comparação", () => {
+  assert.equal(normalizeLinkedinUrl("https://www.linkedin.com/in/joao-silva/"), "joaosilva");
+  assert.equal(normalizeLinkedinUrl("http://linkedin.com/in/joao-silva"), "joaosilva");
+});
+
+test("normalizeLinkedinUrl: encoding diferente da MESMA URL normaliza para a mesma chave (achado real do bug — ver linkedinIdentity.ts)", () => {
+  const codificado = normalizeLinkedinUrl("https://www.linkedin.com/in/adilson-j%C3%BAnior-5941b2231");
+  const decodificado = normalizeLinkedinUrl("https://www.linkedin.com/in/adilson-júnior-5941b2231/");
+  assert.equal(codificado, decodificado);
+  assert.equal(codificado, "adilsonjunior5941b2231");
 });
 
 test("normalizeLinkedinUrl: retorna null para valor vazio", () => {
@@ -71,6 +78,16 @@ test("analisarContatosParaImportar: reconhece contato existente por LinkedIn mes
     [{ id: "c1", nome: "João Silva", linkedin: "https://www.linkedin.com/in/joao-silva/", email: null, empresa_id: "e1" }],
   );
   assert.equal(resultado[0].acao, "existente");
+  assert.equal(resultado[0].metodo, "linkedin");
+  assert.equal(resultado[0].contatoExistenteId, "c1");
+});
+
+test("analisarContatosParaImportar: reconhece contato existente mesmo com encoding diferente entre CSV e CRM (Seção 17/26 — achado real do bug)", () => {
+  const resultado = analisarContatosParaImportar(
+    [{ linha: 2, nome: "Adilson Júnior", linkedin: "https://www.linkedin.com/in/adilson-júnior-5941b2231/", email: null, empresaId: "e1" }],
+    [{ id: "c1", nome: "Adilson Júnior", linkedin: "https://www.linkedin.com/in/adilson-j%C3%BAnior-5941b2231", email: null, empresa_id: "e1" }],
+  );
+  assert.equal(resultado[0].acao, "existente", "nunca deveria criar um duplicado só por causa do encoding diferente");
   assert.equal(resultado[0].metodo, "linkedin");
   assert.equal(resultado[0].contatoExistenteId, "c1");
 });

@@ -9,18 +9,21 @@
  * escrita real.
  */
 import { SERVICOS_PRODUTOS_CONTATO, type ServicoProdutoContato } from "./constants";
+import { normalizarUrlLinkedin } from "./linkedinIdentity";
 
+/**
+ * Chave de comparação de LinkedIn usada pela deduplicação da tela
+ * `/importar` (`analisarContatosParaImportar` abaixo) — delega inteiramente
+ * a `normalizarUrlLinkedin` (fonte única, `linkedinIdentity.ts`) em vez de
+ * ter sua própria regra de normalização (dois normalizadores de LinkedIn
+ * divergentes no mesmo arquivo era exatamente a causa-raiz do "não
+ * reconhece contato já cadastrado" desta tarefa — ver
+ * docs/claude/extensao-linkedin.md). Retorna a CHAVE AGRESSIVA (sem acento/
+ * pontuação/hífen), não a URL — mais robusta contra encoding/hífen/acento
+ * divergentes entre o valor do CSV e o já cadastrado no CRM.
+ */
 export function normalizeLinkedinUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  let v = raw.trim();
-  if (!v) return null;
-  try { v = decodeURIComponent(v); } catch { /* mantém como está se não for percent-encoding válido */ }
-  v = v.toLowerCase();
-  v = v.replace(/^https?:\/\//, "");
-  v = v.replace(/^[a-z0-9-]+\.linkedin\.com/, "linkedin.com");
-  v = v.split("?")[0].split("#")[0];
-  v = v.replace(/\/+$/, "");
-  return v || null;
+  return normalizarUrlLinkedin(raw).chaveComparacao;
 }
 
 export function normalizeEmailChave(raw: string | null | undefined): string | null {
@@ -52,24 +55,7 @@ export function normalizeNomeChave(raw: string | null | undefined): string | nul
  * de depender só do backfill manual (scripts/backfill-linkedin-normalizado.ts).
  */
 export function extrairSlugLinkedin(raw: string | null | undefined): string | null {
-  if (!raw || typeof raw !== "string") return null;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (!/^https?:$/.test(url.protocol)) return null;
-  if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return null;
-  const match = url.pathname.match(/^\/in\/([^/]+)\/?$/i);
-  if (!match || !match[1]) return null;
-  let slug: string;
-  try {
-    slug = decodeURIComponent(match[1]).toLowerCase().trim();
-  } catch {
-    slug = match[1].toLowerCase().trim();
-  }
-  return slug || null;
+  return normalizarUrlLinkedin(raw).slugCanonico;
 }
 
 /**
