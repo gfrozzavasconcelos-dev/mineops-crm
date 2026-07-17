@@ -18,6 +18,7 @@ import {
 } from "@/lib/crm/atividades";
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
+import { usePendingKeys } from "@/hooks/usePendingKeys";
 import { podeRegistrarVerificacaoAceite, MAX_VERIFICACOES_ACEITE } from "@/lib/crm/verificacoesAceite";
 import { VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -87,17 +88,25 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     registrarVerificacaoAceiteMut,
   } = useAtividadesData();
 
+  // Estado de salvamento por CONTATO+AÇÃO (nunca a mutation inteira) — antes,
+  // `alterarStatusCadenciaMut.isPending`/`registrarVerificacaoAceiteMut.isPending`
+  // desabilitavam a mesma célula/botão em TODAS as linhas visíveis enquanto
+  // qualquer uma estivesse salvando (mesma correção de contatos/index.tsx).
+  const salvandoPorContato = usePendingKeys();
+
   function mudarStatusCadencia(a: { contatoId: string; statusCadencia: string; dataPrimeiraAbordagem: string | null; empresaId: string | null }, novoStatus: string) {
     if (novoStatus === a.statusCadencia) return;
     if (novoStatus === "Perdido") {
       setPerdaPendente({ contatoId: a.contatoId, statusAtual: a.statusCadencia, dataPrimeiraAbordagem: a.dataPrimeiraAbordagem, empresaId: a.empresaId });
       return;
     }
+    const chave = `${a.contatoId}:status`;
+    salvandoPorContato.add(chave);
     alterarStatusCadenciaMut.mutate({
       id: a.contatoId,
       patch: aplicarRegraFollowupPorStatus({ status: a.statusCadencia, data_primeira_abordagem: a.dataPrimeiraAbordagem }, novoStatus),
       historico: { statusAnterior: a.statusCadencia, empresaId: a.empresaId ?? null },
-    });
+    }, { onSettled: () => salvandoPorContato.remove(chave) });
   }
 
   const buscaNorm = useMemo(() => normalizarBusca(busca), [busca]);
@@ -535,7 +544,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                           value={a.statusCadencia}
                           options={getTransicoesValidasStatus(a.statusCadencia)}
                           renderBadge={(v) => <StatusBadge value={v} />}
-                          disabled={alterarStatusCadenciaMut.isPending}
+                          disabled={salvandoPorContato.has(`${a.contatoId}:status`)}
                           onSave={(v) => mudarStatusCadencia(a, v)}
                         />
                       </TableCell>
@@ -560,15 +569,16 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                             <Button
                               size="icon"
                               variant="ghost"
-                              disabled={registrarVerificacaoAceiteMut.isPending}
+                              disabled={salvandoPorContato.has(`${a.contatoId}:verificacaoAceite`)}
                               title={`Ainda não aceitou — registra verificação ${a.verificacoesConvite + 1} de ${MAX_VERIFICACOES_ACEITE}`}
-                              onClick={() =>
-                                registrarVerificacaoAceiteMut.mutate({
-                                  id: a.contatoId,
-                                  contagemAtual: a.verificacoesConvite,
-                                  status: a.statusCadencia,
-                                })
-                              }
+                              onClick={() => {
+                                const chave = `${a.contatoId}:verificacaoAceite`;
+                                salvandoPorContato.add(chave);
+                                registrarVerificacaoAceiteMut.mutate(
+                                  { id: a.contatoId, contagemAtual: a.verificacoesConvite, status: a.statusCadencia },
+                                  { onSettled: () => salvandoPorContato.remove(chave) },
+                                );
+                              }}
                             >
                               <UserX className="h-4 w-4 text-warning-foreground" />
                             </Button>

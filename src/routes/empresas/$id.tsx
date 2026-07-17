@@ -76,8 +76,9 @@ import {
   type PatchRegraFollowup,
 } from "@/lib/crm/atividades";
 import { useAuth } from "@/lib/auth/AuthProvider";
-import { registrarTransicaoStatus } from "@/lib/crm/historico";
+import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
+import { usePendingKeys } from "@/hooks/usePendingKeys";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -420,20 +421,13 @@ function EmpresaDetailPage() {
     }) => {
       const patchProtegido = protegerPatchServicosProduto(protegerPatchPerdaMotivos(patch));
       garantirPatchNaoVazio(patch, patchProtegido);
-      const { error } = await supabase
-        .from("contatos")
-        .update(patchProtegido as never)
-        .eq("id", contatoId);
-      if (error) throw error;
-      if (historicoStatusAnterior !== undefined && patch.status) {
-        await registrarTransicaoStatus(supabase, {
-          contatoId,
-          empresaId: id,
-          statusAnterior: historicoStatusAnterior,
-          statusNovo: patch.status,
-          origemAlteracao: "pagina_empresa",
-        });
-      }
+      await atualizarContatoComTransicaoStatus(supabase, {
+        id: contatoId,
+        patch: patchProtegido,
+        transicao: historicoStatusAnterior !== undefined && patch.status
+          ? { statusAnterior: historicoStatusAnterior, statusNovo: patch.status, empresaId: id, origemAlteracao: "pagina_empresa" }
+          : undefined,
+      });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contatos-por-empresa", id] });
@@ -446,6 +440,9 @@ function EmpresaDetailPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  // Estado de salvamento por CONTATO+CAMPO (nunca a mutation inteira) — ver
+  // src/hooks/usePendingKeys.ts e mesma correção em contatos/index.tsx.
+  const salvandoCampoContato = usePendingKeys();
   const [perdaPendenteContato, setPerdaPendenteContato] = useState<{
     id: string;
     patch: PatchRegraFollowup;
@@ -564,8 +561,10 @@ function EmpresaDetailPage() {
   const auth = useAuth();
   const podeEditarContatos = auth.status === "authenticated";
 
-  function salvarCampoContato(contatoId: string, patch: Partial<Contato>) {
-    fieldMutContato.mutate({ id: contatoId, patch });
+  function salvarCampoContato(contatoId: string, campo: string, patch: Partial<Contato>) {
+    const chave = `${contatoId}:${campo}`;
+    salvandoCampoContato.add(chave);
+    fieldMutContato.mutate({ id: contatoId, patch }, { onSettled: () => salvandoCampoContato.remove(chave) });
   }
 
   function mudarStatusContato(contato: Contato, novoStatus: string) {
@@ -575,12 +574,17 @@ function EmpresaDetailPage() {
       setPerdaPendenteContato({ id: contato.id, patch, statusAnterior: contato.status });
       return;
     }
-    fieldMutContato.mutate({ id: contato.id, patch, historicoStatusAnterior: contato.status });
+    const chave = `${contato.id}:status`;
+    salvandoCampoContato.add(chave);
+    fieldMutContato.mutate(
+      { id: contato.id, patch, historicoStatusAnterior: contato.status },
+      { onSettled: () => salvandoCampoContato.remove(chave) },
+    );
   }
 
   const edicaoContatos: EdicaoContatos = {
     podeEditar: podeEditarContatos,
-    salvando: fieldMutContato.isPending,
+    isSalvando: (contatoId, campo) => salvandoCampoContato.has(`${contatoId}:${campo}`),
     responsaveis,
     onMudarStatus: mudarStatusContato,
     onSalvarCampo: salvarCampoContato,
@@ -1226,10 +1230,12 @@ const LIMITE_CONTATOS_VISIVEIS = 5;
 /** Dependências de edição rápida repassadas de EmpresaDetailPage para cada ContatoSection/linha. */
 type EdicaoContatos = {
   podeEditar: boolean;
-  salvando: boolean;
+  /** Chave por CONTATO+CAMPO (nunca a página/mutation inteira) — salvar o
+   * Serviço/Produto do contato A nunca desabilita o Status do contato B. */
+  isSalvando: (contatoId: string, campo: string) => boolean;
   responsaveis: Responsavel[];
   onMudarStatus: (contato: Contato, novoStatus: string) => void;
-  onSalvarCampo: (contatoId: string, patch: Partial<Contato>) => void;
+  onSalvarCampo: (contatoId: string, campo: string, patch: Partial<Contato>) => void;
   onExcluir: (contato: Contato) => void;
   excluindo: boolean;
 };
@@ -1288,7 +1294,7 @@ function ContatoSection({
 
   const restantes = filtrados.length - LIMITE_CONTATOS_VISIVEIS;
   const visiveis = expandido ? filtrados : filtrados.slice(0, LIMITE_CONTATOS_VISIVEIS);
-  const { podeEditar, salvando, responsaveis, onMudarStatus, onSalvarCampo } = edicao;
+  const { podeEditar, isSalvando, responsaveis, onMudarStatus, onSalvarCampo } = edicao;
   const opcoesArea = [
     ...AREAS.map((a) => ({ value: a as string, label: a as string })),
     { value: OPCAO_SEM_AREA, label: "Sem área" },
@@ -1410,7 +1416,7 @@ function ContatoSection({
                       value={c.status}
                       options={STATUS_CONTATO}
                       renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
-                      disabled={salvando}
+                      disabled={isSalvando(c.id, "status")}
                       ariaLabel={`Alterar status de ${c.nome}`}
                       onSave={(v) => onMudarStatus(c, v)}
                     />
@@ -1422,9 +1428,9 @@ function ContatoSection({
                       value={c.prioridade}
                       options={PRIORIDADE_CONTATO}
                       renderBadge={(v) => <PriorityBadge value={v} />}
-                      disabled={salvando}
+                      disabled={isSalvando(c.id, "prioridade")}
                       ariaLabel={`Alterar prioridade de ${c.nome}`}
-                      onSave={(v) => onSalvarCampo(c.id, { prioridade: v })}
+                      onSave={(v) => onSalvarCampo(c.id, "prioridade", { prioridade: v })}
                     />
                   ) : (
                     <PriorityBadge value={c.prioridade} />
@@ -1456,9 +1462,9 @@ function ContatoSection({
                           options={SERVICOS_PRODUTOS_CONTATO}
                           emptyLabel="Serviço/Produto: —"
                           align="start"
-                          disabled={salvando}
+                          disabled={isSalvando(c.id, "servicos_produtos")}
                           ariaLabel={`Alterar Serviço/Produto de ${c.nome}`}
-                          onSave={(v) => onSalvarCampo(c.id, { servicos_produtos: normalizarArrayServicosProduto(v) })}
+                          onSave={(v) => onSalvarCampo(c.id, "servicos_produtos", { servicos_produtos: normalizarArrayServicosProduto(v) })}
                         />
                       ) : (
                         normalizarArrayServicosProduto(c.servicos_produtos).join(" · ")
@@ -1471,9 +1477,9 @@ function ContatoSection({
                         value={c.canais_conversa ?? []}
                         options={CANAIS_CONVERSA}
                         align="start"
-                        disabled={salvando}
+                        disabled={isSalvando(c.id, "canais_conversa")}
                         ariaLabel={`Alterar canais de conversa de ${c.nome}`}
-                        onSave={(v) => onSalvarCampo(c.id, { canais_conversa: v })}
+                        onSave={(v) => onSalvarCampo(c.id, "canais_conversa", { canais_conversa: v })}
                       />
                     ) : c.canais_conversa?.length ? (
                       c.canais_conversa.join(", ")
@@ -1494,10 +1500,10 @@ function ContatoSection({
                       <InlineSelect
                         value={c.responsavel_id ?? "none"}
                         options={opcoesResponsavel}
-                        disabled={salvando}
+                        disabled={isSalvando(c.id, "responsavel_id")}
                         ariaLabel={`Alterar responsável por ${c.nome}`}
                         onSave={(v) =>
-                          onSalvarCampo(c.id, { responsavel_id: v === "none" ? null : v })
+                          onSalvarCampo(c.id, "responsavel_id", { responsavel_id: v === "none" ? null : v })
                         }
                       />
                     ) : (

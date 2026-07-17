@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
+import { usePendingKeys } from "@/hooks/usePendingKeys";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,6 +78,7 @@ import {
   normalizarArrayServicosProduto,
   construirClausulaFiltroServicosProdutos,
 } from "@/lib/crm/constants";
+import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
@@ -86,7 +88,7 @@ import {
   garantirPatchNaoVazio,
 } from "@/lib/crm/schemaFlags";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
-import { registrarTransicaoStatus } from "@/lib/crm/historico";
+import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
 import { sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import {
   STATUS_SEM_ATIVIDADE,
@@ -726,25 +728,7 @@ function ContatosPage() {
       return { servicosProdutosBloqueado };
     },
     onSuccess: (resultado) => {
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
-      // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
-      // não invalidava sozinha até agora (achado da auditoria de publicação).
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      // Só invalida a entidade que este arquivo altera (contatos) — o Dashboard tem
-      // 5 consultas independentes sob o prefixo "dashboard" (empresas/contatos/tarefas/
-      // oportunidades/negocios); invalidar o prefixo inteiro aqui forçaria as outras 4
-      // a recarregar sem necessidade, mesmo elas não tendo mudado (achado desta auditoria).
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar;
-      // editar status/prioridade/follow-up de um contato não atualizava a central de
-      // Atividades/Alta prioridade nem o índice nome->id de Interações até o staleTime
-      // expirar sozinho (achado da auditoria de performance).
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
+      invalidarCacheContatos(qc);
       toast.success("Contato salvo");
       if (resultado?.servicosProdutosBloqueado) {
         toast.warning("Serviço/Produto ainda não pôde ser salvo neste ambiente (migration pendente).");
@@ -761,45 +745,38 @@ function ContatosPage() {
     }) => {
       const patchProtegido = protegerPatchServicosProduto(protegerPatchPerdaMotivos(patch));
       garantirPatchNaoVazio(patch, patchProtegido);
-      const { error } = await supabase
-        .from("contatos")
-        .update(patchProtegido as never)
-        .eq("id", id);
-      if (error) throw error;
-      if (historicoStatusAnterior !== undefined && patch.status) {
-        await registrarTransicaoStatus(supabase, {
-          contatoId: id,
-          empresaId: empresaId ?? null,
-          statusAnterior: historicoStatusAnterior,
-          statusNovo: patch.status,
-          origemAlteracao: "pagina_contato",
-        });
-      }
+      await atualizarContatoComTransicaoStatus(supabase, {
+        id,
+        patch: patchProtegido,
+        transicao: historicoStatusAnterior !== undefined && patch.status
+          ? { statusAnterior: historicoStatusAnterior, statusNovo: patch.status, empresaId: empresaId ?? null, origemAlteracao: "pagina_contato" }
+          : undefined,
+      });
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
-      // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
-      // não invalidava sozinha até agora (achado da auditoria de publicação).
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      // Só invalida a entidade que este arquivo altera (contatos) — o Dashboard tem
-      // 5 consultas independentes sob o prefixo "dashboard" (empresas/contatos/tarefas/
-      // oportunidades/negocios); invalidar o prefixo inteiro aqui forçaria as outras 4
-      // a recarregar sem necessidade, mesmo elas não tendo mudado (achado desta auditoria).
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar;
-      // editar status/prioridade/follow-up de um contato não atualizava a central de
-      // Atividades/Alta prioridade nem o índice nome->id de Interações até o staleTime
-      // expirar sozinho (achado da auditoria de performance).
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
+      invalidarCacheContatos(qc);
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  // Estado de salvamento por CONTATO+CAMPO (nunca por página/mutation inteira)
+  // — salvar o Serviço/Produto do contato A nunca desabilita o Status do
+  // contato B, nem de nenhum outro campo do próprio A.
+  const salvandoCampo = usePendingKeys();
+  function salvarCampo(
+    contatoId: string,
+    campo: string,
+    patch: Partial<Contato>,
+    extra?: { historicoStatusAnterior?: string; empresaId?: string | null },
+  ) {
+    const chave = `${contatoId}:${campo}`;
+    salvandoCampo.add(chave);
+    fieldMut.mutate(
+      { id: contatoId, patch, ...extra },
+      { onSettled: () => salvandoCampo.remove(chave) },
+    );
+  }
 
   // Mutation centralizada (src/hooks/useExcluirContato.ts) — reutilizada
   // também no perfil do contato e nos cards da página da empresa. Nunca
@@ -812,25 +789,7 @@ function ContatosPage() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      // "contatos-dedicado" é a queryKey das 5 páginas de cadência (Em conversa, Convites
-      // enviados etc.) — string diferente de "contatos", não cai no mesmo prefixo, então
-      // não invalidava sozinha até agora (achado da auditoria de publicação).
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      // Só invalida a entidade que este arquivo altera (contatos) — o Dashboard tem
-      // 5 consultas independentes sob o prefixo "dashboard" (empresas/contatos/tarefas/
-      // oportunidades/negocios); invalidar o prefixo inteiro aqui forçaria as outras 4
-      // a recarregar sem necessidade, mesmo elas não tendo mudado (achado desta auditoria).
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar;
-      // editar status/prioridade/follow-up de um contato não atualizava a central de
-      // Atividades/Alta prioridade nem o índice nome->id de Interações até o staleTime
-      // expirar sozinho (achado da auditoria de performance).
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
+      invalidarCacheContatos(qc);
       toast.success("Contatos removidos");
       setSelected(new Set());
     },
@@ -1362,7 +1321,8 @@ function ContatosPage() {
                         value={c.area ?? ""}
                         placeholder="Área"
                         options={AREA_OPTIONS}
-                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { area: v } })}
+                        disabled={salvandoCampo.has(`${c.id}:area`)}
+                        onSave={(v) => salvarCampo(c.id, "area", { area: v })}
                       />
                       <span>·</span>
                       <span
@@ -1383,7 +1343,8 @@ function ContatosPage() {
                           }
                           placeholder="Senioridade"
                           options={SENIORIDADE_OPTIONS}
-                          onSave={(v) => fieldMut.mutate({ id: c.id, patch: { senioridade: v } })}
+                          disabled={salvandoCampo.has(`${c.id}:senioridade`)}
+                          onSave={(v) => salvarCampo(c.id, "senioridade", { senioridade: v })}
                         />
                       </span>
                     </div>
@@ -1394,9 +1355,9 @@ function ContatosPage() {
                       options={SERVICOS_PRODUTOS_CONTATO}
                       emptyLabel="Não definido"
                       align="start"
-                      disabled={fieldMut.isPending}
+                      disabled={salvandoCampo.has(`${c.id}:servicos_produtos`)}
                       ariaLabel={`Alterar Serviço/Produto de ${c.nome}`}
-                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { servicos_produtos: normalizarArrayServicosProduto(v) } })}
+                      onSave={(v) => salvarCampo(c.id, "servicos_produtos", { servicos_produtos: normalizarArrayServicosProduto(v) })}
                     />
                   </TableCell>
                   <TableCell>
@@ -1405,18 +1366,19 @@ function ContatosPage() {
                         value={c.status}
                         options={STATUS_CONTATO}
                         renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
-                        disabled={fieldMut.isPending}
+                        disabled={salvandoCampo.has(`${c.id}:status`)}
                         onSave={(v) => {
                           const patch = aplicarRegraFollowupPorStatus(c, v);
                           if (v === "Perdido") setPerdaPendente({ id: c.id, patch, statusAnterior: c.status, empresaId: c.empresa_id });
-                          else fieldMut.mutate({ id: c.id, patch });
+                          else salvarCampo(c.id, "status", patch);
                         }}
                       />
                       <InlineMultiSelect
                         value={c.canais_conversa ?? []}
                         options={CANAIS_CONVERSA}
                         align="start"
-                        onSave={(v) => fieldMut.mutate({ id: c.id, patch: { canais_conversa: v } })}
+                        disabled={salvandoCampo.has(`${c.id}:canais_conversa`)}
+                        onSave={(v) => salvarCampo(c.id, "canais_conversa", { canais_conversa: v })}
                       />
                     </div>
                   </TableCell>
@@ -1442,7 +1404,8 @@ function ContatosPage() {
                       value={c.prioridade}
                       options={PRIORIDADE_CONTATO}
                       renderBadge={(v) => <PriorityBadge value={v} />}
-                      onSave={(v) => fieldMut.mutate({ id: c.id, patch: { prioridade: v } })}
+                      disabled={salvandoCampo.has(`${c.id}:prioridade`)}
+                      onSave={(v) => salvarCampo(c.id, "prioridade", { prioridade: v })}
                     />
                   </TableCell>
                   <TableCell className="text-sm">
@@ -1452,12 +1415,8 @@ function ContatosPage() {
                         { value: "none", label: "—" },
                         ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
                       ]}
-                      onSave={(v) =>
-                        fieldMut.mutate({
-                          id: c.id,
-                          patch: { responsavel_id: v === "none" ? null : v },
-                        })
-                      }
+                      disabled={salvandoCampo.has(`${c.id}:responsavel_id`)}
+                      onSave={(v) => salvarCampo(c.id, "responsavel_id", { responsavel_id: v === "none" ? null : v })}
                     />
                   </TableCell>
                   <TableCell className="text-sm">
@@ -1466,9 +1425,8 @@ function ContatosPage() {
                         type="date"
                         value={c.proximo_followup}
                         valueClassName={vencido ? "text-destructive font-medium" : ""}
-                        onSave={(v) =>
-                          fieldMut.mutate({ id: c.id, patch: { proximo_followup: v || null } })
-                        }
+                        disabled={salvandoCampo.has(`${c.id}:proximo_followup`)}
+                        onSave={(v) => salvarCampo(c.id, "proximo_followup", { proximo_followup: v || null })}
                       />
                       {!isAtividadesView && (
                         <ActivityBadge vencido={vencido} hoje={hojeAtividade} />

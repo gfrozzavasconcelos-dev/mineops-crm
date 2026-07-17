@@ -19,6 +19,7 @@ export function InlineText({
   type = "text",
   valueClassName = "",
   className = "",
+  disabled,
 }: {
   value: string | null;
   onSave: (v: string) => void;
@@ -26,6 +27,7 @@ export function InlineText({
   type?: "text" | "date";
   valueClassName?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value ?? "");
@@ -60,8 +62,9 @@ export function InlineText({
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={() => setEditing(true)}
-      className={`text-right hover:bg-muted rounded px-1.5 py-0.5 -mx-1.5 cursor-text transition-colors ${!value ? "text-muted-foreground" : ""} ${valueClassName}`}
+      className={`text-right hover:bg-muted rounded px-1.5 py-0.5 -mx-1.5 cursor-text transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${!value ? "text-muted-foreground" : ""} ${valueClassName}`}
     >
       {display}
     </button>

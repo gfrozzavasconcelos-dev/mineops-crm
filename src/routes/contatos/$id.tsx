@@ -39,8 +39,9 @@ import {
 import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
-import { registrarTransicaoStatus } from "@/lib/crm/historico";
+import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
+import { usePendingKeys } from "@/hooks/usePendingKeys";
 
 export const Route = createFileRoute("/contatos/$id")({
   component: ContatoDetailPage,
@@ -200,7 +201,7 @@ function ContatoDetailPage() {
       const statusAnterior = contato?.status;
       const statusMudou = payload.status !== undefined && payload.status !== statusAnterior;
       const regra = statusMudou && payload.status ? aplicarRegraFollowupPorStatus(contato ?? {}, payload.status) : null;
-      const { error } = await supabase.from("contatos").update(protegerPatchPerdaMotivos({
+      const patchProtegido = protegerPatchPerdaMotivos({
         status: payload.status, prioridade: payload.prioridade,
         responsavel_id: payload.responsavel_id,
         proximo_followup: regra?.proximo_followup ?? (payload.proximo_followup || null),
@@ -208,17 +209,14 @@ function ContatoDetailPage() {
         observacoes: payload.observacoes,
         motivo_perda: payload.motivo_perda !== undefined ? payload.motivo_perda : contato?.motivo_perda,
         perda_motivos: payload.perda_motivos !== undefined ? payload.perda_motivos : contato?.perda_motivos,
-      }) as never).eq("id", id);
-      if (error) throw error;
-      if (statusMudou && payload.status && statusAnterior !== undefined) {
-        await registrarTransicaoStatus(supabase, {
-          contatoId: id,
-          empresaId: contato?.empresa_id ?? null,
-          statusAnterior,
-          statusNovo: payload.status,
-          origemAlteracao: "pagina_contato",
-        });
-      }
+      });
+      await atualizarContatoComTransicaoStatus(supabase, {
+        id,
+        patch: patchProtegido,
+        transicao: statusMudou && payload.status && statusAnterior !== undefined
+          ? { statusAnterior, statusNovo: payload.status, empresaId: contato?.empresa_id ?? null, origemAlteracao: "pagina_contato" }
+          : undefined,
+      });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
@@ -247,17 +245,13 @@ function ContatoDetailPage() {
       const { historicoStatusAnterior, ...patchReal } = patch;
       const patchProtegido = protegerPatchServicosProduto(protegerPatchPerdaMotivos(patchReal));
       garantirPatchNaoVazio(patchReal, patchProtegido);
-      const { error } = await supabase.from("contatos").update(patchProtegido as never).eq("id", id);
-      if (error) throw error;
-      if (historicoStatusAnterior !== undefined && patchReal.status) {
-        await registrarTransicaoStatus(supabase, {
-          contatoId: id,
-          empresaId: contato?.empresa_id ?? null,
-          statusAnterior: historicoStatusAnterior,
-          statusNovo: patchReal.status,
-          origemAlteracao: "pagina_contato",
-        });
-      }
+      await atualizarContatoComTransicaoStatus(supabase, {
+        id,
+        patch: patchProtegido,
+        transicao: historicoStatusAnterior !== undefined && patchReal.status
+          ? { statusAnterior: historicoStatusAnterior, statusNovo: patchReal.status, empresaId: contato?.empresa_id ?? null, origemAlteracao: "pagina_contato" }
+          : undefined,
+      });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
@@ -275,6 +269,15 @@ function ContatoDetailPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  // Estado de salvamento por CAMPO (nunca a página/mutation inteira) — antes,
+  // só o campo Serviço/Produto tinha `disabled`; os outros ~15 campos deste
+  // perfil não avisavam visualmente que uma gravação estava em andamento.
+  const salvandoCampo = usePendingKeys();
+  function salvarCampo(campo: string, patch: Partial<Contato> & { historicoStatusAnterior?: string }) {
+    salvandoCampo.add(campo);
+    fieldMut.mutate(patch, { onSettled: () => salvandoCampo.remove(campo) });
+  }
 
   // Idioma escolhido manualmente no seletor (null = detecção automática, a
   // mesma usada antes desta funcionalidade existir). A troca nunca consulta
@@ -521,12 +524,14 @@ function ContatoDetailPage() {
                   value={contato.empresa_id ?? ""}
                   placeholder="Selecionar"
                   options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
-                  onSave={(v) => fieldMut.mutate({ empresa_id: v })}
+                  disabled={salvandoCampo.has("empresa_id")}
+                  onSave={(v) => salvarCampo("empresa_id", { empresa_id: v })}
                 />
               </Field>
               <Field label="Cargo">
                 <InlineText
                   value={contato.cargo}
+                  disabled={salvandoCampo.has("cargo")}
                   onSave={(v) => {
                     const cargoNovo = v.trim();
                     if (!cargoNovo) { toast.error("Cargo não pode ficar vazio"); return; }
@@ -534,7 +539,7 @@ function ContatoDetailPage() {
                     // sempre avisando (nunca troca em silêncio); o campo Área abaixo
                     // continua editável para o usuário corrigir manualmente se precisar.
                     const areaSugerida = inferirAreaPorCargo(cargoNovo);
-                    fieldMut.mutate({ cargo: cargoNovo, area: areaSugerida });
+                    salvarCampo("cargo", { cargo: cargoNovo, area: areaSugerida });
                     toast.info(`Área atualizada automaticamente para "${areaSugerida}" com base no novo cargo. Ajuste abaixo se necessário.`);
                   }}
                 />
@@ -544,7 +549,8 @@ function ContatoDetailPage() {
                   value={contato.area ?? ""}
                   placeholder="Selecionar"
                   options={AREAS.map((a) => ({ value: a, label: a }))}
-                  onSave={(v) => fieldMut.mutate({ area: v })}
+                  disabled={salvandoCampo.has("area")}
+                  onSave={(v) => salvarCampo("area", { area: v })}
                 />
               </Field>
               <Field label="Senioridade">
@@ -553,7 +559,8 @@ function ContatoDetailPage() {
                     value={contato.senioridade || classificarSenioridadeContato({ cargo: contato.cargo, areaOriginal: contato.area, observacoes: contato.observacoes })}
                     placeholder="Selecionar"
                     options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
-                    onSave={(v) => fieldMut.mutate({ senioridade: v })}
+                    disabled={salvandoCampo.has("senioridade")}
+                    onSave={(v) => salvarCampo("senioridade", { senioridade: v })}
                   />
                 </span>
               </Field>
@@ -561,10 +568,11 @@ function ContatoDetailPage() {
                 <InlineText
                   value={contato.linkedin}
                   placeholder="—"
+                  disabled={salvandoCampo.has("linkedin")}
                   onSave={(v) => {
                     const trimmed = v.trim();
                     if (trimmed && !isValidUrl(trimmed)) { toast.error("LinkedIn deve ser uma URL válida (ex: https://linkedin.com/in/...)"); return; }
-                    fieldMut.mutate({ linkedin: trimmed || null });
+                    salvarCampo("linkedin", { linkedin: trimmed || null });
                   }}
                 />
               </Field>
@@ -572,15 +580,21 @@ function ContatoDetailPage() {
                 <InlineText
                   value={contato.email}
                   placeholder="—"
+                  disabled={salvandoCampo.has("email")}
                   onSave={(v) => {
                     const trimmed = v.trim();
                     if (trimmed && !isValidEmail(trimmed)) { toast.error("E-mail em formato inválido"); return; }
-                    fieldMut.mutate({ email: trimmed || null });
+                    salvarCampo("email", { email: trimmed || null });
                   }}
                 />
               </Field>
               <Field label="Telefone">
-                <InlineText value={contato.telefone} placeholder="—" onSave={(v) => fieldMut.mutate({ telefone: v.trim() || null })} />
+                <InlineText
+                  value={contato.telefone}
+                  placeholder="—"
+                  disabled={salvandoCampo.has("telefone")}
+                  onSave={(v) => salvarCampo("telefone", { telefone: v.trim() || null })}
+                />
               </Field>
             </FieldGroup>
 
@@ -589,10 +603,11 @@ function ContatoDetailPage() {
                 <InlineSelect
                   value={contato.status}
                   options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
+                  disabled={salvandoCampo.has("status")}
                   onSave={(v) => {
                     const patch = aplicarRegraFollowupPorStatus(contato, v);
                     if (v === "Perdido") setPerdaPendente({ patch, statusAnterior: contato.status });
-                    else fieldMut.mutate({ ...patch, historicoStatusAnterior: contato.status });
+                    else salvarCampo("status", { ...patch, historicoStatusAnterior: contato.status });
                   }}
                 />
               </Field>
@@ -604,11 +619,17 @@ function ContatoDetailPage() {
                       options={MOTIVOS_PERDA}
                       labels={MOTIVO_PERDA_LABEL}
                       align="start"
-                      onSave={(v) => fieldMut.mutate({ perda_motivos: v })}
+                      disabled={salvandoCampo.has("perda_motivos")}
+                      onSave={(v) => salvarCampo("perda_motivos", { perda_motivos: v })}
                     />
                   </Field>
                   <Field label="Observação da perda">
-                    <InlineText value={contato.motivo_perda} placeholder="—" onSave={(v) => fieldMut.mutate({ motivo_perda: v || null })} />
+                    <InlineText
+                      value={contato.motivo_perda}
+                      placeholder="—"
+                      disabled={salvandoCampo.has("motivo_perda")}
+                      onSave={(v) => salvarCampo("motivo_perda", { motivo_perda: v || null })}
+                    />
                   </Field>
                 </>
               )}
@@ -616,7 +637,8 @@ function ContatoDetailPage() {
                 <InlineSelect
                   value={contato.prioridade}
                   options={PRIORIDADE_CONTATO.map((s) => ({ value: s, label: s }))}
-                  onSave={(v) => fieldMut.mutate({ prioridade: v })}
+                  disabled={salvandoCampo.has("prioridade")}
+                  onSave={(v) => salvarCampo("prioridade", { prioridade: v })}
                 />
               </Field>
               <Field label="Serviço/Produto">
@@ -625,40 +647,53 @@ function ContatoDetailPage() {
                   options={SERVICOS_PRODUTOS_CONTATO}
                   emptyLabel="Não definido"
                   align="start"
-                  disabled={fieldMut.isPending}
+                  disabled={salvandoCampo.has("servicos_produtos")}
                   ariaLabel="Alterar Serviço/Produto"
-                  onSave={(v) => fieldMut.mutate({ servicos_produtos: normalizarArrayServicosProduto(v) })}
+                  onSave={(v) => salvarCampo("servicos_produtos", { servicos_produtos: normalizarArrayServicosProduto(v) })}
                 />
               </Field>
               <Field label="Canais de conversa">
                 <InlineMultiSelect
                   value={contato.canais_conversa ?? []}
                   options={CANAIS_CONVERSA}
-                  onSave={(v) => fieldMut.mutate({ canais_conversa: v })}
+                  disabled={salvandoCampo.has("canais_conversa")}
+                  onSave={(v) => salvarCampo("canais_conversa", { canais_conversa: v })}
                 />
               </Field>
               <Field label="Responsável">
                 <InlineSelect
                   value={contato.responsavel_id ?? "none"}
                   options={[{ value: "none", label: "Sem responsável" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
-                  onSave={(v) => fieldMut.mutate({ responsavel_id: v === "none" ? null : v })}
+                  disabled={salvandoCampo.has("responsavel_id")}
+                  onSave={(v) => salvarCampo("responsavel_id", { responsavel_id: v === "none" ? null : v })}
                 />
               </Field>
             </FieldGroup>
 
             <FieldGroup label="Datas e follow-up">
               <Field label="1ª abordagem">
-                <InlineText type="date" value={contato.data_primeira_abordagem} onSave={(v) => fieldMut.mutate({ data_primeira_abordagem: v || null })} />
+                <InlineText
+                  type="date"
+                  value={contato.data_primeira_abordagem}
+                  disabled={salvandoCampo.has("data_primeira_abordagem")}
+                  onSave={(v) => salvarCampo("data_primeira_abordagem", { data_primeira_abordagem: v || null })}
+                />
               </Field>
               <Field label="Última interação">
-                <InlineText type="date" value={contato.data_ultima_interacao} onSave={(v) => fieldMut.mutate({ data_ultima_interacao: v || null })} />
+                <InlineText
+                  type="date"
+                  value={contato.data_ultima_interacao}
+                  disabled={salvandoCampo.has("data_ultima_interacao")}
+                  onSave={(v) => salvarCampo("data_ultima_interacao", { data_ultima_interacao: v || null })}
+                />
               </Field>
               <Field label="Próximo follow-up">
                 <InlineText
                   type="date"
                   value={contato.proximo_followup}
+                  disabled={salvandoCampo.has("proximo_followup")}
                   valueClassName={vencido ? "text-destructive font-medium" : ""}
-                  onSave={(v) => fieldMut.mutate({ proximo_followup: v || null })}
+                  onSave={(v) => salvarCampo("proximo_followup", { proximo_followup: v || null })}
                 />
               </Field>
             </FieldGroup>
@@ -738,7 +773,7 @@ function ContatoDetailPage() {
           >
             <CardHeader className="pb-2"><CardTitle className="text-base">Observações</CardTitle></CardHeader>
             <CardContent className="text-sm">
-              <InlineTextarea value={contato.observacoes} onSave={(v) => fieldMut.mutate({ observacoes: v || null })} />
+              <InlineTextarea value={contato.observacoes} onSave={(v) => salvarCampo("observacoes", { observacoes: v || null })} />
             </CardContent>
           </Card>
 

@@ -12,7 +12,7 @@ import {
   type PatchRegraFollowup,
 } from "@/lib/crm/atividades";
 import { toast } from "sonner";
-import { registrarTransicaoStatus } from "@/lib/crm/historico";
+import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
 import {
   protegerPatchPerdaMotivos, PRAZO_OPORTUNIDADES_DISPONIVEL,
   comSelectPrazoOportunidades, comSelectPrazoNegocios,
@@ -339,17 +339,13 @@ export function useAtividadesData() {
       // registro no histórico de transições (best-effort, nunca bloqueia esta mutation).
       historico?: { statusAnterior: string; empresaId: string | null };
     }) => {
-      const { error } = await supabase.from("contatos").update(protegerPatchPerdaMotivos(patch) as never).eq("id", id);
-      if (error) throw error;
-      if (historico && patch.status) {
-        await registrarTransicaoStatus(supabase, {
-          contatoId: id,
-          empresaId: historico.empresaId,
-          statusAnterior: historico.statusAnterior,
-          statusNovo: patch.status,
-          origemAlteracao: "atividades_hoje",
-        });
-      }
+      await atualizarContatoComTransicaoStatus(supabase, {
+        id,
+        patch: protegerPatchPerdaMotivos(patch),
+        transicao: historico && patch.status
+          ? { statusAnterior: historico.statusAnterior, statusNovo: patch.status, empresaId: historico.empresaId, origemAlteracao: "atividades_hoje" }
+          : undefined,
+      });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
