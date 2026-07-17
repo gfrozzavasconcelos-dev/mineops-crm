@@ -151,7 +151,7 @@ async function main() {
   console.log(`Pendentes (linkedin preenchido, ainda não normalizado): ${pendentes}`);
   console.log(`Inválidos (não reconhecido como /in/<slug>):            ${invalidos.length}`);
   console.log(
-    `Colisões de slug (entre pendentes, ou contra já normalizado): ${colisoes.length} slug(s) / ${idsEmColisao.size} contato(s) (NÃO atualizados automaticamente)`,
+    `Colisões de slug/chave (entre pendentes, ou contra já normalizado): ${colisoes.length} (${idsEmColisao.size} contato(s), NÃO atualizados automaticamente)`,
   );
   console.log(`Atualizações previstas (seguras para --apply):          ${atualizacoesPrevistas.length}`);
   console.log(`Erros:                                   ${errosAnalise.length} (análise é só leitura — erros só podem ocorrer durante --apply)`);
@@ -159,8 +159,8 @@ async function main() {
 
   if (colisoes.length > 0) {
     console.log("\nColisões encontradas (revisar manualmente):");
-    colisoes.forEach(({ slug, contatos: lista }) => {
-      console.log(`  - slug "${slug}": ${lista.map((c) => `${c.nome} (${c.id})`).join(" | ")}`);
+    colisoes.forEach(({ tipo, chave, contatos: lista }) => {
+      console.log(`  - ${tipo} "${chave}": ${lista.map((c) => `${c.nome} (${c.id})`).join(" | ")}`);
     });
   }
 
