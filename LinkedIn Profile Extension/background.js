@@ -399,13 +399,27 @@ async function buscarContatoPorLinkedin(slugLinkedin) {
  * correto gravado em `linkedin` (URL original). Normaliza e compara
  * exatamente esse campo, sem depender de backfill manual para o
  * funcionamento básico (scripts/backfill-linkedin-normalizado.ts continua
- * existindo só por desempenho). Filtra no servidor por um ILIKE do slug
- * (barato, nunca baixa a tabela inteira) e só então normaliza e compara
- * EXATAMENTE no cliente — um ILIKE sozinho aceitaria falsamente um slug que é
- * apenas substring de outro.
+ * existindo só por desempenho). Filtra no servidor por um ILIKE barato
+ * (nunca baixa a tabela inteira) e só então normaliza e compara EXATAMENTE no
+ * cliente — um ILIKE sozinho aceitaria falsamente um slug que é apenas
+ * substring de outro.
+ *
+ * CAUSA RAIZ do caso real desta tarefa: a versão anterior construía o ILIKE
+ * a partir do slug inteiro já DECODIFICADO (ex.: "adilson-júnior-..."). ILIKE
+ * compara BYTES/texto, nunca decodifica — quando o valor gravado em
+ * `linkedin` ainda tem o acento percent-encoded como texto literal (ex.:
+ * "adilson-j%c3%banior-..."), essas duas representações da MESMA URL nunca
+ * batem textualmente, e o nível 2 nunca encontrava o contato. Corrigido
+ * usando o maior trecho puramente ASCII do slug como âncora
+ * (extrairAncoraAsciiSlug) — percent-encoding NUNCA altera caracteres ASCII,
+ * só os não-ASCII, então essa âncora aparece literalmente igual nas duas
+ * formas (decodificada ou ainda codificada) do valor armazenado. A
+ * comparação exata (linha abaixo, extrairSlugLinkedin) continua sendo a
+ * única fonte de verdade — a âncora só reduz o conjunto candidato buscado.
  */
 async function buscarContatoPorLinkedinBruto(slug) {
-  const path = `contatos?linkedin_normalizado=is.null&linkedin=ilike.*${encodeURIComponent(slug)}*&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const ancora = extrairAncoraAsciiSlug(slug) || slug;
+  const path = `contatos?linkedin_normalizado=is.null&linkedin=ilike.*${encodeURIComponent(ancora)}*&select=${encodeURIComponent(CONTATOS_SELECT)}`;
   const resp = await supabaseRequest(path);
   if (!resp.ok) return resp;
   const linhas = Array.isArray(resp.data) ? resp.data : [];
@@ -414,6 +428,46 @@ async function buscarContatoPorLinkedinBruto(slug) {
     return { ok: true, found: true, duplicate: true, contacts: candidatos, contact: null };
   }
   return { ok: true, found: candidatos.length > 0, duplicate: false, contact: candidatos[0] || null };
+}
+
+/**
+ * Correção automática segura (Seção 10/12 do pedido) — só chamada depois do
+ * NÍVEL 2 confirmar exatamente 1 candidato sem `linkedin_normalizado`
+ * preenchido cujo `linkedin` bruto já normaliza para o slug atual. Nesse
+ * ponto é seguro preencher `linkedin_normalizado` (o nível 1, já rodado
+ * antes, confirmou que NENHUM outro contato tem esse slug — nunca cria
+ * colisão) e, se o `linkedin` salvo não estiver já na forma canônica
+ * (ex.: ainda com o acento percent-encoded como texto literal — causa raiz
+ * do caso real desta tarefa), corrigir também `linkedin` para a URL
+ * canônica. NUNCA mexe em nenhum outro campo. Nunca exige confirmação do
+ * usuário (diferente de SYNC_LINKEDIN_AND_OPEN, que continua existindo para
+ * o caso manual da Seção 13/18). Falha na gravação nunca vira "não
+ * encontrado" — o contato já foi localizado; a correção é best-effort.
+ */
+async function autoCorrigirLinkedinSeSeguro(contato, slug, urlCanonica) {
+  const patch = { linkedin_normalizado: slug };
+  if (contato.linkedin !== urlCanonica) patch.linkedin = urlCanonica;
+
+  const path = `contatos?id=eq.${encodeURIComponent(contato.id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
+  if (!patchResp.ok) {
+    logDiag("SYNC", "auto-correção de linkedin_normalizado falhou (best-effort, contato continua 'encontrado')", contato.id, patchResp.code);
+    await logExtensionEvent({
+      action: "AUTO_CORRECAO_LINKEDIN",
+      linkedin_normalizado: slug,
+      result: "error",
+      code: patchResp.code,
+    });
+    return contato;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+  await logExtensionEvent({
+    action: "AUTO_CORRECAO_LINKEDIN",
+    linkedin_normalizado: slug,
+    result: "updated",
+    code: "LINKEDIN_AUTO_CORRIGIDO",
+  });
+  return confirmado || contato;
 }
 
 /** Níveis 1+2 combinados, sem o resultado tipado — usado pela checagem
@@ -607,8 +661,13 @@ async function handleGetContact(msg) {
         slug,
       );
     }
+    // Correção automática e segura (Seção 10/12) — o nível 1 já confirmou
+    // que nenhum outro contato tem este slug, então é seguro preencher
+    // linkedin_normalizado (e corrigir `linkedin` para a forma canônica, se
+    // necessário) sem exigir clique manual em "Sincronizar LinkedIn".
+    const contatoCorrigido = await autoCorrigirLinkedinSeSeguro(porBruto.contact, slug, normalized);
     return registrarResultado(
-      montarResultadoTipado({ status: "linkedin_original_match", contact: porBruto.contact, confianca: "alta" }),
+      montarResultadoTipado({ status: "linkedin_original_match", contact: contatoCorrigido, confianca: "alta" }),
       slug,
     );
   }

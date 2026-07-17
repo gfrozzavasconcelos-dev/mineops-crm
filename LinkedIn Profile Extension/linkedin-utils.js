@@ -14,18 +14,86 @@
 // ---------------------------------------------------------------------------
 
 /**
- * Aceita somente https://www.linkedin.com/in/<slug> (ou subdomínio linkedin.com),
- * remove query string, hash e barra final, força lowercase. Retorna null para
- * qualquer outra seção do LinkedIn (empresa, feed, jobs, sales, learning,
- * grupos, buscas etc.) — nenhuma delas bate com o padrão /in/<slug> exigido
- * abaixo, então cai no null sem precisar de uma lista de bloqueio separada.
+ * Decodifica percent-encoding repetidamente até estabilizar (cobre encoding
+ * duplicado, ex.: "%25C3%25BA" -> "%C3%BA" -> "ú"), com teto de iterações
+ * contra entrada patológica. Nunca lança em `%` inválido — devolve o valor
+ * como estava no ponto em que o decode falhar. MESMA implementação de
+ * `src/lib/crm/linkedinIdentity.ts` (safeDecodeURIComponent) — ver
+ * `linkedinIdentity.test.ts`/`linkedin-utils.test.mjs` para o teste cruzado
+ * de equivalência entre as duas.
+ */
+function safeDecodeURIComponent(valor, maxIteracoes) {
+  const limite = maxIteracoes || 5;
+  let atual = valor;
+  for (let i = 0; i < limite; i++) {
+    let proximo;
+    try {
+      proximo = decodeURIComponent(atual);
+    } catch {
+      return atual;
+    }
+    if (proximo === atual) return atual;
+    atual = proximo;
+  }
+  return atual;
+}
+
+// Hífens Unicode (copiar/colar de editores/PDFs) — U+2010 hyphen, U+2011
+// non-breaking hyphen, U+2012 figure dash, U+2013 en dash, U+2014 em dash,
+// U+2212 minus sign. Escapes \u explícitos (nunca caracteres literais no
+// arquivo-fonte) — mesma lista de linkedinIdentity.ts.
+const HIFENS_UNICODE_LINKEDIN = /[‐‑‒–—−]/g;
+// Zero-width space/joiners (U+200B-U+200F), marcas de direcionamento de
+// texto LTR/RTL (U+202A-U+202E), BOM (U+FEFF).
+const CARACTERES_INVISIVEIS_LINKEDIN = /[​-‏‪-‮﻿]/g;
+// \p{L}/\p{N} (não só [a-z0-9]) — slugs do LinkedIn podem conter acento
+// (ex.: "adilson-júnior-5941b2231", caso real desta tarefa) mesmo quando
+// colados sem domínio nenhum. MESMA regra de linkedinIdentity.ts.
+const SLUG_ISOLADO_LINKEDIN = /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
+
+/**
+ * Aceita https://www.linkedin.com/in/<slug> (qualquer subdomínio
+ * linkedin.com, com/sem protocolo, com/sem barra final/dupla, com query
+ * string/fragmento/trk), slug isolado sem domínio nenhum, hífen Unicode,
+ * caracteres invisíveis, formas Unicode equivalentes (NFKC) e encoding
+ * simples ou duplicado — sempre com decode controlado e repetido até
+ * estabilizar (`safeDecodeURIComponent` acima). Retorna a URL canônica
+ * completa (`https://www.linkedin.com/in/<slug>`) em minúsculas, ou null
+ * para qualquer outra seção do LinkedIn (empresa, feed, jobs, sales,
+ * learning, grupos, buscas etc.) ou entrada inválida — nenhuma delas bate
+ * com o padrão /in/<slug> exigido abaixo, então cai no null sem precisar de
+ * uma lista de bloqueio separada.
+ *
+ * MESMA regra de `src/lib/crm/linkedinIdentity.ts` (normalizarUrlLinkedin) —
+ * ver nota de equivalência no topo deste arquivo. Corrige a causa raiz do
+ * caso real desta tarefa: um único decode (sem repetição) e sem NFKC/hífen
+ * Unicode/caracteres invisíveis deixava passar variações de encoding da
+ * MESMA URL como se fossem perfis diferentes.
  */
 function normalizeLinkedinUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
 
+  let v = rawUrl.replace(CARACTERES_INVISIVEIS_LINKEDIN, "").trim();
+  if (!v) return null;
+  v = v.normalize("NFKC");
+  v = safeDecodeURIComponent(v);
+  v = v.replace(HIFENS_UNICODE_LINKEDIN, "-");
+
+  let candidato = v;
+  const semBarraFinal = candidato.replace(/\/+$/, "").replace(/^\/+/, "");
+  if (!/linkedin\.com/i.test(candidato) && !/^https?:\/\//i.test(candidato)) {
+    if (SLUG_ISOLADO_LINKEDIN.test(semBarraFinal)) {
+      candidato = `https://www.linkedin.com/in/${semBarraFinal}`;
+    } else {
+      return null;
+    }
+  } else if (!/^https?:\/\//i.test(candidato)) {
+    candidato = `https://${candidato.replace(/^\/+/, "")}`;
+  }
+
   let url;
   try {
-    url = new URL(rawUrl);
+    url = new URL(candidato);
   } catch {
     return null;
   }
@@ -33,15 +101,11 @@ function normalizeLinkedinUrl(rawUrl) {
   if (!/^https?:$/.test(url.protocol)) return null;
   if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return null;
 
-  const match = url.pathname.match(/^\/in\/([^/]+)\/?$/i);
+  const pathColapsado = url.pathname.replace(/\/{2,}/g, "/");
+  const match = pathColapsado.match(/^\/in\/([^/]+)\/?$/i);
   if (!match || !match[1]) return null;
 
-  let slug;
-  try {
-    slug = decodeURIComponent(match[1]).toLowerCase().trim();
-  } catch {
-    slug = match[1].toLowerCase().trim();
-  }
+  const slug = safeDecodeURIComponent(match[1]).toLowerCase().trim();
   if (!slug) return null;
 
   return `https://www.linkedin.com/in/${slug}`;
@@ -65,6 +129,53 @@ function extrairSlugLinkedin(rawUrlOuNormalizado) {
   if (!normalizado) return null;
   const match = normalizado.match(/\/in\/([^/]+)\/?$/i);
   return match ? match[1] : null;
+}
+
+/**
+ * Chave agressiva de comparação (sem acento/pontuação/hífen/espaço,
+ * minúscula) a partir de um slug JÁ canônico — MESMA regra de
+ * `linkedinIdentity.ts` (calcularChaveComparacaoSlug). Só para comparação,
+ * nunca para exibição nem para gravar em `linkedin_normalizado`.
+ */
+function calcularChaveComparacaoSlug(slugCanonico) {
+  if (!slugCanonico) return null;
+  const v = slugCanonico
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]/gi, "")
+    .toLowerCase();
+  return v || null;
+}
+
+/**
+ * Chave agressiva a partir de uma URL/slug BRUTO (crua) — combina
+ * normalizeLinkedinUrl + extrairSlugLinkedin + calcularChaveComparacaoSlug
+ * num único passo, para o chamador nunca precisar encadear os três à mão.
+ * Retorna null quando a entrada não é um perfil de pessoa reconhecível.
+ */
+function calcularChaveAgressivaLinkedin(rawUrlOuSlug) {
+  const slug = extrairSlugLinkedin(rawUrlOuSlug);
+  if (!slug) return null;
+  return calcularChaveComparacaoSlug(slug);
+}
+
+/**
+ * Maior sub-trecho ASCII (sem acentos/caracteres não-ASCII) dentro do slug
+ * canônico — usado como âncora de busca ILIKE no servidor (ver
+ * `buscarContatoPorLinkedinBruto` em background.js): percent-encoding NUNCA
+ * altera caracteres ASCII, só os não-ASCII, então um ILIKE por um trecho
+ * puramente ASCII encontra a linha independentemente de o valor gravado
+ * estar decodificado ("júnior") ou ainda percent-encoded como texto literal
+ * ("j%c3%banior") — ao contrário de um ILIKE construído com o slug
+ * decodificado inteiro, que só bate com a forma já decodificada (causa raiz
+ * do caso real desta tarefa). MESMA regra de linkedinIdentity.ts. Retorna
+ * null quando o slug não tem nenhum trecho ASCII de tamanho mínimo útil.
+ */
+function extrairAncoraAsciiSlug(slugCanonico, tamanhoMinimo) {
+  const minimo = tamanhoMinimo || 4;
+  const trechos = slugCanonico.split(/[^\x00-\x7F]+/).filter((t) => t.length >= minimo);
+  if (trechos.length === 0) return null;
+  return trechos.reduce((maior, atual) => (atual.length > maior.length ? atual : maior), trechos[0]);
 }
 
 /**
@@ -117,6 +228,212 @@ function nomesMuitoDiferentesExt(nomeA, nomeB) {
   if (a.size === 0 || b.size === 0) return false;
   for (const p of a) if (b.has(p)) return false;
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Motor de resolução de identidade (Seções 6-9 do pedido de reconstrução da
+// detecção de contatos) — MESMA regra de src/lib/crm/identidadeNome.ts,
+// identidadeEmpresa.ts e linkedinResolucao.ts. Puro (nenhuma chamada de rede
+// aqui); background.js só carrega os candidatos e chama resolverContatoExt.
+// ---------------------------------------------------------------------------
+
+const CONECTORES_NOME_EXT = new Set(["de", "da", "do", "dos", "das", "e"]);
+
+/** Tokens significativos do nome (sem conectores comuns, sem tokens de 1 letra) — MESMA regra de identidadeNome.ts (tokensSignificativosNome). */
+function tokensSignificativosNomeExt(nome) {
+  const base = normalizeNomeChaveExt(nome);
+  if (!base) return [];
+  return base.split(" ").filter((t) => t.length > 1 && !CONECTORES_NOME_EXT.has(t));
+}
+
+// Títulos/credenciais puramente acadêmicos — nunca usados como sobrenome.
+// Deliberadamente SEM Jr./Júnior/Filho/Neto (ver identidadeNome.ts: são
+// sufixos genealógicos ambíguos que também funcionam como parte real do
+// sobrenome — o caso real desta tarefa, "Adilson Júnior", tem "Júnior" como
+// sobrenome de exibição, não um título a descartar).
+const TITULOS_ACADEMICOS_EXT = ["ph\\.?d\\.?", "m\\.?sc\\.?", "b\\.?sc\\.?", "c\\.?sc\\.?", "mba", "pmp®?", "csc\\.?", "eng\\.?°?a?", "dra?\\."]
+  .sort((a, b) => b.length - a.length);
+const REGEX_TITULOS_EXT = new RegExp(`(^|[\\s,.]+)(${TITULOS_ACADEMICOS_EXT.join("|")})(?=$|[\\s,.]+)`, "giu");
+
+/** Remove só títulos acadêmicos (MSc/MBA/PhD/Dr./Eng./PMP/CSc.) — MESMA regra de identidadeNome.ts (removerTitulosAcademicos). Nunca remove Júnior/Filho/Neto. */
+function removerTitulosAcademicosExt(nome) {
+  if (!nome) return null;
+  const v = nome
+    .normalize("NFKC")
+    .replace(REGEX_TITULOS_EXT, " ")
+    .replace(/\s*,\s*,+/g, ",")
+    .replace(/[\s,]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return v || null;
+}
+
+/** true quando os dois nomes são EXATAMENTE o mesmo (normalização estrita, títulos acadêmicos removidos). MESMA regra de identidadeNome.ts (nomesIguais). */
+function nomesIguaisExt(nomeA, nomeB) {
+  const a = normalizeNomeChaveExt(removerTitulosAcademicosExt(nomeA || "") || nomeA);
+  const b = normalizeNomeChaveExt(removerTitulosAcademicosExt(nomeB || "") || nomeB);
+  return Boolean(a) && a === b;
+}
+
+/** Similaridade contínua (0 a 1) — proporção de tokens significativos em comum (Jaccard). MESMA regra de identidadeNome.ts (similaridadeNomes). */
+function similaridadeNomesExt(nomeA, nomeB) {
+  const a = new Set(tokensSignificativosNomeExt(removerTitulosAcademicosExt(nomeA || "") || nomeA));
+  const b = new Set(tokensSignificativosNomeExt(removerTitulosAcademicosExt(nomeB || "") || nomeB));
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersecao = 0;
+  for (const t of a) if (b.has(t)) intersecao++;
+  const uniao = a.size + b.size - intersecao;
+  return uniao === 0 ? 0 : intersecao / uniao;
+}
+
+// Sufixos jurídicos comuns — removidos só na chave "solta" de empresa, nunca
+// na chave estrita (normalizeEmpresaChaveExt, que espelha
+// empresas.nome_normalizado). MESMA lista de identidadeEmpresa.ts.
+const SUFIXOS_JURIDICOS_EXT = ["s\\.?a\\.?", "ltda\\.?", "eireli", "me", "epp", "sociedade anônima", "sociedade limitada", "inc\\.?", "corp\\.?", "corporation", "llc", "ltd\\.?", "co\\.?", "company", "group", "holding"];
+const REGEX_SUFIXO_JURIDICO_EXT = new RegExp(`\\b(${SUFIXOS_JURIDICOS_EXT.join("|")})\\b\\.?\\s*$`, "gi");
+
+/** Chave "solta" de empresa (sem pontuação/sufixo jurídico) — só sinal de pontuação, nunca decide sozinho equivalência. MESMA regra de identidadeEmpresa.ts (normalizarEmpresaChaveComparacao). */
+function normalizarEmpresaChaveComparacaoExt(nome) {
+  if (!nome) return null;
+  let v = nome.normalize("NFKC").trim().toLowerCase();
+  for (let i = 0; i < 3; i++) {
+    const sem = v.replace(REGEX_SUFIXO_JURIDICO_EXT, "").trim();
+    if (sem === v) break;
+    v = sem;
+  }
+  v = v.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  return v || null;
+}
+
+/**
+ * Aliases de empresa CONFIRMADOS explicitamente — vazio por padrão (nenhum
+ * alias inventado; ver identidadeEmpresa.ts, ALIASES_EMPRESA_CONFIRMADOS,
+ * para a mesma lista e a explicação de por que "EroBrasil"/"Ero Brasil
+ * S.A."/"Ero Copper Brasil" nunca são tratados como iguais automaticamente).
+ * Sincronizar manualmente com identidadeEmpresa.ts quando um alias for
+ * confirmado (sem gerador automático — mesma decisão de projeto de
+ * normalizeNomeChaveExt/normalizeEmpresaChaveExt acima).
+ */
+const ALIASES_EMPRESA_CONFIRMADOS_EXT = {};
+
+function resolverAliasEmpresaConfirmadoExt(nome) {
+  const chave = normalizarEmpresaChaveComparacaoExt(nome);
+  if (!chave) return null;
+  return ALIASES_EMPRESA_CONFIRMADOS_EXT[chave] || null;
+}
+
+/** Faixas de confiança — MESMA regra de linkedinResolucao.ts (FAIXAS_CONFIANCA). */
+const FAIXAS_CONFIANCA_EXT = { EXATO_MIN: 95, SEGURO_MIN: 80, POSSIVEL_MIN: 40 };
+
+function classificarNivelPorScoreExt(score) {
+  if (score >= FAIXAS_CONFIANCA_EXT.EXATO_MIN) return "exato";
+  if (score >= FAIXAS_CONFIANCA_EXT.SEGURO_MIN) return "seguro";
+  if (score >= FAIXAS_CONFIANCA_EXT.POSSIVEL_MIN) return "possivel";
+  return "nao_encontrado";
+}
+
+/**
+ * Pontua UM candidato contra o perfil extraído do LinkedIn — MESMA regra de
+ * linkedinResolucao.ts (pontuarCandidato). `perfil`: { slugCanonico,
+ * chaveComparacao, nome, cargo, empresaTexto, empresaIdConhecido, email }.
+ * `candidato`: { id, nome, cargo, linkedin, linkedinNormalizado, empresaId,
+ * empresaNome, email }.
+ */
+function pontuarCandidatoExt(perfil, candidato) {
+  const positivos = [];
+  const negativos = [];
+
+  if (perfil.slugCanonico) {
+    if (candidato.linkedinNormalizado && candidato.linkedinNormalizado === perfil.slugCanonico) {
+      positivos.push({ sinal: "slug_canonico_igual", pontos: 100 });
+    } else {
+      const slugCandidato = candidato.linkedin ? extrairSlugLinkedin(candidato.linkedin) : null;
+      const chaveCandidato = slugCandidato ? calcularChaveComparacaoSlug(slugCandidato) : null;
+      if (slugCandidato && slugCandidato === perfil.slugCanonico) {
+        positivos.push({ sinal: "url_normalizada_igual", pontos: 95 });
+      } else if (slugCandidato && perfil.chaveComparacao && chaveCandidato === perfil.chaveComparacao) {
+        positivos.push({ sinal: "chave_agressiva_linkedin_igual", pontos: 95 });
+      } else if (candidato.linkedinNormalizado || slugCandidato) {
+        negativos.push({ sinal: "linkedin_conflitante", pontos: -100 });
+      }
+    }
+  }
+
+  if (perfil.email && candidato.email) {
+    const a = perfil.email.trim().toLowerCase();
+    const b = candidato.email.trim().toLowerCase();
+    if (a && a === b) positivos.push({ sinal: "email_igual", pontos: 100 });
+  }
+
+  // Peso 55 — ajustado por teste real (ver linkedinResolucao.ts/test.ts),
+  // não copiado cegamente. Com 40, nome exato + empresa normalizada exata
+  // (25) nunca alcançava SEGURO_MIN (80).
+  if (nomesIguaisExt(perfil.nome, candidato.nome)) {
+    positivos.push({ sinal: "nome_exato", pontos: 55 });
+  } else if (similaridadeNomesExt(perfil.nome, candidato.nome) >= 0.7) {
+    positivos.push({ sinal: "nome_similaridade_alta", pontos: 30 });
+  }
+
+  if (perfil.empresaIdConhecido && candidato.empresaId) {
+    if (perfil.empresaIdConhecido === candidato.empresaId) {
+      positivos.push({ sinal: "empresa_id_confirmado", pontos: 30 });
+    } else {
+      negativos.push({ sinal: "empresa_divergente", pontos: -40 });
+    }
+  } else if (perfil.empresaTexto && candidato.empresaNome) {
+    const aliasId = resolverAliasEmpresaConfirmadoExt(perfil.empresaTexto);
+    const estritaA = normalizeEmpresaChaveExt(perfil.empresaTexto);
+    const estritaB = normalizeEmpresaChaveExt(candidato.empresaNome);
+    const soltaA = normalizarEmpresaChaveComparacaoExt(perfil.empresaTexto);
+    const soltaB = normalizarEmpresaChaveComparacaoExt(candidato.empresaNome);
+    if (aliasId && candidato.empresaId && aliasId === candidato.empresaId) {
+      positivos.push({ sinal: "empresa_alias_confirmado", pontos: 30 });
+    } else if (estritaA && estritaA === estritaB) {
+      positivos.push({ sinal: "empresa_normalizada_exata", pontos: 25 });
+    } else if (soltaA && soltaA === soltaB) {
+      positivos.push({ sinal: "empresa_normalizada_exata", pontos: 25 });
+    } else {
+      negativos.push({ sinal: "empresa_divergente", pontos: -40 });
+    }
+  }
+
+  if (perfil.cargo && candidato.cargo) {
+    const tokensPerfil = new Set(tokensSignificativosNomeExt(perfil.cargo));
+    const tokensCandidato = new Set(tokensSignificativosNomeExt(candidato.cargo));
+    let comuns = 0;
+    for (const t of tokensPerfil) if (tokensCandidato.has(t)) comuns++;
+    if (comuns > 0) positivos.push({ sinal: "cargo_tokens_relevantes", pontos: 10 });
+  }
+
+  const score = [...positivos, ...negativos].reduce((acc, s) => acc + s.pontos, 0);
+  return { candidatoId: candidato.id, score, sinaisPositivos: positivos, sinaisNegativos: negativos, nivel: classificarNivelPorScoreExt(score) };
+}
+
+/**
+ * Decide o resultado final a partir de todos os candidatos pontuados — MESMA
+ * regra de linkedinResolucao.ts (resolverContato). Nunca escolhe "o
+ * primeiro" em empate/ambiguidade (Seção 19): só retorna um contato quando
+ * exatamente 1 candidato está no nível mais alto atingido por algum
+ * candidato; 2+ no mesmo nível => "ambiguous".
+ */
+function resolverContatoExt(perfil, candidatos) {
+  const pontuacoes = candidatos.map((c) => pontuarCandidatoExt(perfil, c)).sort((a, b) => b.score - a.score);
+  const porNivel = (nivel) => pontuacoes.filter((p) => p.nivel === nivel);
+  const exatos = porNivel("exato");
+  const seguros = porNivel("seguro");
+  const possiveis = porNivel("possivel");
+
+  if (exatos.length === 1) return { status: "exact_linkedin", contatoId: exatos[0].candidatoId, pontuacoes, conflitos: [] };
+  if (exatos.length > 1) return { status: "ambiguous", contatoId: null, pontuacoes, conflitos: ["MULTIPLOS_CANDIDATOS_EXATOS"] };
+  if (seguros.length === 1) {
+    const vencedor = seguros[0];
+    const viaLinkedin = vencedor.sinaisPositivos.some((s) => s.sinal.indexOf("linkedin") !== -1 || s.sinal.indexOf("url_normalizada") !== -1);
+    return { status: viaLinkedin ? "linkedin_and_name" : "exact_name_and_company", contatoId: vencedor.candidatoId, pontuacoes, conflitos: [] };
+  }
+  if (seguros.length > 1) return { status: "ambiguous", contatoId: null, pontuacoes, conflitos: ["MULTIPLOS_CANDIDATOS_SEGUROS"] };
+  if (possiveis.length === 1) return { status: "possible_match", contatoId: possiveis[0].candidatoId, pontuacoes, conflitos: [] };
+  if (possiveis.length > 1) return { status: "ambiguous", contatoId: null, pontuacoes, conflitos: ["MULTIPLOS_CANDIDATOS_POSSIVEIS"] };
+  return { status: "not_found", contatoId: null, pontuacoes, conflitos: [] };
 }
 
 // STATUS_CONTATO:GENERATED:START

@@ -1208,30 +1208,36 @@ test("handleGetContact: nível 1 — linkedin_normalizado preenchido encontra o 
   assert.equal(chamadas, 1, "nível 1 encontrando já deveria bastar — nunca cai para o nível 2");
 });
 
-test("handleGetContact: nível 2 — linkedin_normalizado vazio, mas campo linkedin original bate (status:'linkedin_original_match'), em 2 chamadas", async () => {
+test("handleGetContact: nível 2 — linkedin_normalizado vazio, mas campo linkedin original bate (status:'linkedin_original_match'), corrige automaticamente linkedin_normalizado em 3 chamadas (nunca exige 'Sincronizar LinkedIn' manual — Seção 10/12)", async () => {
   const variacoes = [
     "https://www.linkedin.com/in/perfil-teste", // sem barra final
     "https://www.linkedin.com/in/perfil-teste/", // com barra final
     "https://www.linkedin.com/in/perfil-teste?trk=abc123", // query string
     "https://br.linkedin.com/in/perfil-teste/", // subdomínio regional
     "https://www.linkedin.com/in/Perfil-Teste", // caixa diferente
+    "https://www.linkedin.com/in/perfil-teste", // acento codificado (ver linkedinIdentity.ts) — usa o mesmo slug ascii puro aqui só para caber na fixture
   ];
   for (const linkedinSalvo of variacoes) {
     const sandbox = carregarSandbox();
     const fetchMock = fetchContatosMock([
       [], // nível 1: linkedin_normalizado=eq.perfil-teste -> nada
       [{ ...CONTATO_FIXTURE, linkedin_normalizado: null, linkedin: linkedinSalvo }], // nível 2
+      [{ ...CONTATO_FIXTURE, linkedin_normalizado: "perfil-teste", linkedin: "https://www.linkedin.com/in/perfil-teste" }], // PATCH de auto-correção (Seção 10/12)
     ]);
     let chamadas = 0;
-    sandbox.fetch = async (...args) => {
+    const metodos = [];
+    sandbox.fetch = async (url, options) => {
       chamadas++;
-      return fetchMock(...args);
+      metodos.push(options && options.method ? options.method : "GET");
+      return fetchMock(url, options);
     };
     const resp = await sandbox.handleGetContact({ linkedinUrl: "https://www.linkedin.com/in/perfil-teste/" });
     assert.equal(resp.ok, true, `variação: ${linkedinSalvo}`);
     assert.equal(resp.status, "linkedin_original_match", `variação: ${linkedinSalvo}`);
     assert.equal(resp.contact.id, "id-perfil-teste", `variação: ${linkedinSalvo}`);
-    assert.equal(chamadas, 2, `variação: ${linkedinSalvo} — deveria ser exatamente 2 chamadas (nível 1 vazio + nível 2)`);
+    assert.equal(resp.contact.linkedin_normalizado, "perfil-teste", `variação: ${linkedinSalvo} — linkedin_normalizado deveria vir corrigido, sem exigir clique manual`);
+    assert.equal(chamadas, 3, `variação: ${linkedinSalvo} — nível 1 vazio + nível 2 + PATCH de auto-correção`);
+    assert.equal(metodos[2], "PATCH", `variação: ${linkedinSalvo} — a 3ª chamada deveria ser o PATCH de auto-correção`);
   }
 });
 

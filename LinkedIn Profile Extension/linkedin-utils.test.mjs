@@ -72,6 +72,109 @@ test("extrairSlugLinkedin: comportamento seguro para URL inválida/não é perfi
   assert.equal(extrairSlugLinkedin("não é uma url"), null);
 });
 
+// ---------------------------------------------------------------------------
+// Reconstrução da detecção de contatos (tarefa 2026-07-19) — normalizador
+// canônico robusto (decode repetido, NFKC, hífen Unicode, chave agressiva) e
+// motor de resolução com pontuação de confiança. Vetores IGUAIS aos de
+// "src/lib/crm/linkedinIdentity.test.ts"/"linkedinResolucao.test.ts" — as
+// duas implementações precisam concordar bit a bit.
+// ---------------------------------------------------------------------------
+
+test("normalizeLinkedinUrl + extrairSlugLinkedin: todas as variações do mesmo perfil real produzem o MESMO slug canônico (achado real do bug)", () => {
+  const { normalizeLinkedinUrl, extrairSlugLinkedin, calcularChaveAgressivaLinkedin } = carregarSandbox();
+  const variacoes = [
+    "https://www.linkedin.com/in/adilson-júnior-5941b2231/",
+    "https://www.linkedin.com/in/adilson-júnior-5941b2231",
+    "http://www.linkedin.com/in/adilson-júnior-5941b2231/",
+    "www.linkedin.com/in/adilson-júnior-5941b2231",
+    "linkedin.com/in/adilson-júnior-5941b2231",
+    "https://br.linkedin.com/in/adilson-júnior-5941b2231/",
+    "https://www.linkedin.com/in/adilson-júnior-5941b2231/?trk=nav_x",
+    "https://www.linkedin.com/in/adilson-j%C3%BAnior-5941b2231",
+    "https://www.linkedin.com/in/adilson-j%2525C3%2525BAnior-5941b2231",
+    "https://www.linkedin.com/in/ADILSON-JÚNIOR-5941B2231/",
+    "  https://www.linkedin.com/in/adilson-júnior-5941b2231/  ",
+    "https://www.linkedin.com//in//adilson-júnior-5941b2231/",
+    "adilson-júnior-5941b2231",
+  ];
+  for (const url of variacoes) {
+    assert.equal(extrairSlugLinkedin(url), "adilson-júnior-5941b2231", `variação: ${JSON.stringify(url)}`);
+    assert.equal(calcularChaveAgressivaLinkedin(url), "adilsonjunior5941b2231", `variação: ${JSON.stringify(url)}`);
+  }
+  // Variante sem acento na origem: slug próprio, mas MESMA chave agressiva.
+  assert.equal(calcularChaveAgressivaLinkedin("https://www.linkedin.com/in/ADILSON-JUNIOR-5941B2231/"), "adilsonjunior5941b2231");
+  assert.notEqual(normalizeLinkedinUrl("https://www.linkedin.com/in/ADILSON-JUNIOR-5941B2231/"), null);
+});
+
+test("safeDecodeURIComponent: decodifica repetidamente até estabilizar e nunca lança em % inválido", () => {
+  const { safeDecodeURIComponent } = carregarSandbox();
+  assert.equal(safeDecodeURIComponent("%25C3%25BA"), "ú");
+  assert.doesNotThrow(() => safeDecodeURIComponent("100% garantido"));
+  assert.equal(safeDecodeURIComponent("100% garantido"), "100% garantido");
+});
+
+test("extrairAncoraAsciiSlug: escolhe o maior trecho ASCII do slug (base da correção do ILIKE em background.js)", () => {
+  const { extrairAncoraAsciiSlug } = carregarSandbox();
+  assert.equal(extrairAncoraAsciiSlug("adilson-júnior-5941b2231"), "nior-5941b2231");
+});
+
+test("removerTitulosAcademicosExt: remove MSc/MBA/PhD/Dr./Eng./PMP mas NUNCA Júnior/Filho/Neto/Jr.", () => {
+  const { removerTitulosAcademicosExt } = carregarSandbox();
+  assert.equal(removerTitulosAcademicosExt("Fabio Rodrigues, MBA, PMP®"), "Fabio Rodrigues");
+  assert.equal(removerTitulosAcademicosExt("Adilson Júnior"), "Adilson Júnior");
+  assert.equal(removerTitulosAcademicosExt("Pedro Souza Neto"), "Pedro Souza Neto");
+});
+
+test("nomesIguaisExt/similaridadeNomesExt: mesma régua de identidadeNome.ts", () => {
+  const { nomesIguaisExt, similaridadeNomesExt } = carregarSandbox();
+  assert.equal(nomesIguaisExt("Adilson Júnior", "adilson júnior"), true);
+  assert.equal(nomesIguaisExt("Adilson Júnior", "Adilson Silva"), false);
+  assert.equal(similaridadeNomesExt("Adilson Júnior", "Carlos Souza"), 0);
+});
+
+test("resolverContatoExt: CASO REAL (anonimizado) — LinkedIn salvo com encoding diferente é reconhecido com confiança EXATA, sem exigir revisão manual", () => {
+  const { resolverContatoExt, extrairSlugLinkedin, calcularChaveAgressivaLinkedin } = carregarSandbox();
+  const perfilUrl = "https://www.linkedin.com/in/usuario-junior-12345/";
+  const perfil = {
+    slugCanonico: extrairSlugLinkedin(perfilUrl),
+    chaveComparacao: calcularChaveAgressivaLinkedin(perfilUrl),
+    nome: "Usuário Júnior",
+    cargo: "Analista",
+    empresaTexto: "Empresa Exemplo",
+  };
+  const candidato = {
+    id: "contato-1",
+    nome: "Usuário Júnior",
+    cargo: "Analista",
+    linkedin: "https://www.linkedin.com/in/usuario-j%C3%BAnior-12345", // mesmo perfil, encoding diferente
+    linkedinNormalizado: null,
+    empresaId: "empresa-1",
+    empresaNome: "Empresa Exemplo",
+  };
+  const decisao = resolverContatoExt(perfil, [candidato]);
+  assert.equal(decisao.status, "exact_linkedin");
+  assert.equal(decisao.contatoId, "contato-1");
+});
+
+test("resolverContatoExt: NUNCA confirma automaticamente por nome quando há 2+ homônimos (Seção 8/19)", () => {
+  const { resolverContatoExt } = carregarSandbox();
+  const perfil = { slugCanonico: null, chaveComparacao: null, nome: "Carlos Souza" };
+  const decisao = resolverContatoExt(perfil, [
+    { id: "a", nome: "Carlos Souza", empresaId: "e1" },
+    { id: "b", nome: "Carlos Souza", empresaId: "e2" },
+  ]);
+  assert.equal(decisao.status, "ambiguous");
+  assert.equal(decisao.contatoId, null);
+});
+
+test("resolverContatoExt: homônimo único (nome forte, sem empresa/LinkedIn) vira 'possible_match', nunca 'not_found' (Nível F)", () => {
+  const { resolverContatoExt } = carregarSandbox();
+  const perfil = { slugCanonico: null, chaveComparacao: null, nome: "Carlos Souza" };
+  const decisao = resolverContatoExt(perfil, [{ id: "a", nome: "Carlos Souza" }]);
+  assert.equal(decisao.status, "possible_match");
+  assert.equal(decisao.contatoId, "a");
+});
+
 test("linkedin-utils.js continua um script clássico (sem import/export)", () => {
   assert.doesNotMatch(source, /\bimport\s+[^"'\n]*\bfrom\b/);
   assert.doesNotMatch(source, /\bexport\s+(default|const|function|class)\b/);
