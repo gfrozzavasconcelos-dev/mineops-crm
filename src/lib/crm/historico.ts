@@ -56,3 +56,59 @@ export async function registrarTransicaoStatus(
     console.error("[historico_transicoes_status] falha ao registrar transição (não bloqueante)", error);
   }
 }
+
+export type ParametrosAtualizarContatoComStatus = {
+  id: string;
+  /** Patch já protegido pelo chamador (schemaFlags — protegerPatchServicosProduto/protegerPatchPerdaMotivos). */
+  patch: Record<string, unknown>;
+  /** Presente só quando o patch inclui troca de status — dispara o compare-and-swap e o registro no histórico. */
+  transicao?: {
+    statusAnterior: string;
+    statusNovo: string;
+    empresaId: string | null;
+    origemAlteracao: OrigemAlteracaoStatus;
+  };
+};
+
+/**
+ * Atualiza `contatos` e, quando a atualização inclui troca de status,
+ * condiciona o UPDATE ao status ainda ser o mesmo lido na tela
+ * (compare-and-swap via `.eq("status", statusAnterior)`, mesmo padrão de
+ * `registrarVerificacaoAceiteMut` em useAtividadesData.ts) e registra a
+ * transição no histórico. Extraído de 4 mutations quase idênticas
+ * (contatos/index.tsx, contatos/$id.tsx, empresas/$id.tsx,
+ * useAtividadesData.ts) para ter UMA fonte única da regra de concorrência —
+ * nunca duas réguas divergentes.
+ *
+ * Sem `transicao`, é um UPDATE comum (sem CAS, sem histórico) — usado por
+ * todo campo que não é status.
+ *
+ * Lança um erro claro quando o CAS não encontra nenhuma linha (0 rows
+ * afetadas): clique duplo/resposta fora de ordem/edição concorrente já
+ * mudou o status para outra coisa — nunca sobrescreve silenciosamente uma
+ * transição mais nova nem duplica o histórico.
+ */
+export async function atualizarContatoComTransicaoStatus(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any>,
+  { id, patch, transicao }: ParametrosAtualizarContatoComStatus,
+): Promise<void> {
+  let query = supabase.from("contatos").update(patch as never).eq("id", id);
+  if (transicao) {
+    query = query.eq("status" as never, transicao.statusAnterior as never);
+  }
+  const { data, error } = await query.select("id");
+  if (error) throw error;
+  if (transicao && (!data || data.length === 0)) {
+    throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+  }
+  if (transicao) {
+    await registrarTransicaoStatus(supabase, {
+      contatoId: id,
+      empresaId: transicao.empresaId,
+      statusAnterior: transicao.statusAnterior,
+      statusNovo: transicao.statusNovo,
+      origemAlteracao: transicao.origemAlteracao,
+    });
+  }
+}
