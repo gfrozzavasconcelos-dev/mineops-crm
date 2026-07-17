@@ -18,6 +18,9 @@ import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS, PRIORIDADE_EMPR
 import { formatMoeda } from "@/lib/crm/format";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import {
+  QUERY_KEY_NEGOCIO_CONTATOS, queryKeyNegocioContatos, substituirVinculosNegocioContato,
+} from "@/lib/crm/negocioContatos";
 
 export const Route = createFileRoute("/negocios/$id")({ component: NegocioDetailPage });
 
@@ -63,7 +66,7 @@ function NegocioDetailPage() {
   // Embed via FK negocios_contatos.contato_id -> contatos.id — evita carregar a base
   // inteira de contatos só para mostrar o nome dos contatos já vinculados (Rodada 4).
   const { data: contatosVinculados = [] } = useQuery({
-    queryKey: ["negocio-contatos", id],
+    queryKey: queryKeyNegocioContatos(id),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("negocios_contatos")
@@ -126,15 +129,13 @@ function NegocioDetailPage() {
 
   const contatosMut = useMutation({
     mutationFn: async (nextIds: string[]) => {
-      await supabase.from("negocios_contatos").delete().eq("negocio_id", id);
-      if (nextIds.length > 0) {
-        const { error } = await supabase.from("negocios_contatos").insert(nextIds.map((contato_id) => ({ negocio_id: id, contato_id })) as never);
-        if (error) throw error;
-      }
+      await substituirVinculosNegocioContato(supabase, id, nextIds);
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["negocio-contatos", id] });
-      qc.invalidateQueries({ queryKey: ["negocios-contatos"] });
+      // Prefixo único (sem mais nada depois) invalida tanto esta página
+      // quanto a listagem de /negocios — mesmo prefixo usado nas duas telas
+      // (ver src/lib/crm/negocioContatos.ts).
+      qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
       toast.success("Contatos envolvidos atualizados");
     },
     onError: (e: Error) => toast.error(e.message),

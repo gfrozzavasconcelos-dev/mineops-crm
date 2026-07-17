@@ -31,6 +31,9 @@ import {
   NEGOCIO_VIEWS, type NegocioView, isNegocioView,
   statusPermitidosPorView, calcularStatsNegocios, validarPrazoNegocio,
 } from "@/lib/crm/negocios";
+import {
+  QUERY_KEY_NEGOCIO_CONTATOS, queryKeyNegocioContatosPorPagina, substituirVinculosNegocioContato,
+} from "@/lib/crm/negocioContatos";
 import { NegocioDialog } from "./NegocioDialog";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
@@ -249,7 +252,7 @@ function NegociosPage() {
   // (.in()), nunca a tabela negocios_contatos inteira.
   const negocioIdsPagina = useMemo(() => paged.map((n) => n.id), [paged]);
   const { data: negocioContatos = [] } = useQuery({
-    queryKey: ["negocios-contatos", "por-pagina", negocioIdsPagina],
+    queryKey: queryKeyNegocioContatosPorPagina(negocioIdsPagina),
     enabled: negocioIdsPagina.length > 0,
     queryFn: async () => {
       // Embed via FK negocios_contatos.contato_id -> contatos.id — evita carregar a
@@ -303,16 +306,11 @@ function NegociosPage() {
         if (error) throw error;
         negocioId = (data as { id: string }).id;
       }
-      await supabase.from("negocios_contatos").delete().eq("negocio_id", negocioId);
-      if (contatoIds && contatoIds.length > 0) {
-        const rows = contatoIds.map((contato_id) => ({ negocio_id: negocioId, contato_id }));
-        const { error } = await supabase.from("negocios_contatos").insert(rows as never);
-        if (error) throw error;
-      }
+      await substituirVinculosNegocioContato(supabase, negocioId, contatoIds ?? []);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["negocios"] });
-      qc.invalidateQueries({ queryKey: ["negocios-contatos"] });
+      qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
       // Achado desta auditoria: nenhum mutation de negócios invalidava o Dashboard —
       // "Oportunidades abertas" e "Atividades de hoje/atrasadas" (que somam negocios
       // em aberto) só refletiam a mudança depois do staleTime (30s) expirar sozinho.
@@ -340,7 +338,7 @@ function NegociosPage() {
       qc.invalidateQueries({ queryKey: ["negocios"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
       // Simetria com saveMut acima — excluir também deve limpar estes caches (achado da auditoria de publicação).
-      qc.invalidateQueries({ queryKey: ["negocios-contatos"] });
+      qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
       qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
       qc.invalidateQueries({ queryKey: ["negocios-stats"] });
       qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
