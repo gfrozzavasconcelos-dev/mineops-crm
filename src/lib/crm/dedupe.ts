@@ -10,6 +10,9 @@
  */
 import { SERVICOS_PRODUTOS_CONTATO, type ServicoProdutoContato } from "./constants";
 import { normalizarUrlLinkedin } from "./linkedinIdentity";
+import {
+  normalizarEmpresaChaveEstrita, normalizarEmpresaChaveComparacao, resolverAliasEmpresaConfirmado,
+} from "./identidadeEmpresa";
 
 /**
  * Chave de comparação de LinkedIn usada pela deduplicação da tela
@@ -242,6 +245,136 @@ export function analisarEmpresasParaImportar(
     }
     if (chave) vistasNoLote.set(chave, linha);
     resultados.push({ linha, nome, acao: "nova" });
+  }
+  return resultados;
+}
+
+// ---------------------------------------------------------------------------
+// Resolução de empresas na importação GERAL de contatos (/importar) — fonte
+// única, nunca espalhada em componente de UI. Diferente de
+// analisarEmpresasParaImportar acima (fluxo dedicado "Importar empresas",
+// chave própria): aqui uma empresa AUSENTE no CRM nunca invalida o contato —
+// vira "new" (será criada na confirmação), nunca "invalida". Ver
+// docs/claude/importacao-exportacao.md.
+// ---------------------------------------------------------------------------
+
+export type EmpresaExistenteParaResolucao = { id: string; nome: string };
+
+export type StatusResolucaoEmpresaImportacao = "existing" | "new" | "ambiguous" | "invalid";
+
+export type ResolucaoEmpresaImportacao = {
+  /** Chave de comparação (normalizarEmpresaChaveComparacao) — indexa qualquer variação de grafia da mesma empresa no CSV. null só quando status === "invalid". */
+  chave: string | null;
+  /** Nome como apareceu na PRIMEIRA ocorrência no CSV — usado para exibição no preview e para criar a empresa nova. */
+  nomeExibicao: string;
+  status: StatusResolucaoEmpresaImportacao;
+  /** Preenchido quando status === "existing". */
+  empresaId: string | null;
+  /** Preenchido quando status === "ambiguous" — nunca escolhe um sozinho. */
+  candidatos?: EmpresaExistenteParaResolucao[];
+  motivo: string;
+};
+
+/**
+ * Resolve os nomes de empresa vindos do CSV (com duplicatas/variações de
+ * grafia) contra as empresas já cadastradas — TUDO em memória, nenhuma
+ * consulta por nome. Uma linha por CHAVE distinta (não por linha do CSV):
+ * "Foundever"/"FOUNDEVER"/"Foundever " no mesmo arquivo produzem UMA única
+ * entrada aqui.
+ *
+ * - existing: chave estrita (lower+trim, mesma regra de
+ *   `empresas.nome_normalizado`) bate exatamente, OU chave solta (acento/
+ *   pontuação/sufixo jurídico/espaço insensível) bate com EXATAMENTE uma
+ *   empresa cadastrada, OU alias confirmado explicitamente. Nunca por
+ *   semelhança aproximada.
+ * - new: nenhuma correspondência segura — será criada na confirmação. A
+ *   ausência da empresa no CRM NUNCA é motivo de invalidação.
+ * - ambiguous: a chave solta bate com 2+ empresas cadastradas — nunca cria
+ *   nem escolhe uma sozinha, exige revisão manual.
+ * - invalid: nome não vazio mas sem nenhum conteúdo útil após normalização
+ *   (só pontuação/símbolos).
+ */
+export function resolverEmpresasDaImportacao(
+  nomesCsv: readonly (string | null | undefined)[],
+  empresasExistentes: readonly EmpresaExistenteParaResolucao[],
+): ResolucaoEmpresaImportacao[] {
+  const porChaveEstrita = new Map<string, EmpresaExistenteParaResolucao>();
+  const porChaveSolta = new Map<string, EmpresaExistenteParaResolucao[]>();
+  for (const e of empresasExistentes) {
+    const estrita = normalizarEmpresaChaveEstrita(e.nome);
+    if (estrita) porChaveEstrita.set(estrita, e);
+    const solta = normalizarEmpresaChaveComparacao(e.nome);
+    if (solta) {
+      const lista = porChaveSolta.get(solta) ?? [];
+      lista.push(e);
+      porChaveSolta.set(solta, lista);
+    }
+  }
+
+  // Dedup dos nomes do CSV por chave (mesma empresa, grafias diferentes) —
+  // guarda a PRIMEIRA ocorrência como nome de exibição. Nomes sem conteúdo
+  // útil (chave vazia após normalização) usam uma chave interna própria para
+  // não colidirem entre si nem com nomes válidos.
+  const vistos = new Map<string, { primeiraOcorrencia: string; chave: string | null }>();
+  let contadorInvalido = 0;
+  for (const bruto of nomesCsv) {
+    const nome = (bruto ?? "").trim();
+    if (!nome) continue; // sem empresa informada — não é uma resolução de empresa (contato pode ficar sem empresa)
+    const chave = normalizarEmpresaChaveComparacao(nome);
+    const chaveMapa = chave ?? `__invalido__${contadorInvalido++}__`;
+    if (!vistos.has(chaveMapa)) vistos.set(chaveMapa, { primeiraOcorrencia: nome, chave });
+  }
+
+  const resultados: ResolucaoEmpresaImportacao[] = [];
+  for (const { primeiraOcorrencia, chave } of vistos.values()) {
+    if (!chave) {
+      resultados.push({
+        chave: null, nomeExibicao: primeiraOcorrencia, status: "invalid", empresaId: null,
+        motivo: "Nome de empresa sem conteúdo útil (só pontuação/símbolos)",
+      });
+      continue;
+    }
+
+    const estrita = normalizarEmpresaChaveEstrita(primeiraOcorrencia);
+    const existenteExata = estrita ? porChaveEstrita.get(estrita) : undefined;
+    if (existenteExata) {
+      resultados.push({
+        chave, nomeExibicao: primeiraOcorrencia, status: "existing", empresaId: existenteExata.id,
+        motivo: "Nome já cadastrado (correspondência exata)",
+      });
+      continue;
+    }
+
+    const aliasId = resolverAliasEmpresaConfirmado(primeiraOcorrencia);
+    const empresaAlias = aliasId ? empresasExistentes.find((e) => e.id === aliasId) : undefined;
+    if (empresaAlias) {
+      resultados.push({
+        chave, nomeExibicao: primeiraOcorrencia, status: "existing", empresaId: empresaAlias.id,
+        motivo: `Alias confirmado para "${empresaAlias.nome}"`,
+      });
+      continue;
+    }
+
+    const candidatosSoltos = porChaveSolta.get(chave) ?? [];
+    if (candidatosSoltos.length === 1) {
+      resultados.push({
+        chave, nomeExibicao: primeiraOcorrencia, status: "existing", empresaId: candidatosSoltos[0].id,
+        motivo: `Equivalente a "${candidatosSoltos[0].nome}" já cadastrada (variação segura de grafia — caixa/acento/pontuação/sufixo jurídico/espaço)`,
+      });
+      continue;
+    }
+    if (candidatosSoltos.length > 1) {
+      resultados.push({
+        chave, nomeExibicao: primeiraOcorrencia, status: "ambiguous", empresaId: null, candidatos: candidatosSoltos,
+        motivo: `${candidatosSoltos.length} empresas cadastradas são parecidas — revisão manual necessária`,
+      });
+      continue;
+    }
+
+    resultados.push({
+      chave, nomeExibicao: primeiraOcorrencia, status: "new", empresaId: null,
+      motivo: "Empresa nova — será criada automaticamente",
+    });
   }
   return resultados;
 }

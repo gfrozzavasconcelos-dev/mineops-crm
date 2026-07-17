@@ -31,15 +31,25 @@ const SUFIXOS_JURIDICOS = [
 const REGEX_SUFIXO_JURIDICO = new RegExp(`\\b(${SUFIXOS_JURIDICOS.join("|")})\\b\\.?\\s*$`, "gi");
 
 /**
- * Chave "solta" — minúscula, sem pontuação, sem sufixo jurídico ao final,
- * espaços colapsados. Mais tolerante que a chave estrita, mas SÓ usada como
- * sinal de pontuação (Seção 9: "empresa normalizada exata: +25"), nunca para
- * decidir sozinho que duas empresas são a mesma — ver nota do arquivo sobre
- * "EroBrasil" vs. "Ero Brasil S.A.".
+ * Chave "solta" — minúscula, sem acento, sem pontuação, sem sufixo jurídico
+ * ao final, espaços (inclusive duplicados) colapsados. Mais tolerante que a
+ * chave estrita, mas SÓ usada como sinal de "equivalência segura" — quando
+ * bate para EXATAMENTE uma empresa existente (nunca por semelhança
+ * aproximada) — nunca para escolher automaticamente entre 2+ candidatos
+ * plausíveis. Preserva espaços internos (nunca os remove por completo) de
+ * propósito: "EroBrasil" (uma palavra) nunca bate com "Ero Brasil" (duas
+ * palavras) — só varia caixa/acento/pontuação/sufixo jurídico/espaçamento de
+ * uma MESMA grafia, nunca funde nomes comerciais diferentes (ver nota do
+ * arquivo sobre "EroBrasil" vs. "Ero Brasil S.A." vs. "Ero Copper Brasil").
  */
 export function normalizarEmpresaChaveComparacao(nome: string | null | undefined): string | null {
   if (!nome) return null;
-  let v = nome.normalize("NFKC").trim().toLowerCase();
+  let v = nome
+    .normalize("NFKC")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim()
+    .toLowerCase();
   // Remove sufixo jurídico repetidamente (ex.: "Ero Brasil Ltda. ME" -> duas passadas).
   for (let i = 0; i < 3; i++) {
     const sem = v.replace(REGEX_SUFIXO_JURIDICO, "").trim();
