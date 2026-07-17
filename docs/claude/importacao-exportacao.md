@@ -3,6 +3,44 @@
 > Referenciado por `CLAUDE.md`. Cobre `src/routes/importar.tsx`,
 > `scripts/import-contatos.ts` e o "Copiar página atual" de `/contatos`.
 
+## [ATUAL] Criação automática de empresas na importação geral de contatos (2026-07-19)
+
+Corrigido nesta tarefa: uma empresa informada no CSV que ainda não existe no
+CRM **não invalida mais o contato** (antes aparecia como "Empresa não
+encontrada" e a linha inteira era descartada). Fonte única de resolução:
+`resolverEmpresasDaImportacao` (`src/lib/crm/dedupe.ts`, reutiliza
+`identidadeEmpresa.ts`) — classifica cada nome distinto do CSV como:
+
+- **existing**: nome já cadastrado (chave estrita — `lower(trim(nome))`,
+  mesma regra do índice único `empresas_nome_normalizado_uniq` já existente
+  no banco — ou chave "solta" batendo com EXATAMENTE uma empresa: variação
+  de caixa/acento/espaço duplicado/sufixo jurídico comum, nunca por
+  semelhança aproximada).
+- **new**: nenhuma correspondência segura — será criada automaticamente na
+  confirmação. Várias linhas do mesmo arquivo com o mesmo nome (qualquer
+  grafia equivalente) resolvem para UMA única empresa nova.
+- **ambiguous**: a chave solta bate com 2+ empresas cadastradas — nunca
+  escolhe uma sozinha, exige revisão manual.
+- **invalid**: nome sem conteúdo útil (só pontuação/símbolos) — não é o caso
+  de uma empresa ausente, que nunca é inválida.
+
+Ordem de gravação na confirmação (`confirmarImportarContatos`,
+`src/routes/importar.tsx`): revalida empresas contra o estado fresco do
+banco (evita corrida com outra sessão) → cria só as que continuam novas em
+lote (`inserirEmLotes` com `retornarLinhas: true`) → mapeia
+`chave -> empresa_id` → atribui aos contatos → só então cria os contatos →
+invalidação de cache consolidada → relatório. Concorrência: se o insert de
+uma empresa falhar (índice único de `nome_normalizado` — outra sessão criou
+a mesma empresa entre a revalidação e o insert), reconsulta uma última vez e
+reaproveita, em vez de duplicar ou falhar a importação inteira. Falha real
+de uma empresa nunca cria contatos dependentes dela (ficam marcados,
+nunca vinculados à empresa errada).
+
+**Preservado sem alteração**: a importação de contatos pela página da
+empresa (`ImportarContatosEmpresaDialog.tsx`, `empresaFixa`) nunca cria
+empresa nova — a empresa da página sempre prevalece, a coluna "Empresa" do
+CSV só gera aviso quando diverge.
+
 ## Importação
 
 - Usar os cabeçalhos que o importador vigente reconhece — não presumir nome

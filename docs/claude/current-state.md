@@ -4,6 +4,45 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## Criação automática de empresas na importação de contatos (2026-07-19)
+
+**Causa raiz corrigida**: `prepararLinhaContatoCSV` invalidava a linha
+inteira ("Empresa não encontrada") sempre que o nome da empresa do CSV não
+batia (via lookup de string bruta, lower+trim) contra as empresas já
+cadastradas — mesmo quando o nome era claramente uma empresa nova e legítima
+(ex.: "Fogas", "Foundever", "Brasil Port"). Ver
+`docs/claude/importacao-exportacao.md` para o detalhamento completo.
+
+**Corrigido nesta tarefa:**
+- `resolverEmpresasDaImportacao` (`src/lib/crm/dedupe.ts`, reutiliza
+  `identidadeEmpresa.ts`) — resolução em memória, sem query por linha:
+  existing/new/ambiguous/invalid. Empresa ausente do CRM nunca invalida o
+  contato.
+- `identidadeEmpresa.ts`: `normalizarEmpresaChaveComparacao` ganhou remoção
+  de acento (lacuna real — antes "Fresenius Kabi" e "FRESÉNIUS KABI" não
+  batiam na chave solta).
+- `prepararLinhaContatoCSV` ganhou `resolverEmpresaPorNome` — empresa nova
+  produz `empresaNovaPendente` (payload preenchido, `empresa_id` só
+  resolvido na confirmação); empresa ambígua/inválida continua invalidando a
+  linha.
+- `importar.tsx`: preview com contadores de empresas novas/existentes/
+  ambíguas e seção "Empresas que serão criadas" (nome + contagem de
+  contatos). Confirmação revalida empresas contra o estado fresco do banco
+  (evita corrida entre preview e confirmação), cria em lote com retorno de
+  IDs (`inserirEmLotes(..., { retornarLinhas: true })`, novo parâmetro
+  opcional, não quebra os demais chamadores), reaproveita empresa criada por
+  outra sessão em caso de conflito de unicidade, só cria contatos depois de
+  todos os `empresa_id` resolvidos, invalidação de cache consolidada ao
+  final.
+- Índice único `empresas_nome_normalizado_uniq` (`lower(trim(nome))`) **já
+  existia** desde a migration base — nenhuma migration nova necessária para
+  a proteção de concorrência/duplicidade (Seção 12 do pedido).
+- Preservado sem alteração: importação de contatos pela página da empresa
+  (`ImportarContatosEmpresaDialog.tsx`) — empresa sempre fixa, nunca cria
+  empresa nova.
+
+Nenhuma migration aplicada, nenhum dado real alterado, nenhum RLS alterado.
+
 ## Reconstrução da detecção de contatos LinkedIn ↔ CRM (2026-07-19)
 
 **Causa raiz do caso real** ("adilson-júnior-5941b2231" não reconhecido):
@@ -202,13 +241,15 @@ LinkedIn (`chore`/`feat`/`test`).
 
 ## Testes conhecidos
 
-Confirmado em 2026-07-19 (reconstrução da detecção de contatos LinkedIn) —
-revalidar se algum código em `src/lib/crm/` ou nas extensões mudar depois
-desta data:
+Confirmado em 2026-07-19 (criação automática de empresas na importação de
+contatos) — revalidar se algum código em `src/lib/crm/` ou nas extensões
+mudar depois desta data:
 
-- `npm run test:crm` — **591 testes, 591 passando** (0 falhas). Inclui os
-  ~46 testes novos desta tarefa (`linkedinIdentity.test.ts`,
-  `identidadeNome.test.ts`, `identidadeEmpresa.test.ts`,
+- `npm run test:crm` — **609 testes, 609 passando** (0 falhas). Inclui os
+  18 testes novos desta tarefa (`resolverEmpresasDaImportacao.test.ts`,
+  ampliação de `prepararContatoImportacao.test.ts` e
+  `identidadeEmpresa.test.ts`), além dos ~46 da tarefa anterior
+  (`linkedinIdentity.test.ts`, `identidadeNome.test.ts`,
   `linkedinResolucao.test.ts`, ampliação de `dedupe.test.ts` e
   `backfillLinkedin.test.ts`).
 - `npm run test:linkedin-extension` — **258 testes, 258 passando** (0

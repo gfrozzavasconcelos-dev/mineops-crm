@@ -20,6 +20,15 @@ criada e **não aplicada**) — nenhum código deste projeto lê/grava mais este
 campo. Não confundir com Segmento (tipo de empresa) nem com Serviço/Produto
 do contato.
 
+## [ATUAL] Criação automática na importação geral de contatos (2026-07-19)
+
+Uma empresa nova (só `nome` preenchido — sem segmento/tipo/prioridade/
+responsável/site/observação inventados) pode ser criada automaticamente
+pela importação geral de contatos em `/importar`, quando o CSV referencia
+uma empresa que ainda não existe. Ver `docs/claude/importacao-exportacao.md`
+para o fluxo completo (`resolverEmpresasDaImportacao`). Nunca acontece na
+importação de contatos pela página de uma empresa (empresa sempre fixa).
+
 ## [ATUAL] Rotas
 
 - Listagem: `src/routes/empresas/index.tsx` — filtros cumulativos por
