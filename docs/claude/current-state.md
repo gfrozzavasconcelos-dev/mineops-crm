@@ -4,6 +4,87 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## Consolidação para publicação no GitHub (2026-07-17/18)
+
+Tarefa de fechamento técnico antes de abrir o repositório para consolidação.
+Resumo do que mudou além do já registrado na seção seguinte (Serviço/Produto):
+
+- **Extensões antigas removidas definitivamente**: `chrome-extension/` e
+  `chrome-extension-extrator/` — `git rm` formal (não só deleção pendente),
+  toda referência em scripts/testes/eslint/docs atualizada.
+  `LinkedIn Profile Extension/` é a única extensão ativa.
+- **Gerenciador de pacotes unificado em npm**: `bun.lock` removido
+  (`git rm`) — `package-lock.json` é a única fonte de lock.
+- **Negócio↔Contato**: `src/lib/crm/negocioContatos.ts` (novo) unifica a
+  query key `negocio-contatos` (antes `negocios/index.tsx` e
+  `negocios/$id.tsx` usavam prefixos diferentes e nunca se invalidavam) e
+  corrige o delete-sem-verificação-de-erro em `negocios_contatos`
+  (`substituirVinculosNegocioContato` — sempre verifica o erro do delete
+  antes de seguir para o insert).
+- **Importação**: `importar.tsx` trocou `select("*")` por listas explícitas
+  de colunas (empresas/contatos); invalidação de cache pós-importação
+  (geral e por empresa) unificada em `src/lib/crm/cacheKeys.ts`
+  (`invalidarCacheContatos`).
+- **Salvamento por linha**: `src/hooks/usePendingKeys.ts` (novo) substitui o
+  `isPending` de uma mutation única (que desabilitava a mesma célula em
+  TODAS as linhas enquanto qualquer uma salvava) por um `Set<contatoId:campo>`
+  — aplicado em `contatos/index.tsx`, `contatos/$id.tsx`, `empresas/$id.tsx`,
+  `AtividadesJanelaFixaView.tsx`. Modais dedicados de motivo de perda
+  (`MotivoPerdaDialog`, só uma instância pode estar aberta por vez)
+  mantiveram o `isPending` da mutation inteira, deliberadamente.
+- **Concorrência na troca de status**: `src/lib/crm/historico.ts` ganhou
+  `atualizarContatoComTransicaoStatus` — condiciona o UPDATE de status ao
+  valor ainda ser o mesmo lido na tela (`compare-and-swap` via
+  `.eq("status", statusAnterior)`, mesmo padrão já usado por
+  `registrarVerificacaoAceiteMut`) e lança erro claro (0 linhas afetadas) em
+  vez de sobrescrever silenciosamente uma transição mais nova ou duplicar
+  histórico. Substituiu 4 implementações quase idênticas (duplicadas) em
+  `contatos/index.tsx`, `contatos/$id.tsx`, `empresas/$id.tsx`,
+  `useAtividadesData.ts`. Testado em `historico.test.ts`.
+- **Migrations de índice criadas, NÃO aplicadas**:
+  `20260718100000_empresas_segmento_idx.sql` (índice simples em
+  `empresas.segmento`) e `20260718100500_busca_textual_pg_trgm.sql`
+  (`pg_trgm` + GIN trigram em `contatos.nome/cargo/email` e `empresas.nome`,
+  acelera ILIKE sem mudar comportamento da busca).
+- **Filtro "Não definido" de Serviço/Produto** (`eq("servicos_produtos","{}")`):
+  revisado — já correto (`construirClausulaFiltroServicosProdutos`,
+  testado). Array vazio nunca é `null` (coluna `NOT NULL DEFAULT '{}'`); após
+  o backfill de SIMUL8 esse filtro pode retornar 0 linhas para os contatos
+  existentes, mas continua tecnicamente correto para contatos futuros criados
+  sem seleção. Nenhum índice dedicado criado para esse caso raro (GIN não
+  acelera igualdade de array vazio; sem medição que justifique o custo).
+- **Atividades — medição antes de decidir sobre paginação**: `contatos`
+  (~2945 linhas) e `empresas` (~50 linhas) confirmados via REST; `tarefas`/
+  `oportunidades`/`negocios` não puderam ser medidos nesta passada (RLS
+  bloqueia leitura por chave anônima nessas tabelas, e a Management API não
+  está disponível neste ambiente). Dado o volume confirmado (milhares, não
+  milhões) e que `useAtividadesData.ts` já usa `fetchAllRows` (paginação em
+  lotes paralelos de 1000, não um dump ingênuo), **decisão: não reescrever
+  para paginação server-side agora** — registrar como tarefa futura separada
+  se o volume real crescer a ponto de justificar.
+- **Dependências não utilizadas removidas** (confirmado: nenhum import fora
+  do próprio wrapper `src/components/ui/*.tsx`, nenhum import dinâmico, nada
+  em `docs`/`scripts`): `embla-carousel-react`, `vaul`, `recharts`,
+  `react-resizable-panels`, `@radix-ui/react-menubar`,
+  `@radix-ui/react-navigation-menu`, `@radix-ui/react-context-menu`,
+  `input-otp` — removidas do `package.json` e os 8 wrappers shadcn órfãos
+  (`carousel.tsx`, `chart.tsx`, `context-menu.tsx`, `drawer.tsx`,
+  `input-otp.tsx`, `menubar.tsx`, `navigation-menu.tsx`, `resizable.tsx`)
+  deletados de `src/components/ui/`.
+- **`src/routes/contatos/index.tsx` (1601 linhas) — avaliação de split
+  registrada, NÃO implementada**: o arquivo mistura filtros, tabela,
+  diálogos de cadastro/edição e mutations num só componente. Dividir
+  reduziria risco de regressão e facilitaria teste isolado de cada parte,
+  mas a reescrita em si é uma mudança de superfície grande demais para
+  entrar nesta consolidação sem sua própria revisão dedicada — registrado
+  aqui como **tarefa futura**, não decidida sozinho.
+- `npm run typecheck` (novo — `tsc --noEmit` + `typecheck:scripts`) e
+  `typecheck:scripts` (`tsc -p scripts/tsconfig.json --noEmit`) adicionados
+  ao `package.json`.
+- RLS **não foi alterada** em nenhum momento desta tarefa (pendência
+  registrada, deferida por decisão explícita do usuário — ver
+  `docs/claude/supabase-e-migrations.md`).
+
 ## Revisão ponta a ponta: Serviço/Produto multivalorado (2026-07-17)
 
 **Causa raiz do bug relatado** ("coluna Serviço/Produto não funciona"): a
@@ -76,19 +157,19 @@ LinkedIn (`chore`/`feat`/`test`).
 
 ## Testes conhecidos
 
-Confirmado em 2026-07-17 (revisão de Serviço/Produto) — revalidar se algum
-código em `src/lib/crm/` mudar depois desta data:
+Confirmado em 2026-07-18 (consolidação para publicação) — revalidar se algum
+código em `src/lib/crm/` ou nas extensões mudar depois desta data:
 
-- `npm run test:crm` — 523 testes, 521 passando. As 2 falhas
-  (`areaSync.test.ts`/`statusSync.test.ts`) são pré-existentes e sem relação
-  com este código — leem `chrome-extension/linkedin-utils.js`, pasta já
-  removida do disco antes desta tarefa (só deleção pendente no `git status`,
-  nunca commitada; ver seção "Nova extensão" abaixo).
-- `npm run test:extension` — 0 testes coletados (glob `chrome-extension/*.test.mjs`
-  não encontra arquivos pelo mesmo motivo acima; não é regressão desta
-  tarefa).
-- `npx tsc --noEmit` — sem erros.
+- `npm run test:crm` — **545 testes, 545 passando** (0 falhas). Inclui os 13
+  testes novos desta tarefa (`negocioContatos.test.ts`, `cacheKeys.test.ts`,
+  ampliação de `historico.test.ts` com o compare-and-swap).
+- `npm run test:linkedin-extension` — **250 testes, 250 passando** (0
+  falhas). `areaSync.test.ts`/`statusSync.test.ts` já apontam para
+  `LinkedIn Profile Extension/linkedin-utils.js` (corrigido nesta tarefa).
+- `npm run typecheck` (`tsc --noEmit` + `typecheck:scripts`) — sem erros.
 - `npm run build` — sucesso.
+- Scripts obsoletos (`test:extension`, `test:extension-extrator`) removidos
+  do `package.json` — nenhuma suite roda mais contra as pastas antigas.
 
 ## Ativação em produção: 3 verificações sem aceite (2026-07-15)
 
@@ -200,18 +281,11 @@ ficava invisível para a extensão até alguém rodar o backfill à mão.
   em aberto; este código assume que a coluna já existe, mesma suposição que
   `chrome-extension/background.js` já fazia antes desta tarefa).
 
-## Migrations
+## Migrations e feature flags
 
-15 migrations versionadas em `supabase/migrations/`. Conflito conhecido
-sobre se `20260710150000_contatos_linkedin_normalizado.sql` está de fato
-aplicada no banco real — ver `docs/claude/supabase-e-migrations.md`
-(`[PENDENTE DE VALIDAÇÃO]`). Não presumir nenhum dos dois lados sem
-confirmar contra o projeto Supabase ativo.
-
-## Feature flags
-
-Nenhuma confirmada nesta reorganização (não foi feita varredura ampla para
-descobrir). Registrar aqui quando uma for identificada com confiança.
+Ver `docs/claude/supabase-e-migrations.md` (fonte única, sempre atualizada
+por último) — não duplicar a contagem/lista aqui para evitar as duas
+divergirem de novo como já aconteceu antes desta tarefa.
 
 ## Nova extensão: "LinkedIn Profile Extension" substitui `chrome-extension/`
 
@@ -265,14 +339,13 @@ não era encontrado mesmo com `linkedin` (URL original) correto.
   `"LinkedIn Profile Extension/*.test.mjs"`, entre aspas por causa do
   espaço no nome da pasta). 250 testes passando.
 
-**Pendência conhecida, fora do escopo desta tarefa:** `src/lib/crm/
-areaSync.test.ts` e `src/lib/crm/statusSync.test.ts` (parte de `npm run
-test:crm`) leem `chrome-extension/linkedin-utils.js` para conferir paridade
-de régua — como a pasta foi removida do disco, os dois falham com ENOENT.
-Não é regressão desta tarefa (a pasta já estava removida antes de começar);
-precisa de decisão do usuário: apontar os dois testes para `LinkedIn Profile
-Extension/linkedin-utils.js`, ou formalizar a remoção de `chrome-extension/`
-(`git rm`) e decidir o destino de `chrome-extension-extrator/`.
+**Pendência RESOLVIDA em 2026-07-17** (consolidação técnica, ver seção no
+topo deste documento): `chrome-extension/` e `chrome-extension-extrator/`
+foram removidas definitivamente (`git rm` formal, não só deleção pendente),
+`src/lib/crm/areaSync.test.ts`/`statusSync.test.ts` passaram a ler
+`LinkedIn Profile Extension/linkedin-utils.js`, e toda referência às duas
+pastas antigas (scripts, `package.json`, `eslint.config.js`, comentários,
+documentação) foi removida ou atualizada.
 
 ## Trabalho em andamento
 
