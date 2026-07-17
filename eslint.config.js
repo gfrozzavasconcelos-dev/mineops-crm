@@ -42,7 +42,7 @@ export default tseslint.config(
     // importScripts — ver comentário no topo de linkedin-utils.js). Cobertura
     // de lint própria, fora do bloco TanStack acima (que só olha **/*.{ts,tsx}).
     extends: [js.configs.recommended],
-    files: ["chrome-extension/**/*.js"],
+    files: ["LinkedIn Profile Extension/**/*.js"],
     languageOptions: {
       ecmaVersion: 2021,
       sourceType: "script",
@@ -55,14 +55,14 @@ export default tseslint.config(
   {
     // linkedin-utils.js só declara globais consumidos por background.js/content.js
     // (ver bloco acima) — nunca vai ter uso "local" nesse arquivo por definição.
-    files: ["chrome-extension/linkedin-utils.js"],
+    files: ["LinkedIn Profile Extension/linkedin-utils.js"],
     rules: { "no-unused-vars": "off" },
   },
   {
     // background.js e content.js consomem funções/constantes globais definidas em
     // linkedin-utils.js (carregado antes deles, sem módulos) — declaradas aqui só
     // para o ESLint não acusar no-undef; nenhuma delas deve ser importada/exportada.
-    files: ["chrome-extension/background.js", "chrome-extension/content.js"],
+    files: ["LinkedIn Profile Extension/background.js", "LinkedIn Profile Extension/content.js"],
     languageOptions: {
       globals: {
         normalizeLinkedinUrl: "readonly",

@@ -4,8 +4,8 @@
 // (nova nesta tarefa), pois é a chave gravada em `contatos.linkedin_normalizado`
 // no momento da importação (scripts/import-contatos.ts), a mesma coluna que a
 // extensão Chrome usa para reconhecer um contato já cadastrado (ver
-// chrome-extension/linkedin-utils.js: normalizeLinkedinUrl + extrairSlugLinkedin).
-// Os vetores de teste abaixo espelham os de chrome-extension/linkedin-utils.test.mjs
+// "LinkedIn Profile Extension/linkedin-utils.js": normalizeLinkedinUrl + extrairSlugLinkedin).
+// Os vetores de teste abaixo espelham os de "LinkedIn Profile Extension/linkedin-utils.test.mjs"
 // de propósito — as duas implementações precisam concordar bit a bit.
 //
 // Rodar: npx tsx --test src/lib/crm/dedupe.test.ts

@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // Auditoria "Dashboard preso em skeleton/hydration mismatch" — testes de
-// código-fonte (mesmo padrão de chrome-extension/manifest.test.mjs: lê o
+// código-fonte (mesmo padrão de "LinkedIn Profile Extension/manifest.test.mjs": lê o
 // arquivo real via fs e verifica propriedades estáticas, sem precisar de
 // jsdom/testing-library, que este projeto não usa).
 //

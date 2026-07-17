@@ -2,8 +2,8 @@
 // npm run sync:extension-area
 //
 // Regenera shared/area-contato.json e o bloco marcado em
-// chrome-extension/linkedin-utils.js a partir da fonte única real do CRM
-// (src/lib/crm/constants.ts + areaClassifier.ts) — ver scripts/areaSync.ts.
+// "LinkedIn Profile Extension/linkedin-utils.js" a partir da fonte única
+// real do CRM (src/lib/crm/constants.ts + areaClassifier.ts) — ver scripts/areaSync.ts.
 // Rodar sempre que o dicionário de área mudar no CRM.
 // ---------------------------------------------------------------------------
 import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
@@ -13,7 +13,7 @@ import { lerFonteDeArea, gerarBlocoLinkedinUtils, gerarJson, substituirBlocoGera
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const jsonPath = path.join(raiz, "shared", "area-contato.json");
-const linkedinUtilsPath = path.join(raiz, "chrome-extension", "linkedin-utils.js");
+const linkedinUtilsPath = path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js");
 
 const fonte = lerFonteDeArea();
 

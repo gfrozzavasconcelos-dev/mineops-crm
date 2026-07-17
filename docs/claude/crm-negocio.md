@@ -56,10 +56,11 @@ operacional.
 
 Implementação vigente da régua: `src/lib/crm/classify.ts`
 (`classificarContato`) e `src/lib/crm/areaClassifier.ts`
-(`inferirAreaContato`/`inferirAreaPorCargo`) — mesma régua replicada (com
+(`inferirAreaContato`/`inferirAreaPorCargo`). A réplica desta régua para
+extração multiempresa do LinkedIn (`chrome-extension-extrator/lib/classifier.js`,
 pontuação 0-100 por senioridade + aderência funcional + poder de influência)
-em `chrome-extension-extrator/lib/classifier.js` para a extração multiempresa
-do LinkedIn. Ver `docs/claude/extensao-linkedin.md`.
+foi descontinuada junto com a extensão que a usava — ver
+`docs/claude/extensao-linkedin.md`.
 
 ## [ATUAL] Uso estratégico do sistema
 

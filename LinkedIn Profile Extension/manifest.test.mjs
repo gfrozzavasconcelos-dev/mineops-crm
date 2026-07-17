@@ -5,8 +5,8 @@
 // verdade na pasta (um caminho errado faz o Chrome rejeitar a extensão ou
 // pular o content script inteiro, silenciosamente).
 //
-// Rodar: npx tsx --test chrome-extension/manifest.test.mjs (ou via
-// npm run test:extension, que roda todo *.test.mjs desta pasta)
+// Rodar: npx tsx --test "LinkedIn Profile Extension/manifest.test.mjs" (ou via
+// npm run test:linkedin-extension, que roda todo *.test.mjs desta pasta)
 // ---------------------------------------------------------------------------
 
 import { test } from "node:test";
@@ -64,7 +64,7 @@ test("content_scripts declara panel.css (entrega SÍNCRONA e garantida do CSS �
   assert.deepEqual(css, ["panel.css"]);
 });
 
-test("todo arquivo referenciado pelo manifest existe de verdade na pasta chrome-extension/", () => {
+test("todo arquivo referenciado pelo manifest existe de verdade na pasta \"LinkedIn Profile Extension/\"", () => {
   const arquivosDeclarados = [
     manifest.background?.service_worker,
     manifest.options_page,

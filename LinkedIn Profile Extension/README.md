@@ -60,7 +60,7 @@ grava de verdade, só depois da migration aplicada) — ver
 1. Abra `chrome://extensions`.
 2. Ative o "Modo do desenvolvedor" (canto superior direito).
 3. Clique em "Carregar sem compactação".
-4. Selecione a pasta `chrome-extension/` deste repositório.
+4. Selecione a pasta `LinkedIn Profile Extension/` deste repositório.
 5. A extensão "MineOps CRM LinkedIn Connector" deve aparecer na lista.
 
 ## 4. Como configurar Supabase URL e chave
@@ -178,7 +178,7 @@ qualquer um destes status — o follow-up passa a ser manual/por tarefa a
 partir daí. Se o contato já estava fora da cadência automática (troca entre
 dois destes status), o campo **não é tocado**, preservando qualquer data
 definida manualmente. Ver `aplicarRegraFollowupPorStatus` em
-`chrome-extension/linkedin-utils.js` (mesma lógica de
+`linkedin-utils.js` (desta pasta — mesma lógica de
 `src/lib/crm/atividades.ts`).
 
 `**` "Sem fit" tecnicamente indica abordagem pela mesma regra genérica
@@ -190,18 +190,25 @@ estiver vazia — a coluna "sim/não" acima reflete literalmente
 > "Convite enviado" = hoje + 7 dias), divergentes da régua oficial do CRM
 > (hoje + 2 dias) — corrigido para espelhar exatamente
 > `calcularProximoFollowupPorStatus`/`aplicarRegraFollowupPorStatus`. Testes
-> automatizados em `chrome-extension/linkedin-utils.test.mjs`
-> (`npm run test:extension`) cobrem os 3 status da cadência automática, todos
+> automatizados em `linkedin-utils.test.mjs` (desta pasta)
+> (`npm run test:linkedin-extension`) cobrem os 3 status da cadência automática, todos
 > os demais status oficiais e o caso "status desconhecido".
 
-## 8. Migration (criada, versionada, ainda não aplicada)
+## 8. Migration (coluna confirmada aplicada)
 
 SQL completo em
 `supabase/migrations/20260710150000_contatos_linkedin_normalizado.sql`
-(aditivo, idempotente, reversível — só adiciona coluna + índice não-único,
-não toca em RLS/dados/outras colunas). Aplicar com `supabase db push` (ou
-equivalente administrativo) contra o projeto correto, só com autorização
-explícita — não incluída automaticamente em nenhum fluxo desta extensão.
+(aditivo, idempotente, reversível — só adiciona coluna + índice, não toca em
+RLS/dados/outras colunas), com a versão corrigida do índice (não-único →
+único, após resolver colisões) em
+`supabase/migrations/20260713120000_contatos_linkedin_normalizado_uniq.sql`.
+Confirmado por leitura direta do schema remoto (2026-07-17): a coluna
+`contatos.linkedin_normalizado` já existe no projeto Supabase ativo — a
+extensão pode contar com a coluna sem nenhum fallback defensivo. O estado
+exato do índice (não-único vs. único) não foi reverificado nesta revisão por
+não haver acesso de leitura a metadados de índice via REST; tratar como
+já aplicado, conforme o histórico de migrations, salvo evidência em
+contrário.
 
 Depois de aplicada: rodar `npm run backfill:linkedin -- --apply` para
 preencher `linkedin_normalizado` nos contatos já existentes (ver Seção 2).
@@ -245,18 +252,18 @@ motivo forte.
 ## 10. Estrutura de arquivos
 
 ```
-chrome-extension/
+LinkedIn Profile Extension/
   manifest.json        Manifest V3
   linkedin-utils.js     normalização de URL + régua de status/follow-up (compartilhado)
   background.js         service worker — única camada que fala com o Supabase
   content.js             detecção de perfil, extração de dados, botão + painel
   panel.css              estilo do botão flutuante e do painel
   options.html/options.js  configuração de URL/chave (chrome.storage.local)
-  linkedin-utils.test.mjs  testes isolados da régua de status/follow-up (node --test)
+  *.test.mjs              testes isolados (node --test)
   README.md               este arquivo
 ```
 
-Rodar os testes: `npm run test:extension` (ou `node --test chrome-extension/linkedin-utils.test.mjs`
+Rodar os testes: `npm run test:linkedin-extension` (ou `node --test "LinkedIn Profile Extension/linkedin-utils.test.mjs"`
 diretamente) — usa só `node:test`/`node:assert`/`node:vm`, nativos do Node, sem
 dependência nova nem chamada de rede/Supabase.
 

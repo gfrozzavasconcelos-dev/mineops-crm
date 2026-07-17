@@ -60,11 +60,19 @@ devem sempre reutilizar as funções acima (`getAtividadesVencidas`,
 `getAtividadesDoDia`, `tarefaPertenceView`) — nunca duplicar a comparação de
 data.
 
-## [PENDENTE DE VALIDAÇÃO] Regra de "3 verificações sem aceite"
+## [ATUAL] Regra de "3 verificações sem aceite" — ativa em produção
 
-Não encontrada no código lido nesta reorganização (`atividades.ts`,
-`situacao.ts`). Se já foi aprovada em outra conversa, tratar como
-`[FUTURO]` — não presumir que está ativa nem implementá-la nesta tarefa.
+Implementada e ativa (migration `20260715130000_verificacoes_aceite_convite.sql`
+aplicada, `VERIFICACOES_ACEITE_DISPONIVEL = true` em
+`src/lib/crm/schemaFlags.ts`). Lógica pura em
+`src/lib/crm/verificacoesAceite.ts` (`podeRegistrarVerificacaoAceite`,
+`STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`, só "Convite enviado"/"Não aceitou"),
+gatilho em `AtividadesJanelaFixaView.tsx` (botão "Ainda não aceitou") e em
+`useAtividadesData.ts` (`registrarVerificacaoAceiteMut`, 1ª/2ª verificação
+reagenda +2 dias e mantém no fluxo normal; 3ª não reagenda e move para a
+categoria especial, sempre excluída de `abordagensRows`/Dashboard).
+Proteção contra concorrência via compare-and-swap
+(`.eq("verificacoes_convite", contagem_lida)`).
 
 ## [DECIDIDO] Idempotência
 

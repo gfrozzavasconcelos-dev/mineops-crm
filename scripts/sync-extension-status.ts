@@ -2,8 +2,8 @@
 // npm run sync:extension-status
 //
 // Regenera shared/status-contato.json e o bloco marcado em
-// chrome-extension/linkedin-utils.js a partir da fonte única real do CRM
-// (src/lib/crm/situacao.ts + constants.ts) — ver scripts/statusSync.ts.
+// "LinkedIn Profile Extension/linkedin-utils.js" a partir da fonte única
+// real do CRM (src/lib/crm/situacao.ts + constants.ts) — ver scripts/statusSync.ts.
 // Rodar sempre que a régua oficial de status/prioridade mudar no CRM.
 // ---------------------------------------------------------------------------
 import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
@@ -13,7 +13,7 @@ import { lerFonteDeStatus, gerarBlocoLinkedinUtils, gerarJson, substituirBlocoGe
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const jsonPath = path.join(raiz, "shared", "status-contato.json");
-const linkedinUtilsPath = path.join(raiz, "chrome-extension", "linkedin-utils.js");
+const linkedinUtilsPath = path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js");
 
 const fonte = lerFonteDeStatus();
 

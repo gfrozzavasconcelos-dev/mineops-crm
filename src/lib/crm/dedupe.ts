@@ -37,7 +37,7 @@ export function normalizeNomeChave(raw: string | null | undefined): string | nul
 
 /**
  * Slug do perfil (ex.: "joao-silva") a partir de uma URL do LinkedIn — MESMA
- * regra de chrome-extension/linkedin-utils.js (normalizeLinkedinUrl +
+ * regra de "LinkedIn Profile Extension/linkedin-utils.js" (normalizeLinkedinUrl +
  * extrairSlugLinkedin): só aceita https://<opcional-www.>linkedin.com/in/<slug>,
  * remove query string/hash/barra final, força minúsculas. Retorna null para
  * qualquer URL que não seja perfil de pessoa (empresa, feed, busca etc.) ou que

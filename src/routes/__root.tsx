@@ -118,7 +118,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 // relatório): servidor manda `__root.tsx:115:5`/`:116:7`/`:119:7` e o cliente
 // recalcula `:117:10`/`:118:7`/`:121:7` para os MESMOS 3 elementos — a
 // divergência é só na anotação de debug do plugin (nunca lida pela aplicação;
-// já auditado em chrome-extension: "nenhum arquivo da extensão contém
+// já auditado em "LinkedIn Profile Extension": "nenhum arquivo da extensão contém
 // data-tsd-source"), não em conteúdo real. `<html>`, `<head>` e `<body>` aqui
 // não têm nenhum atributo dinâmico próprio (sem window/document, sem
 // Date.now()/Math.random(), sem locale, sem tema condicional) — a divergência

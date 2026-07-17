@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Teste mínimo e isolado para chrome-extension/content.js — mesmo padrão de
+// Teste mínimo e isolado para content.js (desta pasta) — mesmo padrão de
 // background.test.mjs/linkedin-utils.test.mjs (node:vm, sem rede/DOM real).
 //
 // content.js só roda de verdade dentro de uma página do LinkedIn (document/

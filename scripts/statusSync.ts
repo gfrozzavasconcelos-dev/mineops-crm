@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Fonte única de status/prioridade de contato compartilhada entre o CRM
 // (src/lib/crm/situacao.ts, TypeScript/Vite) e a extensão Chrome
-// (chrome-extension/linkedin-utils.js, script clássico sem build) — os dois
+// ("LinkedIn Profile Extension/linkedin-utils.js", script clássico sem build) — os dois
 // não podem simplesmente importar um do outro (sistemas de módulo diferentes,
 // a extensão é carregada "sem compactação", sem bundler).
 //
@@ -61,7 +61,7 @@ function jsStringMapLiteral(obj: Record<string, string>, indent: string): string
 
 /**
  * Gera o bloco JS clássico (const declarations, sem import/export) que
- * substitui o trecho marcado em chrome-extension/linkedin-utils.js — só
+ * substitui o trecho marcado em "LinkedIn Profile Extension/linkedin-utils.js" — só
  * DADOS (arrays/objetos), nenhuma função aqui (isStatusOficial/
  * normalizarStatusAbordagem/normalizarStatusParaExibicao continuam
  * escritas à mão em linkedin-utils.js, fora do bloco gerado).

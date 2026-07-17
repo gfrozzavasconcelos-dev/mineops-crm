@@ -9,27 +9,27 @@
 | Script | Cobre | Runner |
 |---|---|---|
 | `npm run test:crm` | `src/lib/crm/*.test.ts` (regras de negócio puras) | `tsx --test` |
-| `npm run test:extension` | `chrome-extension/*.test.mjs` (conector individual) | `node --test` |
-| `npm run test:extension-extrator` | `chrome-extension-extrator/**/*.test.mjs` (extrator multiempresa) | `node --test` |
-| `npx tsc --noEmit` | Type-check de todo o projeto | — |
+| `npm run test:linkedin-extension` | `LinkedIn Profile Extension/*.test.mjs` (única extensão ativa) | `node --test` |
+| `npx tsc --noEmit` (ou `npm run typecheck`) | Type-check de `src/**` | — |
+| `npm run typecheck:scripts` | Type-check de `scripts/**` (não coberto por `tsc --noEmit` da raiz — `scripts/tsconfig.json` é um projeto TS separado) | — |
 | `npm run build` | Build de produção (`vite build`) | — |
 | `npm run lint` | ESLint em todo o repositório | — (não usar como padrão, ver abaixo) |
 
-Não faltam scripts focados o suficiente para o uso atual — não foi
-identificado benefício evidente em adicionar novos nesta reorganização.
-Se uma tarefa futura precisar de um script dedicado (ex.: rodar só um
-subconjunto de `test:crm`), registrar a necessidade aqui antes de
-implementar.
+`test:extension`/`test:extension-extrator` (apontavam para
+`chrome-extension/`/`chrome-extension-extrator/`) foram removidos do
+`package.json` nesta tarefa — as duas pastas foram descontinuadas e
+removidas do repositório; os dois scripts retornavam "0 testes coletados"
+com exit code 0 (falso-verde), silenciosamente, desde a remoção das pastas.
 
 ## [DECIDIDO] Quando rodar cada um
 
 - Durante o desenvolvimento: teste focado no arquivo/módulo alterado
   (`npx tsx --test <arquivo>.test.ts` ou `node --test <arquivo>.test.mjs`),
   não a suíte inteira a cada mudança pequena.
-- No fechamento de uma funcionalidade/pacote: `test:crm` + `tsc --noEmit` +
-  `build` sempre; `test:extension`/`test:extension-extrator` quando a
-  mudança impactar alguma das duas extensões, ou no fechamento de um pacote
-  maior.
+- No fechamento de uma funcionalidade/pacote: `test:crm` + `typecheck`
+  (`tsc --noEmit` + `typecheck:scripts`) + `build` sempre;
+  `test:linkedin-extension` quando a mudança impactar a extensão, ou no
+  fechamento de um pacote maior.
 
 ## [DECIDIDO] Lint
 
@@ -49,12 +49,13 @@ implementar.
 
 - Módulos puros de regra de negócio (`src/lib/crm/*.ts`): teste unitário
   simples, sem mock de rede, sem DOM.
-- Extensões Chrome: quando o arquivo tem efeito colateral de topo (ex.:
-  `content.js`), usar sandbox `node:vm` com `document`/`chrome` falsos (ver
-  `chrome-extension/content.test.mjs`); quando o arquivo só define funções
-  (ex.: `page-worker.js`), `import` direto basta, com globals
-  (`document`/`window`) trocados por fakes antes/depois de cada teste.
-- Camada de UI pura (popup/review HTML+JS de extensão, ou uma tela React
+- Extensão Chrome (`LinkedIn Profile Extension/`): quando o arquivo tem
+  efeito colateral de topo (ex.: `content.js`), usar sandbox `node:vm` com
+  `document`/`chrome` falsos (ver
+  `LinkedIn Profile Extension/content.test.mjs`); quando o arquivo só define
+  funções, `import` direto basta, com globals (`document`/`window`)
+  trocados por fakes antes/depois de cada teste.
+- Camada de UI pura (popup/options HTML+JS de extensão, ou uma tela React
   sem lógica extraída): validação manual documentada no relatório da
   tarefa é aceitável quando não há `jsdom` no projeto — não adicionar
   `jsdom` como dependência nova só para isso sem autorização.
@@ -62,7 +63,10 @@ implementar.
 ## [DECIDIDO] Sincronização entre CRM e extensão
 
 Regras replicadas na extensão (status, área) têm scripts de sincronização
-dedicados (`sync:extension-status`, `sync:extension-area`) com teste
-próprio que garante que o bloco gerado nunca fica defasado da fonte
-(`src/lib/crm/situacao.ts`/`areaClassifier.ts`). Ao alterar a fonte, sempre
-rodar o sync correspondente antes de considerar a tarefa concluída.
+dedicados (`sync:extension-status`, `sync:extension-area`, escrevendo em
+`LinkedIn Profile Extension/linkedin-utils.js`) com teste próprio
+(`src/lib/crm/statusSync.test.ts`, `src/lib/crm/areaSync.test.ts`, parte de
+`test:crm`) que garante que o bloco gerado nunca fica defasado da fonte
+(`src/lib/crm/situacao.ts`/`constants.ts`/`areaClassifier.ts`). Ao alterar a
+fonte, sempre rodar o sync correspondente antes de considerar a tarefa
+concluída.

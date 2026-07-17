@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
-// Garante que chrome-extension/linkedin-utils.js NUNCA fique defasado em
-// relação à fonte única real do classificador de área (constants.ts/
-// areaClassifier.ts) — mesmo padrão de statusSync.test.ts. Também confirma
+// Garante que "LinkedIn Profile Extension/linkedin-utils.js" NUNCA fique
+// defasado em relação à fonte única real do classificador de área
+// (constants.ts/areaClassifier.ts) — mesmo padrão de statusSync.test.ts. Também confirma
 // que a função de sugestão da extensão (sugerirAreaPorCargo), executada num
 // sandbox node:vm sem navegador, produz o MESMO resultado que o classificador
 // real do CRM para os mesmos cargos — "a extensão calcula a área pelo fluxo
@@ -27,7 +27,7 @@ import { inferirAreaPorCargo } from "./areaClassifier";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(__dirname, "../../..");
-const linkedinUtilsSource = readFileSync(path.join(raiz, "chrome-extension", "linkedin-utils.js"), "utf8");
+const linkedinUtilsSource = readFileSync(path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js"), "utf8");
 
 function extrairBlocoAtual(conteudo: string): string {
   const inicio = conteudo.indexOf(MARCADOR_INICIO);

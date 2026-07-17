@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Teste mínimo e isolado para chrome-extension/background.js — mesmo padrão
+// Teste mínimo e isolado para background.js (desta pasta) — mesmo padrão
 // de linkedin-utils.test.mjs (node:vm, sem rede real). Cobre só as
 // propriedades ESTÁTICAS do arquivo (nomes de coluna, roteamento de
 // mensagens) que não exigem chamar fetch/chrome.storage de verdade — a

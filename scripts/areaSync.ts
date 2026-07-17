@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // Fonte única do classificador de área por cargo compartilhada entre o CRM
 // (src/lib/crm/areaClassifier.ts) e a extensão Chrome
-// (chrome-extension/linkedin-utils.js) — mesmo padrão de statusSync.ts:
+// ("LinkedIn Profile Extension/linkedin-utils.js") — mesmo padrão de statusSync.ts:
 // só dados (arrays/objetos) são gerados; a função de matching é escrita à
 // mão nos dois lados, mas opera sobre o MESMO dicionário gerado aqui, para
 // nunca divergir silenciosamente (auditoria: extensão tinha um campo de área
@@ -41,7 +41,7 @@ function jsObjectLiteral(obj: Record<string, string[]>, indent: string): string 
 
 /**
  * Gera o bloco JS clássico (const declarations, sem import/export) que
- * substitui o trecho marcado em chrome-extension/linkedin-utils.js — só
+ * substitui o trecho marcado em "LinkedIn Profile Extension/linkedin-utils.js" — só
  * DADOS aqui; normalizarTextoProfissionalExt/sugerirAreaPorCargo continuam
  * escritas à mão em linkedin-utils.js, fora do bloco gerado (mesma divisão
  * já usada para status/prioridade).

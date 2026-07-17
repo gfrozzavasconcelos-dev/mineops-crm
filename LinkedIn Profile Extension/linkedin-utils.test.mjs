@@ -1,8 +1,8 @@
 // ---------------------------------------------------------------------------
-// Teste mínimo e isolado para chrome-extension/linkedin-utils.js.
+// Teste mínimo e isolado para linkedin-utils.js (desta pasta).
 //
 // Sem dependências novas — só node:test/node:assert/node:vm, nativos do Node
-// (>= 18). Roda com: node --test chrome-extension/linkedin-utils.test.mjs
+// (>= 18). Roda com: node --test "LinkedIn Profile Extension/linkedin-utils.test.mjs"
 //
 // linkedin-utils.js é carregado como SCRIPT CLÁSSICO dentro de um sandbox
 // (node:vm), exatamente como o Chrome carrega via content_scripts/

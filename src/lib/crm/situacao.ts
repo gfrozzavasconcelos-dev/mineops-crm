@@ -85,7 +85,7 @@ function normalizarChave(v: string): string {
 }
 
 // Exportado (só nesta tarefa) para scripts/statusSync.ts poder ler a fonte
-// real e regenerar o bloco equivalente em chrome-extension/linkedin-utils.js
+// real e regenerar o bloco equivalente em "LinkedIn Profile Extension/linkedin-utils.js"
 // — ver npm run sync:extension-status. Continua sendo a fonte única real;
 // nunca editar o bloco gerado na extensão diretamente.
 export const STATUS_ABORDAGEM_ALIASES: Record<StatusAbordagem, string[]> = {

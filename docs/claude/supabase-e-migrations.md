@@ -8,30 +8,29 @@
 
 ## [ATUAL] Migrations versionadas
 
-15 arquivos em `supabase/migrations/` (de `20260706225833_...` a
-`20260713120000_contatos_linkedin_normalizado_uniq.sql`) — cobrem: schema
-base (empresas/contatos/responsaveis), `negocios`, `canais_conversa`,
-índices de performance, `linkedin_normalizado` (+ índice único),
-`motivo_perda`, `empresas.mapeada`, `tarefa_contatos`,
-`historico_transicoes_status`, `proxima_acao_empresa`, `perda_motivos`,
-`prazo_oportunidades_negocios`.
+19 arquivos em `supabase/migrations/` (de `20260706225833_...` a
+`20260717091000_remove_commodity_empresas.sql`) — cobrem: schema base
+(empresas/contatos/responsaveis), `negocios`, `canais_conversa`, índices de
+performance, `linkedin_normalizado` (+ índice único), `motivo_perda`,
+`empresas.mapeada`, `tarefa_contatos`, `historico_transicoes_status`,
+`proxima_acao_empresa`, `perda_motivos`, `prazo_oportunidades_negocios`,
+`verificacoes_aceite_convite`, o campo singular `servico_produto` (obsoleto
+por design, nunca aplicado, substituído pela migration seguinte),
+`servicos_produtos` (multivalorado) e a remoção de `commodity`. Backfill
+separado (fora de `supabase/migrations/`, nunca aplicado automaticamente
+por `supabase db push`): `supabase/backfills/20260717_backfill_simul8_contatos.sql`.
 
-## [PENDENTE DE VALIDAÇÃO] Conflito sobre `20260710150000_contatos_linkedin_normalizado.sql`
+## [ATUAL] `20260710150000_contatos_linkedin_normalizado.sql` — confirmado aplicado
 
-Duas fontes existentes divergem sobre se esta migration específica já foi
-aplicada no banco real:
-
-- `docs/lista-tabelas-colunas-supabase.md` (schema, marcado como levantado
-  contra o banco real) afirma que esta é a **única** migration do documento
-  ainda **não aplicada**.
-- `chrome-extension/README.md` (Seção 2) afirma que está **aplicada e com
-  backfill completo** (2864 de 2866 contatos).
-
-**Não decidido nesta reorganização qual das duas está correta.** Antes de
-confiar em qualquer comportamento que dependa de `linkedin_normalizado`
-existir (índice único, dedup da extensão), confirmar o estado real do
-schema do projeto Supabase ativo — não presumir a partir de nenhum dos dois
-documentos isoladamente.
+Confirmado por leitura direta do schema remoto (2026-07-17, via
+`GET /rest/v1/contatos?select=linkedin_normalizado`): a coluna existe no
+projeto Supabase ativo. `docs/lista-tabelas-colunas-supabase.md` ainda
+precisa de uma atualização manual para refletir isso (ver nota nesse
+arquivo). O estado exato do índice (não-único da migration original vs.
+único da migration `20260713120000_contatos_linkedin_normalizado_uniq.sql`)
+não foi reverificado por leitura direta de metadados de índice — sem acesso
+de leitura a `pg_indexes` via REST; tratar como aplicado conforme o
+histórico de migrations, salvo evidência em contrário.
 
 ## [DECIDIDO] Regras gerais de migration
 
@@ -67,15 +66,31 @@ destrutiva.
 
 ## [ATUAL] Feature flags dependentes de schema
 
-Nenhuma feature flag própria confirmada nesta reorganização (não fazer
-varredura ampla para descobrir). Se uma tarefa futura depender de uma
-feature flag ligada a uma coluna/migration específica, documentar aqui
-antes de assumir que existe.
+4 flags em `src/lib/crm/schemaFlags.ts`, cada uma documentando inline qual
+migration a habilita e se já foi aplicada:
+
+| Flag | Valor | Migration | Aplicada? |
+|---|---|---|---|
+| `PERDA_MOTIVOS_DISPONIVEL` | `true` | `20260713100000_perda_motivos.sql` | Sim |
+| `PRAZO_OPORTUNIDADES_DISPONIVEL` | `true` | `20260713110000_prazo_oportunidades_negocios.sql` | Sim |
+| `VERIFICACOES_ACEITE_DISPONIVEL` | `true` | `20260715130000_verificacoes_aceite_convite.sql` | Sim |
+| `SERVICOS_PRODUTOS_DISPONIVEL` | `false` | `20260717090000_contatos_servicos_produtos.sql` | Não |
+
+Padrão: cada flag tem um par `protegerPatch*`/`comSelect*` que remove a
+coluna de qualquer patch/select enquanto a flag for `false`, para nunca
+falhar com "column does not exist" nem enviar um `.update()` vazio como se
+fosse sucesso (ver `garantirPatchNaoVazio`, mesmo arquivo). Nunca reintroduzir
+uma flag retirada (`SERVICO_PRODUTO_DISPONIVEL`, singular, retirada quando o
+campo virou multivalorado) — uma única fonte de verdade por campo.
 
 ## Rollback
 
-Ver padrão já documentado em `chrome-extension/README.md` (Seção 8.1) para
-o caso de `linkedin_normalizado`: nunca fazer `DROP COLUMN` direto se a
-coluna já foi populada por uso real — exportar dados, remover a dependência
-no código primeiro, só depois considerar remover a coluna (e mesmo assim,
-preferir manter uma coluna aditiva a apagar dado já coletado).
+Ver padrão documentado em `LinkedIn Profile Extension/README.md` (Seção 8)
+para o caso de `linkedin_normalizado` (coluna confirmada aplicada — ver
+acima): nunca fazer `DROP COLUMN` direto se a coluna já foi populada por uso
+real — exportar dados, remover a dependência no código primeiro, só depois
+considerar remover a coluna (e mesmo assim, preferir manter uma coluna
+aditiva a apagar dado já coletado). Mesmo padrão seguido pela migration de
+remoção de `commodity` (`20260717091000_remove_commodity_empresas.sql`):
+dependência no código removida primeiro, migration só depois, com
+autorização explícita antes de aplicar.

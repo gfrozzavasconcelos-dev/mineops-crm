@@ -7,7 +7,7 @@ importScripts("linkedin-utils.js");
 
 // ---------------------------------------------------------------------------
 // Diagnóstico (auditoria "extensão não aparece no LinkedIn") — mesmo
-// interruptor/formato de content.js (chrome-extension/content.js), com um
+// interruptor/formato de content.js (desta mesma pasta), com um
 // prefixo de categoria próprio para diferenciar logs do service worker dos
 // do content script no console do usuário.
 // ---------------------------------------------------------------------------

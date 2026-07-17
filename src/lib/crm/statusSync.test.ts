@@ -1,9 +1,9 @@
 // ---------------------------------------------------------------------------
-// Garante que chrome-extension/linkedin-utils.js NUNCA fique defasado em
-// relação à fonte única real de status/prioridade (situacao.ts/constants.ts)
-// — se alguém editar um lado sem rodar `npm run sync:extension-status`, este
-// teste falha alto em vez de deixar a extensão silenciosamente com uma
-// régua de status diferente do CRM.
+// Garante que "LinkedIn Profile Extension/linkedin-utils.js" NUNCA fique
+// defasado em relação à fonte única real de status/prioridade
+// (situacao.ts/constants.ts) — se alguém editar um lado sem rodar
+// `npm run sync:extension-status`, este teste falha alto em vez de deixar a
+// extensão silenciosamente com uma régua de status diferente do CRM.
 //
 // Rodar: npx tsx --test src/lib/crm/statusSync.test.ts
 // ---------------------------------------------------------------------------
@@ -24,7 +24,7 @@ import { STATUS_ABORDAGEM_OFICIAIS } from "./situacao";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(__dirname, "../../..");
-const linkedinUtilsSource = readFileSync(path.join(raiz, "chrome-extension", "linkedin-utils.js"), "utf8");
+const linkedinUtilsSource = readFileSync(path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js"), "utf8");
 
 function extrairBlocoAtual(conteudo: string): string {
   const inicio = conteudo.indexOf(MARCADOR_INICIO);

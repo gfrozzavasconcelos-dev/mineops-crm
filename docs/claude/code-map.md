@@ -58,21 +58,24 @@
 - deduplicação (tela `/importar`): `src/lib/crm/dedupe.ts`
 - conversão pontual de CSV externo (Notion, `;` → `,`):
   `scripts/convert-notion-contatos-csv.ts`
-- testes: `src/lib/crm/importMinimo.test.ts` (não há teste de
-  `csv.ts`/`dedupe.ts` — **não mapeado ainda**, confirmar se existe antes de
-  presumir cobertura)
+- testes: `src/lib/crm/importMinimo.test.ts`, `src/lib/crm/csv.test.ts`,
+  `src/lib/crm/dedupe.test.ts`, `src/lib/crm/prepararContatoImportacao.test.ts`
 
 ## Extensão (LinkedIn)
 
-- conector individual: `chrome-extension/content.js` (content script),
-  `chrome-extension/background.js` (service worker),
-  `chrome-extension/linkedin-utils.js` (constantes compartilhadas,
-  sincronizadas de `src/lib/crm/situacao.ts`)
-- extrator multiempresa: `chrome-extension-extrator/page-worker.js`
-  (busca+extração injetada), `chrome-extension-extrator/background.js`
-  (orquestrador), `chrome-extension-extrator/lib/*.js` (módulos puros)
-- testes: `chrome-extension/*.test.mjs`,
-  `chrome-extension-extrator/**/*.test.mjs`
+- única extensão ativa: `LinkedIn Profile Extension/content.js` (content
+  script), `LinkedIn Profile Extension/background.js` (service worker),
+  `LinkedIn Profile Extension/linkedin-utils.js` (constantes/régua
+  compartilhadas, sincronizadas de `src/lib/crm/situacao.ts`/`constants.ts`/
+  `areaClassifier.ts` via `npm run sync:extension-status`/`sync:extension-area`
+  — ver `scripts/statusSync.ts`/`scripts/areaSync.ts`)
+- testes: `LinkedIn Profile Extension/*.test.mjs` (rodar via
+  `npm run test:linkedin-extension`)
+- `chrome-extension/` (conector individual anterior) e
+  `chrome-extension-extrator/` (extrator multiempresa) foram **removidos
+  definitivamente** desta tarefa em diante — descontinuados, sem
+  substituição do extrator multiempresa (funcionalidade não recriada na
+  extensão atual).
 
 ## Supabase
 
