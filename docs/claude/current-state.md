@@ -4,6 +4,21 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## Achado da preparação de publicação: `origin/main` com `types.ts` desatualizado (2026-07-23)
+
+Ao auditar a branch `feature/extrator-multiempresa-simul8` para publicação,
+`origin/main` tinha 2 commits (`60cd27d`, `23a1816` — mensagens genéricas,
+aparentam ser auto-sync do Lovable) que **removem o tipo da tabela
+`negocios`** de `src/integrations/supabase/types.ts` (138 linhas). Verificado
+ao vivo via REST (`GET /rest/v1/negocios`, chave anônima) — a tabela **ainda
+existe** no projeto Supabase ativo (`biwzcyeziuggvnsvyyks`, produção). Ou
+seja, o `types.ts` de `origin/main` está desatualizado/incorreto, não o
+nosso. **Não basear nenhum merge/PR em `origin/main` sem antes confirmar com
+quem gerou esses 2 commits** (provavelmente uma sincronização do Lovable
+contra um snapshot antigo do schema) — do contrário um merge ingênuo poderia
+reintroduzir um `types.ts` sem `negocios`, quebrando a tipagem do módulo
+Negócios sem nenhuma mudança real no banco.
+
 ## Criação automática de empresas na importação de contatos (2026-07-19)
 
 **Causa raiz corrigida**: `prepararLinhaContatoCSV` invalidava a linha
