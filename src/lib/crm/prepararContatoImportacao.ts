@@ -64,10 +64,10 @@ export function prepararLinhaContatoCSV(
     if (!nome) {
       // Segue para a checagem de nome vazio abaixo, sem gastar resolução de empresa.
     } else if (!empresaCsvNome) {
-      // Mesmo comportamento de antes desta tarefa: célula "Empresa" vazia
-      // continua invalidando a linha (fora do escopo desta correção, que é
-      // especificamente sobre uma empresa NOMEADA que ainda não existe).
-      return { linha, nome, linkedin, email, empresaId: null, payload: null, motivoInvalido: 'Empresa "—" não encontrada' };
+      // Empresa não informada: o contato é importado sem vínculo (empresaId
+      // permanece null) — nunca cria empresa a partir de nome vazio. Antes,
+      // célula vazia invalidava a linha inteira; a partir desta tarefa só
+      // produz um contato sem empresa, informado no resultado da importação.
     } else {
       const resolucao = ctx.resolverEmpresaPorNome(empresaCsvNome);
       if (!resolucao) {

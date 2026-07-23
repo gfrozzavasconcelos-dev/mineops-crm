@@ -77,15 +77,18 @@ test("prepararLinhaContatoCSV + resolverEmpresaPorNome: empresa AMBÍGUA invalid
   assert.match(linha.motivoInvalido ?? "", /ambígua/);
 });
 
-test("prepararLinhaContatoCSV + resolverEmpresaPorNome: célula Empresa vazia continua invalidando a linha (fora do escopo desta correção)", () => {
+test("prepararLinhaContatoCSV + resolverEmpresaPorNome: célula Empresa vazia importa o contato SEM vínculo (nunca invalida, nunca cria empresa)", () => {
   const resolver = fabricarResolver([], []);
   const linha = prepararLinhaContatoCSV(
     { Nome: "João Silva", Cargo: "Gerente" },
     2,
     { resolverEmpresaPorNome: resolver },
   );
-  assert.equal(linha.payload, null);
-  assert.match(linha.motivoInvalido ?? "", /não encontrada/);
+  assert.notEqual(linha.payload, null);
+  assert.equal(linha.empresaId, null);
+  assert.equal(linha.empresaNovaPendente, undefined);
+  assert.equal(linha.motivoInvalido, undefined);
+  assert.equal((linha.payload as Record<string, unknown>).empresa_id, null);
 });
 
 test("prepararLinhaContatoCSV + resolverEmpresaPorNome: várias linhas da MESMA empresa nova compartilham a mesma chave pendente", () => {

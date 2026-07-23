@@ -144,6 +144,8 @@ export type ContatosSearch = {
   q?: string; // busca textual — sincronizada com debounce, não a cada tecla
   view?: string;
   servicoProduto?: string; // lista cumulativa "SIMUL8,Consultoria,none" — "none" = sem definição
+  /** "1" quando o filtro "sem empresa vinculada" está ativo (indicador clicável abaixo dos chips). */
+  semEmpresa?: "1";
 };
 
 const FOLLOWUP_PRESET_VALUES = new Set(FOLLOWUP_PRESETS.map((p) => p.value));
@@ -169,6 +171,7 @@ export const Route = createFileRoute("/contatos/")({
     q: typeof search.q === "string" ? search.q : undefined,
     view: typeof search.view === "string" ? search.view : undefined,
     servicoProduto: typeof search.servicoProduto === "string" ? search.servicoProduto : undefined,
+    semEmpresa: search.semEmpresa === "1" ? "1" : undefined,
   }),
 });
 
@@ -320,6 +323,9 @@ function ContatosPage() {
   const fServicoProdutoList = useMemo(() => parseListaFiltro(search.servicoProduto), [search.servicoProduto]);
   const fSen = search.nivel ?? "all";
   const fCanal = search.canal ?? "all";
+  // Filtro independente da view (combinável com qualquer status/etapa) —
+  // acionado pelo indicador clicável "X contato(s) sem empresa vinculada".
+  const fSemEmpresa = search.semEmpresa === "1";
   const view: View =
     search.view && VIEW_KEYS.includes(search.view) ? (search.view as View) : "todos";
 
@@ -366,6 +372,7 @@ function ContatosPage() {
     search.followupDe,
     search.followupAte,
     search.servicoProduto,
+    search.semEmpresa,
   ]);
 
   const { data: empresas = [] } = useQuery({
@@ -419,6 +426,7 @@ function ContatosPage() {
     view,
     fStatusList,
     fServicoProdutoList,
+    fSemEmpresa,
     linkedin: search.linkedin ?? null,
     followup: search.followup ?? null,
     followupDe: search.followupDe ?? null,
@@ -452,6 +460,8 @@ function ContatosPage() {
     }
     if (fStatusList.length > 0) q = q.in("status", fStatusList);
     if (fPrioList.length > 0) q = q.in("prioridade", fPrioList);
+    // Combinável com qualquer outro filtro/view — filtra na consulta, nunca só no frontend.
+    if (fSemEmpresa) q = q.is("empresa_id", null);
 
     // Guardado pela flag: a coluna só existe de fato no banco depois da
     // migration ser aplicada (ver schemaFlags.ts) — sem isso, um filtro por
@@ -871,6 +881,12 @@ function ContatosPage() {
           setFiltro({ followup: undefined, followupDe: undefined, followupAte: undefined }),
       });
     }
+    if (fSemEmpresa)
+      list.push({
+        key: "sem-empresa",
+        label: "Sem empresa vinculada",
+        onRemove: () => setFiltro({ semEmpresa: undefined }),
+      });
     // Chip de "view" removido: o próprio ViewSelector já mostra a visão ativa
     // no botão ("Visão: X") — um chip repetiria a mesma informação (achado da
     // limpeza de interface). "Limpar todos" continua voltando view para todos.
@@ -886,6 +902,7 @@ function ContatosPage() {
     fCanal,
     search.linkedin,
     search.followup,
+    fSemEmpresa,
     view,
     empresaMap,
     respMap,
@@ -905,6 +922,7 @@ function ContatosPage() {
       followupDe: undefined,
       followupAte: undefined,
       view: undefined,
+      semEmpresa: undefined,
     });
   }
 
@@ -983,10 +1001,15 @@ function ContatosPage() {
       {(semEmpresaCount > 0 || atividadeVencidaCount > 0) && (
         <div className="flex flex-wrap gap-2 mb-3">
           {semEmpresaCount > 0 && (
-            <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40">
+            <button
+              type="button"
+              onClick={() => setFiltro({ semEmpresa: "1" })}
+              aria-pressed={fSemEmpresa}
+              className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40 hover:bg-warning/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+            >
               <AlertTriangle className="h-4 w-4" /> {semEmpresaCount} contato(s) sem empresa
-              vinculada
-            </div>
+              vinculada — clique para filtrar
+            </button>
           )}
           {atividadeVencidaCount > 0 && (
             <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30">

@@ -293,6 +293,10 @@ function Dashboard() {
     [contatos],
   );
   const convitesEnviados = useMemo(() => contatos.filter((c) => c.status === "Convite enviado").length, [contatos]);
+  // "Contatos perdidos" — mesmo status oficial de encerramento por perda usado
+  // em /contatos?view=perdidos (situacao.ts) e reaproveita a MESMA consulta
+  // agregada já buscada para os demais cards desta seção (nenhuma query nova).
+  const contatosPerdidos = useMemo(() => contatos.filter((c) => c.status === "Perdido").length, [contatos]);
   // "Responderam" = contatos em conversa ativa (Respondeu, Em conversa, E-mail enviado,
   // Apresentação enviada, Follow-up necessário, Reunião agendada, Reunião realizada ou
   // Oportunidade criada — regra oficial de isConversaAtiva). Regra própria, distinta de
@@ -460,6 +464,7 @@ function Dashboard() {
       <KpiSection title="Base comercial">
         <KpiCard icon={Building2} label="Empresas" value={empresas.length} to="/empresas" error={empresasFalhou} loading={empresasCarregando} />
         <KpiCard icon={Users} label="Contatos" value={contatos.length} to="/contatos" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={AlertTriangle} label="Contatos perdidos" value={contatosPerdidos} tone="destructive" to="/contatos" search={{ view: "perdidos" }} error={contatosFalhou} loading={contatosCarregando} />
       </KpiSection>
 
       <KpiSection title="Abordagem e engajamento">

@@ -390,6 +390,7 @@ function ImportPage() {
     }
 
     // (6) Só agora cria os contatos — todo empresa_id necessário já é conhecido.
+    const contatosSemEmpresa = payloads.filter((p) => p.empresa_id === null).length;
     const { ok, fail } = await inserirEmLotes("contatos", payloads);
     setImportando(false);
 
@@ -403,6 +404,7 @@ function ImportPage() {
         + (empresasComFalha.length > 0 ? `, ${empresasComFalha.length} falharam (${empresasComFalha.join(", ")})` : "")
         + (empresasAmbiguas > 0 ? `, ${empresasAmbiguas} ambígua(s) (ignoradas)` : "")
         + `. Contatos: ${ok} criado(s)`
+        + (contatosSemEmpresa > 0 ? ` (${contatosSemEmpresa} sem empresa vinculada)` : "")
         + (fail > 0 ? `, ${fail} falharam ao gravar` : "")
         + (linhasBloqueadasPorEmpresa.length > 0 ? `, ${linhasBloqueadasPorEmpresa.length} não criado(s) por falha na empresa dependente (linhas ${linhasBloqueadasPorEmpresa.join(", ")})` : "")
         + `, ${previewContatos.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados)`
@@ -553,105 +555,53 @@ function ImportPage() {
     toast.success(`${ok} oportunidades importadas`);
   }
 
+  // Exportação e importação de empresas/tarefas/oportunidades permanecem
+  // implementadas (exportEmpresas/exportContatos/exportInteracoes/
+  // exportTarefas/exportOportunidades/copyPorEmpresa/analisarEmpresas/
+  // confirmarImportarEmpresas/importTarefas/importOportunidades acima) —
+  // só ficaram fora da interface desta página, que agora mostra unicamente
+  // a importação de contatos (pedido de simplificação desta tarefa).
   return (
     <PageShell>
-      <PageHeader title="Importar / Exportar" description="CSV, cópia rápida e reaproveitamento entre planilhas." />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-        <Card>
-          <CardHeader><CardTitle className="text-base">Exportar</CardTitle></CardHeader>
-          <CardContent className="space-y-2">
-            <Button variant="outline" className="w-full justify-start" onClick={exportEmpresas}><Download className="h-4 w-4 mr-2" /> Exportar empresas (CSV)</Button>
-            <Button variant="outline" className="w-full justify-start" onClick={exportContatos}><Download className="h-4 w-4 mr-2" /> Exportar contatos (CSV)</Button>
-            <Button variant="outline" className="w-full justify-start" onClick={exportInteracoes}><Download className="h-4 w-4 mr-2" /> Exportar interações (CSV)</Button>
-            <Button variant="outline" className="w-full justify-start" onClick={exportTarefas}><Download className="h-4 w-4 mr-2" /> Exportar tarefas (CSV)</Button>
-            <Button variant="outline" className="w-full justify-start" onClick={exportOportunidades}><Download className="h-4 w-4 mr-2" /> Exportar oportunidades (CSV)</Button>
-            <Button variant="outline" className="w-full justify-start" onClick={copyPorEmpresa}><Copy className="h-4 w-4 mr-2" /> Copiar contatos agrupados por empresa</Button>
-          </CardContent>
-        </Card>
-        <div className="space-y-3">
-          <ImportCard
-            title="Importar contatos"
-            columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte, Observações, Serviço/Produto"
-            note='A empresa precisa existir cadastrada (pelo nome). Ao selecionar o arquivo, um resumo aparece para revisão — nada é gravado até confirmar. Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente. "Serviço/Produto" é opcional e multivalorado (aceita SIMUL8, Consultoria, ou os dois separados por ";" ou ",", em qualquer caixa); valor não reconhecido é ignorado (sem bloquear os demais valores/linha).'
-            sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Observações,Serviço/Produto\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn,,SIMUL8; Consultoria"
-            sampleName="modelo_contatos.csv"
-            onFile={analisarContatos}
-            result={results.contatos}
-          />
-          {previewContatos && (
-            <PreviewImportacao
-              titulo="Prévia da importação de contatos"
-              itens={[
-                { label: "Novos (serão importados)", qtd: previewContatos.resultados.filter((r) => r.acao === "novo").length, tone: "success" },
-                { label: "Já existentes (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "existente").length },
-                { label: "Empresas novas", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "new").length, tone: "success" },
-                { label: "Empresas existentes", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "existing").length },
-                { label: "Empresas ambíguas", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "ambiguous").length, tone: "warning" },
-                { label: "Ambíguos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "ambiguo").length, tone: "warning" },
-                { label: "Em conflito de empresa (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "conflito").length, tone: "danger" },
-                { label: "Inválidos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "invalido").length, tone: "warning" },
-              ]}
-              empresasNovas={previewContatos.resolucoesEmpresa
-                .filter((r) => r.status === "new")
-                .map((r) => ({
-                  nome: r.nomeExibicao,
-                  quantidade: previewContatos.linhas.filter((l) => l.empresaNovaPendente?.chave === r.chave).length,
-                }))}
-              amostraProblemas={previewContatos.resultados.filter((r) => r.acao === "ambiguo" || r.acao === "invalido" || r.acao === "conflito").slice(0, 8).map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`)}
-              avisoExtra={results.contatosAvisos}
-              podeConfirmar={previewContatos.resultados.some((r) => r.acao === "novo")}
-              importando={importando}
-              onConfirmar={confirmarImportarContatos}
-              onCancelar={() => setPreviewContatos(null)}
-            />
-          )}
-        </div>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="space-y-3">
-          <ImportCard
-            title="Importar empresas"
-            columns="Nome, País, UF, Segmento, Porte, Status, Prioridade, Website, LinkedIn"
-            note='Nomes já cadastrados (mesmo nome normalizado) são ignorados, não duplicados. Ao selecionar o arquivo, um resumo aparece para revisão antes de gravar. "Segmento" reconhece variações sem acento/caixa dos valores oficiais (ex.: "Industria Farmaceutica" vira "Indústria Farmacêutica").'
-            sample="Nome,País,UF,Segmento,Porte,Status,Prioridade,Website,LinkedIn\nExemplo Farmacêutica,Brasil,SP,Indústria Farmacêutica,Grande,Não iniciada,Alta,https://exemplo.com,https://linkedin.com/company/exemplo"
-            sampleName="modelo_empresas.csv"
-            onFile={analisarEmpresas}
-            result={results.empresas}
-          />
-          {previewEmpresas && (
-            <PreviewImportacao
-              titulo="Prévia da importação de empresas"
-              itens={[
-                { label: "Novas (serão importadas)", qtd: previewEmpresas.resultados.filter((r) => r.acao === "nova").length, tone: "success" },
-                { label: "Já existentes (ignoradas)", qtd: previewEmpresas.resultados.filter((r) => r.acao === "existente").length },
-                { label: "Inválidas/ambíguas (ignoradas)", qtd: previewEmpresas.resultados.filter((r) => r.acao === "invalida" || r.acao === "ambigua").length, tone: "warning" },
-              ]}
-              amostraProblemas={previewEmpresas.resultados.filter((r) => r.acao === "invalida" || r.acao === "ambigua").slice(0, 8).map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.acao}`)}
-              podeConfirmar={previewEmpresas.resultados.some((r) => r.acao === "nova")}
-              importando={importando}
-              onConfirmar={confirmarImportarEmpresas}
-              onCancelar={() => setPreviewEmpresas(null)}
-            />
-          )}
-        </div>
+      <PageHeader title="Importar contatos" description="Envie um CSV de contatos — empresas ainda não cadastradas são criadas e vinculadas automaticamente." />
+      <div className="max-w-2xl mx-auto space-y-3">
         <ImportCard
-          title="Importar tarefas"
-          columns="Título, Tipo, Empresa, Contato, Vencimento, Prioridade, Status, Observações"
-          note="Empresa e Contato são vinculados pelo nome, se existirem cadastrados."
-          sample="Título,Tipo,Empresa,Contato,Vencimento,Prioridade,Status,Observações\nFazer follow-up,Fazer follow-up,Vale,Exemplo Silva,2026-08-01,Alta,Aberta,"
-          sampleName="modelo_tarefas.csv"
-          onFile={importTarefas}
-          result={results.tarefas}
+          title="Importar contatos"
+          columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte, Observações, Serviço/Produto"
+          note='Se a empresa ainda não existir cadastrada, ela é criada automaticamente a partir do nome informado. Empresa em branco importa o contato sem vínculo. Ao selecionar o arquivo, um resumo aparece para revisão — nada é gravado até confirmar. Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente. "Serviço/Produto" é opcional e multivalorado (aceita SIMUL8, Consultoria, ou os dois separados por ";" ou ",", em qualquer caixa); valor não reconhecido é ignorado (sem bloquear os demais valores/linha).'
+          sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Observações,Serviço/Produto\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn,,SIMUL8; Consultoria"
+          sampleName="modelo_contatos.csv"
+          onFile={analisarContatos}
+          result={results.contatos}
         />
-        <ImportCard
-          title="Importar oportunidades"
-          columns="Nome, Empresa, Contato, Etapa, Valor estimado, Probabilidade %, Abertura, Previsão fechamento, Próxima ação, Observações"
-          note="Empresa e Contato são vinculados pelo nome, se existirem cadastrados."
-          sample="Nome,Empresa,Contato,Etapa,Valor estimado,Probabilidade %,Abertura,Previsão fechamento,Próxima ação,Observações\nProjeto SIMUL8 Vale,Vale,Exemplo Silva,Interesse confirmado,150000,20,2026-08-01,,,"
-          sampleName="modelo_oportunidades.csv"
-          onFile={importOportunidades}
-          result={results.oportunidades}
-        />
+        {previewContatos && (
+          <PreviewImportacao
+            titulo="Prévia da importação de contatos"
+            itens={[
+              { label: "Novos (serão importados)", qtd: previewContatos.resultados.filter((r) => r.acao === "novo").length, tone: "success" },
+              { label: "Já existentes (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "existente").length },
+              { label: "Empresas novas", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "new").length, tone: "success" },
+              { label: "Empresas existentes", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "existing").length },
+              { label: "Empresas ambíguas", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "ambiguous").length, tone: "warning" },
+              { label: "Contatos sem empresa (serão importados sem vínculo)", qtd: previewContatos.linhas.filter((l) => l.payload && l.empresaId === null && !l.empresaNovaPendente).length },
+              { label: "Ambíguos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "ambiguo").length, tone: "warning" },
+              { label: "Em conflito de empresa (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "conflito").length, tone: "danger" },
+              { label: "Inválidos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "invalido").length, tone: "warning" },
+            ]}
+            empresasNovas={previewContatos.resolucoesEmpresa
+              .filter((r) => r.status === "new")
+              .map((r) => ({
+                nome: r.nomeExibicao,
+                quantidade: previewContatos.linhas.filter((l) => l.empresaNovaPendente?.chave === r.chave).length,
+              }))}
+            amostraProblemas={previewContatos.resultados.filter((r) => r.acao === "ambiguo" || r.acao === "invalido" || r.acao === "conflito").slice(0, 8).map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`)}
+            avisoExtra={results.contatosAvisos}
+            podeConfirmar={previewContatos.resultados.some((r) => r.acao === "novo")}
+            importando={importando}
+            onConfirmar={confirmarImportarContatos}
+            onCancelar={() => setPreviewContatos(null)}
+          />
+        )}
       </div>
     </PageShell>
   );

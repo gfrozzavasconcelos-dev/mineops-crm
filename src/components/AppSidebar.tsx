@@ -18,7 +18,7 @@ const items = [
   { title: "Oportunidades", url: "/oportunidades", icon: Target },
   { title: "Negócios", url: "/negocios", icon: Briefcase },
   { title: "Modelos", url: "/modelos", icon: FileText },
-  { title: "Importar / Exportar", url: "/importar", icon: Upload },
+  { title: "Importar contatos", url: "/importar", icon: Upload },
   { title: "Configurações", url: "/configuracoes", icon: Settings },
 ];
 
