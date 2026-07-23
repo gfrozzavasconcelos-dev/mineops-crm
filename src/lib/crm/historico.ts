@@ -1,0 +1,114 @@
+// ---------------------------------------------------------------------------
+// Histórico de transições de status de contato (tabela historico_transicoes_
+// status, migration 20260712160000) — trilha de auditoria só-acréscimo, base
+// para indicadores futuros de conversão/tempo por etapa. Não existia estrutura
+// equivalente antes desta tarefa (confirmado por diagnóstico).
+//
+// registrarTransicaoStatus() é INTENCIONALMENTE best-effort: uma falha ao
+// gravar o histórico nunca pode impedir a mutation principal (UPDATE de
+// contatos.status) de ter sucesso — só loga o erro e segue. Chamar sempre
+// DEPOIS da mutation principal confirmar sucesso.
+// ---------------------------------------------------------------------------
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** De onde partiu a mudança de status — valor livre (não enum no banco) para não exigir migration a cada novo ponto de escrita. */
+export type OrigemAlteracaoStatus =
+  | "pagina_contato"
+  | "pagina_empresa"
+  | "atividades_hoje"
+  | "extensao_linkedin"
+  | "automacao"
+  | "importacao"
+  | "manual"
+  | "verificacoes_sem_aceite";
+
+export type ParametrosRegistrarTransicao = {
+  contatoId: string;
+  empresaId?: string | null;
+  statusAnterior: string | null;
+  statusNovo: string;
+  responsavelId?: string | null;
+  origemAlteracao: OrigemAlteracaoStatus;
+  observacao?: string | null;
+};
+
+/**
+ * Registra uma transição de status no histórico. Não registra "mudança" que
+ * não mudou nada (statusAnterior === statusNovo) — evita ruído no histórico
+ * quando um patch reenvia o mesmo status por engano.
+ */
+export async function registrarTransicaoStatus(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any>,
+  params: ParametrosRegistrarTransicao,
+): Promise<void> {
+  if (params.statusAnterior === params.statusNovo) return;
+  const { error } = await supabase.from("historico_transicoes_status").insert({
+    contato_id: params.contatoId,
+    empresa_id: params.empresaId ?? null,
+    status_anterior: params.statusAnterior,
+    status_novo: params.statusNovo,
+    responsavel_id: params.responsavelId ?? null,
+    origem_alteracao: params.origemAlteracao,
+    observacao: params.observacao ?? null,
+  });
+  if (error) {
+    console.error("[historico_transicoes_status] falha ao registrar transição (não bloqueante)", error);
+  }
+}
+
+export type ParametrosAtualizarContatoComStatus = {
+  id: string;
+  /** Patch já protegido pelo chamador (schemaFlags — protegerPatchServicosProduto/protegerPatchPerdaMotivos). */
+  patch: Record<string, unknown>;
+  /** Presente só quando o patch inclui troca de status — dispara o compare-and-swap e o registro no histórico. */
+  transicao?: {
+    statusAnterior: string;
+    statusNovo: string;
+    empresaId: string | null;
+    origemAlteracao: OrigemAlteracaoStatus;
+  };
+};
+
+/**
+ * Atualiza `contatos` e, quando a atualização inclui troca de status,
+ * condiciona o UPDATE ao status ainda ser o mesmo lido na tela
+ * (compare-and-swap via `.eq("status", statusAnterior)`, mesmo padrão de
+ * `registrarVerificacaoAceiteMut` em useAtividadesData.ts) e registra a
+ * transição no histórico. Extraído de 4 mutations quase idênticas
+ * (contatos/index.tsx, contatos/$id.tsx, empresas/$id.tsx,
+ * useAtividadesData.ts) para ter UMA fonte única da regra de concorrência —
+ * nunca duas réguas divergentes.
+ *
+ * Sem `transicao`, é um UPDATE comum (sem CAS, sem histórico) — usado por
+ * todo campo que não é status.
+ *
+ * Lança um erro claro quando o CAS não encontra nenhuma linha (0 rows
+ * afetadas): clique duplo/resposta fora de ordem/edição concorrente já
+ * mudou o status para outra coisa — nunca sobrescreve silenciosamente uma
+ * transição mais nova nem duplica o histórico.
+ */
+export async function atualizarContatoComTransicaoStatus(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any>,
+  { id, patch, transicao }: ParametrosAtualizarContatoComStatus,
+): Promise<void> {
+  let query = supabase.from("contatos").update(patch as never).eq("id", id);
+  if (transicao) {
+    query = query.eq("status" as never, transicao.statusAnterior as never);
+  }
+  const { data, error } = await query.select("id");
+  if (error) throw error;
+  if (transicao && (!data || data.length === 0)) {
+    throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+  }
+  if (transicao) {
+    await registrarTransicaoStatus(supabase, {
+      contatoId: id,
+      empresaId: transicao.empresaId,
+      statusAnterior: transicao.statusAnterior,
+      statusNovo: transicao.statusNovo,
+      origemAlteracao: transicao.origemAlteracao,
+    });
+  }
+}

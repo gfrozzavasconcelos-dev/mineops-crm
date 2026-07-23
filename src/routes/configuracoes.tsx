@@ -24,13 +24,24 @@ const TIPOS = [
 
 function ConfigPage() {
   const qc = useQueryClient();
-  const { data: responsaveis = [] } = useQuery({
+  // Lança em erro (não descarta silenciosamente) — sem isso, uma falha de rede/RLS
+  // ficava indistinguível de "nenhum responsável cadastrado" (achado da auditoria
+  // de estabilidade).
+  const { data: responsaveis = [], isError: responsaveisError } = useQuery({
     queryKey: ["responsaveis"],
-    queryFn: async () => (await supabase.from("responsaveis").select("*").order("nome")).data as Responsavel[] ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("responsaveis").select("*").order("nome");
+      if (error) throw error;
+      return data as Responsavel[];
+    },
   });
-  const { data: configs = [] } = useQuery({
+  const { data: configs = [], isError: configsError } = useQuery({
     queryKey: ["config_listas"],
-    queryFn: async () => (await supabase.from("config_listas").select("*").order("ordem")).data as ConfigItem[] ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("config_listas").select("*").order("ordem");
+      if (error) throw error;
+      return data as ConfigItem[];
+    },
   });
 
   const [novoResp, setNovoResp] = useState({ nome: "", email: "" });
@@ -78,7 +89,8 @@ function ConfigPage() {
                 <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => delResp.mutate(r.id)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
               </div>
             ))}
-            {responsaveis.length === 0 && <span className="text-sm text-muted-foreground">Nenhum responsável</span>}
+            {responsaveisError && <span className="text-sm text-destructive">Erro ao carregar responsáveis — tente atualizar a página.</span>}
+            {!responsaveisError && responsaveis.length === 0 && <span className="text-sm text-muted-foreground">Nenhum responsável</span>}
           </div>
           <div className="flex gap-2">
             <Input placeholder="Nome" value={novoResp.nome} onChange={(e) => setNovoResp({ ...novoResp, nome: e.target.value })} />
@@ -94,6 +106,7 @@ function ConfigPage() {
             key={t.key}
             title={t.label}
             items={configs.filter((c) => c.tipo === t.key)}
+            hasError={configsError}
             onAdd={(v) => addConfig.mutate({ tipo: t.key, valor: v })}
             onDel={(id) => delConfig.mutate(id)}
           />
@@ -103,8 +116,8 @@ function ConfigPage() {
   );
 }
 
-function ConfigListCard({ title, items, onAdd, onDel }: {
-  title: string; items: ConfigItem[]; onAdd: (v: string) => void; onDel: (id: string) => void;
+function ConfigListCard({ title, items, hasError, onAdd, onDel }: {
+  title: string; items: ConfigItem[]; hasError?: boolean; onAdd: (v: string) => void; onDel: (id: string) => void;
 }) {
   const [v, setV] = useState("");
   return (
@@ -118,7 +131,8 @@ function ConfigListCard({ title, items, onAdd, onDel }: {
               <button className="ml-1 text-destructive/70 hover:text-destructive" onClick={() => onDel(i.id)}>×</button>
             </Badge>
           ))}
-          {items.length === 0 && <span className="text-xs text-muted-foreground">Vazio</span>}
+          {hasError && <span className="text-xs text-destructive">Erro ao carregar — tente atualizar a página.</span>}
+          {!hasError && items.length === 0 && <span className="text-xs text-muted-foreground">Vazio</span>}
         </div>
         <div className="flex gap-2">
           <Input placeholder="Novo valor" value={v} onChange={(e) => setV(e.target.value)} />

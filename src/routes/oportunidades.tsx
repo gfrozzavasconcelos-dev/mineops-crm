@@ -6,6 +6,7 @@ import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -16,9 +17,29 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
-import { ETAPAS_FUNIL } from "@/lib/crm/constants";
+import { ETAPAS_FUNIL, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
+import {
+  normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade,
+  agruparOportunidadesPorEtapa, calcularTotaisPipeline,
+  isOportunidadeAtiva, validarPrazoOportunidade,
+} from "@/lib/crm/oportunidades";
+import { isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import {
+  protegerPatchPerdaMotivos, protegerPatchPrazoOportunidades, PRAZO_OPORTUNIDADES_DISPONIVEL,
+} from "@/lib/crm/schemaFlags";
+import { ContatoCombobox } from "@/components/ContatoCombobox";
+import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
+import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import { OptionalFilters } from "@/components/OptionalFilters";
+import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 
-export const Route = createFileRoute("/oportunidades")({ component: OpsPage });
+export const Route = createFileRoute("/oportunidades")({
+  component: OpsPage,
+  validateSearch: (search: Record<string, unknown>): { view?: string } => ({
+    view: typeof search.view === "string" ? search.view : undefined,
+  }),
+});
 
 type Op = {
   id: string; nome: string; empresa_id: string | null; contato_id: string | null;
@@ -26,127 +47,299 @@ type Op = {
   data_abertura: string; data_prevista_fechamento: string | null;
   proxima_acao: string | null; observacoes: string | null;
   responsavel_id: string | null;
+  motivo_perda?: string | null;
+  perda_motivos?: string[] | null;
+  /** Data operacional do próximo acompanhamento e prioridade — migration 20260713110000
+   * aplicada em 2026-07-14. Guardados por PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim (defensivo). */
+  proximo_followup?: string | null;
+  prioridade?: string | null;
+  /** true quando a etapa vinda do banco não era oficial e foi normalizada só para exibição (não gravado). */
+  etapaFoiNormalizada?: boolean;
 };
 type Empresa = { id: string; nome: string };
-type Contato = { id: string; nome: string };
-type Responsavel = { id: string; nome: string; ativo?: boolean };
+type Responsavel = { id: string; nome: string };
 
-const EMPTY: Partial<Op> = { nome: "", etapa: "Interesse confirmado", probabilidade: 20, data_abertura: new Date().toISOString().slice(0, 10) };
+const EMPTY: Partial<Op> = {
+  nome: "", etapa: "Interesse confirmado", probabilidade: 20,
+  data_abertura: new Date().toISOString().slice(0, 10),
+  // "Média" por padrão (mesmo default da coluna no banco) — removido pelo
+  // protegerPatchPrazoOportunidades enquanto a flag for false, sem efeito.
+  prioridade: "Média",
+};
 
 function OpsPage() {
   const qc = useQueryClient();
+  const search = Route.useSearch();
+  const viewAbertas = search.view === "abertas";
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Op> | null>(null);
   const [toDelete, setToDelete] = useState<Op | null>(null);
   const [fResp, setFResp] = useState("all");
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftResp, setDraftResp] = useState(fResp);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverEtapa, setDragOverEtapa] = useState<string | null>(null);
+  const [perdaPendente, setPerdaPendente] = useState<string | null>(null);
 
-  const { data: ops = [] } = useQuery({
+  const { data: ops = [], isLoading, isError } = useQuery({
     queryKey: ["oportunidades"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("oportunidades").select("*").order("data_abertura", { ascending: false });
-      if (error) throw error;
-      return data as Op[];
+      // fetchAllRows (não select() direto): sem paginação, o PostgREST corta a
+      // resposta no limite padrão de página (1000 linhas) — único ponto do app
+      // que ainda buscava uma tabela inteira sem essa proteção (achado da
+      // auditoria de performance; mesmo padrão já usado por contatos/negócios).
+      // Colunas explícitas (todas usadas no Kanban/diálogo) em vez de "*".
+      const data = await fetchAllRows<Op>(
+        "oportunidades",
+        "id,nome,empresa_id,contato_id,etapa,valor_estimado,probabilidade,data_abertura,data_prevista_fechamento,proxima_acao,observacoes,responsavel_id,motivo_perda,perda_motivos,proximo_followup,prioridade",
+        (q) => q.order("data_abertura", { ascending: false }),
+      );
+      // Normaliza a etapa na leitura (nunca grava no banco aqui) — protege o Kanban
+      // contra qualquer valor fora de ETAPAS_FUNIL (dado antigo, edição manual direta
+      // no banco, etc.), garantindo que nenhuma oportunidade fique invisível.
+      return data.map((o) => (
+        isEtapaOficial(o.etapa) ? o : { ...o, etapa: normalizarEtapaOportunidade(o.etapa), etapaFoiNormalizada: true }
+      ));
     },
   });
+  const totalEtapasNormalizadas = useMemo(
+    () => ops.filter((o) => o.etapaFoiNormalizada).length,
+    [ops],
+  );
   const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min2"],
+    // Chave compartilhada com Contatos/Negócios/Tarefas/Interações — mesmo select
+    // (id+nome). Era "empresas-min2" (chave duplicada, mesmo formato) até esta correção.
+    queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
-  });
-  const { data: contatos = [] } = useQuery({
-    queryKey: ["contatos-min"],
-    queryFn: async () => (await supabase.from("contatos").select("id,nome").order("nome")).data as Contato[] ?? [],
   });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
-    queryFn: async () => (await supabase.from("responsaveis").select("id,nome,ativo").order("nome")).data as Responsavel[] ?? [],
+    // "id,nome" — mesmo select das demais páginas que compartilham a chave
+    // ["responsaveis"] (achado da auditoria de performance: 3 shapes de select
+    // diferentes sob a mesma chave; "ativo" nunca era lido aqui).
+    queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
   });
   const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const rMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
-  const opsFiltradas = useMemo(
-    () => (fResp === "all" ? ops : ops.filter((o) => o.responsavel_id === fResp)),
-    [ops, fResp],
-  );
+  const opsFiltradas = useMemo(() => {
+    let base = fResp === "all" ? ops : ops.filter((o) => o.responsavel_id === fResp);
+    // "Oportunidades abertas" (vindo do card do Dashboard) exclui os desfechos finais —
+    // ver Parte 7 do pedido, rota /oportunidades?view=abertas.
+    if (viewAbertas) base = base.filter((o) => isOportunidadeAtiva(o.etapa));
+    return base;
+  }, [ops, fResp, viewAbertas]);
 
-  const totalPipeline = opsFiltradas.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
-  const ganho = opsFiltradas.filter((o) => o.etapa === "Ganho").reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
+  const etapasExibidas = viewAbertas ? ETAPAS_FUNIL.filter((e) => isOportunidadeAtiva(e)) : ETAPAS_FUNIL;
+
+  // Agrupamento e totais memoizados — antes, cada coluna do Kanban refazia seu
+  // próprio .filter()/.reduce() sobre opsFiltradas a CADA render (11 passes pela
+  // lista completa), inclusive durante onDragOver (que dispara setDragOverEtapa
+  // várias vezes por segundo enquanto o usuário arrasta um card). Lógica pura
+  // (testável) em agruparOportunidadesPorEtapa/calcularTotaisPipeline
+  // (oportunidades.ts) — aqui só a memoização.
+  const opsPorEtapa = useMemo(() => agruparOportunidadesPorEtapa(opsFiltradas), [opsFiltradas]);
+  const { totalPipeline, ganho } = useMemo(() => calcularTotaisPipeline(opsFiltradas), [opsFiltradas]);
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Op>) => {
       if (!p.nome?.trim()) throw new Error("Nome da oportunidade é obrigatório");
+      // Validação de prazo só roda quando a migration está aplicada — antes disso
+      // os campos nem existem no formulário/banco, não faz sentido exigi-los.
+      if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
+        const erroPrazo = validarPrazoOportunidade({
+          etapa: p.etapa ?? "", proxima_acao: p.proxima_acao,
+          proximo_followup: p.proximo_followup, prioridade: p.prioridade,
+        });
+        if (erroPrazo) throw new Error(erroPrazo);
+      }
+      const opFields = protegerPatchPrazoOportunidades(protegerPatchPerdaMotivos(removerFlagClienteOportunidade(p)));
       if (p.id) {
-        const { error } = await supabase.from("oportunidades").update(p as never).eq("id", p.id);
+        const { error } = await supabase.from("oportunidades").update(opFields as never).eq("id", p.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("oportunidades").insert(p as never);
+        const { error } = await supabase.from("oportunidades").insert(opFields as never);
         if (error) throw error;
       }
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["oportunidades"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null); },
+    // Também invalida ["oportunidades-por-empresa"] (prefixo, sem id) — usado pela
+    // página de detalhe de Empresas, que ficava desatualizada após salvar aqui
+    // (achado da auditoria de publicação). ["atividades","oportunidades"]: salvar
+    // aqui pode mudar proxima_acao/proximo_followup/prioridade/etapa, que afetam
+    // a central de Atividades — chave estreitada para não refazer contatos/tarefas/
+    // negócios sem necessidade (achado da auditoria de performance).
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
+      toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null);
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("oportunidades").delete().eq("id", id); if (error) throw error; },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["oportunidades"] }),
+    // Excluir uma oportunidade também muda a contagem de "Oportunidades abertas" do
+    // Dashboard (achado desta auditoria — faltava aqui, igual ao moveMut abaixo).
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
+    },
   });
   const moveMut = useMutation({
-    mutationFn: async ({ id, etapa }: { id: string; etapa: string }) => {
-      const { error } = await supabase.from("oportunidades").update({ etapa }).eq("id", id);
+    mutationFn: async ({ id, etapa, motivo_perda, perda_motivos }: {
+      id: string; etapa: string; motivo_perda?: string | null; perda_motivos?: string[];
+    }) => {
+      const { error } = await supabase.from("oportunidades").update(protegerPatchPerdaMotivos({
+        etapa,
+        ...(motivo_perda !== undefined ? { motivo_perda } : {}),
+        ...(perda_motivos !== undefined ? { perda_motivos } : {}),
+      })).eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["oportunidades"] }),
+    // Mover uma oportunidade de coluna (drag-and-drop) muda "etapa", que é exatamente o
+    // campo que decide se ela conta como "Oportunidades abertas" no Dashboard. Em vez de
+    // invalidar ["oportunidades"] (rebaixaria a tabela inteira via fetchAllRows a cada
+    // arraste — achado da auditoria de performance), atualiza a linha direto no cache;
+    // o Kanban já reflete a nova etapa sem round-trip extra.
+    onSuccess: (_data, { id, etapa, motivo_perda, perda_motivos }) => {
+      qc.setQueryData<Op[]>(["oportunidades"], (old) => old?.map((o) => (o.id === id ? {
+        ...o, etapa, etapaFoiNormalizada: false,
+        ...(motivo_perda !== undefined ? { motivo_perda } : {}),
+        ...(perda_motivos !== undefined ? { perda_motivos } : {}),
+      } : o)));
+      qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
+      qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
+    },
   });
 
   const fmt = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 
+  function moverEtapa(id: string, etapa: string) {
+    if (etapa === "Perdido") { setPerdaPendente(id); return; }
+    moveMut.mutate({ id, etapa });
+  }
+
   return (
     <PageShell>
-      <PageHeader title="Oportunidades" description={`Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`}
+      <PageHeader title={viewAbertas ? "Oportunidades abertas" : "Oportunidades"} description={
+        isLoading
+          ? "Carregando oportunidades…"
+          : isError
+            ? "Erro ao carregar oportunidades — tente atualizar a página."
+            : viewAbertas
+              ? `Oportunidades comerciais em andamento · ${opsFiltradas.length} exibidas`
+              : `${opsFiltradas.length} oportunidades · Pipeline: ${fmt(totalPipeline)} · Ganho: ${fmt(ganho)}`
+      }
         actions={
-          <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
-            <DialogTrigger asChild>
-              <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>
-            </DialogTrigger>
-            <OpDialog value={editing} onChange={setEditing} empresas={empresas} contatos={contatos} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
-          </Dialog>
+          <>
+            {/* Aberta a partir do card do Dashboard — "abertas" é a razão da página existir
+                aqui, não um filtro que o usuário aplicou, por isso o botão volta ao Dashboard
+                em vez de "Limpar filtro" (Rodada 5, Parte 7 do pedido). */}
+            {viewAbertas && <VoltarDashboardButton />}
+            <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
+              <DialogTrigger asChild>
+                <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>
+              </DialogTrigger>
+              <OpDialog
+                value={editing}
+                onChange={setEditing}
+                empresas={empresas}
+                responsaveis={responsaveis}
+                onSubmit={() => {
+                  if (!editing) return;
+                  if (editing.etapa === "Perdido" && !isPerdaMotivosValido(editing.perda_motivos)) {
+                    toast.error("Selecione ao menos um motivo da perda antes de salvar.");
+                    return;
+                  }
+                  if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
+                    const erroPrazo = validarPrazoOportunidade({
+                      etapa: editing.etapa ?? "", proxima_acao: editing.proxima_acao,
+                      proximo_followup: editing.proximo_followup, prioridade: editing.prioridade,
+                    });
+                    if (erroPrazo) {
+                      toast.error(erroPrazo);
+                      return;
+                    }
+                  }
+                  saveMut.mutate(editing);
+                }}
+                saving={saveMut.isPending}
+              />
+            </Dialog>
+          </>
         } />
 
-      <div className="mb-3 w-64">
-        <Select value={fResp} onValueChange={setFResp}>
-          <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
-        </Select>
+      {/* Responsável não tem equivalente em coluna do Kanban — fica em um botão
+          compacto, sem ocupar uma faixa inteira acima do Kanban (auditoria de
+          interface executiva). */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) setDraftResp(fResp);
+            setOptFiltersOpen(o);
+          }}
+          activeCount={fResp !== "all" ? 1 : 0}
+          onApply={() => setFResp(draftResp)}
+          onClear={() => setFResp("all")}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-resp-oportunidade">Responsável</Label>
+            <Select value={draftResp} onValueChange={setDraftResp}>
+              <SelectTrigger id="opt-filtro-resp-oportunidade"><SelectValue placeholder="Responsável" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+        {fResp !== "all" && (
+          <ActiveFilterChip
+            label={`Responsável: ${responsaveis.find((r) => r.id === fResp)?.nome ?? "—"}`}
+            onRemove={() => setFResp("all")}
+          />
+        )}
       </div>
 
-      <div className="flex gap-3 overflow-x-auto pb-3">
-        {ETAPAS_FUNIL.map((etapa) => {
-          const items = opsFiltradas.filter((o) => o.etapa === etapa);
+      {totalEtapasNormalizadas > 0 && (
+        <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40 mb-3">
+          {totalEtapasNormalizadas} oportunidade(s) tinha(m) uma etapa fora da lista oficial (ex.: "Lead identificado") —
+          exibida(s) temporariamente em "Interesse confirmado" apenas nesta tela. Abra e salve cada uma para gravar a
+          etapa correta no banco.
+        </div>
+      )}
+
+      {isLoading && <div className="text-center text-muted-foreground py-8">Carregando…</div>}
+      {isError && <div className="text-center text-destructive py-8">Erro ao carregar oportunidades — tente atualizar a página.</div>}
+      {!isLoading && !isError && <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
+        {etapasExibidas.map((etapa) => {
+          const items = opsPorEtapa.get(etapa) ?? [];
           const total = items.reduce((s, o) => s + Number(o.valor_estimado ?? 0), 0);
           const tone = etapa === "Ganho" ? "border-success/40" : etapa === "Perdido" ? "border-destructive/40" : "";
           const isDragOver = dragOverEtapa === etapa;
           return (
             <Card
               key={etapa}
-              className={`min-w-[260px] w-[260px] shrink-0 ${tone} ${isDragOver ? "ring-2 ring-accent" : ""}`}
-              onDragOver={(e) => { e.preventDefault(); setDragOverEtapa(etapa); }}
+              className={`min-w-[240px] w-[240px] shrink-0 ${tone} ${isDragOver ? "ring-2 ring-accent" : ""}`}
+              onDragOver={(e) => { e.preventDefault(); setDragOverEtapa((cur) => (cur === etapa ? cur : etapa)); }}
               onDragLeave={() => setDragOverEtapa((cur) => (cur === etapa ? null : cur))}
               onDrop={(e) => {
                 e.preventDefault();
-                if (dragId) moveMut.mutate({ id: dragId, etapa });
+                if (dragId) moverEtapa(dragId, etapa);
                 setDragId(null);
                 setDragOverEtapa(null);
               }}
             >
-              <CardHeader className="pb-2">
+              <CardHeader className="pb-2 px-3 pt-3">
                 <CardTitle className="text-xs uppercase tracking-wide text-muted-foreground flex justify-between">
                   <span>{etapa}</span>
                   <span>{items.length}</span>
                 </CardTitle>
                 <div className="text-xs text-muted-foreground">{fmt(total)}</div>
               </CardHeader>
-              <CardContent className="space-y-2 max-h-[520px] overflow-y-auto">
+              <CardContent className="space-y-1.5 max-h-[520px] overflow-y-auto overflow-x-hidden px-2 pb-2">
                 {items.map((o) => (
                   <div
                     key={o.id}
@@ -163,22 +356,25 @@ function OpsPage() {
                     </div>
                     <div className="text-xs mt-1">{o.valor_estimado ? fmt(Number(o.valor_estimado)) : "—"} · {o.probabilidade ?? 0}%</div>
                     <div className="text-xs text-muted-foreground">{rMap[o.responsavel_id ?? ""] ?? "Sem responsável"}</div>
+                    {o.proxima_acao && (
+                      <div className="text-xs text-accent mt-1 truncate" title={o.proxima_acao}>→ {o.proxima_acao}</div>
+                    )}
                     <div className="flex gap-1 mt-2">
-                      <Select value={o.etapa} onValueChange={(v) => moveMut.mutate({ id: o.id, etapa: v })}>
-                        <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
+                      <Select value={o.etapa} onValueChange={(v) => moverEtapa(o.id, v)}>
+                        <SelectTrigger className="h-7 text-xs min-w-0 flex-1"><SelectValue className="truncate" /></SelectTrigger>
                         <SelectContent>{ETAPAS_FUNIL.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                       </Select>
-                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setEditing(o); setOpenDlg(true); }}><Pencil className="h-3 w-3" /></Button>
-                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setToDelete(o)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { setEditing(o); setOpenDlg(true); }}><Pencil className="h-3 w-3" /></Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setToDelete(o)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
                     </div>
                   </div>
                 ))}
-                {items.length === 0 && <div className="text-xs text-muted-foreground text-center py-4">Vazio</div>}
+                {items.length === 0 && <div className="text-xs text-muted-foreground/70 text-center py-3">Sem oportunidades</div>}
               </CardContent>
             </Card>
           );
         })}
-      </div>
+      </div>}
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
         <AlertDialogContent>
@@ -192,15 +388,27 @@ function OpsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <MotivoPerdaDialog
+        open={!!perdaPendente}
+        pending={moveMut.isPending}
+        entidade="oportunidade"
+        onCancel={() => setPerdaPendente(null)}
+        onConfirm={(motivos, observacao) => {
+          if (!perdaPendente) return;
+          moveMut.mutate({ id: perdaPendente, etapa: "Perdido", perda_motivos: motivos, motivo_perda: observacao });
+          setPerdaPendente(null);
+        }}
+      />
     </PageShell>
   );
 }
 
 function OpDialog({
-  value, onChange, empresas, contatos, responsaveis, onSubmit, saving,
+  value, onChange, empresas, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Op> | null; onChange: (v: Partial<Op> | null) => void;
-  empresas: Empresa[]; contatos: Contato[]; responsaveis: Responsavel[]; onSubmit: () => void; saving: boolean;
+  empresas: Empresa[]; responsaveis: Responsavel[]; onSubmit: () => void; saving: boolean;
 }) {
   if (!value) return null;
   const set = (k: keyof Op, v: unknown) => onChange({ ...value, [k]: v });
@@ -218,10 +426,7 @@ function OpDialog({
         </div>
         <div>
           <Label>Contato principal</Label>
-          <Select value={value.contato_id ?? ""} onValueChange={(v) => set("contato_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{contatos.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
-          </Select>
+          <ContatoCombobox value={value.contato_id} onChange={(c) => set("contato_id", c?.id ?? null)} placeholder="Buscar contato…" />
         </div>
         <div>
           <Label>Etapa</Label>
@@ -233,7 +438,11 @@ function OpDialog({
         <div><Label>Valor estimado (R$)</Label><Input type="number" value={value.valor_estimado ?? ""} onChange={(e) => set("valor_estimado", e.target.value ? Number(e.target.value) : null)} /></div>
         <div><Label>Probabilidade %</Label><Input type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
         <div><Label>Abertura</Label><Input type="date" value={value.data_abertura ?? ""} onChange={(e) => set("data_abertura", e.target.value)} /></div>
-        <div><Label>Previsão fechamento</Label><Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
+        <div>
+          <Label>Data estimada de fechamento</Label>
+          <Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} />
+          <p className="text-xs text-muted-foreground mt-1">A data estimada de fechamento representa a previsão comercial de conclusão.</p>
+        </div>
         <div>
           <Label>Responsável comercial</Label>
           <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
@@ -245,7 +454,54 @@ function OpDialog({
           </Select>
         </div>
         <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+        {/* Data da próxima ação/Prioridade — migration 20260713110000 aplicada em
+            2026-07-14. Guardados por PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim
+            (defensivo): se a flag algum dia voltar a `false`, os campos ficam
+            ocultos de novo sem nenhuma outra alteração de código. */}
+        {PRAZO_OPORTUNIDADES_DISPONIVEL && (
+          <>
+            <div>
+              <Label>Data da próxima ação</Label>
+              <Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} />
+              <p className="text-xs text-muted-foreground mt-1">A data da próxima ação define quando esta oportunidade aparecerá em Atividades de hoje ou Atividades atrasadas.</p>
+            </div>
+            <div>
+              <Label>Prioridade</Label>
+              <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>{PRIORIDADE_EMPRESA.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          </>
+        )}
         <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+        {value.etapa === "Perdido" && (
+          <div className="col-span-2 space-y-2">
+            <div>
+              <Label>Motivo da perda *</Label>
+              <div className="space-y-1.5 mt-1">
+                {MOTIVOS_PERDA.map((m) => {
+                  const marcados = value.perda_motivos ?? [];
+                  return (
+                    <label key={m} className="flex items-center gap-2 text-sm cursor-pointer">
+                      <Checkbox
+                        checked={marcados.includes(m)}
+                        onCheckedChange={() =>
+                          set("perda_motivos", marcados.includes(m) ? marcados.filter((x) => x !== m) : [...marcados, m])
+                        }
+                      />
+                      {MOTIVO_PERDA_LABEL[m]}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <Label>Observação (opcional)</Label>
+              <Textarea rows={2} value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} />
+            </div>
+          </div>
+        )}
       </div>
       <DialogFooter><Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button></DialogFooter>
     </DialogContent>

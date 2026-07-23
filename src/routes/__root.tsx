@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
@@ -11,9 +12,13 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { logSupabaseConnectionOnce } from "../lib/supabase-env-check";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { Toaster } from "@/components/ui/sonner";
+import { AuthProvider } from "@/lib/auth/AuthProvider";
+import { RouteGuard, ROTAS_PUBLICAS } from "@/components/auth/RouteGuard";
+import { UserMenu } from "@/components/auth/UserMenu";
 
 
 
@@ -82,10 +87,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "CRM SIMUL8 — EC Projetos" },
+      { title: "CRM EC Projetos" },
       { name: "description", content: "CRM comercial B2B da EC Projetos para prospecção e controle da oferta do SIMUL8 em mineração, infraestrutura e indústria." },
       { name: "author", content: "EC Projetos" },
-      { property: "og:title", content: "CRM SIMUL8 — EC Projetos" },
+      { property: "og:title", content: "CRM EC Projetos" },
       { property: "og:description", content: "Controle de empresas-alvo, contatos, abordagens, follow-ups e oportunidades." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -96,7 +101,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
     ],
   }),
   shellComponent: RootShell,
@@ -105,13 +110,27 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+// suppressHydrationWarning nestes 3 elementos — justificativa (auditoria
+// "Dashboard preso em skeleton/hydration mismatch"): o único atributo que
+// diverge entre servidor e cliente aqui é `data-tsd-source`, injetado pelo
+// plugin de dev do Lovable (componentTagger, dev-only — ver vite.config.ts),
+// nunca por este código. Confirmado ao vivo (Console real, mesmo erro do
+// relatório): servidor manda `__root.tsx:115:5`/`:116:7`/`:119:7` e o cliente
+// recalcula `:117:10`/`:118:7`/`:121:7` para os MESMOS 3 elementos — a
+// divergência é só na anotação de debug do plugin (nunca lida pela aplicação;
+// já auditado em "LinkedIn Profile Extension": "nenhum arquivo da extensão contém
+// data-tsd-source"), não em conteúdo real. `<html>`, `<head>` e `<body>` aqui
+// não têm nenhum atributo dinâmico próprio (sem window/document, sem
+// Date.now()/Math.random(), sem locale, sem tema condicional) — a divergência
+// é inevitável (o plugin não pode ser desligado só no SSR) e segura de
+// suprimir (não existe outro atributo/conteúdo que possa divergir aqui).
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <head>
+    <html lang="pt-BR" suppressHydrationWarning>
+      <head suppressHydrationWarning>
         <HeadContent />
       </head>
-      <body>
+      <body suppressHydrationWarning>
         {children}
         <Scripts />
       </body>
@@ -121,24 +140,42 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const publica = ROTAS_PUBLICAS.has(pathname);
+  useEffect(() => {
+    logSupabaseConnectionOnce();
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <SidebarProvider>
-        <div className="min-h-screen flex w-full bg-background">
-          <AppSidebar />
-          <div className="flex-1 flex flex-col min-w-0">
-            <header className="h-12 flex items-center border-b bg-card px-3 gap-2 sticky top-0 z-10">
-              <SidebarTrigger />
-              <div className="text-sm font-medium text-muted-foreground">CRM SIMUL8 · EC Projetos</div>
-            </header>
-            <main className="flex-1 min-w-0">
+      <AuthProvider>
+        <RouteGuard>
+          {publica ? (
+            <div className="min-h-screen bg-background">
               <Outlet />
-            </main>
-          </div>
-        </div>
+            </div>
+          ) : (
+            <SidebarProvider>
+              <div className="min-h-screen flex w-full bg-background">
+                <AppSidebar />
+                <div className="flex-1 flex flex-col min-w-0">
+                  <header className="h-12 flex items-center justify-between border-b bg-card px-3 gap-2 sticky top-0 z-10">
+                    <div className="flex items-center gap-2">
+                      <SidebarTrigger />
+                      <div className="text-sm font-medium text-muted-foreground">CRM EC Projetos</div>
+                    </div>
+                    <UserMenu />
+                  </header>
+                  <main className="flex-1 min-w-0">
+                    <Outlet />
+                  </main>
+                </div>
+              </div>
+            </SidebarProvider>
+          )}
+        </RouteGuard>
         <Toaster richColors position="top-right" />
-      </SidebarProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

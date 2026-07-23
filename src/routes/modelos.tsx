@@ -31,7 +31,7 @@ function ModelosPage() {
   const [editing, setEditing] = useState<Partial<Modelo> | null>(null);
   const [toDelete, setToDelete] = useState<Modelo | null>(null);
 
-  const { data: modelos = [] } = useQuery({
+  const { data: modelos = [], isError: modelosError } = useQuery({
     queryKey: ["modelos"],
     queryFn: async () => {
       const { data, error } = await supabase.from("modelos_mensagem").select("*").order("nome");
@@ -82,7 +82,8 @@ function ModelosPage() {
             </CardContent>
           </Card>
         ))}
-        {modelos.length === 0 && <div className="text-muted-foreground">Nenhum modelo cadastrado.</div>}
+        {modelosError && <div className="text-destructive">Erro ao carregar modelos — tente atualizar a página.</div>}
+        {!modelosError && modelos.length === 0 && <div className="text-muted-foreground">Nenhum modelo cadastrado.</div>}
       </div>
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>

@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.5"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       config_listas: {
@@ -41,6 +66,7 @@ export type Database = {
       contatos: {
         Row: {
           area: string | null
+          canais_conversa: string[]
           canal_principal: string | null
           cargo: string
           created_at: string
@@ -52,20 +78,29 @@ export type Database = {
           id: string
           idioma: string | null
           linkedin: string | null
+          linkedin_chave: string | null
+          linkedin_normalizado: string | null
+          motivo_perda: string | null
           nome: string
+          nome_normalizado: string | null
           observacoes: string | null
           pais: string | null
+          perda_motivos: string[]
           prioridade: string
           proximo_followup: string | null
           responsavel_id: string | null
           senioridade: string | null
+          servicos_produtos: string[]
           status: string
           tags: string[] | null
           telefone: string | null
           updated_at: string
+          verificacao_convite_em: string | null
+          verificacoes_convite: number
         }
         Insert: {
           area?: string | null
+          canais_conversa?: string[]
           canal_principal?: string | null
           cargo: string
           created_at?: string
@@ -77,20 +112,29 @@ export type Database = {
           id?: string
           idioma?: string | null
           linkedin?: string | null
+          linkedin_chave?: string | null
+          linkedin_normalizado?: string | null
+          motivo_perda?: string | null
           nome: string
+          nome_normalizado?: string | null
           observacoes?: string | null
           pais?: string | null
+          perda_motivos?: string[]
           prioridade?: string
           proximo_followup?: string | null
           responsavel_id?: string | null
           senioridade?: string | null
+          servicos_produtos?: string[]
           status?: string
           tags?: string[] | null
           telefone?: string | null
           updated_at?: string
+          verificacao_convite_em?: string | null
+          verificacoes_convite?: number
         }
         Update: {
           area?: string | null
+          canais_conversa?: string[]
           canal_principal?: string | null
           cargo?: string
           created_at?: string
@@ -102,17 +146,25 @@ export type Database = {
           id?: string
           idioma?: string | null
           linkedin?: string | null
+          linkedin_chave?: string | null
+          linkedin_normalizado?: string | null
+          motivo_perda?: string | null
           nome?: string
+          nome_normalizado?: string | null
           observacoes?: string | null
           pais?: string | null
+          perda_motivos?: string[]
           prioridade?: string
           proximo_followup?: string | null
           responsavel_id?: string | null
           senioridade?: string | null
+          servicos_produtos?: string[]
           status?: string
           tags?: string[] | null
           telefone?: string | null
           updated_at?: string
+          verificacao_convite_em?: string | null
+          verificacoes_convite?: number
         }
         Relationships: [
           {
@@ -133,11 +185,11 @@ export type Database = {
       }
       empresas: {
         Row: {
-          commodity: string | null
           created_at: string
           estado: string | null
           id: string
           linkedin: string | null
+          mapeada: boolean
           nome: string
           nome_normalizado: string | null
           observacoes: string | null
@@ -152,11 +204,11 @@ export type Database = {
           website: string | null
         }
         Insert: {
-          commodity?: string | null
           created_at?: string
           estado?: string | null
           id?: string
           linkedin?: string | null
+          mapeada?: boolean
           nome: string
           nome_normalizado?: string | null
           observacoes?: string | null
@@ -171,11 +223,11 @@ export type Database = {
           website?: string | null
         }
         Update: {
-          commodity?: string | null
           created_at?: string
           estado?: string | null
           id?: string
           linkedin?: string | null
+          mapeada?: boolean
           nome?: string
           nome_normalizado?: string | null
           observacoes?: string | null
@@ -192,6 +244,67 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "empresas_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      historico_transicoes_status: {
+        Row: {
+          contato_id: string
+          created_at: string
+          data_transicao: string
+          empresa_id: string | null
+          id: string
+          observacao: string | null
+          origem_alteracao: string
+          responsavel_id: string | null
+          status_anterior: string | null
+          status_novo: string
+        }
+        Insert: {
+          contato_id: string
+          created_at?: string
+          data_transicao?: string
+          empresa_id?: string | null
+          id?: string
+          observacao?: string | null
+          origem_alteracao?: string
+          responsavel_id?: string | null
+          status_anterior?: string | null
+          status_novo: string
+        }
+        Update: {
+          contato_id?: string
+          created_at?: string
+          data_transicao?: string
+          empresa_id?: string | null
+          id?: string
+          observacao?: string | null
+          origem_alteracao?: string
+          responsavel_id?: string | null
+          status_anterior?: string | null
+          status_novo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "historico_transicoes_status_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_status_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_status_responsavel_id_fkey"
             columns: ["responsavel_id"]
             isOneToOne: false
             referencedRelation: "responsaveis"
@@ -305,6 +418,153 @@ export type Database = {
         }
         Relationships: []
       }
+      negocios: {
+        Row: {
+          created_at: string
+          data_envio_proposta: string | null
+          data_prevista_fechamento: string | null
+          duracao_meses: number | null
+          empresa_id: string | null
+          id: string
+          inclui_consultoria: boolean
+          inclui_suporte: boolean
+          inclui_treinamento: boolean
+          link_proposta: string | null
+          moeda: string
+          motivo_perda: string | null
+          nome: string
+          observacoes: string | null
+          perda_motivos: string[]
+          periodo_contratado: string | null
+          prioridade: string
+          probabilidade: number | null
+          produto: string
+          proxima_acao: string | null
+          proximo_followup: string | null
+          quantidade_licencas: number | null
+          responsavel_id: string | null
+          status: string
+          tipo_licenca: string | null
+          tipo_venda: string | null
+          updated_at: string
+          valor_licenca: number | null
+          valor_total: number | null
+        }
+        Insert: {
+          created_at?: string
+          data_envio_proposta?: string | null
+          data_prevista_fechamento?: string | null
+          duracao_meses?: number | null
+          empresa_id?: string | null
+          id?: string
+          inclui_consultoria?: boolean
+          inclui_suporte?: boolean
+          inclui_treinamento?: boolean
+          link_proposta?: string | null
+          moeda?: string
+          motivo_perda?: string | null
+          nome: string
+          observacoes?: string | null
+          perda_motivos?: string[]
+          periodo_contratado?: string | null
+          prioridade?: string
+          probabilidade?: number | null
+          produto?: string
+          proxima_acao?: string | null
+          proximo_followup?: string | null
+          quantidade_licencas?: number | null
+          responsavel_id?: string | null
+          status?: string
+          tipo_licenca?: string | null
+          tipo_venda?: string | null
+          updated_at?: string
+          valor_licenca?: number | null
+          valor_total?: number | null
+        }
+        Update: {
+          created_at?: string
+          data_envio_proposta?: string | null
+          data_prevista_fechamento?: string | null
+          duracao_meses?: number | null
+          empresa_id?: string | null
+          id?: string
+          inclui_consultoria?: boolean
+          inclui_suporte?: boolean
+          inclui_treinamento?: boolean
+          link_proposta?: string | null
+          moeda?: string
+          motivo_perda?: string | null
+          nome?: string
+          observacoes?: string | null
+          perda_motivos?: string[]
+          periodo_contratado?: string | null
+          prioridade?: string
+          probabilidade?: number | null
+          produto?: string
+          proxima_acao?: string | null
+          proximo_followup?: string | null
+          quantidade_licencas?: number | null
+          responsavel_id?: string | null
+          status?: string
+          tipo_licenca?: string | null
+          tipo_venda?: string | null
+          updated_at?: string
+          valor_licenca?: number | null
+          valor_total?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "negocios_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "negocios_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      negocios_contatos: {
+        Row: {
+          contato_id: string
+          created_at: string
+          id: string
+          negocio_id: string
+        }
+        Insert: {
+          contato_id: string
+          created_at?: string
+          id?: string
+          negocio_id: string
+        }
+        Update: {
+          contato_id?: string
+          created_at?: string
+          id?: string
+          negocio_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "negocios_contatos_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "negocios_contatos_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: false
+            referencedRelation: "negocios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       oportunidades: {
         Row: {
           contato_id: string | null
@@ -314,10 +574,14 @@ export type Database = {
           empresa_id: string | null
           etapa: string
           id: string
+          motivo_perda: string | null
           nome: string
           observacoes: string | null
+          perda_motivos: string[]
+          prioridade: string
           probabilidade: number | null
           proxima_acao: string | null
+          proximo_followup: string | null
           responsavel_id: string | null
           updated_at: string
           valor_estimado: number | null
@@ -330,10 +594,14 @@ export type Database = {
           empresa_id?: string | null
           etapa?: string
           id?: string
+          motivo_perda?: string | null
           nome: string
           observacoes?: string | null
+          perda_motivos?: string[]
+          prioridade?: string
           probabilidade?: number | null
           proxima_acao?: string | null
+          proximo_followup?: string | null
           responsavel_id?: string | null
           updated_at?: string
           valor_estimado?: number | null
@@ -346,10 +614,14 @@ export type Database = {
           empresa_id?: string | null
           etapa?: string
           id?: string
+          motivo_perda?: string | null
           nome?: string
           observacoes?: string | null
+          perda_motivos?: string[]
+          prioridade?: string
           probabilidade?: number | null
           proxima_acao?: string | null
+          proximo_followup?: string | null
           responsavel_id?: string | null
           updated_at?: string
           valor_estimado?: number | null
@@ -371,6 +643,106 @@ export type Database = {
           },
           {
             foreignKeyName: "oportunidades_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      proxima_acao_empresa: {
+        Row: {
+          atualizado_por: string | null
+          contato_id: string | null
+          created_at: string
+          criado_por: string | null
+          data_prevista: string | null
+          descricao: string
+          empresa_id: string
+          hora: string | null
+          id: string
+          observacoes: string | null
+          origem: string
+          prioridade: string
+          proximo_contato_sugerido_id: string | null
+          responsavel_id: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          atualizado_por?: string | null
+          contato_id?: string | null
+          created_at?: string
+          criado_por?: string | null
+          data_prevista?: string | null
+          descricao: string
+          empresa_id: string
+          hora?: string | null
+          id?: string
+          observacoes?: string | null
+          origem?: string
+          prioridade?: string
+          proximo_contato_sugerido_id?: string | null
+          responsavel_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          atualizado_por?: string | null
+          contato_id?: string | null
+          created_at?: string
+          criado_por?: string | null
+          data_prevista?: string | null
+          descricao?: string
+          empresa_id?: string
+          hora?: string | null
+          id?: string
+          observacoes?: string | null
+          origem?: string
+          prioridade?: string
+          proximo_contato_sugerido_id?: string | null
+          responsavel_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "proxima_acao_empresa_atualizado_por_fkey"
+            columns: ["atualizado_por"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_criado_por_fkey"
+            columns: ["criado_por"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_proximo_contato_sugerido_id_fkey"
+            columns: ["proximo_contato_sugerido_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_responsavel_id_fkey"
             columns: ["responsavel_id"]
             isOneToOne: false
             referencedRelation: "responsaveis"
@@ -404,6 +776,42 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      tarefa_contatos: {
+        Row: {
+          contato_id: string
+          created_at: string
+          id: string
+          tarefa_id: string
+        }
+        Insert: {
+          contato_id: string
+          created_at?: string
+          id?: string
+          tarefa_id: string
+        }
+        Update: {
+          contato_id?: string
+          created_at?: string
+          id?: string
+          tarefa_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tarefa_contatos_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tarefa_contatos_tarefa_id_fkey"
+            columns: ["tarefa_id"]
+            isOneToOne: false
+            referencedRelation: "tarefas"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       tarefas: {
         Row: {
@@ -480,7 +888,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      immutable_unaccent: { Args: { "": string }; Returns: string }
+      show_limit: { Args: never; Returns: number }
+      show_trgm: { Args: { "": string }; Returns: string[] }
+      unaccent: { Args: { "": string }; Returns: string }
     }
     Enums: {
       [_ in never]: never
@@ -609,6 +1020,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },

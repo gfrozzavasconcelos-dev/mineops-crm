@@ -1,16 +1,26 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { PageShell } from "@/components/PageShell";
+import { PageShell, QueryState } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge } from "@/components/StatusBadge";
-import { InlineText, InlineSelect, InlineTextarea, InlineBadgeSelect } from "@/components/InlineEdit";
+import { InlineText, InlineSelect, InlineTextarea, InlineBadgeSelect, InlineMultiSelect } from "@/components/InlineEdit";
+import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import {
+  protegerPatchPerdaMotivos, protegerPatchPrazoNegocios, PRAZO_OPORTUNIDADES_DISPONIVEL,
+} from "@/lib/crm/schemaFlags";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
-import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
+import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { formatMoeda } from "@/lib/crm/format";
+import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import {
+  QUERY_KEY_NEGOCIO_CONTATOS, queryKeyNegocioContatos, substituirVinculosNegocioContato,
+} from "@/lib/crm/negocioContatos";
 
 export const Route = createFileRoute("/negocios/$id")({ component: NegocioDetailPage });
 
@@ -24,16 +34,19 @@ type Negocio = {
   data_envio_proposta: string | null; data_prevista_fechamento: string | null;
   proximo_followup: string | null; probabilidade: number | null;
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
+  perda_motivos: string[] | null;
+  proxima_acao?: string | null;
+  prioridade?: string | null;
 };
 type Empresa = { id: string; nome: string };
-type Contato = { id: string; nome: string; empresa_id: string | null };
 type Responsavel = { id: string; nome: string };
 
 function NegocioDetailPage() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
+  const [perdaPendente, setPerdaPendente] = useState(false);
 
-  const { data: negocio, isLoading } = useQuery({
+  const { data: negocio, isLoading, isError, error: negocioError } = useQuery({
     queryKey: ["negocio", id],
     queryFn: async () => {
       const { data, error } = await supabase.from("negocios").select("*").eq("id", id).single();
@@ -41,38 +54,74 @@ function NegocioDetailPage() {
       return data as Negocio;
     },
   });
+  if (isError && import.meta.env.DEV) console.error("[Negócio] falha ao carregar:", negocioError);
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
-  });
-  const { data: contatos = [] } = useQuery({
-    queryKey: ["contatos-min-empresa"],
-    queryFn: async () => (await supabase.from("contatos").select("id,nome,empresa_id").order("nome")).data as Contato[] ?? [],
   });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
   });
-  const { data: contatoIds = [] } = useQuery({
-    queryKey: ["negocio-contatos", id],
+  // Embed via FK negocios_contatos.contato_id -> contatos.id — evita carregar a base
+  // inteira de contatos só para mostrar o nome dos contatos já vinculados (Rodada 4).
+  const { data: contatosVinculados = [] } = useQuery({
+    queryKey: queryKeyNegocioContatos(id),
     queryFn: async () => {
-      const { data, error } = await supabase.from("negocios_contatos").select("contato_id").eq("negocio_id", id);
+      const { data, error } = await supabase
+        .from("negocios_contatos")
+        .select("contato:contatos(id,nome,linkedin)")
+        .eq("negocio_id", id);
       if (error) throw error;
-      return (data as { contato_id: string }[]).map((r) => r.contato_id);
+      return (data as unknown as { contato: { id: string; nome: string; linkedin: string | null } | null }[])
+        .map((r) => r.contato)
+        .filter((c): c is { id: string; nome: string; linkedin: string | null } => !!c);
     },
   });
+  const contatoIds = contatosVinculados.map((c) => c.id);
 
-  const empresaMap = Object.fromEntries(empresas.map((e) => [e.id, e.nome]));
-  const contatoMap = Object.fromEntries(contatos.map((c) => [c.id, c.nome]));
+  // Lista de contatos disponíveis para vincular, restrita à empresa do negócio — não
+  // carrega mais a base inteira de contatos para filtrar no cliente (Rodada 4, Parte 7).
+  const { data: contatosDaEmpresa = [], isLoading: carregandoContatosEmpresa } = useQuery({
+    queryKey: ["negocio-dialog-contatos-empresa", negocio?.empresa_id ?? null],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("contatos")
+        .select("id,nome")
+        .eq("empresa_id", negocio!.empresa_id as string)
+        .order("nome")
+        .limit(200);
+      if (error) throw error;
+      return data as { id: string; nome: string }[];
+    },
+    enabled: !!negocio?.empresa_id,
+  });
+
+  const empresaMap = useMemo(
+    () => Object.fromEntries(empresas.map((e) => [e.id, e.nome])),
+    [empresas],
+  );
 
   const fieldMut = useMutation({
     mutationFn: async (patch: Partial<Negocio>) => {
-      const { error } = await supabase.from("negocios").update(patch as never).eq("id", id);
+      const clean = protegerPatchPrazoNegocios(protegerPatchPerdaMotivos(patch));
+      const { error } = await supabase.from("negocios").update(clean as never).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["negocio", id] });
       qc.invalidateQueries({ queryKey: ["negocios"] });
+      // Achado desta auditoria: edições na página individual do negócio (status,
+      // proximo_followup etc.) não invalidavam o Dashboard — ver mesma correção em
+      // negocios/index.tsx.
+      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
+      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
+      // Editar aqui pode mudar status/valor — os cards de /negocios (agregados
+      // server-side) precisam refletir isso, não só a lista (achado desta migração).
+      qc.invalidateQueries({ queryKey: ["negocios-stats"] });
+      // proxima_acao/proximo_followup/prioridade afetam a central de Atividades —
+      // chave estreitada (achado da auditoria de performance).
+      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -80,25 +129,30 @@ function NegocioDetailPage() {
 
   const contatosMut = useMutation({
     mutationFn: async (nextIds: string[]) => {
-      await supabase.from("negocios_contatos").delete().eq("negocio_id", id);
-      if (nextIds.length > 0) {
-        const { error } = await supabase.from("negocios_contatos").insert(nextIds.map((contato_id) => ({ negocio_id: id, contato_id })) as never);
-        if (error) throw error;
-      }
+      await substituirVinculosNegocioContato(supabase, id, nextIds);
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["negocio-contatos", id] });
-      qc.invalidateQueries({ queryKey: ["negocios-contatos"] });
+      // Prefixo único (sem mais nada depois) invalida tanto esta página
+      // quanto a listagem de /negocios — mesmo prefixo usado nas duas telas
+      // (ver src/lib/crm/negocioContatos.ts).
+      qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
       toast.success("Contatos envolvidos atualizados");
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (isLoading || !negocio) {
-    return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
+  if (isLoading || isError || !negocio) {
+    return (
+      <PageShell>
+        <QueryState
+          isLoading={isLoading} isError={isError} isEmpty={!isLoading && !isError && !negocio}
+          errorLabel="Erro ao carregar este negócio — verifique sua conexão e atualize a página."
+          emptyLabel="Negócio não encontrado."
+        />
+      </PageShell>
+    );
   }
 
-  const contatosDaEmpresa = negocio.empresa_id ? contatos.filter((c) => c.empresa_id === negocio.empresa_id) : contatos;
   const toggleContato = (cid: string) => {
     const next = contatoIds.includes(cid) ? contatoIds.filter((c) => c !== cid) : [...contatoIds, cid];
     contatosMut.mutate(next);
@@ -114,9 +168,24 @@ function NegocioDetailPage() {
           value={negocio.status}
           options={STATUS_NEGOCIO}
           renderBadge={(v) => <StatusBadge value={v} />}
-          onSave={(v) => fieldMut.mutate({ status: v })}
+          disabled={fieldMut.isPending}
+          onSave={(v) => {
+            if (v === "Perdida") setPerdaPendente(true);
+            else fieldMut.mutate({ status: v });
+          }}
         />
       </div>
+
+      <MotivoPerdaDialog
+        open={perdaPendente}
+        pending={fieldMut.isPending}
+        entidade="negócio"
+        onCancel={() => setPerdaPendente(false)}
+        onConfirm={(motivos, observacao) => {
+          fieldMut.mutate({ status: "Perdida", perda_motivos: motivos, motivo_perda: observacao });
+          setPerdaPendente(false);
+        }}
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>
@@ -192,13 +261,38 @@ function NegocioDetailPage() {
                 onSave={(v) => fieldMut.mutate({ proximo_followup: v || null })}
               />
             </Field>
+            {PRAZO_OPORTUNIDADES_DISPONIVEL && (
+              <>
+                <Field label="Próxima ação">
+                  <InlineText value={negocio.proxima_acao ?? null} placeholder="—" onSave={(v) => fieldMut.mutate({ proxima_acao: v || null })} />
+                </Field>
+                <Field label="Prioridade">
+                  <InlineSelect
+                    value={negocio.prioridade ?? "Média"}
+                    options={PRIORIDADE_EMPRESA.map((p) => ({ value: p, label: p }))}
+                    onSave={(v) => fieldMut.mutate({ prioridade: v })}
+                  />
+                </Field>
+              </>
+            )}
             <Field label="Link da proposta">
               <InlineText value={negocio.link_proposta} onSave={(v) => fieldMut.mutate({ link_proposta: v || null })} />
             </Field>
             {negocio.status === "Perdida" && (
-              <Field label="Motivo da perda">
-                <InlineText value={negocio.motivo_perda} onSave={(v) => fieldMut.mutate({ motivo_perda: v || null })} />
-              </Field>
+              <>
+                <Field label="Motivo da perda">
+                  <InlineMultiSelect
+                    value={negocio.perda_motivos ?? []}
+                    options={MOTIVOS_PERDA}
+                    labels={MOTIVO_PERDA_LABEL}
+                    align="start"
+                    onSave={(v) => fieldMut.mutate({ perda_motivos: v })}
+                  />
+                </Field>
+                <Field label="Observação da perda">
+                  <InlineText value={negocio.motivo_perda} placeholder="—" onSave={(v) => fieldMut.mutate({ motivo_perda: v || null })} />
+                </Field>
+              </>
             )}
           </CardContent>
         </Card>
@@ -235,17 +329,17 @@ function NegocioDetailPage() {
           <Card>
             <CardHeader><CardTitle className="text-base">Contatos envolvidos</CardTitle></CardHeader>
             <CardContent className="text-sm space-y-2">
-              {contatoIds.length === 0 && <div className="text-muted-foreground">Nenhum contato vinculado.</div>}
-              {contatoIds.map((cid) => (
-                <div key={cid}>
-                  <Link to="/contatos/$id" params={{ id: cid }} className="hover:underline hover:text-accent">{contatoMap[cid] ?? "—"}</Link>
-                </div>
+              {contatosVinculados.length === 0 && <div className="text-muted-foreground">Nenhum contato vinculado.</div>}
+              {contatosVinculados.map((c) => (
+                <ContatoNomeLinkedin key={c.id} id={c.id} nome={c.nome} linkedin={c.linkedin} />
               ))}
               <div className="border rounded-md p-2 max-h-40 overflow-y-auto space-y-1 mt-2">
-                {contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato disponível para esta empresa.</div>}
+                {!negocio.empresa_id && <div className="text-xs text-muted-foreground">Defina a empresa deste negócio para vincular contatos.</div>}
+                {negocio.empresa_id && carregandoContatosEmpresa && <div className="text-xs text-muted-foreground">Carregando contatos…</div>}
+                {negocio.empresa_id && !carregandoContatosEmpresa && contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato cadastrado para esta empresa.</div>}
                 {contatosDaEmpresa.map((c) => (
                   <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <Checkbox checked={contatoIds.includes(c.id)} onCheckedChange={() => toggleContato(c.id)} />
+                    <Checkbox checked={contatoIds.includes(c.id)} disabled={contatosMut.isPending} onCheckedChange={() => toggleContato(c.id)} />
                     {c.nome}
                   </label>
                 ))}

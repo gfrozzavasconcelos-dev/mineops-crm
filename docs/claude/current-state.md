@@ -1,0 +1,467 @@
+# Estado atual do projeto
+
+> Gerado durante a reorganização da documentação (2026-07-15). Curto e
+> factual — não é um changelog. Revalidar sempre que a informação parecer
+> desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
+
+## Achado da preparação de publicação: `origin/main` com `types.ts` desatualizado (2026-07-23)
+
+Ao auditar a branch `feature/extrator-multiempresa-simul8` para publicação,
+`origin/main` tinha 2 commits (`60cd27d`, `23a1816` — mensagens genéricas,
+aparentam ser auto-sync do Lovable) que **removem o tipo da tabela
+`negocios`** de `src/integrations/supabase/types.ts` (138 linhas). Verificado
+ao vivo via REST (`GET /rest/v1/negocios`, chave anônima) — a tabela **ainda
+existe** no projeto Supabase ativo (`biwzcyeziuggvnsvyyks`, produção). Ou
+seja, o `types.ts` de `origin/main` está desatualizado/incorreto, não o
+nosso. **Não basear nenhum merge/PR em `origin/main` sem antes confirmar com
+quem gerou esses 2 commits** (provavelmente uma sincronização do Lovable
+contra um snapshot antigo do schema) — do contrário um merge ingênuo poderia
+reintroduzir um `types.ts` sem `negocios`, quebrando a tipagem do módulo
+Negócios sem nenhuma mudança real no banco.
+
+## Criação automática de empresas na importação de contatos (2026-07-19)
+
+**Causa raiz corrigida**: `prepararLinhaContatoCSV` invalidava a linha
+inteira ("Empresa não encontrada") sempre que o nome da empresa do CSV não
+batia (via lookup de string bruta, lower+trim) contra as empresas já
+cadastradas — mesmo quando o nome era claramente uma empresa nova e legítima
+(ex.: "Fogas", "Foundever", "Brasil Port"). Ver
+`docs/claude/importacao-exportacao.md` para o detalhamento completo.
+
+**Corrigido nesta tarefa:**
+- `resolverEmpresasDaImportacao` (`src/lib/crm/dedupe.ts`, reutiliza
+  `identidadeEmpresa.ts`) — resolução em memória, sem query por linha:
+  existing/new/ambiguous/invalid. Empresa ausente do CRM nunca invalida o
+  contato.
+- `identidadeEmpresa.ts`: `normalizarEmpresaChaveComparacao` ganhou remoção
+  de acento (lacuna real — antes "Fresenius Kabi" e "FRESÉNIUS KABI" não
+  batiam na chave solta).
+- `prepararLinhaContatoCSV` ganhou `resolverEmpresaPorNome` — empresa nova
+  produz `empresaNovaPendente` (payload preenchido, `empresa_id` só
+  resolvido na confirmação); empresa ambígua/inválida continua invalidando a
+  linha.
+- `importar.tsx`: preview com contadores de empresas novas/existentes/
+  ambíguas e seção "Empresas que serão criadas" (nome + contagem de
+  contatos). Confirmação revalida empresas contra o estado fresco do banco
+  (evita corrida entre preview e confirmação), cria em lote com retorno de
+  IDs (`inserirEmLotes(..., { retornarLinhas: true })`, novo parâmetro
+  opcional, não quebra os demais chamadores), reaproveita empresa criada por
+  outra sessão em caso de conflito de unicidade, só cria contatos depois de
+  todos os `empresa_id` resolvidos, invalidação de cache consolidada ao
+  final.
+- Índice único `empresas_nome_normalizado_uniq` (`lower(trim(nome))`) **já
+  existia** desde a migration base — nenhuma migration nova necessária para
+  a proteção de concorrência/duplicidade (Seção 12 do pedido).
+- Preservado sem alteração: importação de contatos pela página da empresa
+  (`ImportarContatosEmpresaDialog.tsx`) — empresa sempre fixa, nunca cria
+  empresa nova.
+
+Nenhuma migration aplicada, nenhum dado real alterado, nenhum RLS alterado.
+
+## Reconstrução da detecção de contatos LinkedIn ↔ CRM (2026-07-19)
+
+**Causa raiz do caso real** ("adilson-júnior-5941b2231" não reconhecido):
+`linkedin_normalizado` nunca preenchido para o contato + o fallback por
+`linkedin` bruto (`buscarContatoPorLinkedinBruto`, background.js) construía
+o filtro `ILIKE` a partir do slug já DECODIFICADO, enquanto o valor gravado
+no banco ainda tinha o acento percent-encoded como texto literal — `ILIKE`
+nunca decodifica, as duas representações da mesma URL nunca batiam. Ver
+`docs/claude/extensao-linkedin.md` para o detalhamento completo.
+
+**Corrigido nesta tarefa:**
+- Normalizador canônico único (`src/lib/crm/linkedinIdentity.ts`) —
+  substitui as duas implementações divergentes que existiam em `dedupe.ts`.
+  Decode repetido (cobre encoding duplicado), NFKC, hífen Unicode, slug
+  isolado, chave agressiva de comparação. Espelhado (mesma convenção
+  hand-mirrored já usada para status/área) em `linkedin-utils.js`.
+- `buscarContatoPorLinkedinBruto` corrigido: âncora ASCII do slug em vez do
+  slug decodificado inteiro no `ILIKE` — imune a diferença de encoding entre
+  o valor buscado e o valor armazenado.
+- Correção automática segura de `linkedin_normalizado`/`linkedin` quando o
+  nível 2 encontra 1 candidato exato — não exige mais clique manual em
+  "Sincronizar LinkedIn" para o caso evidente.
+- Motor de pontuação de confiança (`src/lib/crm/linkedinResolucao.ts`,
+  espelhado em `linkedin-utils.js`) — score explícito e explicável, 4 faixas
+  de confiança. Nunca confirma automaticamente por nome quando há homônimos.
+- `identidadeNome.ts`/`identidadeEmpresa.ts` — normalização de nome (nunca
+  remove Júnior/Filho/Neto) e empresa (aliases confirmados vazios por
+  padrão — "EroBrasil"/"Ero Brasil S.A." nunca são tratadas como iguais
+  automaticamente).
+- Edição manual de LinkedIn em `contatos/$id.tsx` agora também grava
+  `linkedin_normalizado` (antes só gravava `linkedin`, deixando o contato
+  invisível para a extensão até um backfill manual).
+- Migration `20260719100000_contatos_linkedin_chave_nome_normalizado.sql`
+  (colunas geradas `linkedin_chave`/`nome_normalizado` + índices) criada,
+  **não aplicada**. `backfillLinkedin.ts` estendido com auditoria de colisão
+  por chave agressiva (além de por slug) e diagnóstico de correções — só
+  leitura, nenhuma escrita realizada.
+- 82 testes novos/atualizados (`linkedinIdentity.test.ts`,
+  `identidadeNome.test.ts`, `identidadeEmpresa.test.ts`,
+  `linkedinResolucao.test.ts`, ampliação de `dedupe.test.ts`,
+  `backfillLinkedin.test.ts`, `linkedin-utils.test.mjs`,
+  `background.test.mjs`) — inclui o caso real anonimizado ponta a ponta.
+
+Nenhuma migration aplicada, nenhum dado real alterado, nenhum RLS alterado.
+
+## Consolidação para publicação no GitHub (2026-07-17/18)
+
+Tarefa de fechamento técnico antes de abrir o repositório para consolidação.
+Resumo do que mudou além do já registrado na seção seguinte (Serviço/Produto):
+
+- **Extensões antigas removidas definitivamente**: `chrome-extension/` e
+  `chrome-extension-extrator/` — `git rm` formal (não só deleção pendente),
+  toda referência em scripts/testes/eslint/docs atualizada.
+  `LinkedIn Profile Extension/` é a única extensão ativa.
+- **Gerenciador de pacotes unificado em npm**: `bun.lock` removido
+  (`git rm`) — `package-lock.json` é a única fonte de lock.
+- **Negócio↔Contato**: `src/lib/crm/negocioContatos.ts` (novo) unifica a
+  query key `negocio-contatos` (antes `negocios/index.tsx` e
+  `negocios/$id.tsx` usavam prefixos diferentes e nunca se invalidavam) e
+  corrige o delete-sem-verificação-de-erro em `negocios_contatos`
+  (`substituirVinculosNegocioContato` — sempre verifica o erro do delete
+  antes de seguir para o insert).
+- **Importação**: `importar.tsx` trocou `select("*")` por listas explícitas
+  de colunas (empresas/contatos); invalidação de cache pós-importação
+  (geral e por empresa) unificada em `src/lib/crm/cacheKeys.ts`
+  (`invalidarCacheContatos`).
+- **Salvamento por linha**: `src/hooks/usePendingKeys.ts` (novo) substitui o
+  `isPending` de uma mutation única (que desabilitava a mesma célula em
+  TODAS as linhas enquanto qualquer uma salvava) por um `Set<contatoId:campo>`
+  — aplicado em `contatos/index.tsx`, `contatos/$id.tsx`, `empresas/$id.tsx`,
+  `AtividadesJanelaFixaView.tsx`. Modais dedicados de motivo de perda
+  (`MotivoPerdaDialog`, só uma instância pode estar aberta por vez)
+  mantiveram o `isPending` da mutation inteira, deliberadamente.
+- **Concorrência na troca de status**: `src/lib/crm/historico.ts` ganhou
+  `atualizarContatoComTransicaoStatus` — condiciona o UPDATE de status ao
+  valor ainda ser o mesmo lido na tela (`compare-and-swap` via
+  `.eq("status", statusAnterior)`, mesmo padrão já usado por
+  `registrarVerificacaoAceiteMut`) e lança erro claro (0 linhas afetadas) em
+  vez de sobrescrever silenciosamente uma transição mais nova ou duplicar
+  histórico. Substituiu 4 implementações quase idênticas (duplicadas) em
+  `contatos/index.tsx`, `contatos/$id.tsx`, `empresas/$id.tsx`,
+  `useAtividadesData.ts`. Testado em `historico.test.ts`.
+- **Migrations de índice criadas, NÃO aplicadas**:
+  `20260718100000_empresas_segmento_idx.sql` (índice simples em
+  `empresas.segmento`) e `20260718100500_busca_textual_pg_trgm.sql`
+  (`pg_trgm` + GIN trigram em `contatos.nome/cargo/email` e `empresas.nome`,
+  acelera ILIKE sem mudar comportamento da busca).
+- **Filtro "Não definido" de Serviço/Produto** (`eq("servicos_produtos","{}")`):
+  revisado — já correto (`construirClausulaFiltroServicosProdutos`,
+  testado). Array vazio nunca é `null` (coluna `NOT NULL DEFAULT '{}'`); após
+  o backfill de SIMUL8 esse filtro pode retornar 0 linhas para os contatos
+  existentes, mas continua tecnicamente correto para contatos futuros criados
+  sem seleção. Nenhum índice dedicado criado para esse caso raro (GIN não
+  acelera igualdade de array vazio; sem medição que justifique o custo).
+- **Atividades — medição antes de decidir sobre paginação**: `contatos`
+  (~2945 linhas) e `empresas` (~50 linhas) confirmados via REST; `tarefas`/
+  `oportunidades`/`negocios` não puderam ser medidos nesta passada (RLS
+  bloqueia leitura por chave anônima nessas tabelas, e a Management API não
+  está disponível neste ambiente). Dado o volume confirmado (milhares, não
+  milhões) e que `useAtividadesData.ts` já usa `fetchAllRows` (paginação em
+  lotes paralelos de 1000, não um dump ingênuo), **decisão: não reescrever
+  para paginação server-side agora** — registrar como tarefa futura separada
+  se o volume real crescer a ponto de justificar.
+- **Dependências não utilizadas removidas** (confirmado: nenhum import fora
+  do próprio wrapper `src/components/ui/*.tsx`, nenhum import dinâmico, nada
+  em `docs`/`scripts`): `embla-carousel-react`, `vaul`, `recharts`,
+  `react-resizable-panels`, `@radix-ui/react-menubar`,
+  `@radix-ui/react-navigation-menu`, `@radix-ui/react-context-menu`,
+  `input-otp` — removidas do `package.json` e os 8 wrappers shadcn órfãos
+  (`carousel.tsx`, `chart.tsx`, `context-menu.tsx`, `drawer.tsx`,
+  `input-otp.tsx`, `menubar.tsx`, `navigation-menu.tsx`, `resizable.tsx`)
+  deletados de `src/components/ui/`.
+- **`src/routes/contatos/index.tsx` (1601 linhas) — avaliação de split
+  registrada, NÃO implementada**: o arquivo mistura filtros, tabela,
+  diálogos de cadastro/edição e mutations num só componente. Dividir
+  reduziria risco de regressão e facilitaria teste isolado de cada parte,
+  mas a reescrita em si é uma mudança de superfície grande demais para
+  entrar nesta consolidação sem sua própria revisão dedicada — registrado
+  aqui como **tarefa futura**, não decidida sozinho.
+- `npm run typecheck` (novo — `tsc --noEmit` + `typecheck:scripts`) e
+  `typecheck:scripts` (`tsc -p scripts/tsconfig.json --noEmit`) adicionados
+  ao `package.json`.
+- RLS **não foi alterada** em nenhum momento desta tarefa (pendência
+  registrada, deferida por decisão explícita do usuário — ver
+  `docs/claude/supabase-e-migrations.md`).
+
+## Revisão ponta a ponta: Serviço/Produto multivalorado (2026-07-17)
+
+**Causa raiz do bug relatado** ("coluna Serviço/Produto não funciona"): a
+migration `20260716120000_contatos_servico_produto.sql` (campo singular
+`servico_produto`, tarefa anterior) nunca foi aplicada no banco real, e a
+flag `SERVICO_PRODUTO_DISPONIVEL` já estava `false` — todo `.update()` que
+tentasse gravar esse campo tinha o campo removido em silêncio pelo
+`protegerPatchServicoProduto` correspondente ANTES de chegar ao Supabase.
+Como o patch resultante ficava vazio mas o `.update({})` mesmo assim
+retornava sucesso, o toast "Salvo" aparecia sempre, mesmo sem nenhuma
+gravação real — e o `select` também nunca pedia a coluna de volta, então o
+valor exibido revertia para "Não definido" após qualquer refresh.
+
+**Corrigido nesta tarefa:**
+- Campo redesenhado como multivalorado: `servicos_produtos text[]`
+  (substitui `servico_produto` — nunca aplicado, nunca funcional). Nova
+  migration `20260717090000_contatos_servicos_produtos.sql` (criada, **não
+  aplicada**) e flag `SERVICOS_PRODUTOS_DISPONIVEL` (`schemaFlags.ts`, ainda
+  `false`).
+- Nova salvaguarda genérica `garantirPatchNaoVazio` (`schemaFlags.ts`):
+  qualquer mutation de campo único que fique vazia depois de um
+  `protegerPatch*` agora lança erro explícito em vez de deixar o Supabase
+  responder sucesso a um `.update({})` sem efeito — corrige a causa raiz de
+  forma reutilizável para qualquer flag futura no mesmo padrão.
+  Mutations multi-campo (cadastro/edição completa) continuam salvando os
+  demais campos normalmente, com aviso complementar (`toast.warning`)
+  quando Serviço/Produto especificamente não pôde ser persistido.
+  Distribuído em: `contatos/index.tsx` (`fieldMut`, `saveMut`),
+  `contatos/$id.tsx` (`fieldMut`), `empresas/$id.tsx` (`fieldMutContato`).
+- Célula/perfil/cadastro passam a usar `InlineMultiSelect`/checkboxes reais
+  (nenhum/SIMUL8/Consultoria/ambos), sempre enviando o array completo
+  normalizado (`normalizarArrayServicosProduto`, ordem oficial, sem
+  duplicata) — nunca só a opção clicada.
+- Filtro da coluna (já era `MultiSelectFilterList`, cumulativo) passou a usar
+  `overlaps`/`eq "{}"` (`construirClausulaFiltroServicosProdutos`,
+  `constants.ts`) em vez de `.in()`/`.is(null)` (incompatível com array).
+- Importação/exportação (geral e por empresa) aceitam múltiplos valores
+  separados por `;`/`,` (`normalizarServicosProduto`, `dedupe.ts`) e
+  exportam com o mesmo separador (`formatarServicosProdutoCSV`) — round-trip
+  preservado.
+- Backfill de SIMUL8 para todos os contatos existentes (preservando
+  Consultoria) preparado em `supabase/backfills/20260717_backfill_simul8_contatos.sql`
+  — SQL set-based, com prévia/auditoria/rollback, **não executado**.
+- Commodity removida de todo o sistema (código/tipos/filtros/cadastro/
+  importação/exportação) — migration de remoção
+  `20260717091000_remove_commodity_empresas.sql` criada, **não aplicada**.
+- "Indústria Farmacêutica" adicionada a `SEGMENTOS` (tipo de empresa) — sem
+  migration (coluna `segmento` já é TEXT livre); importação reconhece
+  variações sem acento/caixa via `normalizarSegmentoEmpresa`.
+
+Nenhuma migration foi aplicada, nenhum backfill foi executado, nenhum dado
+real foi alterado. Ver `docs/claude/contatos-e-cadencia.md` e
+`docs/claude/empresas.md` para o estado detalhado de cada campo.
+
+## Branch canônica
+
+Branch em uso no momento desta reorganização: `feature/extrator-multiempresa-simul8`
+(confirmado via `git branch --show-current`). Não há uma branch "canônica"
+fixa documentada além de `main` — cada tarefa relevante deve rodar em sua
+própria branch de trabalho, e a sessão deve continuar na branch atual
+salvo instrução explícita em contrário.
+
+## Git
+
+`git status --short` limpo antes desta reorganização (só os arquivos novos
+de `docs/claude/` e a reescrita de `CLAUDE.md` foram adicionados por esta
+tarefa). Commits mais recentes antes desta tarefa: importação mínima de
+contatos (`feat`/`test`), documentação e testes do extrator multiempresa
+LinkedIn (`chore`/`feat`/`test`).
+
+## Testes conhecidos
+
+Confirmado em 2026-07-19 (criação automática de empresas na importação de
+contatos) — revalidar se algum código em `src/lib/crm/` ou nas extensões
+mudar depois desta data:
+
+- `npm run test:crm` — **609 testes, 609 passando** (0 falhas). Inclui os
+  18 testes novos desta tarefa (`resolverEmpresasDaImportacao.test.ts`,
+  ampliação de `prepararContatoImportacao.test.ts` e
+  `identidadeEmpresa.test.ts`), além dos ~46 da tarefa anterior
+  (`linkedinIdentity.test.ts`, `identidadeNome.test.ts`,
+  `linkedinResolucao.test.ts`, ampliação de `dedupe.test.ts` e
+  `backfillLinkedin.test.ts`).
+- `npm run test:linkedin-extension` — **258 testes, 258 passando** (0
+  falhas). Inclui 8 testes novos de equivalência com o lado TS
+  (`linkedin-utils.test.mjs`) e a ampliação do teste de nível 2 em
+  `background.test.mjs` (auto-correção de `linkedin_normalizado`).
+- `npm run typecheck` (`tsc --noEmit` + `typecheck:scripts`) — sem erros.
+- `npm run build` — sucesso.
+- Scripts obsoletos (`test:extension`, `test:extension-extrator`) removidos
+  do `package.json` — nenhuma suite roda mais contra as pastas antigas.
+
+## Ativação em produção: 3 verificações sem aceite (2026-07-15)
+
+Migration `20260715130000_verificacoes_aceite_convite.sql` **aplicada** no
+projeto Supabase ativo (`biwzcyeziuggvnsvyyks`, via Management API) e
+`VERIFICACOES_ACEITE_DISPONIVEL` **virada para `true`** em `schemaFlags.ts`
+— a funcionalidade completa está em produção. Confirmado por leitura direta
+das colunas novas (`verificacoes_convite`/`verificacao_convite_em`, DEFAULT
+aplicado a todas as linhas existentes) e por validação manual ponta a ponta
+contra o banco real (contato sintético criado e apagado ao final — 1ª/2ª
+verificação reagendam e mantêm no fluxo normal, reagendamento simples nunca
+incrementa, clique duplo concorrente nunca duplica, 3ª verificação move para
+a categoria especial e é excluída de `abordagensRows`/Dashboard). Nenhum
+dado real alterado, nenhum RLS alterado, nenhum backfill executado.
+
+## Conclusão: gatilho "Ainda não aceitou" das 3 verificações (2026-07-15)
+
+O pacote de 3 verificações sem aceite está **funcionalmente completo no
+código** (histórico desta tarefa antes da ativação acima):
+
+- `src/lib/crm/verificacoesAceite.ts`: `podeRegistrarVerificacaoAceite` +
+  `STATUS_ELEGIVEIS_VERIFICACAO_ACEITE` (só "Convite enviado"/"Não aceitou").
+- `useAtividadesData.ts`: `registrarVerificacaoAceiteMut` — 1ª/2ª
+  verificação reagenda +2 dias e mantém no fluxo normal; 3ª não reagenda e
+  move para a categoria especial. Proteção contra concorrência/retry via
+  compare-and-swap (`UPDATE ... WHERE verificacoes_convite = <valor lido>`).
+  `abordagensRows` agora exclui a categoria especial (nunca conta como
+  atraso).
+- `AtividadesJanelaFixaView.tsx`: botão "Ainda não aceitou" (ícone `UserX`)
+  substitui o reagendar simples SÓ nas linhas Convite enviado/Não aceitou, e
+  só quando `VERIFICACOES_ACEITE_DISPONIVEL` for `true`.
+- `routes/index.tsx` (Dashboard): mesma exclusão aplicada à consulta
+  independente de resumo de atividades — categoria especial nunca conta ali
+  também.
+- A flag já está `true` (ver seção acima) — as três telas agora usam o
+  fluxo completo.
+
+## Pacote de funcionalidades: empresa/contato/atividades/oportunidades (2026-07-15)
+
+Implementado nesta tarefa (ver commits — `git log --oneline` a partir de
+`fix: extensao reconhece contatos importados...`):
+
+- **Oportunidades**: `ETAPAS_FUNIL` reordenado (1ª etapa agora
+  "Apresentação inicial enviada", antes "Apresentação realizada") — normalizado
+  na leitura via `ETAPA_ALIASES`, nenhum dado real alterado, sem migration
+  (coluna `etapa` é TEXT livre, sem CHECK/enum).
+- **Empresas**: Commodity removida só da listagem (`/empresas`) — campo
+  continua no banco/formulário/detalhe. Novo botão "Exportar contatos desta
+  empresa" (`empresas/$id.tsx`). Filtros de Área/Status/busca (lógica AND)
+  + contador "X de Y" + "Exibir mais" por seção de contato — lógica pura em
+  `src/lib/crm/filtrosContatoEmpresa.ts`.
+- **Exclusão de contatos**: mutation centralizada
+  (`src/hooks/useExcluirContato.ts`) usada no perfil, na listagem e nos
+  cards da empresa — nenhuma FK de `contatos(id)` é RESTRICT (confirmado nas
+  migrations: `interacoes`/`negocios_contatos` CASCADE,
+  `oportunidades`/tarefas SET NULL).
+- **Mensagens sugeridas**: seletor manual de idioma
+  (Português/Espanhol/Inglês) com proteção contra sobrescrever texto editado
+  (confirmação antes de trocar).
+- **Observações**: ícone de olho na listagem de contatos e nos cards da
+  empresa (`IconeObservacao`), navega até `#observacoes` no perfil do
+  contato.
+- **"3 verificações sem aceite"**: lógica pura e testada
+  (`src/lib/crm/verificacoesAceite.ts`), categoria dedicada
+  (`VerificacoesSemAceiteSection.tsx`) e gatilho explícito ("Ainda não
+  aceitou", `AtividadesJanelaFixaView.tsx`). Migration e feature flag
+  **já ativadas em produção** numa tarefa seguinte — ver "Ativação em
+  produção" no topo deste documento.
+- **Extensão Chrome**: nenhuma mudança nesta tarefa (já corrigida em sessão
+  anterior — ver commits `fix: extensao reconhece contatos...`).
+
+## Correção: reconhecimento de contatos importados/manuais pela extensão (2026-07-15)
+
+**Causa raiz diagnosticada:** `scripts/import-contatos.ts` (fluxo completo de
+importação CSV) nunca gravava `contatos.linkedin_normalizado` no INSERT — só
+o script de backfill manual (`scripts/backfill-linkedin-normalizado.ts`)
+preenchia essa coluna, retroativamente. A extensão Chrome só reconhece um
+contato já cadastrado através dessa coluna (nunca de `linkedin`, a URL crua)
+— todo contato importado por CSV (ou cadastrado manualmente sem LinkedIn)
+ficava invisível para a extensão até alguém rodar o backfill à mão.
+
+**Corrigido:**
+- `src/lib/crm/dedupe.ts` ganhou `extrairSlugLinkedin` (mesma regra de
+  `chrome-extension/linkedin-utils.js`, mesmo slug) — fonte TS compartilhada.
+- `scripts/import-contatos.ts` agora grava `linkedin_normalizado` no INSERT e
+  usa o slug (além da URL crua) na deduplicação por LinkedIn.
+- `chrome-extension/background.js`: novo fallback de reconhecimento por
+  nome+empresa (`FIND_POSSIBLE_DUPLICATE_BY_NOME_EMPRESA` +
+  `buscarContatosPorNomeEmpresa`) para contatos já cadastrados SEM LinkedIn —
+  nunca confirma automaticamente por nome sozinho, só avisa (painel) e bloqueia
+  o cadastro automático (`handleCreateContactPayload`) quando há empresa como
+  segundo sinal. Sem sinal de empresa, nunca busca só por nome (evita falso
+  positivo entre homônimos).
+- `chrome-extension/background.js` (`handleGetContact`): validação cumulativa
+  por nome sobre um match por `linkedin_normalizado` — slug não é único no
+  banco (colisão real já documentada em
+  `supabase/migrations/20260710150000_*.sql`); nome totalmente divergente
+  reaproveita a mesma UI de "duplicidade" já existente, em vez de editar o
+  contato errado.
+- `chrome-extension/content.js`: painel avisa (`state.possibleMatch(es)`)
+  quando há candidato plausível na fase "não encontrado", sem nunca decidir
+  sozinho.
+- Cache revisado: nenhuma consulta de contato é cacheada (só as listas de
+  empresas/responsáveis, TTL 90s, não afetadas) — a extensão continua
+  consultando o Supabase ao vivo, funciona com o CRM fechado.
+- Migration `20260710150000_contatos_linkedin_normalizado.sql` **revisada, não
+  aplicada** — ver `docs/claude/supabase-e-migrations.md` (conflito
+  `[PENDENTE DE VALIDAÇÃO]` sobre se já está aplicada no banco real continua
+  em aberto; este código assume que a coluna já existe, mesma suposição que
+  `chrome-extension/background.js` já fazia antes desta tarefa).
+
+## Migrations e feature flags
+
+Ver `docs/claude/supabase-e-migrations.md` (fonte única, sempre atualizada
+por último) — não duplicar a contagem/lista aqui para evitar as duas
+divergirem de novo como já aconteceu antes desta tarefa.
+
+## Nova extensão: "LinkedIn Profile Extension" substitui `chrome-extension/`
+
+Em algum momento após a reorganização acima, `chrome-extension/` e
+`chrome-extension-extrator/` foram **removidas do disco** (permanecem só
+como deleção pendente no `git status`, nunca commitada) e uma nova pasta,
+`LinkedIn Profile Extension/`, passou a ser o único conector individual
+LinkedIn ↔ CRM (o extrator multiempresa não foi recriado). Esta pasta era
+uma cópia da versão de `chrome-extension/` anterior à correção de
+reconhecimento por nome+empresa (faltavam `buscarContatosPorNomeEmpresa`,
+`handleFindPossibleDuplicate`, a checagem de divergência de nome e os
+helpers `normalizeNomeChaveExt`/`normalizeEmpresaChaveExt`/
+`nomesMuitoDiferentesExt` em `linkedin-utils.js`) — todos portados de volta
+nesta tarefa, mais uma correção definitiva do caso real que motivou a
+tarefa: contato com `linkedin_normalizado` vazio (importado antes do
+backfill, ou cadastrado/editado manualmente antes desta coluna existir)
+não era encontrado mesmo com `linkedin` (URL original) correto.
+
+**Corrigido/adicionado em `LinkedIn Profile Extension/`:**
+- Busca em 4 níveis (`background.js`, `handleGetContact`): (1)
+  `linkedin_normalizado` exato; (2) campo `linkedin` original normalizado
+  (novo — `buscarContatoPorLinkedinBruto`, filtro `ilike` barato + exato no
+  cliente); (3) nome+empresa exigindo os dois; (4) nome sozinho, nunca
+  confirma automaticamente (`possible_match`/`ambiguous`).
+- Resultado tipado: `exact_linkedin | linkedin_original_match |
+  linkedin_and_name | exact_name_and_company | possible_match | ambiguous |
+  not_found`, sempre com `contact`/`candidates`, `criterio`, `confianca`,
+  `conflitos` e `verificadoEm`. Erro de rede/permissão nunca vira
+  `not_found` (`ok:false` intacto).
+- Desambiguação de colisão de slug (2+ contatos com o mesmo
+  `linkedin_normalizado`/`linkedin`) exige igualdade EXATA de nome
+  normalizado (ou de empresa) — nunca a heurística frouxa
+  `nomesMuitoDiferentesExt` (essa continua reservada para rejeitar um match
+  único claramente errado, não para escolher entre 2+ candidatos reais).
+- `SYNC_LINKEDIN_AND_OPEN` (novo): preenche só `linkedin`/`linkedin_normalizado`
+  ausentes, nunca sobrescreve um LinkedIn diferente já cadastrado
+  (`LINKEDIN_CONFLICT`), nunca mescla contatos nem toca outros campos.
+- `content.js`: novas fases `found_by_name_company`/`possible_match`/
+  `ambiguous` (renomeada de `duplicate`); botão renomeado para "Atualizar
+  verificação"; reverificação automática ao retomar o foco da aba
+  (`visibilitychange`, só se a última consulta tiver mais de 60s); nome/
+  empresa extraídos e enviados em toda consulta (ativa a checagem de
+  divergência de nome mesmo no nível 1/2); diagnóstico técnico removido da
+  UI normal (vai só para `console` via `logDiag`, nunca para o painel).
+- `saveMut`/edição inline de LinkedIn no CRM **não foram alteradas nesta
+  tarefa** (ficaram de fora do escopo: só a extensão + helpers
+  compartilhados + importador, ver pedido original) — `linkedin_normalizado`
+  continua sendo gravado apenas por `scripts/import-contatos.ts` e pelo
+  backfill manual no lado do CRM.
+- `package.json`: novo script `test:linkedin-extension` (aponta para
+  `"LinkedIn Profile Extension/*.test.mjs"`, entre aspas por causa do
+  espaço no nome da pasta). 250 testes passando.
+
+**Pendência RESOLVIDA em 2026-07-17** (consolidação técnica, ver seção no
+topo deste documento): `chrome-extension/` e `chrome-extension-extrator/`
+foram removidas definitivamente (`git rm` formal, não só deleção pendente),
+`src/lib/crm/areaSync.test.ts`/`statusSync.test.ts` passaram a ler
+`LinkedIn Profile Extension/linkedin-utils.js`, e toda referência às duas
+pastas antigas (scripts, `package.json`, `eslint.config.js`, comentários,
+documentação) foi removida ou atualizada.
+
+## Trabalho em andamento
+
+No momento desta reorganização, o `git status` mostrava apenas os arquivos
+desta própria tarefa de documentação. Nenhum outro trabalho em andamento
+visível.
+
+## Restrições desta tarefa
+
+- Sem push.
+- Sem merge.
+- Sem deploy.
+- Sem migration aplicada.
+- Sem alteração de código funcional do CRM, extensão ou banco.

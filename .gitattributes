@@ -1,0 +1,16 @@
+# Normaliza terminadores de linha para LF no repositório e no checkout, em
+# qualquer sistema operacional — sem isso, core.autocrlf=true no Windows
+# converte todo checkout para CRLF, o que o ESLint/Prettier (endOfLine padrão
+# "lf") sempre reporta como erro em massa, mesmo o conteúdo estando correto.
+* text=auto eol=lf
+
+# Binários — nunca aplicar conversão de fim de linha.
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary

@@ -1,59 +1,140 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import {
-  Building2, Users, MessageCircle, Calendar, FileText, Target,
-  AlertTriangle, Percent, TrendingUp, ChevronRight,
+  Building2, Users, MessageCircle, Target,
+  AlertTriangle, ChevronRight, ListChecks,
 } from "lucide-react";
 import {
-  isAbordado, isConversaAtiva, isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva,
-  isEmpresaSemContatos, isEmpresaSemAbordagem,
+  isConversaAtiva, isEmpresaSemConversaAtiva,
+  isEmpresaEmConversaAtiva, isEmpresaSemAbordagemEmAndamento, isEmpresaComAbordagemEmAndamento,
+  isEmpresaNaoMapeada, STATUS_MENSAGEM_OU_ALEM,
 } from "@/lib/crm/situacao";
+import { calcularTotalAltaPrioridade } from "@/lib/crm/altaPrioridade";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import {
+  getResumoAtividades, getTipoAtividadeContato, isTarefaSemAtividade,
+  type ContatoParaAtividade, type NaturezaAtividade,
+} from "@/lib/crm/atividades";
+import { STATUS_NEGOCIO_EM_ABERTO, proximaAcaoNegocio } from "@/lib/crm/negocios";
+import { proximaAcaoOportunidade, isOportunidadeAtiva } from "@/lib/crm/oportunidades";
+import { ETAPAS_REUNIAO, ETAPAS_PROPOSTA_NEGOCIACAO } from "@/hooks/useAtividadesData";
+import { algumaFalhou, algumaCarregando } from "@/lib/crm/dashboardQueries";
+import { PRAZO_OPORTUNIDADES_DISPONIVEL, comSelectPrazoOportunidades, comSelectPrazoNegocios, comSelectVerificacoesAceite } from "@/lib/crm/schemaFlags";
+import { estaNaCategoriaEspecialVerificacao } from "@/lib/crm/verificacoesAceite";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
 });
 
-type ContatoStat = { id: string; status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null };
+// Só as colunas realmente lidas em algum cálculo do Dashboard abaixo (conferido por
+// busca no arquivo inteiro nesta auditoria) — nenhuma seleciona "id" exceto EmpresaStat,
+// que usa e.id como chave de agrupamento de contatosPorEmpresa; as outras 4 nunca
+// referenciam .id em nenhum cálculo.
+type EmpresaStat = { id: string; mapeada: boolean; status: string; prioridade: string };
+type ContatoStat = {
+  status: string; prioridade: string; proximo_followup: string | null; empresa_id: string | null;
+  // Opcional — só vem preenchido quando VERIFICACOES_ACEITE_DISPONIVEL for true
+  // (comSelectVerificacoesAceite). Usado só para excluir a categoria "3
+  // verificações sem aceite" do resumo de atividades abaixo — nunca some de
+  // outros cálculos do Dashboard (total de contatos, pipeline etc.).
+  verificacoes_convite?: number;
+};
+type TarefaStat = { status: string; data_vencimento: string | null; prioridade: string };
+type OportunidadeStat = {
+  etapa: string; data_prevista_fechamento: string | null;
+  proximo_followup?: string | null; prioridade?: string | null;
+};
+type NegocioStat = {
+  status: string; proximo_followup: string | null;
+  proxima_acao?: string | null; prioridade?: string | null;
+};
+// Usada só pelo card "Oportunidades abertas" — bate com a régua de
+// /oportunidades?view=abertas, agora centralizada em isOportunidadeAtiva
+// (oportunidades.ts, ETAPAS_ENCERRADAS_OPORTUNIDADE = Ganho/Perdido — nunca
+// mais uma segunda cópia dessa régua aqui). O resumo de Atividades hoje/
+// atrasadas usa uma régua mais restrita (ver import de ETAPAS_REUNIAO/
+// ETAPAS_PROPOSTA_NEGOCIACAO abaixo), pois só essas etapas têm ação comercial
+// acionável na central de Atividades.
+const ETAPAS_ATIVIDADE_OPORTUNIDADE = [...ETAPAS_REUNIAO, ...ETAPAS_PROPOSTA_NEGOCIACAO];
 
-async function fetchStats() {
-  const [empresas, contatos, tarefas, oportunidades] = await Promise.all([
-    supabase.from("empresas").select("id,status,prioridade"),
-    // .select("*") sem range() fica limitado a 1000 linhas pelo PostgREST — a base de
-    // contatos já passou disso, então os indicadores precisam da tabela inteira.
-    fetchAllRows<ContatoStat>("contatos", "id,status,prioridade,proximo_followup,empresa_id"),
-    supabase.from("tarefas").select("id,status,data_vencimento"),
-    supabase.from("oportunidades").select("id,etapa,valor_estimado,empresa_id"),
-  ]);
-  return {
-    empresas: empresas.data ?? [],
-    contatos,
-    tarefas: tarefas.data ?? [],
-    oportunidades: oportunidades.data ?? [],
-  };
+
+/**
+ * Três consultas independentes (em vez de uma só combinada) para que uma falha em
+ * "tarefas", por exemplo, não derrube os cards que só precisam de "contatos"/
+ * "empresas" — cada card sabe exatamente de qual consulta depende e mostra "Erro"
+ * só nesse card, nunca "0" (ver QueryState/KpiCard abaixo e Escopo 4 da auditoria).
+ */
+// Chaves em array ["dashboard", "<entidade>"] (em vez de uma string só
+// "dashboard-<entidade>") de propósito: assim, qc.invalidateQueries({ queryKey:
+// ["dashboard"] }), já chamado em 13 pontos do app após mutações, invalida as
+// 3 de uma vez por prefixo — antes disso, a chave era uma string diferente
+// ("dashboard-empresas" etc.) e nenhuma dessas invalidações nunca funcionava
+// (ver docs/diagnostico-performance-arquitetura-crm.md, achado #6).
+function useDashboardData() {
+  const empresasQ = useQuery({
+    queryKey: ["dashboard", "empresas"],
+    // fetchAllRows (não select() direto): mesma proteção contra o limite padrão de
+    // 1000 linhas do PostgREST já aplicada às outras 4 consultas deste hook —
+    // única que ainda faltava (achado da auditoria de performance).
+    queryFn: () => fetchAllRows<EmpresaStat>("empresas", "id,mapeada,status,prioridade"),
+  });
+  const contatosQ = useQuery({
+    queryKey: ["dashboard", "contatos"],
+    // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria truncado
+    // no limite padrão do PostgREST (a base de contatos já passou de 1000 linhas).
+    // fetchAllRows já lança erro internamente se algum lote falhar.
+    queryFn: () => fetchAllRows<ContatoStat>("contatos", comSelectVerificacoesAceite("status,prioridade,proximo_followup,empresa_id")),
+  });
+  const tarefasQ = useQuery({
+    queryKey: ["dashboard", "tarefas"],
+    // fetchAllRows evita truncamento silencioso no limite padrão do PostgREST — mesma
+    // razão documentada acima para contatosQ (achado da auditoria de publicação).
+    queryFn: () => fetchAllRows<TarefaStat>("tarefas", "status,data_vencimento,prioridade"),
+  });
+  const oportunidadesQ = useQuery({
+    queryKey: ["dashboard", "oportunidades"],
+    queryFn: () => fetchAllRows<OportunidadeStat>("oportunidades", comSelectPrazoOportunidades("etapa,data_prevista_fechamento")),
+  });
+  const negociosQ = useQuery({
+    queryKey: ["dashboard", "negocios"],
+    queryFn: () => fetchAllRows<NegocioStat>("negocios", comSelectPrazoNegocios("status,proximo_followup")),
+  });
+  return { empresasQ, contatosQ, tarefasQ, oportunidadesQ, negociosQ };
 }
 
-function KpiCard({ icon: Icon, label, value, hint, tone, to, search }: {
+function KpiCard({ icon: Icon, label, value, hint, tone, to, search, error, loading }: {
   icon: React.ComponentType<{ className?: string }>; label: string; value: number | string; hint?: string;
   tone?: "default" | "success" | "warning" | "destructive";
   to?: string;
   search?: Record<string, string>;
+  /** true quando a consulta da qual este card depende falhou — mostra "Erro" em vez de um número, nunca "0" falso. */
+  error?: boolean;
+  /** true enquanto a consulta da qual este card depende ainda está carregando — mostra um skeleton em vez de "0". */
+  loading?: boolean;
 }) {
-  const toneClass = tone === "success" ? "text-success" : tone === "warning" ? "text-warning-foreground"
+  const toneClass = error ? "text-destructive" : tone === "success" ? "text-success" : tone === "warning" ? "text-warning-foreground"
     : tone === "destructive" ? "text-destructive" : "text-primary";
   const card = (
     <Card className={to ? "transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full" : "h-full"}>
-      <CardContent className="p-4">
+      <CardContent className="p-3">
         <div className="flex items-center justify-between">
           <div>
             <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-            <div className={`text-2xl font-semibold mt-1 ${toneClass}`}>{value}</div>
-            {hint && <div className="text-xs text-muted-foreground mt-1">{hint}</div>}
+            {loading ? (
+              <Skeleton className="h-6 w-10 mt-0.5" />
+            ) : (
+              <div className={`text-xl font-semibold mt-0.5 ${toneClass}`} title={error ? "Não foi possível carregar este dado — tente atualizar a página." : undefined}>
+                {error ? "Erro" : value}
+              </div>
+            )}
+            {hint && !error && !loading && <div className="text-xs text-muted-foreground mt-0.5">{hint}</div>}
           </div>
-          <Icon className={`h-5 w-5 ${toneClass}`} />
+          <Icon className={`h-4 w-4 ${toneClass}`} />
         </div>
       </CardContent>
     </Card>
@@ -69,26 +150,71 @@ function KpiCard({ icon: Icon, label, value, hint, tone, to, search }: {
 /** Cabeçalho discreto de agrupamento de indicadores (só organiza visualmente, sem alterar dados). */
 function KpiSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mb-4">
-      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">{title}</div>
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">{children}</div>
+    <div className="mb-3">
+      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">{title}</div>
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2">{children}</div>
     </div>
   );
 }
 
+/**
+ * Cards em destaque da rotina comercial diária — "Atividades de hoje" e
+ * "Atividades atrasadas" são contadores SEPARADOS (nunca uma soma dos dois),
+ * cada um levando à view correspondente em /atividades (?view=hoje /
+ * ?view=atrasadas), para que a contagem aqui sempre bata com a lista aberta
+ * ao clicar (ver getResumoAtividades em atividades.ts).
+ */
+function CardAtividadesJanela({ titulo, descricao, valor, tone, to, search, error, loading }: {
+  titulo: string; descricao: string; valor: number; tone: "accent" | "destructive";
+  to: string; search?: Record<string, string>; error?: boolean; loading?: boolean;
+}) {
+  const toneClass = tone === "destructive" ? "text-destructive" : "text-accent";
+  const bgClass = tone === "destructive" ? "border-destructive/30 bg-destructive/5" : "border-accent/40 bg-accent/5";
+  const iconBgClass = tone === "destructive" ? "bg-destructive/10" : "bg-accent/15";
+  return (
+    <Link to={to} search={search} className="block" title={`Clique para ver ${titulo.toLowerCase()}`}>
+      <Card className={`transition-colors hover:shadow-sm cursor-pointer h-full ${bgClass}`}>
+        <CardContent className="p-3 flex items-center gap-4">
+          <div className={`h-11 w-11 rounded-md flex items-center justify-center shrink-0 ${iconBgClass}`}>
+            <ListChecks className={`h-5 w-5 ${toneClass}`} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-semibold">{titulo}</div>
+            <div className="text-xs text-muted-foreground">{descricao}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {loading ? (
+              <Skeleton className="h-7 w-8" />
+            ) : (
+              <div className={`text-2xl font-semibold ${error ? "text-destructive" : toneClass}`}>
+                {error ? "Erro" : valor}
+              </div>
+            )}
+            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          </div>
+        </CardContent>
+      </Card>
+    </Link>
+  );
+}
+
 /** Linha compacta e clicável da seção "Ações prioritárias" — substitui o gráfico de funil. */
-function PriorityActionRow({ icon: Icon, label, description, value, tone, to, search }: {
+function PriorityActionRow({ icon: Icon, label, description, value, tone, to, search, error, loading }: {
   icon: React.ComponentType<{ className?: string }>; label: string; description: string; value: number;
   tone?: "default" | "warning" | "destructive";
   to: string; search?: Record<string, string>;
+  /** true quando a consulta da qual esta linha depende falhou — mostra "Erro" em vez de um número. */
+  error?: boolean;
+  /** true enquanto a consulta da qual esta linha depende ainda está carregando. */
+  loading?: boolean;
 }) {
-  const toneClass = tone === "warning" ? "text-warning-foreground" : tone === "destructive" ? "text-destructive" : "text-primary";
+  const toneClass = error ? "text-destructive" : tone === "warning" ? "text-warning-foreground" : tone === "destructive" ? "text-destructive" : "text-primary";
   const iconBgClass = tone === "warning" ? "bg-warning/15" : tone === "destructive" ? "bg-destructive/10" : "bg-accent/10";
   return (
     <Link
       to={to}
       search={search}
-      className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0 hover:bg-muted/50 -mx-1 px-1 rounded-md transition-colors group"
+      className="flex items-center gap-3 py-2 first:pt-0 last:pb-0 hover:bg-muted/50 -mx-1 px-1 rounded-md transition-colors group"
       title="Clique para ver detalhes"
     >
       <div className={`h-8 w-8 rounded-md flex items-center justify-center shrink-0 ${iconBgClass}`}>
@@ -98,117 +224,267 @@ function PriorityActionRow({ icon: Icon, label, description, value, tone, to, se
         <div className="text-sm font-medium">{label}</div>
         <div className="text-xs text-muted-foreground truncate">{description}</div>
       </div>
-      <div className={`text-xl font-semibold shrink-0 ${toneClass}`}>{value}</div>
+      {loading ? <Skeleton className="h-6 w-8 shrink-0" /> : (
+        <div className={`text-xl font-semibold shrink-0 ${toneClass}`}>{error ? "Erro" : value}</div>
+      )}
       <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
     </Link>
   );
 }
 
 function Dashboard() {
-  const { data, isLoading } = useQuery({ queryKey: ["dashboard"], queryFn: fetchStats });
+  const { empresasQ, contatosQ, tarefasQ, oportunidadesQ, negociosQ } = useDashboardData();
 
-  if (isLoading || !data) {
-    return <PageShell><div className="text-muted-foreground">Carregando…</div></PageShell>;
-  }
+  if (empresasQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar empresas:", empresasQ.error);
+  if (contatosQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar contatos:", contatosQ.error);
+  if (tarefasQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar tarefas:", tarefasQ.error);
+  if (oportunidadesQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar oportunidades:", oportunidadesQ.error);
+  if (negociosQ.isError && import.meta.env.DEV) console.error("[Dashboard] falha ao carregar negócios:", negociosQ.error);
 
-  // "Mensagens enviadas" = total de contatos já abordados (todo status diferente de "Não abordado"
-  // implica que uma mensagem foi enviada em algum momento do funil) — mesma regra de isAbordado()
-  // usada pela aba "Abordados" de /contatos, então o número bate com o filtro ao clicar.
-  const mensagensEnviadas = data.contatos.filter((c) => isAbordado(c.status)).length;
-  const conexoesAceitas = data.contatos.filter((c) => c.status === "Conexão aceita").length;
-  // "Responderam" = contatos em conversa ativa (mesma regra oficial de isConversaAtiva).
-  const responderam = data.contatos.filter((c) => isConversaAtiva(c.status)).length;
-  const reunioes = data.contatos.filter((c) => c.status === "Reunião agendada" || c.status === "Reunião realizada").length;
-  const apresentacoes = data.contatos.filter((c) => c.status === "Apresentação enviada").length;
-  const oportunidadesAbertas = data.oportunidades.filter((o) => !["Ganho","Perdido"].includes(o.etapa)).length;
-  const followupsVencidos = data.contatos.filter((c) => c.proximo_followup && new Date(c.proximo_followup) < new Date()).length
-    + data.tarefas.filter((t) => t.status !== "Concluída" && t.status !== "Cancelada" && t.data_vencimento && new Date(t.data_vencimento) < new Date()).length;
+  // Nenhuma consulta com erro cai em array vazio silenciosamente — os arrays abaixo só
+  // servem para cálculo seguro; a exibição de cada card usa as flags *Falhou para
+  // mostrar "Erro" em vez de fingir que o valor é 0 (ver KpiCard/PriorityActionRow).
+  const empresas = empresasQ.data ?? [];
+  const contatos = contatosQ.data ?? [];
+  const tarefas = tarefasQ.data ?? [];
+  const oportunidades = oportunidadesQ.data ?? [];
+  const negocios = negociosQ.data ?? [];
+  const empresasFalhou = empresasQ.isError;
+  const contatosFalhou = contatosQ.isError;
+  const tarefasFalhou = tarefasQ.isError;
+  const oportunidadesFalhou = oportunidadesQ.isError;
+  const negociosFalhou = negociosQ.isError;
+  // Cards que combinam contatos agrupados por empresa dependem das duas consultas.
+  // algumaFalhou/algumaCarregando (dashboardQueries.ts) são funções puras e
+  // testáveis — nenhum erro de uma consulta fica escondido, e loading nunca
+  // permanece true além do que a própria consulta relevante ainda estiver
+  // buscando (ver auditoria "carregamento infinito do Dashboard").
+  const empresasAgrupadasFalhou = algumaFalhou(empresasQ, contatosQ);
+  const atividadesFalhou = algumaFalhou(contatosQ, tarefasQ, oportunidadesQ, negociosQ);
+  // Card depende só de oportunidadesQ agora (negocios não entra mais nesta soma — ver oportunidadesAbertas abaixo).
+  const oportunidadesAbertasFalhou = oportunidadesFalhou;
 
-  // Taxas usam o mesmo denominador (mensagensEnviadas = total abordado), evitando números ambíguos.
-  const taxaResposta = mensagensEnviadas > 0 ? Math.round((responderam / mensagensEnviadas) * 100) : 0;
-  const taxaReuniao = mensagensEnviadas > 0 ? Math.round((reunioes / mensagensEnviadas) * 100) : 0;
+  // Loading por bloco (Etapa 6) — cada card mostra skeleton só enquanto a consulta da
+  // qual ele depende ainda não voltou, em vez de bloquear a página inteira atrás de
+  // uma única "Carregando…" (achado #8 do diagnóstico de performance anterior).
+  const empresasCarregando = empresasQ.isLoading;
+  const contatosCarregando = contatosQ.isLoading;
+  const tarefasCarregando = tarefasQ.isLoading;
+  const oportunidadesCarregando = oportunidadesQ.isLoading;
+  const negociosCarregando = negociosQ.isLoading;
+  const empresasAgrupadasCarregando = algumaCarregando(empresasQ, contatosQ);
+  const atividadesCarregando = algumaCarregando(contatosQ, tarefasQ, oportunidadesQ, negociosQ);
+  const oportunidadesAbertasCarregando = oportunidadesCarregando;
 
-  const contatosPorEmpresa: Record<string, { status: string }[]> = {};
-  data.contatos.forEach((c) => { if (c.empresa_id) (contatosPorEmpresa[c.empresa_id] ??= []).push(c); });
-  let empresasSemContatos = 0;
-  let empresasSemAbordagem = 0;
-  let empresasComConversa = 0;
-  let empresasSemConversa = 0;
-  data.empresas.forEach((e) => {
-    const contatosDaEmpresa = contatosPorEmpresa[e.id] ?? [];
-    if (isEmpresaSemContatos(contatosDaEmpresa)) empresasSemContatos++;
-    if (isEmpresaSemAbordagem(contatosDaEmpresa)) empresasSemAbordagem++;
-    // Regra oficial: conversa ativa depende só do status dos contatos, nunca da tabela de
-    // oportunidades — uma oportunidade aberta sem contato ativo não conta aqui.
-    if (isEmpresaEmConversaAtiva(contatosDaEmpresa)) empresasComConversa++;
-    if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) empresasSemConversa++;
-  });
-  const contatosAltaPrioridadeSemAbordagem = data.contatos.filter((c) => c.prioridade === "Alta" && c.status === "Não abordado").length;
+  const tentarNovamente = () => {
+    if (empresasFalhou) empresasQ.refetch();
+    if (contatosFalhou) contatosQ.refetch();
+    if (tarefasFalhou) tarefasQ.refetch();
+    if (oportunidadesFalhou) oportunidadesQ.refetch();
+    if (negociosFalhou) negociosQ.refetch();
+  };
+
+  // "Mensagens enviadas" = tudo que avançou além de "Convite enviado" (ver STATUS_MENSAGEM_OU_ALEM).
+  // Memoizados (achado da auditoria de performance): antes recalculavam a cada
+  // render do Dashboard, mesma classe de problema já corrigida no Kanban de
+  // Oportunidades (agruparOportunidadesPorEtapa/calcularTotaisPipeline).
+  const mensagensEnviadas = useMemo(
+    () => contatos.filter((c) => (STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(c.status)).length,
+    [contatos],
+  );
+  const convitesEnviados = useMemo(() => contatos.filter((c) => c.status === "Convite enviado").length, [contatos]);
+  // "Contatos perdidos" — mesmo status oficial de encerramento por perda usado
+  // em /contatos?view=perdidos (situacao.ts) e reaproveita a MESMA consulta
+  // agregada já buscada para os demais cards desta seção (nenhuma query nova).
+  const contatosPerdidos = useMemo(() => contatos.filter((c) => c.status === "Perdido").length, [contatos]);
+  // "Responderam" = contatos em conversa ativa (Respondeu, Em conversa, E-mail enviado,
+  // Apresentação enviada, Follow-up necessário, Reunião agendada, Reunião realizada ou
+  // Oportunidade criada — regra oficial de isConversaAtiva). Regra própria, distinta de
+  // "Em conversa" abaixo — não inclui vínculo a negócio nem "Cliente".
+  const responderam = useMemo(() => contatos.filter((c) => isConversaAtiva(c.status)).length, [contatos]);
+  // "Oportunidades abertas" = SOMENTE tabela oportunidades (etapa aberta), para bater
+  // exatamente com o total exibido em /oportunidades?view=abertas (destino do card).
+  // Negócios abertos têm sua própria régua/tela em /negocios — não somados aqui para
+  // não divergir do que a página de destino deste card realmente lista (achado da
+  // auditoria de publicação: card somava as duas tabelas, mas o destino só mostra uma).
+  const oportunidadesAbertas = useMemo(() => oportunidades.filter((o) => isOportunidadeAtiva(o.etapa)).length, [oportunidades]);
+
+  // "Em conversa ativa" (card) = CONTATOS (nunca empresas, nunca deduplicado por
+  // empresa — 2 contatos da mesma empresa contam como 2) na régua ÚNICA e ampla
+  // de conversa ativa (isConversaAtiva/STATUS_CONVERSA_ATIVA, situacao.ts) — a
+  // MESMA usada pela página dedicada /em-conversa, pelo card "Contatos em
+  // conversa ativa" da página da Empresa e pelo indicador de empresa "sem
+  // conversa ativa" logo abaixo.
+  // Unificação desta tarefa: antes usava uma régua mais estreita
+  // (isContatoEmConversa, só "Em conversa"/"Respondeu"), divergente da régua
+  // ampla já usada na página da Empresa — removida; este card agora conta MAIS
+  // contatos do que antes (também Reunião agendada/realizada, Apresentação
+  // enviada, E-mail enviado, Follow-up necessário, Oportunidade criada).
+  const contatosEmConversa = useMemo(() => contatos.filter((c) => isConversaAtiva(c.status)).length, [contatos]);
+
+  // Cada empresa é contada NO MÁXIMO uma vez por card, mesmo com vários contatos
+  // na mesma situação (some()/every() são booleanos por empresa, não somam
+  // ocorrências de contato) — mesma régua central de situacao.ts usada pela
+  // página da Empresa, para o Dashboard nunca divergir dela. Memoizado (achado da
+  // auditoria de performance): passava por todo `contatos`/`empresas` a cada render.
+  const {
+    empresasAbordagemAndamento, empresasSemAbordagemAndamento,
+    empresasConversaAtiva, empresasSemConversa, empresasNaoMapeadas,
+  } = useMemo(() => {
+    const contatosPorEmpresa: Record<string, { status: string }[]> = {};
+    contatos.forEach((c) => { if (c.empresa_id) (contatosPorEmpresa[c.empresa_id] ??= []).push(c); });
+    let abordagemAndamento = 0, semAbordagemAndamento = 0, conversaAtiva = 0, semConversa = 0, naoMapeadas = 0;
+    empresas.forEach((e) => {
+      const contatosDaEmpresa = contatosPorEmpresa[e.id] ?? [];
+      if (isEmpresaComAbordagemEmAndamento(contatosDaEmpresa)) abordagemAndamento++;
+      if (isEmpresaSemAbordagemEmAndamento(contatosDaEmpresa)) semAbordagemAndamento++;
+      if (isEmpresaEmConversaAtiva(contatosDaEmpresa)) conversaAtiva++;
+      if (isEmpresaSemConversaAtiva(contatosDaEmpresa)) semConversa++;
+      if (isEmpresaNaoMapeada(e)) naoMapeadas++;
+    });
+    return {
+      empresasAbordagemAndamento: abordagemAndamento, empresasSemAbordagemAndamento: semAbordagemAndamento,
+      empresasConversaAtiva: conversaAtiva, empresasSemConversa: semConversa, empresasNaoMapeadas: naoMapeadas,
+    };
+  }, [contatos, empresas]);
+  // "Alta prioridade" (card) = TODOS os registros comerciais ativos com prioridade
+  // "Alta", consolidando as 3 entidades que realmente têm esse campo (contatos,
+  // empresas, tarefas — negocios/oportunidades não têm coluna prioridade, nunca
+  // inventada aqui). Cada entidade usa sua PRÓPRIA regra de ativo/encerrado
+  // (isContatoSemAtividade/isEmpresaSemAtividadeComercial/isTarefaSemAtividade) —
+  // mesma função central reusada pela listagem /alta-prioridade, para nunca
+  // divergir do total mostrado aqui (calcularTotalAltaPrioridade, altaPrioridade.ts).
+  const altaPrioridade = useMemo(
+    () => calcularTotalAltaPrioridade({ contatos, empresas, tarefas }),
+    [contatos, empresas, tarefas],
+  );
+  const altaPrioridadeFalhou = contatosFalhou || empresasFalhou || tarefasFalhou;
+  const altaPrioridadeCarregando = contatosCarregando || empresasCarregando || tarefasCarregando;
+
+  // Resumo hoje/atrasadas combinando as 3 naturezas — mesma régua central usada por
+  // /atividades, para que a contagem do Dashboard sempre bata com a lista aberta ao
+  // clicar. Nunca soma hoje + atrasadas num total só (ver getResumoAtividades).
+  // Memoizado (achado da auditoria de performance) — antes recomputava 4 filter+map
+  // sobre toda a base a cada render do Dashboard.
+  const resumoAtividades = useMemo(() => getResumoAtividades([
+    // Categoria "3 verificações sem aceite" (verificacoes_convite >= 3) nunca
+    // entra neste resumo — sai da contagem/badge de atividades hoje/atrasadas
+    // assim que atinge a 3ª verificação (ver src/lib/crm/verificacoesAceite.ts).
+    // `verificacoes_convite` só vem preenchido quando VERIFICACOES_ACEITE_DISPONIVEL
+    // for true; com a flag false, `?? 0` nunca filtra ninguém (zero mudança de
+    // comportamento até a migration ser aplicada).
+    ...(contatos as ContatoParaAtividade[])
+      .filter((c) => getTipoAtividadeContato(c) !== null)
+      .filter((c) => !estaNaCategoriaEspecialVerificacao((c as ContatoStat).verificacoes_convite ?? 0))
+      .map((c) => ({ dataPrevista: c.proximo_followup ?? null, natureza: "abordagem" as NaturezaAtividade })),
+    ...tarefas.filter((t) => !isTarefaSemAtividade(t.status))
+      .map((t) => ({ dataPrevista: t.data_vencimento, natureza: "tarefa" as NaturezaAtividade })),
+    // proximaAcaoOportunidade/proximaAcaoNegocio (fonte única, oportunidades.ts/
+    // negocios.ts) — NUNCA data_prevista_fechamento (forecast). Antes desta
+    // correção este card usava data_prevista_fechamento diretamente, divergindo
+    // da lista real de /atividades (que já não fazia essa substituição).
+    ...oportunidades.filter((o) => ETAPAS_ATIVIDADE_OPORTUNIDADE.includes(o.etapa))
+      .map((o) => ({ dataPrevista: proximaAcaoOportunidade(o, PRAZO_OPORTUNIDADES_DISPONIVEL).dataPrevista, natureza: "oportunidade" as NaturezaAtividade })),
+    ...negocios.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status))
+      .map((n) => ({ dataPrevista: proximaAcaoNegocio(n, PRAZO_OPORTUNIDADES_DISPONIVEL).dataPrevista, natureza: "oportunidade" as NaturezaAtividade })),
+  ]), [contatos, tarefas, oportunidades, negocios]);
 
   return (
     <PageShell>
       <PageHeader title="Dashboard" description="Visão geral da operação comercial do SIMUL8." />
 
-      <KpiSection title="Base comercial">
-        <KpiCard icon={Building2} label="Empresas" value={data.empresas.length} to="/empresas" />
-        <KpiCard icon={Users} label="Contatos" value={data.contatos.length} to="/contatos" />
-      </KpiSection>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+        <CardAtividadesJanela
+          titulo="Atividades de hoje" descricao="Ações comerciais previstas para hoje." tone="accent"
+          valor={resumoAtividades.totalHoje} to="/atividades-hoje" error={atividadesFalhou} loading={atividadesCarregando}
+        />
+        <CardAtividadesJanela
+          titulo="Atividades atrasadas" descricao="Tarefas, mensagens e ações comerciais com prazo anterior a hoje." tone="destructive"
+          valor={resumoAtividades.totalAtrasadas} to="/atividades-atrasadas" error={atividadesFalhou} loading={atividadesCarregando}
+        />
+      </div>
 
-      <KpiSection title="Abordagem e engajamento">
-        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/contatos" search={{ view: "abordados" }} />
-        <KpiCard icon={Users} label="Conexões aceitas" value={conexoesAceitas} tone="success" to="/contatos" search={{ status: "Conexão aceita" }} />
-        <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/contatos" search={{ view: "conversa-ativa" }} />
-        <KpiCard icon={Calendar} label="Reuniões" value={reunioes} tone="success" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
-        <KpiCard icon={FileText} label="Apresentações enviadas" value={apresentacoes} to="/contatos" search={{ status: "Apresentação enviada" }} />
-      </KpiSection>
+      {(empresasFalhou || contatosFalhou || tarefasFalhou || oportunidadesFalhou || negociosFalhou) && (
+        <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30 mb-3">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            Não foi possível carregar {[
+              empresasFalhou && "empresas",
+              contatosFalhou && "contatos",
+              tarefasFalhou && "tarefas",
+              oportunidadesFalhou && "oportunidades",
+              negociosFalhou && "negócios",
+            ].filter(Boolean).join(", ")} agora — os cards afetados mostram "Erro" em vez de um número.
+            O restante do Dashboard continua correto.
+          </span>
+          <Button size="sm" variant="outline" onClick={tentarNovamente} className="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10">
+            Tentar novamente
+          </Button>
+        </div>
+      )}
 
-      <KpiSection title="Alertas comerciais">
-        <KpiCard icon={AlertTriangle} label="Empresas sem abordagem" value={empresasSemAbordagem} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} />
-        <KpiCard icon={AlertTriangle} label="Follow-ups vencidos" value={followupsVencidos} tone="destructive" to="/tarefas" />
-        <KpiCard icon={Building2} label="Empresas sem contatos" value={empresasSemContatos} tone="warning" to="/empresas" search={{ view: "sem-contatos" }} />
-        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} />
-        <KpiCard icon={AlertTriangle} label="Alta prioridade sem abordagem" value={contatosAltaPrioridadeSemAbordagem} tone="destructive" to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }} />
-      </KpiSection>
-
-      <KpiSection title="Oportunidades e conversão">
-        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" />
-        <KpiCard icon={MessageCircle} label="Empresas em conversa ativa" value={empresasComConversa} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} />
-        <KpiCard icon={Percent} label="Taxa de resposta" value={`${taxaResposta}%`} hint="em conversa ativa / abordados" to="/contatos" search={{ view: "conversa-ativa" }} />
-        <KpiCard icon={TrendingUp} label="Taxa de reunião" value={`${taxaReuniao}%`} hint="reuniões / abordados" to="/contatos" search={{ status: "Reunião agendada,Reunião realizada" }} />
-      </KpiSection>
-
-      <Card>
+      <Card className="mb-3">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Ações prioritárias</CardTitle>
         </CardHeader>
         <CardContent className="divide-y">
           <PriorityActionRow
-            icon={AlertTriangle} label="Follow-ups vencidos" tone="destructive"
-            description="Contatos e tarefas com prazo de follow-up já vencido"
-            value={followupsVencidos} to="/tarefas"
+            icon={ListChecks} label="Atividades de hoje" tone="default"
+            description="Ações comerciais previstas para hoje"
+            value={resumoAtividades.totalHoje} to="/atividades-hoje" error={atividadesFalhou} loading={atividadesCarregando}
           />
           <PriorityActionRow
-            icon={Building2} label="Empresas sem abordagem" tone="warning"
-            description="Nenhum contato foi abordado ainda"
-            value={empresasSemAbordagem} to="/empresas" search={{ view: "sem-abordagem" }}
+            icon={AlertTriangle} label="Atividades atrasadas" tone="destructive"
+            description="Tarefas, mensagens e ações comerciais com prazo anterior a hoje"
+            value={resumoAtividades.totalAtrasadas} to="/atividades-atrasadas" error={atividadesFalhou} loading={atividadesCarregando}
           />
           <PriorityActionRow
-            icon={Building2} label="Empresas sem contatos" tone="warning"
-            description="Nenhum contato cadastrado para a empresa"
-            value={empresasSemContatos} to="/empresas" search={{ view: "sem-contatos" }}
+            icon={Building2} label="Sem abordagem em andamento" tone="warning"
+            description="Nenhum contato em abordagem em andamento no momento"
+            value={empresasSemAbordagemAndamento} to="/empresas" search={{ view: "sem-abordagem" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando}
           />
           <PriorityActionRow
-            icon={Users} label="Alta prioridade sem abordagem" tone="destructive"
-            description="Contatos de alta prioridade aguardando a primeira abordagem"
-            value={contatosAltaPrioridadeSemAbordagem} to="/contatos" search={{ prioridade: "Alta", status: "Não abordado" }}
+            icon={Building2} label="Empresas não mapeadas" tone="warning"
+            description="Status 'Mapeada' ainda não marcado"
+            value={empresasNaoMapeadas} to="/empresas" search={{ view: "nao-mapeadas" }} error={empresasFalhou} loading={empresasCarregando}
           />
           <PriorityActionRow
-            icon={Target} label="Oportunidades abertas"
-            description="Oportunidades comerciais em andamento no funil"
-            value={oportunidadesAbertas} to="/oportunidades"
+            icon={Users} label="Alta prioridade" tone="destructive"
+            description="Registros comerciais prioritários que exigem atenção"
+            value={altaPrioridade.total} to="/alta-prioridade" error={altaPrioridadeFalhou} loading={altaPrioridadeCarregando}
+          />
+          <PriorityActionRow
+            icon={Target} label="Oportunidades abertas" tone="default"
+            description="Oportunidades comerciais em andamento"
+            value={oportunidadesAbertas} to="/oportunidades" search={{ view: "abertas" }} error={oportunidadesAbertasFalhou} loading={oportunidadesAbertasCarregando}
           />
         </CardContent>
       </Card>
+
+      <KpiSection title="Base comercial">
+        <KpiCard icon={Building2} label="Empresas" value={empresas.length} to="/empresas" error={empresasFalhou} loading={empresasCarregando} />
+        <KpiCard icon={Users} label="Contatos" value={contatos.length} to="/contatos" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={AlertTriangle} label="Contatos perdidos" value={contatosPerdidos} tone="destructive" to="/contatos" search={{ view: "perdidos" }} error={contatosFalhou} loading={contatosCarregando} />
+      </KpiSection>
+
+      <KpiSection title="Abordagem e engajamento">
+        <KpiCard icon={Users} label="Convites enviados" value={convitesEnviados} to="/convites-enviados" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/mensagens-enviadas" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/responderam" error={contatosFalhou} loading={contatosCarregando} />
+      </KpiSection>
+
+      <KpiSection title="Empresas — abordagem e conversa">
+        <KpiCard icon={Building2} label="Abordagem em andamento" value={empresasAbordagemAndamento} tone="success" to="/empresas" search={{ view: "abordagem-em-andamento" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />
+        <KpiCard icon={AlertTriangle} label="Sem abordagem em andamento" value={empresasSemAbordagemAndamento} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />
+        <KpiCard icon={Building2} label="Empresas em conversa ativa" value={empresasConversaAtiva} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />
+        <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />
+        <KpiCard icon={Building2} label="Empresas não mapeadas" value={empresasNaoMapeadas} tone="warning" to="/empresas" search={{ view: "nao-mapeadas" }} error={empresasFalhou} loading={empresasCarregando} />
+      </KpiSection>
+
+      <KpiSection title="Oportunidades e conversão">
+        <KpiCard icon={Target} label="Oportunidades abertas" value={oportunidadesAbertas} tone="success" to="/oportunidades" search={{ view: "abertas" }} error={oportunidadesAbertasFalhou} loading={oportunidadesAbertasCarregando} />
+        <KpiCard icon={MessageCircle} label="Em conversa ativa" value={contatosEmConversa} tone="success" to="/em-conversa" error={contatosFalhou} loading={contatosCarregando} />
+      </KpiSection>
     </PageShell>
   );
 }

@@ -1,48 +1,93 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
+import { EmptyState } from "@/components/EmptyState";
+import { ActivityBadge } from "@/components/ActivityBadge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
+import { formatDateBR, formatarContatosResumo } from "@/lib/crm/format";
 import { toast } from "sonner";
-import { Plus, Pencil, Check, Trash2 } from "lucide-react";
+import { Plus, Pencil, Check, Trash2, CheckCircle2, X } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
+import { TaskLink } from "@/components/tarefas/TaskLink";
+import { classificarTarefaPorData, removerFlagsClienteTarefa } from "@/lib/crm/atividades";
+import { OptionalFilters } from "@/components/OptionalFilters";
+import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
+import { SortableHeader, proximoEstadoOrdenacao, type SortDirection } from "@/components/SortableHeader";
 
 export const Route = createFileRoute("/tarefas")({
   component: TarefasPage,
-  validateSearch: (search: Record<string, unknown>): { status?: string } => ({
-    status: typeof search.status === "string" ? search.status : undefined,
+  validateSearch: (search: Record<string, unknown>): { view?: string } => ({
+    view: typeof search.view === "string" ? search.view : undefined,
   }),
 });
 
 const PAGE_SIZE = 20;
 
+type ContatoTarefa = { id: string; nome: string; linkedin: string | null; cargo: string | null };
 type Tarefa = {
-  id: string; titulo: string; tipo: string | null; contato_id: string | null;
+  id: string; titulo: string; tipo: string | null;
   empresa_id: string | null; data_vencimento: string | null; prioridade: string;
   status: string; observacoes: string | null; concluida_em: string | null;
   responsavel_id: string | null;
+  /** Contatos vinculados via tarefa_contatos (N:N) — uma tarefa pode envolver 0, 1 ou
+   * vários contatos. Substitui o antigo `tarefas.contato_id` (singular), que continua
+   * existindo no banco por compatibilidade histórica mas não é mais lido/escrito aqui. */
+  contatos: ContatoTarefa[];
 };
-type Contato = { id: string; nome: string; empresa_id: string | null };
+type TarefaRaw = Omit<Tarefa, "contatos"> & {
+  tarefa_contatos: { contato: ContatoTarefa | null }[];
+};
 type Empresa = { id: string; nome: string };
-type Responsavel = { id: string; nome: string; ativo?: boolean };
+type Responsavel = { id: string; nome: string };
 
-const EMPTY: Partial<Tarefa> = { titulo: "", tipo: "Fazer follow-up", prioridade: "Média", status: "Aberta" };
+const EMPTY: Partial<Tarefa> = { titulo: "", tipo: "Fazer follow-up", prioridade: "Média", status: "Aberta", contatos: [] };
+// Ordem de importância comercial (não alfabética) para ordenar as colunas
+// Prioridade/Status por clique — mesma lista oficial usada nos selects.
+const PRIORIDADE_RANK: Record<string, number> = Object.fromEntries(PRIORIDADE_EMPRESA.map((p, i) => [p, i]));
+const STATUS_RANK: Record<string, number> = Object.fromEntries(STATUS_TAREFA.map((s, i) => [s, i]));
+
+type TarefaView = "todas" | "hoje-atrasadas" | "atrasadas" | "hoje" | "futuras" | "concluidas";
+const VIEWS: { key: TarefaView; label: string }[] = [
+  { key: "hoje-atrasadas", label: "Hoje e atrasadas" },
+  { key: "atrasadas", label: "Atrasadas" },
+  { key: "hoje", label: "Hoje" },
+  { key: "futuras", label: "Futuras" },
+  { key: "concluidas", label: "Concluídas" },
+  { key: "todas", label: "Todas" },
+];
+const VIEW_KEYS: string[] = VIEWS.map((v) => v.key);
+
+function hojeISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Dias corridos entre o vencimento e hoje — positivo quando já venceu. */
+function diasDeAtraso(dataVencimento: string): number {
+  const [y1, m1, d1] = dataVencimento.slice(0, 10).split("-").map(Number);
+  const [y2, m2, d2] = hojeISO().split("-").map(Number);
+  const ms = Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1);
+  return Math.round(ms / 86400000);
+}
 
 function TarefasPage() {
   const qc = useQueryClient();
@@ -50,34 +95,40 @@ function TarefasPage() {
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Tarefa> | null>(null);
   const [toDelete, setToDelete] = useState<Tarefa | null>(null);
-  const [fStatus, setFStatus] = useState(search.status ?? "all");
+  const [view, setView] = useState<TarefaView>(() => (search.view && VIEW_KEYS.includes(search.view) ? (search.view as TarefaView) : "hoje-atrasadas"));
 
   useEffect(() => {
-    if (search.status) setFStatus(search.status);
-  }, [search.status]);
+    const next: TarefaView = search.view && VIEW_KEYS.includes(search.view) ? (search.view as TarefaView) : "hoje-atrasadas";
+    setView((prev) => (prev === next ? prev : next));
+  }, [search.view]);
+
   const [fEmpresa, setFEmpresa] = useState("all");
   const [fPrioridade, setFPrioridade] = useState("all");
   const [fResp, setFResp] = useState("all");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Rascunho do painel "Filtros adicionais" — Empresa/Prioridade/Responsável não
+  // têm equivalente em coluna (ordenar ≠ filtrar por um valor exato) nem em aba.
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftEmpresa, setDraftEmpresa] = useState(fEmpresa);
+  const [draftPrioridade, setDraftPrioridade] = useState(fPrioridade);
+  const [draftResp, setDraftResp] = useState(fResp);
+  // Ordenação por coluna (Vencimento/Status/Prioridade/Responsável) — client-side,
+  // só sobre a página atual já carregada (nunca dispara nova consulta); a
+  // paginação/ordem do servidor por data_vencimento continua garantindo que cada
+  // página traga sempre o mesmo conjunto de linhas.
+  const [sortField, setSortField] = useState<"data_vencimento" | "status" | "prioridade" | "responsavel_id" | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>(null);
+  function handleSort(campo: NonNullable<typeof sortField>) {
+    const next = proximoEstadoOrdenacao(campo, sortField, sortDir);
+    setSortField(next.campo as typeof sortField);
+    setSortDir(next.direcao);
+  }
 
-  const { data: tarefas = [] } = useQuery({
-    queryKey: ["tarefas"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("tarefas").select("*").order("data_vencimento", { ascending: true, nullsFirst: false });
-      if (error) throw error;
-      return data as Tarefa[];
-    },
-  });
-  const { data: contatos = [] } = useQuery({
-    queryKey: ["contatos-min"],
-    queryFn: async () => {
-      const { data } = await supabase.from("contatos").select("id,nome,empresa_id").order("nome");
-      return (data ?? []) as Contato[];
-    },
-  });
   const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min2"],
+    // Chave compartilhada com Contatos/Negócios — mesmo select (id+nome). Era
+    // "empresas-min2" (chave duplicada, mesmo formato) até esta correção.
+    queryKey: ["empresas-min"],
     queryFn: async () => {
       const { data } = await supabase.from("empresas").select("id,nome").order("nome");
       return (data ?? []) as Empresa[];
@@ -86,34 +137,156 @@ function TarefasPage() {
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("responsaveis").select("id,nome,ativo").order("nome");
+      // "id,nome" — mesmo select das demais páginas que compartilham a chave
+      // ["responsaveis"] (achado da auditoria de performance: 3 shapes de select
+      // diferentes sob a mesma chave; "ativo" nunca era lido aqui).
+      const { data, error } = await supabase.from("responsaveis").select("id,nome").order("nome");
       if (error) throw error;
       return data as Responsavel[];
     },
   });
-  const cMap = useMemo(() => Object.fromEntries(contatos.map((c) => [c.id, c.nome])), [contatos]);
   const eMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const rMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
-  const withVenc = tarefas.map((t) => {
-    if (t.status === "Concluída" || t.status === "Cancelada") return t;
-    if (t.data_vencimento && new Date(t.data_vencimento) < new Date(new Date().toDateString())) {
-      return { ...t, _vencida: true };
-    }
-    return t;
-  }) as (Tarefa & { _vencida?: boolean })[];
+  const hoje = hojeISO();
 
-  const filtered = withVenc.filter((t) => {
-    if (fStatus === "Vencida" ? !t._vencida : fStatus !== "all" && t.status !== fStatus) return false;
-    if (fEmpresa !== "all" && t.empresa_id !== fEmpresa) return false;
-    if (fPrioridade !== "all" && t.prioridade !== fPrioridade) return false;
-    if (fResp !== "all" && t.responsavel_id !== fResp) return false;
-    return true;
+  // Chips de métrica (Total/Para hoje/Atrasadas/Concluídas) são SEMPRE globais —
+  // nunca refletem fEmpresa/fPrioridade/fResp nem a aba (view) ativa (mesmo
+  // comportamento de antes). Cada um é 1 count:"exact"+head:true — nunca
+  // transfere linhas, só o número.
+  const { data: metricas = { total: 0, hoje: 0, atrasadas: 0, concluidas: 0 }, isLoading: metricasLoading } = useQuery({
+    queryKey: ["tarefas-metricas", hoje],
+    queryFn: async () => {
+      const naoConcluidaOuCancelada = '("Concluída","Cancelada")';
+      const [total, porHoje, atrasadas, concluidas] = await Promise.all([
+        supabase.from("tarefas").select("id", { count: "exact", head: true }),
+        supabase.from("tarefas").select("id", { count: "exact", head: true })
+          .not("status", "in", naoConcluidaOuCancelada).eq("data_vencimento", hoje),
+        supabase.from("tarefas").select("id", { count: "exact", head: true })
+          .not("status", "in", naoConcluidaOuCancelada).not("data_vencimento", "is", null).lt("data_vencimento", hoje),
+        supabase.from("tarefas").select("id", { count: "exact", head: true }).eq("status", "Concluída"),
+      ]);
+      for (const r of [total, porHoje, atrasadas, concluidas]) if (r.error) throw r.error;
+      return {
+        total: total.count ?? 0,
+        hoje: porHoje.count ?? 0,
+        atrasadas: atrasadas.count ?? 0,
+        concluidas: concluidas.count ?? 0,
+      };
+    },
   });
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function aplicarFiltrosTarefas(q: any) {
+    const naoConcluidaOuCancelada = '("Concluída","Cancelada")';
+    switch (view) {
+      case "hoje-atrasadas":
+        q = q.not("status", "in", naoConcluidaOuCancelada).not("data_vencimento", "is", null).lte("data_vencimento", hoje);
+        break;
+      case "atrasadas":
+        q = q.not("status", "in", naoConcluidaOuCancelada).not("data_vencimento", "is", null).lt("data_vencimento", hoje);
+        break;
+      case "hoje":
+        q = q.not("status", "in", naoConcluidaOuCancelada).eq("data_vencimento", hoje);
+        break;
+      case "futuras":
+        q = q.not("status", "in", naoConcluidaOuCancelada).gt("data_vencimento", hoje);
+        break;
+      case "concluidas":
+        q = q.eq("status", "Concluída");
+        break;
+      // "todas": nenhum filtro de view.
+    }
+    if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+    if (fPrioridade !== "all") q = q.eq("prioridade", fPrioridade);
+    if (fResp !== "all") q = q.eq("responsavel_id", fResp);
+    return q;
+  }
+
+  const filtrosSemPagina = { view, fEmpresa, fPrioridade, fResp, hoje };
+
+  // Total FILTRADO (view + filtros manuais) separado da busca de linhas —
+  // recalcula só quando os filtros mudam, nunca ao virar de página (achado da
+  // auditoria de performance). Diferente de "metricas" acima, que é sempre global.
+  const { data: total = 0, isLoading: totalLoading } = useQuery({
+    queryKey: ["tarefas", "total", filtrosSemPagina],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const q = aplicarFiltrosTarefas(
+        supabase.from("tarefas").select("id", { count: "exact", head: true }).abortSignal(signal),
+      );
+      const { count, error } = await q;
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  const queryFiltros = { page, ...filtrosSemPagina };
+
+  const {
+    data: tarefasPage = [],
+    isLoading: tarefasLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["tarefas", "page", queryFiltros],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      // Embed dos contatos vinculados (só id+nome+linkedin+cargo) via tarefa_contatos —
+      // nunca carrega a base inteira de contatos só para preencher os nomes na tabela.
+      const q = aplicarFiltrosTarefas(
+        supabase
+          .from("tarefas")
+          .select("*, tarefa_contatos(contato:contatos(id,nome,linkedin,cargo))")
+          .abortSignal(signal),
+      );
+
+      const from = (page - 1) * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await q
+        .order("data_vencimento", { ascending: true, nullsFirst: false })
+        .range(from, to);
+      if (error) throw error;
+      return (data as unknown as TarefaRaw[]).map(({ tarefa_contatos, ...t }) => ({
+        ...t,
+        contatos: tarefa_contatos.map((tc) => tc.contato).filter((c): c is ContatoTarefa => !!c),
+      })) as unknown as Tarefa[];
+    },
+  });
+
+  const isLoading = tarefasLoading || totalLoading || metricasLoading;
+  // Flags calculadas só para as linhas visíveis (≤ PAGE_SIZE) — puramente para
+  // estilo de linha/badge, nunca para decidir o que entra na página (isso já
+  // veio filtrado do servidor acima, com a mesma régua de classificarTarefaPorData).
+  const paged = useMemo(() => tarefasPage.map((t) => {
+    const flags = classificarTarefaPorData(t, hoje);
+    return { ...t, _vencida: flags.vencida, _hoje: flags.hoje, _futura: flags.futura, _concluida: flags.concluida };
+  }), [tarefasPage, hoje]);
+  const pagedOrdenada = useMemo(() => {
+    if (!sortField) return paged;
+    const arr = [...paged];
+    const mul = sortDir === "desc" ? -1 : 1;
+    arr.sort((a, b) => {
+      switch (sortField) {
+        case "data_vencimento":
+          return mul * (a.data_vencimento ?? "9999").localeCompare(b.data_vencimento ?? "9999");
+        case "prioridade":
+          return mul * ((PRIORIDADE_RANK[a.prioridade] ?? 99) - (PRIORIDADE_RANK[b.prioridade] ?? 99));
+        case "status":
+          return mul * ((STATUS_RANK[a.status] ?? 99) - (STATUS_RANK[b.status] ?? 99));
+        case "responsavel_id":
+          return mul * (rMap[a.responsavel_id ?? ""] ?? "").localeCompare(rMap[b.responsavel_id ?? ""] ?? "");
+        default:
+          return 0;
+      }
+    });
+    return arr;
+  }, [paged, sortField, sortDir, rMap]);
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Corrige a página se um filtro reduziu o total abaixo da página atual.
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [totalPages, page]);
   const safePage = Math.min(page, totalPages);
-  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const pagedIds = paged.map((t) => t.id);
   const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
   const toggleAll = () => setSelected((prev) => {
@@ -128,21 +301,49 @@ function TarefasPage() {
     return next;
   });
 
-  const hoje = new Date().toISOString().slice(0, 10);
-  const doDia = withVenc.filter((t) => t.data_vencimento === hoje && t.status !== "Concluída" && t.status !== "Cancelada");
+  useEffect(() => setPage(1), [view, fEmpresa, fPrioridade, fResp]);
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Tarefa>) => {
       if (!p.titulo?.trim()) throw new Error("Título é obrigatório");
-      if (p.id) {
-        const { error } = await supabase.from("tarefas").update(p as never).eq("id", p.id);
+      // `contatos` não é uma coluna de `tarefas` — nunca deve ir no payload de
+      // insert/update (é exatamente esse tipo de campo inexistente no schema que
+      // produz o erro "Could not find the 'X' column... in the schema cache").
+      // removerFlagsClienteTarefa é uma 2ª camada de defesa contra as decorações
+      // _vencida/_hoje/_futura/_concluida (já descartadas ao entrar no diálogo).
+      const { contatos, ...tarefaFields } = removerFlagsClienteTarefa(p);
+      const contatoIds = (contatos ?? []).map((c) => c.id);
+      let tarefaId = p.id;
+      if (tarefaId) {
+        const { error } = await supabase.from("tarefas").update(tarefaFields as never).eq("id", tarefaId);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("tarefas").insert(p as never);
+        const { data, error } = await supabase.from("tarefas").insert(tarefaFields as never).select("id").single();
         if (error) throw error;
+        tarefaId = (data as { id: string }).id;
+      }
+      // Sincroniza tarefa_contatos: apaga tudo e reinsere — mesmo padrão de
+      // negocios_contatos (negocios/$id.tsx). Nunca mantém duas fontes conflitantes
+      // de verdade para o vínculo tarefa-contato.
+      const { error: delErr } = await supabase.from("tarefa_contatos").delete().eq("tarefa_id", tarefaId);
+      if (delErr) throw delErr;
+      if (contatoIds.length > 0) {
+        const { error: insErr } = await supabase.from("tarefa_contatos").insert(
+          contatoIds.map((contato_id) => ({ tarefa_id: tarefaId, contato_id })) as never,
+        );
+        if (insErr) throw insErr;
       }
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["tarefas"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); toast.success("Tarefa salva"); setOpenDlg(false); setEditing(null); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tarefas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
+      qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      // Faltava aqui — Oportunidades/Negócios já invalidam ["atividades"] ao salvar
+      // (achado da auditoria de performance: editar/criar tarefa não atualizava a
+      // central de Atividades até o staleTime expirar sozinho).
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
+      toast.success("Tarefa salva"); setOpenDlg(false); setEditing(null);
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   const toggleMut = useMutation({
@@ -154,11 +355,24 @@ function TarefasPage() {
       }).eq("id", t.id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["tarefas"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tarefas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
+      qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
+    },
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("tarefas").delete().eq("id", id); if (error) throw error; },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["tarefas"] }),
+    // Faltava invalidar o Dashboard aqui — as demais mutations desta tela já fazem
+    // isso (achado da auditoria de publicação: exclusão individual deixava a
+    // contagem de tarefas do Dashboard desatualizada).
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tarefas"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
+      qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
+    },
   });
   const bulkDelMut = useMutation({
     mutationFn: async (ids: string[]) => {
@@ -167,7 +381,10 @@ function TarefasPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
-      qc.invalidateQueries({ queryKey: ["dashboard"] });
+      // Só "tarefas" — este arquivo só grava na tabela tarefas (ver nota em contatos/index.tsx).
+      qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
+      qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       toast.success("Tarefas removidas");
       setSelected(new Set());
     },
@@ -176,32 +393,88 @@ function TarefasPage() {
 
   return (
     <PageShell>
-      <PageHeader title="Tarefas" description={`${tarefas.length} tarefas · ${doDia.length} para hoje`}
+      <PageHeader title="Tarefas" description={
+        isLoading
+          ? "Carregando tarefas…"
+          : isError
+            ? "Erro ao carregar tarefas — tente atualizar a página."
+            : undefined
+      }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
             <DialogTrigger asChild>
               <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova tarefa</Button>
             </DialogTrigger>
-            <TarefaDialog value={editing} onChange={setEditing} contatos={contatos} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            <TarefaDialog value={editing} onChange={setEditing} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
           </Dialog>
         } />
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-2 mb-4">
-        <Select value={fStatus} onValueChange={setFStatus}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas</SelectItem><SelectItem value="Vencida">Vencidas</SelectItem>{STATUS_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={fEmpresa} onValueChange={setFEmpresa}>
-          <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={fPrioridade} onValueChange={setFPrioridade}>
-          <SelectTrigger><SelectValue placeholder="Prioridade" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas prioridades</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-        </Select>
-        <Select value={fResp} onValueChange={setFResp}>
-          <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
-        </Select>
+
+      {!isLoading && !isError && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
+          <MetricChip label="Total" value={metricas.total} />
+          <MetricChip label="Para hoje" value={metricas.hoje} tone="accent" />
+          <MetricChip label="Atrasadas" value={metricas.atrasadas} tone={metricas.atrasadas > 0 ? "destructive" : "default"} />
+          <MetricChip label="Concluídas" value={metricas.concluidas} tone="success" />
+        </div>
+      )}
+
+      <Tabs value={view} onValueChange={(v) => setView(v as TarefaView)} className="mb-3">
+        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+          {VIEWS.map((v) => <TabsTrigger key={v.key} value={v.key}>{v.label}</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
+
+      {/* Empresa/Prioridade/Responsável não têm equivalente em coluna/aba — ordenar
+          uma coluna não substitui filtrar por um valor exato (auditoria de
+          interface executiva). Ficam em "Filtros adicionais", não removidos. */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) {
+              setDraftEmpresa(fEmpresa);
+              setDraftPrioridade(fPrioridade);
+              setDraftResp(fResp);
+            }
+            setOptFiltersOpen(o);
+          }}
+          activeCount={[fEmpresa, fPrioridade, fResp].filter((v) => v !== "all").length}
+          onApply={() => {
+            setFEmpresa(draftEmpresa);
+            setFPrioridade(draftPrioridade);
+            setFResp(draftResp);
+          }}
+          onClear={() => {
+            setFEmpresa("all");
+            setFPrioridade("all");
+            setFResp("all");
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-empresa-tarefa">Empresa</Label>
+            <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
+              <SelectTrigger id="opt-filtro-empresa-tarefa"><SelectValue placeholder="Empresa" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-prioridade-tarefa">Prioridade</Label>
+            <Select value={draftPrioridade} onValueChange={setDraftPrioridade}>
+              <SelectTrigger id="opt-filtro-prioridade-tarefa"><SelectValue placeholder="Prioridade" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todas prioridades</SelectItem>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-resp-tarefa">Responsável</Label>
+            <Select value={draftResp} onValueChange={setDraftResp}>
+              <SelectTrigger id="opt-filtro-resp-tarefa"><SelectValue placeholder="Responsável" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+        {fEmpresa !== "all" && <ActiveFilterChip label={`Empresa: ${eMap[fEmpresa] ?? "—"}`} onRemove={() => setFEmpresa("all")} />}
+        {fPrioridade !== "all" && <ActiveFilterChip label={`Prioridade: ${fPrioridade}`} onRemove={() => setFPrioridade("all")} />}
+        {fResp !== "all" && <ActiveFilterChip label={`Responsável: ${rMap[fResp] ?? "—"}`} onRemove={() => setFResp("all")} />}
       </div>
 
       <BulkActionBar
@@ -220,40 +493,88 @@ function TarefasPage() {
               <TableHead>Tarefa</TableHead>
               <TableHead>Tipo</TableHead>
               <TableHead>Contato / Empresa</TableHead>
-              <TableHead>Vencimento</TableHead>
-              <TableHead>Prioridade</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Responsável</TableHead>
+              <SortableHeader
+                label="Vencimento"
+                active={sortField === "data_vencimento"}
+                direction={sortField === "data_vencimento" ? sortDir : null}
+                onSort={() => handleSort("data_vencimento")}
+              />
+              <SortableHeader
+                label="Status"
+                active={sortField === "status"}
+                direction={sortField === "status" ? sortDir : null}
+                onSort={() => handleSort("status")}
+              />
+              <SortableHeader
+                label="Prioridade"
+                active={sortField === "prioridade"}
+                direction={sortField === "prioridade" ? sortDir : null}
+                onSort={() => handleSort("prioridade")}
+              />
+              <SortableHeader
+                label="Responsável"
+                active={sortField === "responsavel_id"}
+                direction={sortField === "responsavel_id" ? sortDir : null}
+                onSort={() => handleSort("responsavel_id")}
+              />
               <TableHead className="w-24"></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.length === 0 && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Sem tarefas.</TableCell></TableRow>}
-            {paged.map((t) => (
+            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar tarefas — tente atualizar a página.</TableCell></TableRow>}
+            {!isLoading && !isError && total === 0 && (
+              <TableRow><TableCell colSpan={10}>
+                <EmptyState
+                  icon={CheckCircle2}
+                  title={view === "concluidas" ? "Nenhuma tarefa concluída ainda." : "Nenhuma tarefa pendente."}
+                  description={view === "concluidas" ? undefined : "Você está em dia com as atividades comerciais."}
+                />
+              </TableCell></TableRow>
+            )}
+            {pagedOrdenada.map((t) => (
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
                 <TableCell><Checkbox checked={selected.has(t.id)} onCheckedChange={() => toggleOne(t.id)} /></TableCell>
                 <TableCell>
-                  <Button size="icon" variant="ghost" onClick={() => toggleMut.mutate(t)}>
+                  <Button size="icon" variant="ghost" disabled={toggleMut.isPending} onClick={() => toggleMut.mutate(t)} title={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}>
                     <Check className={`h-4 w-4 ${t.status === "Concluída" ? "text-success" : "text-muted-foreground"}`} />
                   </Button>
                 </TableCell>
-                <TableCell className={t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"}>{t.titulo}</TableCell>
-                <TableCell className="text-sm">{t.tipo ?? "—"}</TableCell>
+                <TableCell className={t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"}>
+                  <TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink>
+                </TableCell>
+                <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                 <TableCell className="text-sm">
-                  <div>{cMap[t.contato_id ?? ""] ?? "—"}</div>
+                  {t.contatos.length === 0 && "—"}
+                  {t.contatos.length > 0 && (
+                    <div className="flex items-center gap-1 flex-wrap" aria-label={formatarContatosResumo(t.contatos)}>
+                      <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} />
+                      {t.contatos.length > 1 && (
+                        <span
+                          className="text-xs text-muted-foreground shrink-0"
+                          title={t.contatos.slice(1).map((c) => c.nome).join(", ")}
+                        >
+                          +{t.contatos.length - 1}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="text-xs text-muted-foreground">
                     {t.empresa_id && eMap[t.empresa_id]
                       ? <Link to="/empresas/$id" params={{ id: t.empresa_id }} className="hover:underline hover:text-accent">{eMap[t.empresa_id]}</Link>
                       : ""}
                   </div>
                 </TableCell>
-                <TableCell className={`text-sm ${t._vencida ? "text-destructive font-medium" : ""}`}>{t.data_vencimento ?? "—"}</TableCell>
+                <TableCell className="text-sm">
+                  <div className={t._vencida ? "text-destructive font-medium" : ""}>{formatDateBR(t.data_vencimento)}</div>
+                  <ActivityBadge vencido={t._vencida} hoje={t._hoje} dias={t._vencida && t.data_vencimento ? diasDeAtraso(t.data_vencimento) : undefined} />
+                </TableCell>
+                <TableCell><StatusBadge value={t.status} /></TableCell>
                 <TableCell><PriorityBadge value={t.prioridade} /></TableCell>
-                <TableCell><StatusBadge value={t._vencida ? "Vencida" : t.status} /></TableCell>
                 <TableCell className="text-sm">{rMap[t.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" onClick={() => { setEditing(t); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" onClick={() => { setEditing(removerFlagsClienteTarefa(t)); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
                     <Button size="icon" variant="ghost" onClick={() => setToDelete(t)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                   </div>
                 </TableCell>
@@ -261,7 +582,7 @@ function TarefasPage() {
             ))}
           </TableBody>
         </Table>
-        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+        <ListPagination page={safePage} totalPages={totalPages} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </Card>
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
@@ -280,12 +601,24 @@ function TarefasPage() {
   );
 }
 
+function MetricChip({ label, value, tone }: { label: string; value: number; tone?: "accent" | "destructive" | "success" | "default" }) {
+  const toneClass = tone === "accent" ? "text-accent" : tone === "destructive" ? "text-destructive" : tone === "success" ? "text-success" : "text-primary";
+  return (
+    <Card className="h-full">
+      <CardContent className="p-3">
+        <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
+        <div className={`text-xl font-semibold mt-0.5 ${toneClass}`}>{value}</div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function TarefaDialog({
-  value, onChange, contatos, empresas, responsaveis, onSubmit, saving,
+  value, onChange, empresas, responsaveis, onSubmit, saving,
 }: {
   value: Partial<Tarefa> | null;
   onChange: (v: Partial<Tarefa> | null) => void;
-  contatos: Contato[]; empresas: Empresa[]; responsaveis: Responsavel[];
+  empresas: Empresa[]; responsaveis: Responsavel[];
   onSubmit: () => void; saving: boolean;
 }) {
   if (!value) return null;
@@ -304,18 +637,19 @@ function TarefaDialog({
         </div>
         <div><Label>Vencimento</Label><Input type="date" value={value.data_vencimento ?? ""} onChange={(e) => set("data_vencimento", e.target.value || null)} /></div>
         <div>
-          <Label>Contato</Label>
-          <Select value={value.contato_id ?? ""} onValueChange={(v) => set("contato_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{contatos.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
           <Label>Empresa</Label>
           <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
             <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
           </Select>
+        </div>
+        <div className="col-span-2">
+          <Label>Contatos envolvidos</Label>
+          <ContatosEnvolvidosField
+            empresaId={value.empresa_id}
+            value={value.contatos ?? []}
+            onChange={(c) => set("contatos", c)}
+          />
         </div>
         <div>
           <Label>Prioridade</Label>
@@ -345,5 +679,96 @@ function TarefaDialog({
       </div>
       <DialogFooter><Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button></DialogFooter>
     </DialogContent>
+  );
+}
+
+/**
+ * Multi-seleção de contatos envolvidos numa tarefa, restrita à empresa selecionada no
+ * formulário — busca por nome/cargo é feita no cliente sobre a lista já carregada
+ * (mesmo padrão do bloco "Contatos envolvidos" de negocios/$id.tsx, adaptado para
+ * seleção múltipla dentro de um diálogo em vez de persistir a cada clique).
+ */
+function ContatosEnvolvidosField({
+  empresaId, value, onChange,
+}: {
+  empresaId: string | null | undefined;
+  value: ContatoTarefa[];
+  onChange: (next: ContatoTarefa[]) => void;
+}) {
+  const [busca, setBusca] = useState("");
+
+  const { data: contatosDaEmpresa = [], isLoading } = useQuery({
+    queryKey: ["tarefa-dialog-contatos-empresa", empresaId ?? null],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("contatos")
+        .select("id,nome,linkedin,cargo")
+        .eq("empresa_id", empresaId as string)
+        .order("nome")
+        .limit(300);
+      if (error) throw error;
+      return data as ContatoTarefa[];
+    },
+    enabled: !!empresaId,
+  });
+
+  // Empresa trocada (ou removida): descarta da seleção os contatos que não pertencem
+  // mais à empresa atual — nunca mantém silenciosamente um vínculo com contato de
+  // outra empresa (Parte 3 do pedido).
+  useEffect(() => {
+    if (isLoading) return;
+    if (!empresaId) {
+      if (value.length > 0) { onChange([]); toast.info("Contatos envolvidos removidos: nenhuma empresa selecionada."); }
+      return;
+    }
+    const idsValidos = new Set(contatosDaEmpresa.map((c) => c.id));
+    const mantidos = value.filter((c) => idsValidos.has(c.id));
+    if (mantidos.length !== value.length) {
+      onChange(mantidos);
+      toast.info(`${value.length - mantidos.length} contato(s) removido(s): não pertencem à empresa selecionada.`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [empresaId, contatosDaEmpresa, isLoading]);
+
+  const termo = busca.trim().toLowerCase();
+  const filtrados = termo
+    ? contatosDaEmpresa.filter((c) => c.nome.toLowerCase().includes(termo) || (c.cargo ?? "").toLowerCase().includes(termo))
+    : contatosDaEmpresa;
+  const selecionadosIds = new Set(value.map((c) => c.id));
+
+  const toggle = (c: ContatoTarefa) => {
+    onChange(selecionadosIds.has(c.id) ? value.filter((v) => v.id !== c.id) : [...value, c]);
+  };
+
+  if (!empresaId) {
+    return <div className="text-xs text-muted-foreground border rounded-md p-2">Selecione uma empresa para vincular contatos.</div>;
+  }
+
+  return (
+    <div className="space-y-1.5">
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((c) => (
+            <span key={c.id} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-accent/10 text-accent border border-accent/30">
+              {c.nome}
+              <button type="button" onClick={() => toggle(c)} title="Remover" className="hover:opacity-70">
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <Input placeholder="Buscar por nome ou cargo…" value={busca} onChange={(e) => setBusca(e.target.value)} className="h-8 text-sm" />
+      <div className="border rounded-md max-h-36 overflow-y-auto">
+        {isLoading && <div className="text-xs text-muted-foreground p-2">Carregando contatos…</div>}
+        {!isLoading && filtrados.length === 0 && <div className="text-xs text-muted-foreground p-2">Nenhum contato encontrado para esta empresa.</div>}
+        {!isLoading && filtrados.map((c) => (
+          <label key={c.id} className="flex items-center gap-2 px-2 py-1.5 text-sm hover:bg-muted cursor-pointer">
+            <Checkbox checked={selecionadosIds.has(c.id)} onCheckedChange={() => toggle(c)} />
+            <span className="truncate">{c.nome}{c.cargo && <span className="text-muted-foreground"> · {c.cargo}</span>}</span>
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }

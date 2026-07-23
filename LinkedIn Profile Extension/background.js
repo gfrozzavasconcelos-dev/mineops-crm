@@ -1,0 +1,1711 @@
+// ---------------------------------------------------------------------------
+// Service worker (Manifest V3) — única camada que fala com o Supabase.
+// content.js nunca acessa o Supabase nem chrome.storage diretamente; tudo
+// passa por mensagens (chrome.runtime.sendMessage) tratadas aqui.
+// ---------------------------------------------------------------------------
+importScripts("linkedin-utils.js");
+
+// ---------------------------------------------------------------------------
+// Diagnóstico (auditoria "extensão não aparece no LinkedIn") — mesmo
+// interruptor/formato de content.js (desta mesma pasta), com um
+// prefixo de categoria próprio para diferenciar logs do service worker dos
+// do content script no console do usuário.
+// ---------------------------------------------------------------------------
+const DIAGNOSTICO = true;
+function logDiag(categoria, ...args) {
+  if (DIAGNOSTICO) console.log(`[EC-CRM-EXT][${categoria}]`, ...args);
+}
+
+// Configuração oficial padrão — a extensão funciona imediatamente após ser
+// carregada em chrome://extensions, sem exigir preenchimento manual em
+// options.html. A chave é a publicável/anon (nunca service_role/secret) —
+// não é segredo: é a mesma chave que já aparece em toda requisição de rede
+// do CRM e da extensão (visível em qualquer DevTools), protegida do lado do
+// banco por RLS, não pela sua opacidade. options.html continua existindo
+// só para quem precisar apontar para outro projeto/URL (ex.: produção).
+const DEFAULT_CONFIG = {
+  supabaseUrl: "https://biwzcyeziuggvnsvyyks.supabase.co",
+  supabaseAnonKey: "sb_publishable_kRAQeHbHsaXM-qsHcdBUeQ_hgS0HESj",
+  crmUrl: "http://localhost:8080",
+};
+
+// Prefixo "mineops_" — nota técnica: chrome.storage.local já é isolado por
+// extensão pela própria plataforma (cada extensão só acessa o SEU PRÓPRIO
+// storage; não existe colisão real de leitura/escrita entre esta extensão e
+// "EC Projetos — Extrator LinkedIn", mesmo que as duas usem nomes de chave
+// parecidos). O prefixo aqui é por clareza/depuração — quem inspecionar o
+// storage desta extensão via DevTools ("Application > Storage") não deveria
+// ter dúvida de qual chave pertence a qual extensão só pelo nome.
+const STORAGE_KEY_URL = "mineops_crm_supabase_url";
+const STORAGE_KEY_KEY = "mineops_crm_supabase_key";
+const STORAGE_KEY_LOGS = "mineops_crm_extension_logs";
+const STORAGE_KEY_CRM_APP_URL = "mineops_crm_app_url";
+// Cache de empresas/responsaveis compartilhado entre TODAS as abas via
+// chrome.storage.local (achado da auditoria de performance: antes cada aba
+// tinha seu próprio cache no content script, então abrir várias abas de
+// perfis do LinkedIn ao mesmo tempo disparava uma consulta redundante por
+// aba para os mesmos dados). TTL curto — só evita repetir a mesma consulta
+// em segundos, nunca serve dado desatualizado por muito tempo.
+const STORAGE_KEY_CACHE_EMPRESAS = "mineops_crm_cache_empresas";
+const STORAGE_KEY_CACHE_RESPONSAVEIS = "mineops_crm_cache_responsaveis";
+const CACHE_LISTAS_TTL_MS = 90_000;
+
+// Espelha src/lib/crm/schemaFlags.ts (PERDA_MOTIVOS_DISPONIVEL) — mesma decisão,
+// replicada aqui porque background.js é script clássico (sem import de TS).
+// Migration 20260713100000_perda_motivos.sql aplicada em 2026-07-14 —
+// confirmado via `supabase migration list` e leitura direta das 3 colunas
+// (200 OK). Flag virada para `true` junto com o lado do CRM.
+const PERDA_MOTIVOS_DISPONIVEL = true;
+
+// Chaves antigas (pré-renomeação) — só para LER uma configuração já salva por
+// uma instalação anterior desta MESMA extensão, uma única vez, como
+// fallback. Nunca escritas de novo a partir desta versão (handleSaveConfig
+// sempre grava nas chaves novas). Nenhum dado é perdido na troca.
+const STORAGE_KEY_URL_LEGADO = "crm_supabase_url";
+const STORAGE_KEY_KEY_LEGADO = "crm_supabase_key";
+const STORAGE_KEY_CRM_APP_URL_LEGADO = "crm_app_url";
+
+// Projetos Supabase antigos/descontinuados (auditoria desta tarefa) — uma
+// configuração salva ANTES da migração de projeto continua no
+// chrome.storage.local indefinidamente (cada instalação guarda a sua,
+// nada aqui é atualizado automaticamente por uma alteração no repositório).
+// Sem esta checagem, a extensão continuaria falando silenciosamente com o
+// projeto errado para sempre. Comparação por hostname, não substring solta.
+const HOSTS_SUPABASE_PROIBIDOS = new Set([
+  "fhsjmfpivwlvamuiwqqd.supabase.co",
+  "kiokoitfuruyzlmshkza.supabase.co",
+]);
+
+function ehHostSupabaseProibido(url) {
+  if (!url) return false;
+  try {
+    return HOSTS_SUPABASE_PROIBIDOS.has(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+// "empresa_id" (FK para empresas.id) é a única forma de vincular empresa a um
+// contato — NUNCA existiu uma coluna "empresa" de texto solto no schema (ver
+// supabase/migrations/20260706225833_*.sql). O embed `empresas(id,nome)` traz
+// o nome da empresa vinculada num único request, sem consulta extra — mesma
+// ideia para `responsaveis(id,nome)`. Achado desta auditoria: uma versão
+// anterior deste arquivo selecionava "empresa" (coluna inexistente), o que
+// derrubava toda consulta/cadastro com "column contatos.empresa does not
+// exist" — corrigido aqui.
+// "area" adicionada nesta auditoria — coluna já existia no schema
+// (contatos.area, ver supabase/migrations/20260706225833_*.sql), só nunca
+// tinha sido selecionada/editável pela extensão (achado: função/área do
+// contato não aparecia em lugar nenhum do painel).
+const CONTATOS_SELECT =
+  "id,nome,cargo,area,linkedin,linkedin_normalizado,empresa_id,status,prioridade,responsavel_id,proximo_followup,data_primeira_abordagem,observacoes,empresas(id,nome),responsaveis(id,nome)";
+
+const TIMEOUT_MS = 10000;
+const MAX_RETRIES = 2; // até 3 tentativas no total
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
+// ---------------------------------------------------------------------------
+// Configuração (chrome.storage.local)
+// ---------------------------------------------------------------------------
+async function getConfig() {
+  const stored = await chrome.storage.local.get([
+    STORAGE_KEY_URL,
+    STORAGE_KEY_KEY,
+    STORAGE_KEY_CRM_APP_URL,
+    STORAGE_KEY_URL_LEGADO,
+    STORAGE_KEY_KEY_LEGADO,
+    STORAGE_KEY_CRM_APP_URL_LEGADO,
+  ]);
+  // Lê a chave nova; se nunca foi salva nesta instalação, usa o valor salvo
+  // sob o nome ANTIGO (renomeação desta auditoria — ver comentário acima das
+  // constantes) — nunca perde uma configuração já feita pelo usuário antes da
+  // troca de nome. handleSaveConfig só grava mais no nome novo a partir daqui.
+  const urlBruta = stored[STORAGE_KEY_URL] ?? stored[STORAGE_KEY_URL_LEGADO];
+  const keyBruta = stored[STORAGE_KEY_KEY] ?? stored[STORAGE_KEY_KEY_LEGADO];
+  const crmAppUrlBruta = stored[STORAGE_KEY_CRM_APP_URL] ?? stored[STORAGE_KEY_CRM_APP_URL_LEGADO];
+  // Config salva apontando para um projeto Supabase antigo/proibido nunca é
+  // usada — trata como se nada tivesse sido salvo (cai no default oficial).
+  // Nunca usar projeto antigo é requisito de segurança desta auditoria.
+  const urlSalva = ehHostSupabaseProibido(urlBruta) ? "" : urlBruta;
+  return {
+    url: (urlSalva || DEFAULT_CONFIG.supabaseUrl || "").trim(),
+    key: (keyBruta || DEFAULT_CONFIG.supabaseAnonKey || "").trim(),
+    crmAppUrl: (crmAppUrlBruta || DEFAULT_CONFIG.crmUrl || "").trim(),
+  };
+}
+
+/** Heurística defensiva: bloqueia chaves que parecem service_role/secret. */
+function pareceChaveSensivel(key) {
+  if (!key || typeof key !== "string") return false;
+  const trimmed = key.trim();
+  if (trimmed.startsWith("sb_secret_")) return true;
+
+  const partes = trimmed.split(".");
+  if (partes.length === 3) {
+    try {
+      const payloadB64 = partes[1].replace(/-/g, "+").replace(/_/g, "/");
+      const padded = payloadB64 + "=".repeat((4 - (payloadB64.length % 4)) % 4);
+      const decoded = atob(padded);
+      if (/"role"\s*:\s*"service_role"/.test(decoded)) return true;
+    } catch {
+      // não é um JWT decodificável — não bloqueia por esse motivo
+    }
+  }
+  return false;
+}
+
+async function handleGetConfig() {
+  const config = await getConfig();
+  // Nunca devolve a chave, nem para options.js — só se está configurada.
+  return { ok: true, url: config.url, hasKey: Boolean(config.key), crmAppUrl: config.crmAppUrl };
+}
+
+async function handleSaveConfig(msg) {
+  const url = (msg.url || "").trim();
+  const key = (msg.key || "").trim();
+  const crmAppUrl = (msg.crmAppUrl || "").trim();
+  if (!url) return { ok: false, code: "INVALID_PAYLOAD", message: "Informe a URL do Supabase." };
+  if (!key) return { ok: false, code: "INVALID_PAYLOAD", message: "Informe a chave do Supabase." };
+  if (ehHostSupabaseProibido(url)) {
+    return {
+      ok: false,
+      code: "INVALID_PAYLOAD",
+      message: "Este projeto Supabase foi descontinuado. Use o projeto oficial atual.",
+    };
+  }
+  if (pareceChaveSensivel(key)) {
+    return {
+      ok: false,
+      code: "INVALID_PAYLOAD",
+      message:
+        "Esta chave parece ser service_role/secret. Use a chave publicável/anon com RLS configurado.",
+    };
+  }
+  await chrome.storage.local.set({
+    [STORAGE_KEY_URL]: url,
+    [STORAGE_KEY_KEY]: key,
+    [STORAGE_KEY_CRM_APP_URL]: crmAppUrl,
+  });
+  return { ok: true, message: "Configuração salva." };
+}
+
+/** Restaura a configuração oficial — limpa qualquer override salvo, voltando
+ * a usar DEFAULT_CONFIG (mesmo efeito de uma instalação nova). Não afeta os
+ * logs locais (STORAGE_KEY_LOGS). */
+async function handleResetConfig() {
+  // Remove também as chaves LEGADO — sem isso, getConfig() voltaria a usar um
+  // override antigo salvo antes da renomeação, e "Restaurar configuração
+  // oficial" pareceria não fazer nada.
+  await chrome.storage.local.remove([
+    STORAGE_KEY_URL,
+    STORAGE_KEY_KEY,
+    STORAGE_KEY_CRM_APP_URL,
+    STORAGE_KEY_URL_LEGADO,
+    STORAGE_KEY_KEY_LEGADO,
+    STORAGE_KEY_CRM_APP_URL_LEGADO,
+  ]);
+  return { ok: true, message: "Configuração oficial restaurada." };
+}
+
+/** Testa a conexão com o Supabase configurado agora (efetivo, com fallback
+ * de DEFAULT_CONFIG já aplicado por getConfig/supabaseRequest) — uma
+ * consulta mínima e somente leitura, sem side-effect. */
+async function handleTestConnection() {
+  const resp = await supabaseRequest("empresas?select=id&limit=1");
+  if (!resp.ok) return resp;
+  return { ok: true, message: "Conexão com o Supabase funcionando normalmente." };
+}
+
+// ---------------------------------------------------------------------------
+// Logs locais mínimos (chrome.storage.local) — nunca token/chave/payload.
+// ---------------------------------------------------------------------------
+async function logExtensionEvent(evento) {
+  try {
+    const stored = await chrome.storage.local.get([STORAGE_KEY_LOGS]);
+    const logs = Array.isArray(stored[STORAGE_KEY_LOGS]) ? stored[STORAGE_KEY_LOGS] : [];
+    logs.push({
+      timestamp: new Date().toISOString(),
+      action: evento.action || null,
+      linkedin_normalizado: evento.linkedin_normalizado || null,
+      status: evento.status || null,
+      result: evento.result || null,
+      code: evento.code || null,
+    });
+    while (logs.length > 50) logs.shift();
+    await chrome.storage.local.set({ [STORAGE_KEY_LOGS]: logs });
+  } catch {
+    // logging nunca deve derrubar a operação principal
+  }
+}
+
+// ---------------------------------------------------------------------------
+// fetch com timeout + retry controlado
+// ---------------------------------------------------------------------------
+function esperar(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function backoffMs(tentativa) {
+  return 500 * 2 ** tentativa; // 500ms, 1000ms, 2000ms
+}
+
+async function fetchComRetry(url, options) {
+  let ultimoErro;
+  for (let tentativa = 0; tentativa <= MAX_RETRIES; tentativa++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const resp = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timer);
+      if (!resp.ok && RETRYABLE_STATUS.has(resp.status) && tentativa < MAX_RETRIES) {
+        await esperar(backoffMs(tentativa));
+        continue;
+      }
+      return resp;
+    } catch (err) {
+      clearTimeout(timer);
+      const isTimeout = err && err.name === "AbortError";
+      ultimoErro = isTimeout ? new Error("TIMEOUT") : err;
+      if (tentativa < MAX_RETRIES) {
+        await esperar(backoffMs(tentativa));
+        continue;
+      }
+      throw ultimoErro;
+    }
+  }
+  throw ultimoErro;
+}
+
+// ---------------------------------------------------------------------------
+// Cliente REST do Supabase (PostgREST) — única função que monta requisições.
+// ---------------------------------------------------------------------------
+async function supabaseRequest(path, { method = "GET", body } = {}) {
+  const config = await getConfig();
+  if (!config.url) {
+    return {
+      ok: false,
+      code: "SUPABASE_NOT_CONFIGURED",
+      message: "Supabase URL não configurada. Abra as opções da extensão.",
+    };
+  }
+  if (!config.key) {
+    return {
+      ok: false,
+      code: "SUPABASE_KEY_MISSING",
+      message: "Chave do Supabase não configurada. Abra as opções da extensão.",
+    };
+  }
+
+  const url = `${config.url.replace(/\/+$/, "")}/rest/v1/${path}`;
+  const headers = {
+    apikey: config.key,
+    Authorization: `Bearer ${config.key}`,
+    Accept: "application/json",
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    headers.Prefer = "return=representation";
+  }
+
+  let resp;
+  try {
+    resp = await fetchComRetry(url, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    if (err && err.message === "TIMEOUT") {
+      return { ok: false, code: "TIMEOUT", message: "Tempo esgotado ao falar com o Supabase." };
+    }
+    return { ok: false, code: "NETWORK_ERROR", message: "Falha de conexão com o Supabase." };
+  }
+
+  if (resp.ok) {
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch {
+      data = null;
+    }
+    return { ok: true, status: resp.status, data };
+  }
+
+  let corpoErro = null;
+  try {
+    corpoErro = await resp.json();
+  } catch {
+    // corpo não-JSON — segue sem detalhe extra
+  }
+  const mensagemSupabase =
+    corpoErro?.message || corpoErro?.error_description || corpoErro?.error || null;
+
+  // 404 é um código PRÓPRIO (SUPABASE_NOT_FOUND) — nunca o mesmo código de
+  // "extensão sem URL configurada" (SUPABASE_NOT_CONFIGURED, retornado antes
+  // desta função nem chamar fetch). Achado desta auditoria: os dois já
+  // dividiam o mesmo código, e content.js trata SUPABASE_NOT_CONFIGURED como
+  // erro de permissão ("Verifique RLS/chave") — um 404 real (projeto/URL
+  // errado, tabela ausente neste projeto) mostraria essa mensagem enganosa em
+  // vez de apontar para a causa certa.
+  const codeMap = {
+    401: "SUPABASE_UNAUTHORIZED",
+    403: "SUPABASE_FORBIDDEN_RLS",
+    404: "SUPABASE_NOT_FOUND",
+    409: "SUPABASE_CONFLICT",
+    429: "SUPABASE_RATE_LIMIT",
+  };
+  const code = codeMap[resp.status] || "SUPABASE_SERVER_ERROR";
+  const mensagemPadrao =
+    resp.status === 404
+      ? "Recurso não encontrado no Supabase (404) — confirme se a URL do projeto configurada está correta."
+      : `Erro HTTP ${resp.status} ao falar com o Supabase.`;
+  return {
+    ok: false,
+    code,
+    status: resp.status,
+    message: mensagemSupabase || mensagemPadrao,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Operações de negócio sobre "contatos"
+// ---------------------------------------------------------------------------
+/**
+ * `contatos.linkedin_normalizado` NÃO tem índice único (ver
+ * supabase/migrations/20260710150000_contatos_linkedin_normalizado.sql) — já
+ * existe pelo menos 1 colisão real confirmada no dataset atual (dois
+ * contatos diferentes normalizando para o mesmo slug). Escolher `linhas[0]`
+ * silenciosamente arriscaria exibir/atualizar o contato ERRADO. Quando há
+ * mais de uma linha, sinaliza duplicidade em vez de decidir sozinho — quem
+ * chama decide o que fazer (nunca aplica update automático nesse caso).
+ */
+async function buscarContatoPorLinkedin(slugLinkedin) {
+  const path = `contatos?linkedin_normalizado=eq.${encodeURIComponent(slugLinkedin)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const resp = await supabaseRequest(path);
+  if (!resp.ok) return resp;
+  const linhas = Array.isArray(resp.data) ? resp.data : [];
+  if (linhas.length > 1) {
+    return { ok: true, found: true, duplicate: true, contacts: linhas, contact: null };
+  }
+  return { ok: true, found: linhas.length > 0, duplicate: false, contact: linhas[0] || null };
+}
+
+/**
+ * NÍVEL 2 de busca (docs/claude/extensao-linkedin.md): quando
+ * linkedin_normalizado está vazio para este slug — contato antigo importado
+ * antes do backfill, ou cadastrado/editado manualmente antes desta coluna
+ * existir — a busca acima nunca encontra o contato mesmo com o LinkedIn
+ * correto gravado em `linkedin` (URL original). Normaliza e compara
+ * exatamente esse campo, sem depender de backfill manual para o
+ * funcionamento básico (scripts/backfill-linkedin-normalizado.ts continua
+ * existindo só por desempenho). Filtra no servidor por um ILIKE barato
+ * (nunca baixa a tabela inteira) e só então normaliza e compara EXATAMENTE no
+ * cliente — um ILIKE sozinho aceitaria falsamente um slug que é apenas
+ * substring de outro.
+ *
+ * CAUSA RAIZ do caso real desta tarefa: a versão anterior construía o ILIKE
+ * a partir do slug inteiro já DECODIFICADO (ex.: "adilson-júnior-..."). ILIKE
+ * compara BYTES/texto, nunca decodifica — quando o valor gravado em
+ * `linkedin` ainda tem o acento percent-encoded como texto literal (ex.:
+ * "adilson-j%c3%banior-..."), essas duas representações da MESMA URL nunca
+ * batem textualmente, e o nível 2 nunca encontrava o contato. Corrigido
+ * usando o maior trecho puramente ASCII do slug como âncora
+ * (extrairAncoraAsciiSlug) — percent-encoding NUNCA altera caracteres ASCII,
+ * só os não-ASCII, então essa âncora aparece literalmente igual nas duas
+ * formas (decodificada ou ainda codificada) do valor armazenado. A
+ * comparação exata (linha abaixo, extrairSlugLinkedin) continua sendo a
+ * única fonte de verdade — a âncora só reduz o conjunto candidato buscado.
+ */
+async function buscarContatoPorLinkedinBruto(slug) {
+  const ancora = extrairAncoraAsciiSlug(slug) || slug;
+  const path = `contatos?linkedin_normalizado=is.null&linkedin=ilike.*${encodeURIComponent(ancora)}*&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const resp = await supabaseRequest(path);
+  if (!resp.ok) return resp;
+  const linhas = Array.isArray(resp.data) ? resp.data : [];
+  const candidatos = linhas.filter((c) => extrairSlugLinkedin(c.linkedin) === slug);
+  if (candidatos.length > 1) {
+    return { ok: true, found: true, duplicate: true, contacts: candidatos, contact: null };
+  }
+  return { ok: true, found: candidatos.length > 0, duplicate: false, contact: candidatos[0] || null };
+}
+
+/**
+ * Correção automática segura (Seção 10/12 do pedido) — só chamada depois do
+ * NÍVEL 2 confirmar exatamente 1 candidato sem `linkedin_normalizado`
+ * preenchido cujo `linkedin` bruto já normaliza para o slug atual. Nesse
+ * ponto é seguro preencher `linkedin_normalizado` (o nível 1, já rodado
+ * antes, confirmou que NENHUM outro contato tem esse slug — nunca cria
+ * colisão) e, se o `linkedin` salvo não estiver já na forma canônica
+ * (ex.: ainda com o acento percent-encoded como texto literal — causa raiz
+ * do caso real desta tarefa), corrigir também `linkedin` para a URL
+ * canônica. NUNCA mexe em nenhum outro campo. Nunca exige confirmação do
+ * usuário (diferente de SYNC_LINKEDIN_AND_OPEN, que continua existindo para
+ * o caso manual da Seção 13/18). Falha na gravação nunca vira "não
+ * encontrado" — o contato já foi localizado; a correção é best-effort.
+ */
+async function autoCorrigirLinkedinSeSeguro(contato, slug, urlCanonica) {
+  const patch = { linkedin_normalizado: slug };
+  if (contato.linkedin !== urlCanonica) patch.linkedin = urlCanonica;
+
+  const path = `contatos?id=eq.${encodeURIComponent(contato.id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
+  if (!patchResp.ok) {
+    logDiag("SYNC", "auto-correção de linkedin_normalizado falhou (best-effort, contato continua 'encontrado')", contato.id, patchResp.code);
+    await logExtensionEvent({
+      action: "AUTO_CORRECAO_LINKEDIN",
+      linkedin_normalizado: slug,
+      result: "error",
+      code: patchResp.code,
+    });
+    return contato;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+  await logExtensionEvent({
+    action: "AUTO_CORRECAO_LINKEDIN",
+    linkedin_normalizado: slug,
+    result: "updated",
+    code: "LINKEDIN_AUTO_CORRIGIDO",
+  });
+  return confirmado || contato;
+}
+
+/** Níveis 1+2 combinados, sem o resultado tipado — usado pela checagem
+ * anti-duplicata da criação (handleCreateContactPayload), que só precisa
+ * saber se já existe um contato com este LinkedIn, não qual critério achou. */
+async function buscarContatoPorLinkedinComFallback(slug) {
+  const porNormalizado = await buscarContatoPorLinkedin(slug);
+  if (!porNormalizado.ok) return porNormalizado;
+  if (porNormalizado.found || porNormalizado.duplicate) return porNormalizado;
+  return buscarContatoPorLinkedinBruto(slug);
+}
+
+/**
+ * NÍVEL 3 de busca: nome + empresa, exigindo os dois sinais (nunca busca só
+ * por nome — ver buscarContatosPorNomeSomente para o nível 4, mais fraco).
+ * Só entre contatos sem linkedin_normalizado (quem já tem, já foi encontrado
+ * nos níveis 1/2). `empresaId` (mais preciso, quando o usuário já escolheu
+ * uma empresa existente no painel) tem prioridade sobre `empresaTexto` (texto
+ * extraído do cabeçalho do perfil).
+ */
+async function buscarContatosPorNomeEmpresa(nome, { empresaId, empresaTexto } = {}) {
+  const nomeChave = normalizeNomeChaveExt(nome);
+  if (!nomeChave) return { ok: true, matches: [] };
+
+  const selectBase = "id,nome,cargo,empresa_id,linkedin,status";
+  let path;
+  if (empresaId) {
+    path = `contatos?select=${encodeURIComponent(selectBase)}&linkedin_normalizado=is.null&empresa_id=eq.${encodeURIComponent(empresaId)}`;
+  } else {
+    const empresaChave = normalizeEmpresaChaveExt(empresaTexto);
+    if (!empresaChave) return { ok: true, matches: [] };
+    const select = `${selectBase},empresas!inner(id,nome)`;
+    path = `contatos?select=${encodeURIComponent(select)}&linkedin_normalizado=is.null&empresas.nome_normalizado=eq.${encodeURIComponent(empresaChave)}`;
+  }
+
+  const resp = await supabaseRequest(path);
+  if (!resp.ok) return resp;
+  const linhas = Array.isArray(resp.data) ? resp.data : [];
+  const matches = linhas.filter((c) => normalizeNomeChaveExt(c.nome) === nomeChave);
+  return { ok: true, matches };
+}
+
+/**
+ * NÍVEL 4 de busca: nome compatível, mas sem empresa (ausente ou ambígua) —
+ * o sinal mais fraco. Nunca produz um match confirmado (o chamador só usa
+ * isto para "possible_match"/"ambiguous", nunca "found"): busca por um ILIKE
+ * barato do primeiro token do nome (nunca baixa a tabela inteira) e só então
+ * compara exatamente no cliente. Só entre contatos sem linkedin_normalizado.
+ */
+async function buscarContatosPorNomeSomente(nome) {
+  const nomeChave = normalizeNomeChaveExt(nome);
+  if (!nomeChave) return { ok: true, matches: [] };
+  const primeiroToken = nomeChave.split(" ").find((p) => p.length >= 3);
+  if (!primeiroToken) return { ok: true, matches: [] };
+
+  const selectBase = "id,nome,cargo,empresa_id,linkedin,status,empresas(id,nome)";
+  const path = `contatos?select=${encodeURIComponent(selectBase)}&linkedin_normalizado=is.null&nome=ilike.*${encodeURIComponent(primeiroToken)}*`;
+  const resp = await supabaseRequest(path);
+  if (!resp.ok) return resp;
+  const linhas = Array.isArray(resp.data) ? resp.data : [];
+  const matches = linhas.filter((c) => normalizeNomeChaveExt(c.nome) === nomeChave);
+  return { ok: true, matches };
+}
+
+/**
+ * Quando o nível 1 ou 2 retorna 2+ candidatos com o mesmo LinkedIn (colisão
+ * real de slug — não é índice único, ver nota acima), nunca escolhe
+ * silenciosamente o primeiro. Tenta desambiguar por nome e, se não bastar,
+ * por empresa — só resolve quando exatamente 1 candidato bate.
+ */
+function desambiguarPorCandidatos(candidatos, nome, empresaTexto) {
+  // Exige igualdade EXATA de nome normalizado (nunca a heurística mais frouxa
+  // de nomesMuitoDiferentesExt — "não obviamente outra pessoa" não é o
+  // suficiente para escolher automaticamente entre 2+ candidatos reais).
+  const nomeChave = normalizeNomeChaveExt(nome);
+  if (nomeChave) {
+    const porNome = candidatos.filter((c) => normalizeNomeChaveExt(c.nome) === nomeChave);
+    if (porNome.length === 1) return porNome[0];
+  }
+  const empresaChave = normalizeEmpresaChaveExt(empresaTexto);
+  if (empresaChave) {
+    const porEmpresa = candidatos.filter(
+      (c) => c.empresas && normalizeEmpresaChaveExt(c.empresas.nome) === empresaChave,
+    );
+    if (porEmpresa.length === 1) return porEmpresa[0];
+  }
+  return null;
+}
+
+function agoraISO() {
+  return new Date().toISOString();
+}
+
+/** Monta o resultado tipado (Seção 5 do pedido) — sempre com critério,
+ * confiança, conflitos e horário da verificação, além do contato/candidatos. */
+function montarResultadoTipado({ status, contact = null, candidates, confianca, conflitos = [] }) {
+  return {
+    ok: true,
+    status,
+    contact,
+    ...(candidates ? { candidates } : {}),
+    criterio: status,
+    confianca,
+    conflitos,
+    verificadoEm: agoraISO(),
+  };
+}
+
+async function registrarResultado(resultado, slug) {
+  await logExtensionEvent({
+    action: "GET_CONTACT_BY_LINKEDIN",
+    linkedin_normalizado: slug,
+    result: resultado.ok ? resultado.status : "error",
+    code: resultado.ok ? `RESULT_${resultado.status.toUpperCase()}` : resultado.code,
+  });
+  return resultado;
+}
+
+/**
+ * Busca em 4 níveis (Seção 4 do pedido) — nunca converte erro de rede/
+ * permissão em "not_found" (retorna {ok:false} intacto, sem passar pelos
+ * níveis seguintes). Cada nível só roda se o anterior não encontrou nada;
+ * o primeiro nível que encontrar (ou que ficar ambíguo) decide o resultado.
+ */
+async function handleGetContact(msg) {
+  const normalized = normalizeLinkedinUrl(msg.linkedinUrl);
+  if (!normalized) {
+    return {
+      ok: false,
+      code: "PROFILE_INVALID",
+      message: "Esta página não é um perfil de pessoa do LinkedIn.",
+    };
+  }
+  // contatos.linkedin_normalizado guarda só o slug (ex.: "joao-silva"), não a
+  // URL completa — ver extrairSlugLinkedin em linkedin-utils.js.
+  const slug = extrairSlugLinkedin(normalized);
+  const nome = typeof msg.nome === "string" && msg.nome.trim() ? msg.nome.trim() : null;
+  const empresa = typeof msg.empresa === "string" && msg.empresa.trim() ? msg.empresa.trim() : null;
+
+  // NÍVEL 1 — linkedin_normalizado = slug atual.
+  const porNormalizado = await buscarContatoPorLinkedin(slug);
+  if (!porNormalizado.ok) return porNormalizado;
+  if (porNormalizado.found && !porNormalizado.duplicate) {
+    if (nome && nomesMuitoDiferentesExt(nome, porNormalizado.contact.nome)) {
+      return registrarResultado(
+        montarResultadoTipado({
+          status: "ambiguous",
+          candidates: [porNormalizado.contact],
+          confianca: "baixa",
+          conflitos: ["NOME_DIVERGENTE"],
+        }),
+        slug,
+      );
+    }
+    return registrarResultado(
+      montarResultadoTipado({ status: "exact_linkedin", contact: porNormalizado.contact, confianca: "alta" }),
+      slug,
+    );
+  }
+  if (porNormalizado.duplicate) {
+    const desambiguado = desambiguarPorCandidatos(porNormalizado.contacts, nome, empresa);
+    if (desambiguado) {
+      return registrarResultado(
+        montarResultadoTipado({ status: "linkedin_and_name", contact: desambiguado, confianca: "alta" }),
+        slug,
+      );
+    }
+    return registrarResultado(
+      montarResultadoTipado({
+        status: "ambiguous",
+        candidates: porNormalizado.contacts,
+        confianca: "baixa",
+        conflitos: ["LINKEDIN_DUPLICADO"],
+      }),
+      slug,
+    );
+  }
+
+  // NÍVEL 2 — campo linkedin original (linkedin_normalizado vazio).
+  const porBruto = await buscarContatoPorLinkedinBruto(slug);
+  if (!porBruto.ok) return porBruto;
+  if (porBruto.found && !porBruto.duplicate) {
+    if (nome && nomesMuitoDiferentesExt(nome, porBruto.contact.nome)) {
+      return registrarResultado(
+        montarResultadoTipado({
+          status: "ambiguous",
+          candidates: [porBruto.contact],
+          confianca: "baixa",
+          conflitos: ["NOME_DIVERGENTE"],
+        }),
+        slug,
+      );
+    }
+    // Correção automática e segura (Seção 10/12) — o nível 1 já confirmou
+    // que nenhum outro contato tem este slug, então é seguro preencher
+    // linkedin_normalizado (e corrigir `linkedin` para a forma canônica, se
+    // necessário) sem exigir clique manual em "Sincronizar LinkedIn".
+    const contatoCorrigido = await autoCorrigirLinkedinSeSeguro(porBruto.contact, slug, normalized);
+    return registrarResultado(
+      montarResultadoTipado({ status: "linkedin_original_match", contact: contatoCorrigido, confianca: "alta" }),
+      slug,
+    );
+  }
+  if (porBruto.duplicate) {
+    const desambiguado = desambiguarPorCandidatos(porBruto.contacts, nome, empresa);
+    if (desambiguado) {
+      return registrarResultado(
+        montarResultadoTipado({ status: "linkedin_and_name", contact: desambiguado, confianca: "alta" }),
+        slug,
+      );
+    }
+    return registrarResultado(
+      montarResultadoTipado({
+        status: "ambiguous",
+        candidates: porBruto.contacts,
+        confianca: "baixa",
+        conflitos: ["LINKEDIN_DUPLICADO"],
+      }),
+      slug,
+    );
+  }
+
+  // NÍVEL 3 — nome + empresa (exige os dois; nunca confirma só por nome).
+  if (nome && empresa) {
+    const porNomeEmpresa = await buscarContatosPorNomeEmpresa(nome, { empresaTexto: empresa });
+    if (!porNomeEmpresa.ok) return porNomeEmpresa;
+    if (porNomeEmpresa.matches.length === 1) {
+      return registrarResultado(
+        montarResultadoTipado({
+          status: "exact_name_and_company",
+          contact: porNomeEmpresa.matches[0],
+          confianca: "media",
+        }),
+        slug,
+      );
+    }
+    if (porNomeEmpresa.matches.length > 1) {
+      return registrarResultado(
+        montarResultadoTipado({
+          status: "ambiguous",
+          candidates: porNomeEmpresa.matches,
+          confianca: "baixa",
+          conflitos: ["NOME_EMPRESA_AMBIGUO"],
+        }),
+        slug,
+      );
+    }
+  }
+
+  // NÍVEL 4 — nome compatível, empresa ausente/ambígua: possível
+  // correspondência, nunca confirma sozinho.
+  if (nome) {
+    const porNomeSomente = await buscarContatosPorNomeSomente(nome);
+    if (!porNomeSomente.ok) return porNomeSomente;
+    if (porNomeSomente.matches.length === 1) {
+      return registrarResultado(
+        montarResultadoTipado({
+          status: "possible_match",
+          contact: porNomeSomente.matches[0],
+          confianca: "baixa",
+        }),
+        slug,
+      );
+    }
+    if (porNomeSomente.matches.length > 1) {
+      return registrarResultado(
+        montarResultadoTipado({
+          status: "ambiguous",
+          candidates: porNomeSomente.matches,
+          confianca: "baixa",
+          conflitos: ["NOME_AMBIGUO"],
+        }),
+        slug,
+      );
+    }
+  }
+
+  return registrarResultado(montarResultadoTipado({ status: "not_found", confianca: "baixa" }), slug);
+}
+
+/**
+ * Busca uma lista com cache compartilhado entre abas em chrome.storage.local
+ * (TTL curto) — evita que N abas de perfis do LinkedIn abertas ao mesmo tempo
+ * disparem N consultas idênticas ao Supabase (achado da auditoria de
+ * performance; antes o único cache era por aba, dentro do content script).
+ */
+async function buscarListaComCache(storageKey, path) {
+  const stored = await chrome.storage.local.get([storageKey]);
+  const cache = stored[storageKey];
+  if (cache && Date.now() - cache.at < CACHE_LISTAS_TTL_MS) {
+    return { ok: true, data: cache.data };
+  }
+  const resp = await supabaseRequest(path);
+  if (!resp.ok) return resp;
+  const data = Array.isArray(resp.data) ? resp.data : [];
+  await chrome.storage.local.set({ [storageKey]: { at: Date.now(), data } });
+  return { ok: true, data };
+}
+
+async function handleListEmpresas() {
+  const resp = await buscarListaComCache(STORAGE_KEY_CACHE_EMPRESAS, "empresas?select=id,nome&order=nome");
+  if (!resp.ok) return resp;
+  return { ok: true, empresas: resp.data };
+}
+
+/**
+ * Lista de responsáveis reais do CRM — não existia handler nenhum antes desta
+ * auditoria (o painel nunca mostrava um seletor de responsável, só o nome já
+ * embutido via embed `responsaveis(id,nome)` do contato, sem poder trocar).
+ * Mesmo padrão de handleListEmpresas: cache compartilhado entre abas.
+ */
+async function handleListResponsaveis() {
+  const resp = await buscarListaComCache(STORAGE_KEY_CACHE_RESPONSAVEIS, "responsaveis?select=id,nome&order=nome");
+  if (!resp.ok) return resp;
+  return { ok: true, responsaveis: resp.data };
+}
+
+/**
+ * Resolve o empresa_id a vincular ao contato, a partir de EXATAMENTE uma das
+ * duas escolhas que o painel já apresentou ao usuário antes de chamar
+ * CREATE_CONTACT_IF_NOT_EXISTS (nunca decide sozinho, nunca cria empresa sem
+ * o usuário ter visto e confirmado o nome na tela):
+ * - msg.empresaId: usuário selecionou uma empresa já existente no seletor.
+ * - msg.novaEmpresaNome: usuário confirmou "criar nova empresa com este nome".
+ * - nenhum dos dois: contato fica sem empresa vinculada (empresa_id null),
+ *   também uma escolha explícita do usuário ("Nenhuma" no seletor).
+ */
+async function resolverEmpresaId(msg) {
+  if (msg.empresaId) return { ok: true, empresaId: msg.empresaId };
+
+  const novoNome = (msg.novaEmpresaNome || "").trim();
+  if (!novoNome) return { ok: true, empresaId: null };
+
+  const resp = await supabaseRequest("empresas?select=id,nome", {
+    method: "POST",
+    body: { nome: novoNome },
+  });
+  if (resp.ok) {
+    const criada = Array.isArray(resp.data) ? resp.data[0] : resp.data;
+    return { ok: true, empresaId: criada.id, empresaCriada: true, empresaNome: criada.nome };
+  }
+  if (resp.code === "SUPABASE_CONFLICT") {
+    // empresas.nome_normalizado (lower(trim(nome))) é único — já existe uma
+    // empresa equivalente; reconsulta e vincula a ela em vez de tentar de novo.
+    const chaveNormalizada = novoNome.toLowerCase().trim();
+    const busca = await supabaseRequest(
+      `empresas?select=id,nome&nome_normalizado=eq.${encodeURIComponent(chaveNormalizada)}`,
+    );
+    if (busca.ok && Array.isArray(busca.data) && busca.data.length > 0) {
+      return {
+        ok: true,
+        empresaId: busca.data[0].id,
+        empresaJaExistia: true,
+        empresaNome: busca.data[0].nome,
+      };
+    }
+  }
+  return resp;
+}
+
+// Duas abas do mesmo navegador (ou um duplo clique que escape ao guard de
+// state.busy do content.js) podem chamar CREATE_CONTACT_IF_NOT_EXISTS quase ao
+// mesmo tempo para o MESMO perfil, antes do primeiro INSERT terminar.
+// `contatos.linkedin_normalizado` NÃO tem índice único no banco (ver README,
+// Seção 2/11 — já existe pelo menos 1 duplicidade real nos dados atuais,
+// bloqueando esse índice por ora), então o banco por si só não impede um
+// segundo INSERT nesse intervalo — a checagem "já existe?" de cada chamada
+// passaria, e as duas criariam um contato cada, duplicando o registro
+// (achado desta auditoria, categoria CRÍTICO: risco real de duplicidade).
+// Este mapa em memória é compartilhado por TODAS as abas, porque o service
+// worker é único por instalação da extensão — serializa chamadas concorrentes
+// para o MESMO slug: a segunda chamada aguarda e reaproveita o resultado da
+// primeira, em vez de tentar criar um segundo registro.
+const operacoesCriacaoEmAndamento = new Map();
+
+async function handleCreateContact(msg) {
+  const normalized = normalizeLinkedinUrl(msg.linkedinUrl);
+  if (!normalized) {
+    return {
+      ok: false,
+      code: "PROFILE_INVALID",
+      message: "Esta página não é um perfil de pessoa do LinkedIn.",
+    };
+  }
+  const slug = extrairSlugLinkedin(normalized);
+  if (operacoesCriacaoEmAndamento.has(slug)) {
+    return operacoesCriacaoEmAndamento.get(slug);
+  }
+  const operacao = handleCreateContactPayload(msg, normalized, slug);
+  operacoesCriacaoEmAndamento.set(slug, operacao);
+  try {
+    return await operacao;
+  } finally {
+    operacoesCriacaoEmAndamento.delete(slug);
+  }
+}
+
+async function handleCreateContactPayload(msg, normalized, slug) {
+  const nome = (msg.nome || "").trim();
+  if (!nome) {
+    return {
+      ok: false,
+      code: "INVALID_PAYLOAD",
+      message: "Nome não encontrado no perfil — não é possível cadastrar.",
+    };
+  }
+  // "cargo" é obrigatório na tabela contatos — usa "—" quando não extraído,
+  // mesma convenção já usada na importação CSV do CRM principal.
+  const cargo = (msg.cargo || "").trim() || "—";
+  const prioridade = isPrioridadeOficial(msg.prioridade) ? msg.prioridade : "Média";
+  // Observações é opcional no cadastro — string vazia/só espaços vira null
+  // (coluna nullable), preserva o texto exatamente como digitado caso contrário.
+  const observacoesBrutas = typeof msg.observacoes === "string" ? msg.observacoes : "";
+  const observacoes = observacoesBrutas.trim() === "" ? null : observacoesBrutas;
+  // Área/responsável/follow-up manual — opcionais no cadastro (achado desta
+  // auditoria: nenhum dos três podia ser definido na criação antes). Área
+  // nunca aceita texto livre (achado da auditoria de classificação
+  // multilíngue: um valor fora de AREAS_OFICIAIS nunca aparece em nenhum
+  // filtro de Área do CRM) — se vier algo fora da lista oficial (não deveria,
+  // o <select> do painel já restringe, mas a mensagem passa pela mesma API
+  // que outros clientes poderiam chamar), recalcula a partir do cargo em vez
+  // de gravar o valor inválido ou descartar silenciosamente.
+  const area = isAreaOficial(msg.area) ? msg.area : sugerirAreaPorCargo(cargo);
+  const responsavelId = typeof msg.responsavelId === "string" && msg.responsavelId ? msg.responsavelId : null;
+  const proximoFollowup =
+    typeof msg.proximoFollowup === "string" && /^\d{4}-\d{2}-\d{2}$/.test(msg.proximoFollowup)
+      ? msg.proximoFollowup
+      : null;
+
+  // Nunca cria sem checar antes — inclui o nível 2 (campo linkedin original)
+  // para nunca criar um segundo registro para um contato que já existe sem
+  // linkedin_normalizado preenchido (importado antes do backfill, por exemplo).
+  const existente = await buscarContatoPorLinkedinComFallback(slug);
+  if (!existente.ok) return existente;
+  if (existente.duplicate) {
+    // Já existe mais de um contato com este mesmo linkedin_normalizado — nunca
+    // decide sozinho qual é "o" contato (ver nota em buscarContatoPorLinkedin).
+    // Bloqueia o cadastro em vez de arriscar criar um TERCEIRO registro.
+    await logExtensionEvent({
+      action: "CREATE_CONTACT_IF_NOT_EXISTS",
+      linkedin_normalizado: slug,
+      result: "duplicate",
+      code: "CONTACT_DUPLICATE",
+    });
+    return {
+      ok: false,
+      code: "CONTACT_DUPLICATE",
+      contacts: existente.contacts,
+      message:
+        "Já existe mais de um contato no CRM com este mesmo LinkedIn. Resolva a duplicidade manualmente no CRM antes de cadastrar.",
+    };
+  }
+  if (existente.found) {
+    await logExtensionEvent({
+      action: "CREATE_CONTACT_IF_NOT_EXISTS",
+      linkedin_normalizado: slug,
+      result: "already_exists",
+      code: "CONTACT_ALREADY_EXISTS",
+    });
+    return {
+      ok: true,
+      alreadyExists: true,
+      contact: existente.contact,
+      code: "CONTACT_ALREADY_EXISTS",
+      message: "Contato já cadastrado no CRM.",
+    };
+  }
+
+  // Nenhum contato com este LinkedIn — mas o contato pode já estar cadastrado
+  // SEM LinkedIn (importado por CSV ou cadastrado manualmente antes desta
+  // extensão existir), invisível para a busca acima. Nunca confirma
+  // automaticamente por nome sozinho (evita falso positivo entre homônimos):
+  // só bloqueia o cadastro automático quando há também um sinal de empresa
+  // (empresa já escolhida no painel ou nome de empresa nova confirmado pelo
+  // usuário), pedindo revisão manual no CRM em vez de arriscar duplicar.
+  const possivelDuplicata = await buscarContatosPorNomeEmpresa(nome, {
+    empresaId: msg.empresaId || null,
+    empresaTexto: msg.novaEmpresaNome || null,
+  });
+  if (!possivelDuplicata.ok) return possivelDuplicata;
+  if (possivelDuplicata.matches.length > 0) {
+    await logExtensionEvent({
+      action: "CREATE_CONTACT_IF_NOT_EXISTS",
+      linkedin_normalizado: slug,
+      result: "possible_duplicate_nome_empresa",
+      code: "POSSIBLE_DUPLICATE_NOME_EMPRESA",
+    });
+    return {
+      ok: false,
+      code: "POSSIBLE_DUPLICATE_NOME_EMPRESA",
+      contacts: possivelDuplicata.matches,
+      message:
+        possivelDuplicata.matches.length > 1
+          ? "Já existem contatos com o mesmo nome nesta empresa, sem LinkedIn registrado. Verifique manualmente no CRM antes de cadastrar (evita duplicidade)."
+          : "Já existe um contato com o mesmo nome nesta empresa, sem LinkedIn registrado. Verifique manualmente no CRM antes de cadastrar (evita duplicidade).",
+    };
+  }
+
+  // "empresa_id" (FK para empresas.id) é a única forma de vincular empresa —
+  // nunca existiu (nem deve existir) uma coluna "empresa" de texto solto.
+  const empresaResolvida = await resolverEmpresaId(msg);
+  if (!empresaResolvida.ok) {
+    await logExtensionEvent({
+      action: "CREATE_CONTACT_IF_NOT_EXISTS",
+      linkedin_normalizado: slug,
+      result: "error",
+      code: empresaResolvida.code,
+    });
+    return empresaResolvida;
+  }
+
+  const payload = {
+    nome,
+    cargo,
+    area,
+    linkedin: normalized,
+    linkedin_normalizado: slug,
+    status: "Não abordado",
+    prioridade,
+    empresa_id: empresaResolvida.empresaId || null,
+    responsavel_id: responsavelId,
+    proximo_followup: proximoFollowup,
+    observacoes,
+  };
+  const resp = await supabaseRequest(`contatos?select=${encodeURIComponent(CONTATOS_SELECT)}`, {
+    method: "POST",
+    body: payload,
+  });
+
+  if (!resp.ok && resp.code === "SUPABASE_CONFLICT") {
+    // 409: possível corrida (outra aba/usuário cadastrou ao mesmo tempo) — reconsulta
+    // por linkedin_normalizado. Mas o 409 também pode vir de um índice ÚNICO
+    // diferente (contatos_nome_empresa_uniq: mesmo nome + mesma empresa) — nesse
+    // caso a reconsulta por linkedin não encontra nada, e o aviso abaixo deixa
+    // isso claro em vez de devolver só o erro cru do Postgres.
+    const reconsulta = await buscarContatoPorLinkedin(slug);
+    if (reconsulta.ok && reconsulta.duplicate) {
+      await logExtensionEvent({
+        action: "CREATE_CONTACT_IF_NOT_EXISTS",
+        linkedin_normalizado: slug,
+        result: "duplicate",
+        code: "CONTACT_DUPLICATE",
+      });
+      return {
+        ok: false,
+        code: "CONTACT_DUPLICATE",
+        contacts: reconsulta.contacts,
+        message:
+          "Já existe mais de um contato no CRM com este mesmo LinkedIn. Resolva a duplicidade manualmente no CRM antes de cadastrar.",
+      };
+    }
+    if (reconsulta.ok && reconsulta.found) {
+      await logExtensionEvent({
+        action: "CREATE_CONTACT_IF_NOT_EXISTS",
+        linkedin_normalizado: slug,
+        result: "already_exists",
+        code: "CONTACT_ALREADY_EXISTS",
+      });
+      return {
+        ok: true,
+        alreadyExists: true,
+        contact: reconsulta.contact,
+        code: "CONTACT_ALREADY_EXISTS",
+        message: "Contato já cadastrado no CRM.",
+      };
+    }
+    await logExtensionEvent({
+      action: "CREATE_CONTACT_IF_NOT_EXISTS",
+      linkedin_normalizado: slug,
+      result: "error",
+      code: "SUPABASE_CONFLICT",
+    });
+    return {
+      ok: false,
+      code: "SUPABASE_CONFLICT",
+      message:
+        "Já existe um contato com o mesmo nome nesta empresa no CRM (conflito não relacionado ao LinkedIn). Verifique manualmente no CRM antes de tentar de novo.",
+    };
+  }
+  if (!resp.ok) {
+    await logExtensionEvent({
+      action: "CREATE_CONTACT_IF_NOT_EXISTS",
+      linkedin_normalizado: slug,
+      result: "error",
+      code: resp.code,
+    });
+    return resp;
+  }
+
+  const criado = Array.isArray(resp.data) ? resp.data[0] : resp.data;
+  await logExtensionEvent({
+    action: "CREATE_CONTACT_IF_NOT_EXISTS",
+    linkedin_normalizado: slug,
+    status: "Não abordado",
+    result: "created",
+    code: "CONTACT_CREATED",
+  });
+  return {
+    ok: true,
+    created: true,
+    contact: criado,
+    empresaCriada: Boolean(empresaResolvida.empresaCriada),
+    code: "CONTACT_CREATED",
+    message: "Contato cadastrado com sucesso.",
+  };
+}
+
+/**
+ * Otimização desta auditoria (achado: 3 requests HTTP sequenciais para uma
+ * simples troca de status — SELECT prévio + PATCH + SELECT de confirmação).
+ * `msg.statusAnterior`/`msg.dataPrimeiraAbordagemAnterior` são OPCIONAIS: o
+ * content script já mantém `state.contact` em memória (o mesmo contato que
+ * está exibindo), então pode informar o estado anterior direto, eliminando
+ * o SELECT prévio (3 -> 1 request). Sem esses campos (compatibilidade com
+ * qualquer chamador que não os tenha), cai no fallback de buscar antes (3 ->
+ * 2 requests — ainda economiza o SELECT de confirmação, que o PATCH com
+ * `select=` abaixo já traz de graça via `Prefer: return=representation`).
+ */
+async function handleUpdateStatus(msg) {
+  const id = msg.id;
+  const status = msg.status;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+  if (!isStatusOficial(status)) {
+    return { ok: false, code: "INVALID_STATUS", message: "Status não reconhecido." };
+  }
+
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  let statusAnterior = msg.statusAnterior;
+  let dataPrimeiraAbordagemAnterior = msg.dataPrimeiraAbordagemAnterior;
+  let linkedinNormalizado = msg.linkedinNormalizado;
+
+  if (statusAnterior === undefined) {
+    const atualResp = await supabaseRequest(path);
+    if (!atualResp.ok) return atualResp;
+    const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
+    if (!atual) {
+      return { ok: false, code: "CONTACT_NOT_FOUND", message: "Contato não encontrado no CRM." };
+    }
+    statusAnterior = atual.status;
+    dataPrimeiraAbordagemAnterior = atual.data_primeira_abordagem;
+    linkedinNormalizado = atual.linkedin_normalizado;
+  }
+
+  const patch = { status };
+  // Mesma decisão de atividades.ts (aplicarRegraFollowupPorStatus): usa o status
+  // ANTERIOR para decidir entre calcular uma nova data, limpar o campo (saiu da
+  // cadência automática) ou não mexer nele.
+  const followup = aplicarRegraFollowupPorStatus(statusAnterior, status, hojeISO());
+  if (followup !== undefined) patch.proximo_followup = followup;
+  if (!dataPrimeiraAbordagemAnterior && statusIndicaAbordagem(status)) {
+    patch.data_primeira_abordagem = hojeISO();
+  }
+  // Motivo estruturado da perda (checkboxes do painel) — gate obrigatório do
+  // mesmo lado do CRM (content.js só chama isto depois de validar 1+ motivo
+  // marcado; aqui é a 2ª camada de defesa, nunca confia só na UI).
+  if (status === "Perdido") {
+    const motivos = Array.isArray(msg.perdaMotivos) ? msg.perdaMotivos.filter((m) => MOTIVOS_PERDA.includes(m)) : [];
+    if (motivos.length === 0) {
+      return { ok: false, code: "INVALID_PAYLOAD", message: "Selecione ao menos um motivo da perda." };
+    }
+    if (PERDA_MOTIVOS_DISPONIVEL) patch.perda_motivos = motivos;
+    if (typeof msg.motivoPerda === "string" && msg.motivoPerda.trim()) patch.motivo_perda = msg.motivoPerda.trim();
+  }
+
+  // PATCH com select= devolve a linha já atualizada (com embeds) no próprio
+  // corpo da resposta (Prefer: return=representation, ver supabaseRequest) —
+  // nunca precisa de um SELECT de confirmação separado.
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
+  if (!patchResp.ok) {
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_STATUS",
+      linkedin_normalizado: linkedinNormalizado,
+      status,
+      result: "error",
+      code: patchResp.code,
+    });
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+
+  if (!confirmado || confirmado.status !== status) {
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_STATUS",
+      linkedin_normalizado: linkedinNormalizado,
+      status,
+      result: "not_confirmed",
+      code: "UPDATE_NOT_CONFIRMED",
+    });
+    return {
+      ok: false,
+      code: "UPDATE_NOT_CONFIRMED",
+      contact: confirmado,
+      message: "A atualização não foi confirmada pelo CRM.",
+    };
+  }
+
+  await logExtensionEvent({
+    action: "UPDATE_CONTACT_STATUS",
+    linkedin_normalizado: linkedinNormalizado,
+    status,
+    result: "updated",
+    code: "CONTACT_UPDATED",
+  });
+  return {
+    ok: true,
+    contact: confirmado,
+    code: "CONTACT_UPDATED",
+    message: "Status atualizado e confirmado no CRM.",
+  };
+}
+
+async function handleUpdatePrioridade(msg) {
+  const id = msg.id;
+  const prioridade = msg.prioridade;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+  if (!isPrioridadeOficial(prioridade)) {
+    return { ok: false, code: "INVALID_PRIORIDADE", message: "Prioridade não reconhecida." };
+  }
+
+  // PATCH com select= devolve a linha atualizada no próprio corpo — elimina o
+  // SELECT de confirmação separado (2 requests -> 1, achado desta auditoria).
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: { prioridade } });
+  if (!patchResp.ok) {
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_PRIORIDADE",
+      result: "error",
+      code: patchResp.code,
+    });
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+
+  if (!confirmado || confirmado.prioridade !== prioridade) {
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_PRIORIDADE",
+      result: "not_confirmed",
+      code: "UPDATE_NOT_CONFIRMED",
+    });
+    return {
+      ok: false,
+      code: "UPDATE_NOT_CONFIRMED",
+      contact: confirmado,
+      message: "A atualização não foi confirmada pelo CRM.",
+    };
+  }
+
+  await logExtensionEvent({
+    action: "UPDATE_CONTACT_PRIORIDADE",
+    result: "updated",
+    code: "CONTACT_UPDATED",
+  });
+  return {
+    ok: true,
+    contact: confirmado,
+    code: "CONTACT_UPDATED",
+    message: "Prioridade atualizada e confirmada no CRM.",
+  };
+}
+
+/**
+ * Reagenda o follow-up de um contato que já está na cadência automática
+ * (mesma regra de atividades.ts: getRotuloReagendarCadencia/
+ * calcularProximoFollowupPorStatus) — mantém o status, só empurra
+ * proximo_followup para uma nova data calculada a partir de hoje. Nunca
+ * inventa prazo para status fora da cadência (retorna erro nesse caso).
+ */
+async function handleReagendarFollowup(msg) {
+  const id = msg.id;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  // msg.statusAtual (opcional): o content script já exibe esse status —
+  // informar aqui elimina o SELECT prévio (3 requests -> 1, mesma otimização
+  // de handleUpdateStatus). Sem ele, cai no fallback de buscar antes.
+  let statusAtual = msg.statusAtual;
+  if (statusAtual === undefined) {
+    const atualResp = await supabaseRequest(path);
+    if (!atualResp.ok) return atualResp;
+    const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
+    if (!atual) {
+      return { ok: false, code: "CONTACT_NOT_FOUND", message: "Contato não encontrado no CRM." };
+    }
+    statusAtual = atual.status;
+  }
+
+  if (!getRotuloReagendarCadencia(statusAtual)) {
+    return {
+      ok: false,
+      code: "INVALID_STATUS",
+      message: "Este status não tem cadência automática para reagendar.",
+    };
+  }
+  const novaData = calcularProximoFollowupPorStatus(statusAtual, hojeISO());
+
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: { proximo_followup: novaData } });
+  if (!patchResp.ok) {
+    await logExtensionEvent({
+      action: "REAGENDAR_FOLLOWUP",
+      result: "error",
+      code: patchResp.code,
+    });
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+
+  if (!confirmado || confirmado.proximo_followup !== novaData) {
+    await logExtensionEvent({
+      action: "REAGENDAR_FOLLOWUP",
+      result: "not_confirmed",
+      code: "UPDATE_NOT_CONFIRMED",
+    });
+    return {
+      ok: false,
+      code: "UPDATE_NOT_CONFIRMED",
+      contact: confirmado,
+      message: "O reagendamento não foi confirmado pelo CRM.",
+    };
+  }
+
+  await logExtensionEvent({
+    action: "REAGENDAR_FOLLOWUP",
+    result: "updated",
+    code: "CONTACT_UPDATED",
+  });
+  return {
+    ok: true,
+    contact: confirmado,
+    code: "CONTACT_UPDATED",
+    message: "Follow-up reagendado e confirmado no CRM.",
+  };
+}
+
+/**
+ * Salva observações de um contato existente — único campo de texto livre
+ * editável pelo painel. Nunca sobrescreve silenciosamente com valor vazio
+ * por erro: só grava o que veio explicitamente na mensagem (enviada só pelo
+ * clique em "Salvar" no content.js, nunca automaticamente). String vazia
+ * (após trim) vira null (coluna nullable); texto preservado exatamente como
+ * digitado caso contrário (inclusive quebras de linha).
+ */
+async function handleUpdateObservacoes(msg) {
+  const id = msg.id;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+  const bruto = typeof msg.observacoes === "string" ? msg.observacoes : "";
+  const valor = bruto.trim() === "" ? null : bruto;
+
+  // PATCH com select= devolve a linha atualizada no próprio corpo — elimina o
+  // SELECT de confirmação separado (2 requests -> 1, achado desta auditoria).
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: { observacoes: valor } });
+  if (!patchResp.ok) {
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_OBSERVACOES",
+      result: "error",
+      code: patchResp.code,
+    });
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+
+  if (!confirmado || (confirmado.observacoes || null) !== valor) {
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_OBSERVACOES",
+      result: "not_confirmed",
+      code: "UPDATE_NOT_CONFIRMED",
+    });
+    return {
+      ok: false,
+      code: "UPDATE_NOT_CONFIRMED",
+      contact: confirmado,
+      message: "A atualização não foi confirmada pelo CRM.",
+    };
+  }
+
+  await logExtensionEvent({
+    action: "UPDATE_CONTACT_OBSERVACOES",
+    result: "updated",
+    code: "CONTACT_UPDATED",
+  });
+  return {
+    ok: true,
+    contact: confirmado,
+    code: "CONTACT_UPDATED",
+    message: "Observações salvas e confirmadas no CRM.",
+  };
+}
+
+/**
+ * Atualiza campos "simples" do contato de uma vez só (área, empresa,
+ * responsável, próximo follow-up MANUAL) — introduzido nesta auditoria para
+ * os novos campos editáveis do painel (Seção 4/5 do pedido) não repetirem o
+ * padrão de 1 handler por campo indefinidamente. Status/prioridade/
+ * observações continuam com handlers próprios (têm efeitos colaterais
+ * específicos: cadência automática, validação de régua oficial, dirty-state
+ * dedicado) — este handler só grava, nunca decide regra comercial nenhuma.
+ * Só aceita as chaves abaixo; qualquer outra é ignorada (nunca grava coluna
+ * arbitrária vinda do painel).
+ */
+async function handleUpdateContactFields(msg) {
+  const id = msg.id;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+
+  const patch = {};
+  // Mesma validação da criação — nunca grava um valor de área fora de
+  // AREAS_OFICIAIS (achado da auditoria de classificação multilíngue).
+  if (msg.area !== undefined) patch.area = isAreaOficial(msg.area) ? msg.area : null;
+  if (msg.empresaId !== undefined) patch.empresa_id = msg.empresaId || null;
+  if (msg.responsavelId !== undefined) patch.responsavel_id = msg.responsavelId || null;
+  if (msg.proximoFollowup !== undefined) {
+    if (msg.proximoFollowup && !/^\d{4}-\d{2}-\d{2}$/.test(msg.proximoFollowup)) {
+      return { ok: false, code: "INVALID_PAYLOAD", message: "Data de follow-up inválida (formato esperado: AAAA-MM-DD)." };
+    }
+    patch.proximo_followup = msg.proximoFollowup || null;
+  }
+  if (Object.keys(patch).length === 0) {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Nenhum campo reconhecido para atualizar." };
+  }
+
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
+  if (!patchResp.ok) {
+    await logExtensionEvent({ action: "UPDATE_CONTACT_FIELDS", result: "error", code: patchResp.code });
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+  if (!confirmado) {
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_FIELDS",
+      result: "not_confirmed",
+      code: "UPDATE_NOT_CONFIRMED",
+    });
+    return {
+      ok: false,
+      code: "UPDATE_NOT_CONFIRMED",
+      message: "A atualização não foi confirmada pelo CRM.",
+    };
+  }
+
+  await logExtensionEvent({ action: "UPDATE_CONTACT_FIELDS", result: "updated", code: "CONTACT_UPDATED" });
+  return {
+    ok: true,
+    contact: confirmado,
+    code: "CONTACT_UPDATED",
+    message: "Contato atualizado e confirmado no CRM.",
+  };
+}
+
+/**
+ * Ação explícita do painel "Sincronizar LinkedIn" (Seção 9 do pedido) — só
+ * chamada após confirmação do usuário (nunca automática). Preenche SOMENTE o
+ * LinkedIn ausente ou o linkedin_normalizado ausente; nunca mescla contatos;
+ * nunca altera empresa/status/prioridade/responsável; nunca substitui um
+ * LinkedIn DIFERENTE já cadastrado (recusa com LINKEDIN_CONFLICT nesse caso,
+ * sem tocar no banco). Usa a mesma chave publicável de sempre — nunca
+ * service_role — e por isso respeita as mesmas políticas de RLS de qualquer
+ * outra escrita da extensão.
+ */
+async function handleSyncLinkedin(msg) {
+  const id = msg.id;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+  const normalized = normalizeLinkedinUrl(msg.linkedinUrl);
+  const slug = normalized ? extrairSlugLinkedin(normalized) : null;
+  if (!normalized || !slug) {
+    return {
+      ok: false,
+      code: "PROFILE_INVALID",
+      message: "Esta página não é um perfil de pessoa do LinkedIn.",
+    };
+  }
+
+  // Relê o estado ATUAL do contato antes de decidir o patch — nunca confia
+  // no que o painel já tinha em memória (pode estar desatualizado).
+  const atualResp = await supabaseRequest(
+    `contatos?id=eq.${encodeURIComponent(id)}&select=id,linkedin,linkedin_normalizado`,
+  );
+  if (!atualResp.ok) return atualResp;
+  const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
+  if (!atual) {
+    return { ok: false, code: "CONTACT_NOT_FOUND", message: "Contato não encontrado no CRM." };
+  }
+
+  // Um linkedin já cadastrado que normaliza para um slug DIFERENTE (ou que
+  // nem é uma URL de perfil reconhecível) nunca é sobrescrito — trata como
+  // conflito e deixa a decisão para revisão manual no CRM.
+  const slugAtual = extrairSlugLinkedin(atual.linkedin);
+  if (atual.linkedin && slugAtual !== slug) {
+    return {
+      ok: false,
+      code: "LINKEDIN_CONFLICT",
+      message: "Este contato já tem um LinkedIn diferente cadastrado.",
+    };
+  }
+
+  const patch = {};
+  if (!atual.linkedin) patch.linkedin = normalized;
+  if (!atual.linkedin_normalizado) patch.linkedin_normalizado = slug;
+
+  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  if (Object.keys(patch).length === 0) {
+    // Já sincronizado (corrida com outra aba/sincronização anterior) — só confirma.
+    const resp = await supabaseRequest(path);
+    if (!resp.ok) return resp;
+    const contato = Array.isArray(resp.data) ? resp.data[0] : null;
+    return { ok: true, contact: contato, code: "CONTACT_ALREADY_SYNCED" };
+  }
+
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
+  if (!patchResp.ok) {
+    await logExtensionEvent({ action: "SYNC_LINKEDIN_AND_OPEN", result: "error", code: patchResp.code });
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+  if (!confirmado) {
+    await logExtensionEvent({ action: "SYNC_LINKEDIN_AND_OPEN", result: "not_confirmed", code: "UPDATE_NOT_CONFIRMED" });
+    return { ok: false, code: "UPDATE_NOT_CONFIRMED", message: "A sincronização não foi confirmada pelo CRM." };
+  }
+  await logExtensionEvent({ action: "SYNC_LINKEDIN_AND_OPEN", result: "updated", code: "LINKEDIN_SYNCED" });
+  return { ok: true, contact: confirmado, code: "LINKEDIN_SYNCED", message: "LinkedIn sincronizado no CRM." };
+}
+
+// ---------------------------------------------------------------------------
+// Roteamento de mensagens
+// ---------------------------------------------------------------------------
+async function handleMessage(msg) {
+  if (!msg || typeof msg.type !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Mensagem inválida." };
+  }
+  switch (msg.type) {
+    case "GET_CONTACT_BY_LINKEDIN":
+      return handleGetContact(msg);
+    case "CREATE_CONTACT_IF_NOT_EXISTS":
+      return handleCreateContact(msg);
+    case "UPDATE_CONTACT_STATUS":
+      return handleUpdateStatus(msg);
+    case "UPDATE_CONTACT_PRIORIDADE":
+      return handleUpdatePrioridade(msg);
+    case "REAGENDAR_FOLLOWUP":
+      return handleReagendarFollowup(msg);
+    case "UPDATE_CONTACT_OBSERVACOES":
+      return handleUpdateObservacoes(msg);
+    case "UPDATE_CONTACT_FIELDS":
+      return handleUpdateContactFields(msg);
+    case "SYNC_LINKEDIN_AND_OPEN":
+      return handleSyncLinkedin(msg);
+    case "LIST_EMPRESAS":
+      return handleListEmpresas();
+    case "LIST_RESPONSAVEIS":
+      return handleListResponsaveis();
+    case "GET_EXTENSION_CONFIG":
+      return handleGetConfig();
+    case "SAVE_EXTENSION_CONFIG":
+      return handleSaveConfig(msg);
+    case "RESET_EXTENSION_CONFIG":
+      return handleResetConfig();
+    case "TEST_SUPABASE_CONNECTION":
+      return handleTestConnection();
+    default:
+      return {
+        ok: false,
+        code: "INVALID_PAYLOAD",
+        message: `Tipo de mensagem desconhecido: ${msg.type}`,
+      };
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  handleMessage(msg)
+    .then(sendResponse)
+    .catch((err) => {
+      sendResponse({
+        ok: false,
+        code: "NETWORK_ERROR",
+        message: String(err && err.message ? err.message : err),
+      });
+    });
+  return true; // resposta assíncrona
+});
+
+// ---------------------------------------------------------------------------
+// Injeção programática de fallback (auditoria "extensão não aparece no
+// LinkedIn") — a injeção declarativa (content_scripts no manifest) continua
+// sendo o caminho principal; isto aqui cobre os casos em que ela não rodou
+// por algum motivo (extensão instalada/atualizada com a aba já aberta,
+// content script que travou antes de terminar de carregar, etc.). NUNCA
+// injeta duas vezes: sempre confirma com um PING antes.
+// ---------------------------------------------------------------------------
+
+/** Envia {type:"EC_CRM_PING"} para o content script da aba — resolve
+ * {ok:false} (nunca rejeita) se não houver receptor (chrome.runtime.lastError)
+ * ou se a aba não responder, nunca lança para quem chama. */
+function pingTab(tabId) {
+  return new Promise((resolve) => {
+    try {
+      chrome.tabs.sendMessage(tabId, { type: "EC_CRM_PING" }, (resposta) => {
+        if (chrome.runtime.lastError || !resposta) {
+          resolve({ ok: false });
+          return;
+        }
+        resolve(resposta);
+      });
+    } catch {
+      resolve({ ok: false });
+    }
+  });
+}
+
+/**
+ * Garante que o content script da MineOps está ativo na aba `tabId` (URL já
+ * confirmada como perfil de pessoa do LinkedIn) — PING primeiro; só injeta
+ * programaticamente (chrome.scripting) se não houver resposta. A injeção
+ * DECLARATIVA (content_scripts do manifest, incluindo "css": ["panel.css"])
+ * só roda em carregamentos de página novos — a injeção programática abaixo
+ * cobre abas que já estavam abertas antes da extensão iniciar/atualizar, e
+ * por isso insere o CSS explicitamente também (chrome.scripting.insertCSS):
+ * diferente da injeção declarativa, executeScript() NUNCA aplica o "css" do
+ * manifest sozinho — sem este insertCSS, o botão injetado programaticamente
+ * apareceria sem nenhum estilo (mesma classe de bug corrigida nesta tarefa
+ * para o caminho declarativo).
+ */
+async function ensureLinkedInContentScript(tabId, url) {
+  const normalized = normalizeLinkedinUrl(url);
+  if (!normalized) {
+    logDiag("BACKGROUND", "URL não é perfil de pessoa do LinkedIn — não injeta", url);
+    return { ok: false, code: "PROFILE_INVALID" };
+  }
+
+  const primeiroPing = await pingTab(tabId);
+  if (primeiroPing.ok) {
+    logDiag("BACKGROUND", "content script já ativo nesta aba — nenhuma injeção necessária", tabId);
+    return { ok: true, jaAtivo: true };
+  }
+
+  logDiag("BACKGROUND", "sem resposta ao PING — injetando programaticamente", tabId);
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId }, files: ["panel.css"] });
+  } catch (err) {
+    // Nunca bloqueia a injeção do JS por isto — sem CSS o botão ainda aparece
+    // (só sem estilo), o que já é infinitamente melhor que não aparecer.
+    logDiag("BACKGROUND", "falha ao injetar panel.css via chrome.scripting.insertCSS (seguindo sem CSS)", err && err.message);
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["linkedin-utils.js", "content.js"],
+    });
+  } catch (err) {
+    logDiag("BACKGROUND", "falha ao injetar via chrome.scripting.executeScript", err && err.message);
+    return { ok: false, code: "INJECT_FAILED", message: String(err && err.message ? err.message : err) };
+  }
+
+  const segundoPing = await pingTab(tabId);
+  if (segundoPing.ok) {
+    logDiag("BACKGROUND", "injeção programática confirmada por PING", tabId);
+    return { ok: true, jaAtivo: false, injetado: true };
+  }
+  logDiag("BACKGROUND", "injeção programática executou, mas a aba não respondeu ao PING", tabId);
+  return { ok: false, code: "INJECT_NO_RESPONSE" };
+}
+
+/** Varre as abas do LinkedIn já abertas (chamado em onInstalled/onStartup —
+ * a injeção declarativa só roda em NOVOS carregamentos de página, nunca em
+ * abas já abertas antes da extensão ser instalada/atualizada). */
+async function ensureAllOpenLinkedinTabs() {
+  try {
+    const abas = await chrome.tabs.query({
+      url: ["https://www.linkedin.com/*", "https://*.linkedin.com/*"],
+    });
+    logDiag("BACKGROUND", `${abas.length} aba(s) do LinkedIn já aberta(s) — verificando cada uma`);
+    for (const aba of abas) {
+      if (aba.id != null && aba.url) ensureLinkedInContentScript(aba.id, aba.url);
+    }
+  } catch (err) {
+    logDiag("BACKGROUND", "falha ao enumerar abas do LinkedIn", err && err.message);
+  }
+}
+
+// Página termina de carregar (F5, navegação completa por URL nova, etc.).
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === "complete" && tab && tab.url) {
+    ensureLinkedInContentScript(tabId, tab.url);
+  }
+});
+
+// Usuário troca de aba — cobre o caso de uma aba do LinkedIn que já estava
+// aberta (e cujo content script pode ter falhado ao iniciar) ganhar foco.
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab && tab.url) ensureLinkedInContentScript(tabId, tab.url);
+  } catch (err) {
+    logDiag("BACKGROUND", "onActivated: falha ao ler a aba", err && err.message);
+  }
+});
+
+// Extensão instalada/atualizada, ou navegador reiniciado com abas do
+// LinkedIn já abertas — a injeção declarativa do manifest só roda em
+// carregamentos de página NOVOS a partir daqui, nunca retroativamente.
+chrome.runtime.onInstalled.addListener(() => {
+  logDiag("BACKGROUND", "onInstalled");
+  ensureAllOpenLinkedinTabs();
+});
+chrome.runtime.onStartup.addListener(() => {
+  logDiag("BACKGROUND", "onStartup");
+  ensureAllOpenLinkedinTabs();
+});
+
+// Ícone da extensão: numa aba de perfil do LinkedIn, garante o content script
+// e pede para abrir o painel — dá ao usuário uma forma manual de abrir a
+// interface mesmo se a injeção automática (declarativa + fallback) falhar.
+// Fora do LinkedIn (ou aba sem URL acessível), abre as opções — mesmo
+// comportamento de antes nesse caso, sem popup separado.
+chrome.action.onClicked.addListener(async (tab) => {
+  if (!tab || !tab.id || !tab.url || !normalizeLinkedinUrl(tab.url)) {
+    logDiag("BACKGROUND", "clique no ícone fora de um perfil do LinkedIn — abrindo opções");
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+  const resultado = await ensureLinkedInContentScript(tab.id, tab.url);
+  if (!resultado.ok) {
+    logDiag("BACKGROUND", "clique no ícone: não foi possível garantir o content script", resultado);
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+  chrome.tabs.sendMessage(tab.id, { type: "EC_CRM_OPEN_PANEL" }, () => {
+    if (chrome.runtime.lastError) {
+      logDiag("BACKGROUND", "clique no ícone: falha ao pedir abertura do painel", chrome.runtime.lastError.message);
+    }
+  });
+});

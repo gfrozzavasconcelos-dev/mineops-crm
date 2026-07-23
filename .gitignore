@@ -22,6 +22,8 @@ dist-ssr
 
 # Environment variables
 .env
+.env.local
+.env.production
 
 # Contains a live Notion API token — never commit
 NOTIONREFERENCE.md
@@ -29,6 +31,26 @@ NOTIONREFERENCE.md
 # Dados de importação local (CSVs reais e logs de importação) — nunca commitar
 imports/notion/*.csv
 imports/notion/logs/
+
+# Backups locais de exportação do Supabase (dados comerciais reais) — nunca commitar
+backups/
+
+# Pasta de trabalho local da migração para o novo Supabase Pro (dumps, logs
+# técnicos, arquivos de comparação) — nunca commitar. Ignorar a pasta inteira
+# já cobre qualquer .sql/.dump/.backup/.log criado dentro dela; *.dump/*.backup
+# também ficam ignorados fora dela por segurança. Não ignoramos "*.sql" global
+# de propósito — isso apagaria do controle de versão as migrations reais em
+# supabase/migrations/.
+.local-migration/
+*.dump
+*.backup
+
+# CSVs reais (import/export de contatos, empresas etc.) — nunca commitar.
+# Nenhum .csv está versionado hoje (confirmado antes de adicionar esta regra).
+*.csv
+
+# Metadados locais da CLI do Supabase — pooler-url contém credencial de conexão direta
+supabase/.temp/
 
 # Playwright MCP session artifacts (screenshots, snapshots, logs)
 .playwright-mcp/
@@ -43,3 +65,4 @@ imports/notion/logs/
 *.njsproj
 *.sln
 *.sw?
+.local-backups/

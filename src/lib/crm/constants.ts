@@ -1,12 +1,35 @@
+/**
+ * Lista oficial de segmentos/tipo de empresa (padronizada — não adicionar
+ * valores fora desta lista sem atualizar aqui primeiro). "Indústria
+ * Farmacêutica" adicionada nesta tarefa como tipo oficial de empresa — grafia
+ * exata, com acentos, sempre persistida assim (ver `normalizarSegmentoEmpresa`
+ * abaixo, usada pela importação para reconhecer variações sem acento/caixa na
+ * leitura, mas nunca gravar nada diferente da grafia oficial).
+ */
 export const SEGMENTOS = [
   "Mineração","Siderurgia","Fertilizantes","Logística","Infraestrutura",
-  "Portos","Ferrovias","Indústria","Energia","Outros",
+  "Portos","Ferrovias","Indústria","Indústria Farmacêutica","Energia","Outros",
 ] as const;
 
-export const COMMODITIES = [
-  "Minério de ferro","Ouro","Cobre","Níquel","Lítio","Bauxita","Nióbio",
-  "Fosfato","Zinco","Prata","Terras raras","Fertilizantes","Outros",
-] as const;
+function dobrarAcentos(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+
+/**
+ * Reconhece um segmento oficial mesmo sem acento/caixa correta (CSV de
+ * importação) — usado sobretudo para "Indústria Farmacêutica" ("Industria
+ * Farmaceutica"/"indústria farmacêutica" etc.), mas vale para qualquer valor
+ * de SEGMENTOS. Sempre retorna a grafia oficial ou `null` (nunca inventa um
+ * valor fora da lista) — quem chama decide o fallback para texto não
+ * reconhecido (ex.: manter o valor legado como veio, sem normalizar).
+ */
+export function normalizarSegmentoEmpresa(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const alvo = dobrarAcentos(raw);
+  if (!alvo) return null;
+  const encontrado = SEGMENTOS.find((s) => dobrarAcentos(s) === alvo);
+  return encontrado ?? null;
+}
 
 export const STATUS_EMPRESA = [
   "Não iniciada","Em mapeamento","Contatos identificados","Abordagem iniciada",
@@ -15,11 +38,18 @@ export const STATUS_EMPRESA = [
 
 export const PRIORIDADE_EMPRESA = ["Alta","Média","Baixa"] as const;
 
-/** Lista oficial de áreas comerciais (padronizada — não adicionar valores fora desta lista). */
+/**
+ * Lista oficial de áreas comerciais (padronizada — não adicionar valores fora
+ * desta lista). "Outro" foi adicionado para o classificador automático de
+ * área por cargo (ver areaClassifier.ts) — mesmo padrão já usado em
+ * SENIORIDADES, que também termina em "Outro" como resultado explícito de
+ * "nenhum termo bateu com segurança", em vez de forçar um valor arbitrário.
+ */
 export const AREAS = [
   "Operações","Planejamento","Engenharia","Projetos","TI/Inovação",
-  "Melhoria Contínua/Excelência Operacional",
+  "Melhoria Contínua/Excelência Operacional","Outro",
 ] as const;
+export type AreaOficial = (typeof AREAS)[number];
 
 /**
  * Lista oficial de senioridade (padronizada — ver classificarSenioridadeContato em
@@ -34,11 +64,162 @@ export const SENIORIDADES = [
 
 export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const;
 
-export const STATUS_CONTATO = [
-  "Não abordado","Mensagem enviada","Conexão aceita","Respondeu","E-mail enviado",
-  "Apresentação enviada","Follow-up necessário","Reunião agendada","Reunião realizada",
-  "Oportunidade criada","Sem interesse","Sem fit","Perdido","Cliente",
-] as const;
+/**
+ * Serviços/produtos de interesse do contato — MULTIVALORADO (um contato pode
+ * ter nenhum, um, ou os dois simultaneamente). Ordem oficial: SIMUL8 primeiro,
+ * Consultoria depois — sempre exibido/gravado nesta ordem, nunca a ordem em
+ * que o usuário clicou. Fonte única usada em cadastro, edição, filtro, CSV,
+ * cards e perfil — nunca duplicar este array em outro componente. Ver
+ * `contatos.servicos_produtos` (`text[]`, migration
+ * 20260717090000_contatos_servicos_produtos.sql, criada e ainda não aplicada
+ * — schemaFlags.ts). Substitui o campo singular `servico_produto` (migration
+ * 20260716120000), que nunca chegou a ser aplicada no banco real e nunca
+ * funcionou de fato (ver diagnóstico desta tarefa).
+ */
+export const SERVICOS_PRODUTOS_CONTATO = ["SIMUL8", "Consultoria"] as const;
+export type ServicoProdutoContato = (typeof SERVICOS_PRODUTOS_CONTATO)[number];
+
+function ehServicoProdutoValido(v: string): v is ServicoProdutoContato {
+  return (SERVICOS_PRODUTOS_CONTATO as readonly string[]).includes(v);
+}
+
+/**
+ * Filtra/ordena qualquer array bruto (vindo do banco, de um payload, etc.)
+ * para conter só valores oficiais, na ordem oficial, sem duplicatas — usar
+ * SEMPRE antes de exibir ou enviar `servicos_produtos`, nunca confiar no
+ * array como veio (defesa contra dado legado/corrompido/fora de ordem).
+ */
+export function normalizarArrayServicosProduto(
+  valores: readonly (string | null | undefined)[] | null | undefined,
+): ServicoProdutoContato[] {
+  const validos = new Set((valores ?? []).filter((v): v is string => !!v).filter(ehServicoProdutoValido));
+  return SERVICOS_PRODUTOS_CONTATO.filter((s) => validos.has(s));
+}
+
+/**
+ * Adiciona/remove um valor do array atual, mantendo ordem oficial e sem
+ * duplicatas — usado pela célula/seletor multi-select (marcar SIMUL8 não
+ * apaga Consultoria já marcado, e vice-versa).
+ */
+export function alternarServicoProduto(
+  atuais: readonly (string | null | undefined)[] | null | undefined,
+  valor: ServicoProdutoContato,
+): ServicoProdutoContato[] {
+  const atual = new Set(normalizarArrayServicosProduto(atuais));
+  if (atual.has(valor)) atual.delete(valor); else atual.add(valor);
+  return SERVICOS_PRODUTOS_CONTATO.filter((s) => atual.has(s));
+}
+
+/**
+ * Formata o array para exibição (perfil, cards, tabela) — "Não definido"
+ * quando vazio, ou os valores oficiais unidos por " · " na ordem oficial
+ * (ex.: "SIMUL8 · Consultoria"). Única função de formatação — usar em toda
+ * tela que exiba o campo, nunca reimplementar o join em outro componente.
+ */
+export function formatarServicosProduto(valores: readonly (string | null | undefined)[] | null | undefined): string {
+  const validos = normalizarArrayServicosProduto(valores);
+  return validos.length === 0 ? "Não definido" : validos.join(" · ");
+}
+
+/**
+ * Formata o array para CSV (exportação) — célula vazia quando não definido
+ * (nunca "Não definido", que é só para exibição em tela), valores oficiais na
+ * ordem oficial separados por "; " (ex.: "SIMUL8; Consultoria") — mesmo
+ * separador aceito de volta pela importação (ver normalizarServicosProduto em
+ * dedupe.ts), garantindo round-trip exportar→importar sem perda.
+ */
+export function formatarServicosProdutoCSV(valores: readonly (string | null | undefined)[] | null | undefined): string {
+  return normalizarArrayServicosProduto(valores).join("; ");
+}
+
+/**
+ * Decide QUAL cláusula de filtro `servicos_produtos` (coluna array) o
+ * cabeçalho cumulativo da coluna deve montar — pura, sem tocar no Supabase,
+ * para o filtro cumulativo (Seção 11) ser testável sem mockar o cliente.
+ * `selecionados` é a lista bruta do filtro (pode incluir "none" = "Não
+ * definido"). Combinações possíveis:
+ * - nenhuma opção marcada -> não filtra;
+ * - só "none" -> array vazio (equivalente a igualdade com `{}`);
+ * - só valores oficiais -> overlap (OR: contato com QUALQUER um dos valores);
+ * - "none" + valores oficiais -> overlap OU array vazio (OR combinado).
+ */
+export type ClausulaFiltroServicosProdutos =
+  | { tipo: "nenhuma" }
+  | { tipo: "vazio" }
+  | { tipo: "overlap"; valores: ServicoProdutoContato[] }
+  | { tipo: "vazio_ou_overlap"; valores: ServicoProdutoContato[] };
+
+export function construirClausulaFiltroServicosProdutos(
+  selecionados: readonly string[],
+): ClausulaFiltroServicosProdutos {
+  if (selecionados.length === 0) return { tipo: "nenhuma" };
+  const semDefinicao = selecionados.includes("none");
+  const valores = normalizarArrayServicosProduto(selecionados.filter((v) => v !== "none"));
+  if (semDefinicao && valores.length > 0) return { tipo: "vazio_ou_overlap", valores };
+  if (semDefinicao) return { tipo: "vazio" };
+  return { tipo: "overlap", valores };
+}
+
+/**
+ * Regra de transformação do backfill de SIMUL8 (Seção 14/15 do pedido) — mesma
+ * lógica do UPDATE em supabase/backfills/20260717_backfill_simul8_contatos.sql,
+ * espelhada aqui em TS só para ser testável sem banco. Nunca remove
+ * Consultoria; nunca duplica SIMUL8; idempotente (aplicar 2x dá o mesmo
+ * resultado). Não é chamada pelo app em runtime — o backfill real roda via SQL
+ * set-based, nunca por contato; esta função existe só como documentação viva
+ * da regra e para cobertura de teste.
+ */
+export function calcularBackfillSimul8(atual: readonly (string | null | undefined)[] | null | undefined): ServicoProdutoContato[] {
+  const validos = normalizarArrayServicosProduto(atual);
+  if (validos.includes("SIMUL8")) return validos;
+  return normalizarArrayServicosProduto([...validos, "SIMUL8"]);
+}
+
+/**
+ * Régua oficial e única de status de abordagem de Contatos (padronizada — ver
+ * normalizarStatusAbordagem em situacao.ts, que converte status antigos/variações
+ * do Notion/CSV para esta lista). Não adicionar valores fora desta lista.
+ * "Convite enviado" substitui o extinto "Conectado". "1º MENSAGEM ENVIADA" só deve
+ * ser usado quando uma mensagem de fato foi enviada — não confundir com convite/
+ * conexão do LinkedIn, que é "Convite enviado".
+ *
+ * "1º MENSAGEM ENVIADA"/"2º MENSAGEM ENVIADA" (renomeados nesta tarefa — antes
+ * "Mensagem enviada"/"Segunda mensagem enviada", grafias antigas mantidas só como
+ * alias de leitura em normalizarStatusAbordagem, nunca oferecidas como opção nova)
+ * completam a cadência oficial de 4 etapas (Convite enviado → 1º MENSAGEM ENVIADA →
+ * 2º MENSAGEM ENVIADA → Última verificação — ver src/lib/crm/atividades.ts).
+ * `status` é uma coluna TEXT sem CHECK constraint no banco (ver supabase/migrations),
+ * então renomear aqui não exige nenhuma migration de schema — só atualização dos
+ * dados já salvos (ver Etapa 9 da tarefa de renomeação).
+ *
+ * "Em conversa" é status OFICIAL próprio (não normalizado para outro — ver
+ * situacao.ts). A classificação "em conversa" para o Dashboard e página dedicada
+ * é calculada por isContatoEmConversa() (situacao.ts), que combina vários status
+ * avançados + vínculo a negócio ativo — não confundir com o status literal
+ * "Em conversa", que é só um dos vários estágios possíveis.
+ *
+ * "Conectado" e "Não aceitou" (adicionados nesta tarefa) ficam entre "Convite
+ * enviado" e "1º MENSAGEM ENVIADA": "Conectado" = aceitou a conexão do LinkedIn,
+ * ainda sem mensagem enviada; "Não aceitou" = verificado e ainda sem aceite até a
+ * data da checagem. Nenhum dos dois é "conversa ativa" (ver situacao.ts). Esta
+ * tarefa reintroduz deliberadamente "Conectado" como status oficial — decisão que
+ * substitui a nota anterior deste arquivo ("Conectado" e "Conexão aceita" como
+ * status descontinuados/normalizados para "Convite enviado"); ver situacao.ts
+ * para o ajuste correspondente nos aliases de normalização.
+ */
+// Reexporta STATUS_ABORDAGEM_OFICIAIS (situacao.ts) — mesmo array, nunca uma
+// segunda lista mantida à mão (achado da auditoria "fonte única de status":
+// as duas listas já divergiam em espírito, mesmo batendo em valores até
+// agora — este reexport torna a divergência estruturalmente impossível).
+export { STATUS_ABORDAGEM_OFICIAIS as STATUS_CONTATO } from "./situacao";
+
+/**
+ * Canais oficiais de conversa em andamento com o contato (campo canais_conversa,
+ * múltipla seleção — ver normalizarCanaisConversa em classify.ts). Distinto de
+ * CANAIS/FONTES abaixo, que descrevem canal principal/origem do cadastro.
+ */
+export const CANAIS_CONVERSA = ["LinkedIn", "WhatsApp", "E-mail"] as const;
+export type CanalConversa = (typeof CANAIS_CONVERSA)[number];
 
 export const CANAIS = ["LinkedIn","E-mail","WhatsApp","Telefone","Indicação","Evento","Outro"] as const;
 export const FONTES = ["LinkedIn","Pesquisa manual","Base interna","Indicação","Evento","Site da empresa","Outro"] as const;
@@ -61,15 +242,21 @@ export const TIPO_TAREFA = [
 export const STATUS_TAREFA = ["Aberta","Em andamento","Concluída","Cancelada","Vencida"] as const;
 
 /**
- * Pipeline de Oportunidades — controla o avanço comercial inicial (até diagnóstico/
- * apresentação). "Lead identificado" e "Abordagem iniciada" foram removidas por
- * pertencerem à prospecção de Contatos, não ao controle de oportunidade em si.
+ * Pipeline de Oportunidades — ordem oficial única (Kanban, listas, seletores,
+ * filtros, criação, edição, indicadores, Dashboard — nunca duplicar/reordenar
+ * em outro lugar). "Lead identificado" e "Abordagem iniciada" foram removidas
+ * por pertencerem à prospecção de Contatos, não ao controle de oportunidade em
+ * si. "Apresentação realizada" (nome antigo) foi renomeada para "Apresentação
+ * inicial enviada" e reposicionada como 1ª etapa — dado antigo com o nome
+ * anterior é normalizado na leitura (nunca alterado no banco), ver
+ * `normalizarEtapaOportunidade`/`ETAPA_ALIASES` em oportunidades.ts.
  */
 export const ETAPAS_FUNIL = [
-  "Interesse confirmado","Reunião agendada","Diagnóstico em andamento",
-  "Apresentação realizada","Proposta solicitada","Proposta enviada",
+  "Apresentação inicial enviada","Interesse confirmado","Reunião agendada",
+  "Diagnóstico em andamento","Proposta solicitada","Proposta enviada",
   "Negociação","Ganho","Perdido",
 ] as const;
+export type Etapa = (typeof ETAPAS_FUNIL)[number];
 
 export const TIPO_MODELO = [
   "Convite LinkedIn","Segunda mensagem LinkedIn","E-mail de apresentação",

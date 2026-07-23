@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
@@ -8,10 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
@@ -20,14 +17,26 @@ import {
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
+import { EmptyState } from "@/components/EmptyState";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Search, X } from "lucide-react";
-import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
-import { formatDateBR, formatMoeda } from "@/lib/crm/format";
+import { Plus, Pencil, Trash2, X, Handshake } from "lucide-react";
+import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
+import { isPerdaMotivosValido } from "@/lib/crm/situacao";
 import {
-  NEGOCIO_VIEWS, type NegocioView, isNegocioView, matchesNegocioView,
-  STATUS_NEGOCIO_PROPOSTA_ENVIADA, STATUS_NEGOCIO_EM_NEGOCIACAO, STATUS_NEGOCIO_EM_ABERTO,
+  protegerPatchPerdaMotivos, protegerPatchPrazoNegocios, PRAZO_OPORTUNIDADES_DISPONIVEL,
+} from "@/lib/crm/schemaFlags";
+import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
+import { formatDateBR, formatMoeda, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
+import {
+  NEGOCIO_VIEWS, type NegocioView, isNegocioView,
+  statusPermitidosPorView, calcularStatsNegocios, validarPrazoNegocio,
 } from "@/lib/crm/negocios";
+import {
+  QUERY_KEY_NEGOCIO_CONTATOS, queryKeyNegocioContatosPorPagina, substituirVinculosNegocioContato,
+} from "@/lib/crm/negocioContatos";
+import { NegocioDialog } from "./NegocioDialog";
+import { OptionalFilters } from "@/components/OptionalFilters";
+import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 
 type NegociosSearch = {
   view?: NegocioView; empresaId?: string; status?: string; responsavel?: string;
@@ -51,7 +60,7 @@ export const Route = createFileRoute("/negocios/")({
 
 const PAGE_SIZE = 20;
 
-type Negocio = {
+export type Negocio = {
   id: string; nome: string; empresa_id: string | null; responsavel_id: string | null;
   status: string; produto: string; tipo_venda: string | null;
   quantidade_licencas: number | null; tipo_licenca: string | null;
@@ -61,24 +70,30 @@ type Negocio = {
   data_envio_proposta: string | null; data_prevista_fechamento: string | null;
   proximo_followup: string | null; probabilidade: number | null;
   observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
+  perda_motivos: string[] | null;
+  /** Texto da próxima ação e prioridade — migration 20260713110000 aplicada
+   * em 2026-07-14. Guardados por PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim (defensivo). */
+  proxima_acao?: string | null;
+  prioridade?: string | null;
 };
-type NegocioForm = Partial<Negocio> & { contatoIds?: string[] };
-type Empresa = { id: string; nome: string };
-type Contato = { id: string; nome: string; empresa_id: string | null };
-type Responsavel = { id: string; nome: string };
-type NegocioContato = { negocio_id: string; contato_id: string };
+export type NegocioForm = Partial<Negocio> & { contatoIds?: string[] };
+export type Empresa = { id: string; nome: string };
+export type Responsavel = { id: string; nome: string };
+type NegocioContato = { negocio_id: string; contato: { id: string; nome: string; linkedin: string | null } | null };
 
 const EMPTY: NegocioForm = {
   nome: "", status: "Proposta em preparação", produto: "SIMUL8", moeda: "BRL",
   probabilidade: 20, inclui_suporte: false, inclui_treinamento: false, inclui_consultoria: false,
   contatoIds: [],
+  // "Média" por padrão (mesmo default da coluna no banco) — removido pelo
+  // protegerPatchPrazoNegocios enquanto a flag for false, sem efeito.
+  prioridade: "Média",
 };
 
 function NegociosPage() {
   const qc = useQueryClient();
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
-  const [busca, setBusca] = useState("");
   const [fEmpresa, setFEmpresa] = useState(search.empresaId ?? "all");
   const [fResp, setFResp] = useState(search.responsavel ?? "all");
   const [fStatus, setFStatus] = useState(search.status ?? "all");
@@ -88,6 +103,13 @@ function NegociosPage() {
   const [editing, setEditing] = useState<NegocioForm | null>(null);
   const [toDelete, setToDelete] = useState<Negocio | null>(null);
   const [page, setPage] = useState(1);
+  // Rascunho do painel "Filtros adicionais" — só grava em fEmpresa/fStatus/
+  // fTipoVenda/fResp ao Aplicar (mesmo estado local de sempre, só reposicionado).
+  const [optFiltersOpen, setOptFiltersOpen] = useState(false);
+  const [draftEmpresa, setDraftEmpresa] = useState(fEmpresa);
+  const [draftStatus, setDraftStatus] = useState(fStatus);
+  const [draftTipoVenda, setDraftTipoVenda] = useState(fTipoVenda);
+  const [draftResp, setDraftResp] = useState(fResp);
 
   // Reage a navegações que alterem a URL (cards clicados, links vindos de /empresas) —
   // não reescreve a URL a cada mudança manual de filtro, então os selects funcionam
@@ -101,46 +123,33 @@ function NegociosPage() {
     setPage(1);
   }, [search.view, search.empresaId, search.status, search.responsavel, search.tipoVenda]);
 
-  const { data: negocios = [], isLoading } = useQuery({
-    queryKey: ["negocios"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("negocios").select("*").order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as Negocio[];
-    },
-  });
-  const { data: negocioContatos = [] } = useQuery({
-    queryKey: ["negocios-contatos"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("negocios_contatos").select("negocio_id,contato_id");
-      if (error) throw error;
-      return data as NegocioContato[];
-    },
-  });
+  // Digitação isolada em <DebouncedSearchInput> (nunca aqui — achado da
+  // auditoria de performance: estado de busca no componente da página
+  // re-renderiza a tabela inteira a cada tecla). `buscaDebounced` é o valor
+  // já confirmado; não é sincronizado com a URL (mesmo comportamento de antes).
+  const [buscaDebounced, setBuscaDebounced] = useState("");
+  const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
+
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
-  });
-  const { data: contatos = [] } = useQuery({
-    queryKey: ["contatos-min-empresa"],
-    queryFn: async () => (await supabase.from("contatos").select("id,nome,empresa_id").order("nome")).data as Contato[] ?? [],
   });
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
   });
-
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
-  const contatoMap = useMemo(() => Object.fromEntries(contatos.map((c) => [c.id, c.nome])), [contatos]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
-  const contatosPorNegocio = useMemo(() => {
-    const map: Record<string, string[]> = {};
-    negocioContatos.forEach((nc) => {
-      if (!map[nc.negocio_id]) map[nc.negocio_id] = [];
-      map[nc.negocio_id].push(nc.contato_id);
-    });
-    return map;
-  }, [negocioContatos]);
+
+  // Total geral (sem nenhum filtro) — só para o texto "N negócios" do cabeçalho.
+  const { data: totalNegociosCadastrados = 0 } = useQuery({
+    queryKey: ["negocios-total-count"],
+    queryFn: async () => {
+      const { count, error } = await supabase.from("negocios").select("id", { count: "exact", head: true });
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
 
   // Abre o dialog de criação já com a empresa pré-selecionada quando acessado via
   // /negocios?criarNovo=sim&empresaId=<id> (link "Novo negócio" a partir da página da empresa).
@@ -149,59 +158,145 @@ function NegociosPage() {
       setEditing({ ...EMPTY, empresa_id: search.empresaId });
       setOpenDlg(true);
     }
-  }, [search.criarNovo]);
+  }, [search.criarNovo, search.empresaId]);
 
-  // Filtros manuais (busca, empresa, responsável, status, tipo de venda) — combinam com
-  // a `view` dos cards, mas não fazem parte dela (Escopo 10/11).
-  const baseFiltered = useMemo(() => negocios.filter((n) => {
-    if (busca && !n.nome.toLowerCase().includes(busca.toLowerCase())) return false;
-    if (fEmpresa !== "all" && n.empresa_id !== fEmpresa) return false;
-    if (fResp !== "all" && n.responsavel_id !== fResp) return false;
-    if (fStatus !== "all" && n.status !== fStatus) return false;
-    if (fTipoVenda !== "all" && n.tipo_venda !== fTipoVenda) return false;
-    return true;
-  }), [negocios, busca, fEmpresa, fResp, fStatus, fTipoVenda]);
+  // Filtros manuais (busca, empresa, responsável, status, tipo de venda) — aplicados no
+  // SERVIDOR tanto na query paginada (+ view) quanto na de stats (sem view, ver abaixo).
+  useEffect(() => {
+    setPage(1);
+  }, [buscaDebounced, fEmpresa, fResp, fStatus, fTipoVenda, view]);
 
-  const filtered = useMemo(
-    () => baseFiltered.filter((n) => matchesNegocioView(n, view)),
-    [baseFiltered, view],
-  );
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paged = useMemo(() => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filtered, safePage]);
+  const filtrosManuais = { buscaSan, fEmpresa, fResp, fStatus, fTipoVenda };
 
   // Cards refletem a base filtrada pelos filtros manuais, exceto a própria `view` sendo
-  // clicada — assim os contadores batem com "e se eu clicar neste card agora".
-  const stats = useMemo(() => {
-    const sum = (arr: Negocio[]) => arr.reduce((s, n) => s + Number(n.valor_total ?? 0), 0);
-    const enviadas = baseFiltered.filter((n) => (STATUS_NEGOCIO_PROPOSTA_ENVIADA as readonly string[]).includes(n.status));
-    const emNegociacao = baseFiltered.filter((n) => (STATUS_NEGOCIO_EM_NEGOCIACAO as readonly string[]).includes(n.status));
-    const ganhos = baseFiltered.filter((n) => n.status === "Ganha");
-    const perdidos = baseFiltered.filter((n) => n.status === "Perdida");
-    const abertos = baseFiltered.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status));
-    const valorPonderado = abertos.reduce((s, n) => s + Number(n.valor_total ?? 0) * (Number(n.probabilidade ?? 0) / 100), 0);
-    return {
-      enviadas: { count: enviadas.length, valor: sum(enviadas) },
-      emNegociacao: { count: emNegociacao.length, valor: sum(emNegociacao) },
-      ganhos: { count: ganhos.length, valor: sum(ganhos) },
-      perdidos: { count: perdidos.length, valor: sum(perdidos) },
-      valorAberto: sum(abertos),
-      valorPonderado,
-    };
-  }, [baseFiltered]);
+  // clicada — assim os contadores batem com "e se eu clicar neste card agora". Só 3
+  // colunas (status/valor_total/probabilidade) — nunca a linha inteira, nunca a tabela
+  // toda: mesma técnica de agregação em app usada para as views agregadas de Empresas
+  // (não há SUM/aggregate no PostgREST sem RPC/migration).
+  const { data: stats = calcularStatsNegocios([]), isLoading: statsLoading } = useQuery({
+    queryKey: ["negocios-stats", filtrosManuais],
+    queryFn: async () => {
+      let q = supabase.from("negocios").select("status,valor_total,probabilidade");
+      if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
+      if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+      if (fResp !== "all") q = q.eq("responsavel_id", fResp);
+      if (fStatus !== "all") q = q.eq("status", fStatus);
+      if (fTipoVenda !== "all") q = q.eq("tipo_venda", fTipoVenda);
+      const { data, error } = await q;
+      if (error) throw error;
+      return calcularStatsNegocios(
+        (data ?? []) as { status: string; valor_total: number | null; probabilidade: number | null }[],
+      );
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function aplicarFiltrosNegocios(q: any) {
+    if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
+    if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+    if (fResp !== "all") q = q.eq("responsavel_id", fResp);
+    if (fStatus !== "all") q = q.eq("status", fStatus);
+    if (fTipoVenda !== "all") q = q.eq("tipo_venda", fTipoVenda);
+    const statusDaView = statusPermitidosPorView(view);
+    if (statusDaView) q = q.in("status", statusDaView as string[]);
+    return q;
+  }
+
+  const queryFiltrosTotal = { ...filtrosManuais, view };
+
+  // Total FILTRADO (filtros manuais + view) separado da busca de linhas —
+  // recalcula só quando os filtros mudam, nunca ao virar de página (achado da
+  // auditoria de performance).
+  const { data: total = 0, isLoading: totalLoading } = useQuery({
+    queryKey: ["negocios", "total", queryFiltrosTotal],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const q = aplicarFiltrosNegocios(
+        supabase.from("negocios").select("id", { count: "exact", head: true }).abortSignal(signal),
+      );
+      const { count, error } = await q;
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
+
+  const queryFiltros = { page, ...queryFiltrosTotal };
+
+  const {
+    data: paged = [],
+    isLoading: negociosLoading,
+    isError,
+  } = useQuery({
+    queryKey: ["negocios", "page", queryFiltros],
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const q = aplicarFiltrosNegocios(supabase.from("negocios").select("*").abortSignal(signal));
+
+      const from = (page - 1) * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await q.order("created_at", { ascending: false }).range(from, to);
+      if (error) throw error;
+      return data as Negocio[];
+    },
+  });
+
+  const isLoading = negociosLoading || totalLoading || statsLoading;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Corrige a página se um filtro reduziu o total abaixo da página atual.
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [totalPages, page]);
+  const safePage = Math.min(page, totalPages);
+
+  // Ids da página atual — a busca de "Contatos envolvidos" abaixo é limitada a eles
+  // (.in()), nunca a tabela negocios_contatos inteira.
+  const negocioIdsPagina = useMemo(() => paged.map((n) => n.id), [paged]);
+  const { data: negocioContatos = [] } = useQuery({
+    queryKey: queryKeyNegocioContatosPorPagina(negocioIdsPagina),
+    enabled: negocioIdsPagina.length > 0,
+    queryFn: async () => {
+      // Embed via FK negocios_contatos.contato_id -> contatos.id — evita carregar a
+      // base inteira de contatos só para exibir o nome na coluna "Contatos envolvidos".
+      const { data, error } = await supabase
+        .from("negocios_contatos")
+        .select("negocio_id, contato:contatos(id,nome,linkedin)")
+        .in("negocio_id", negocioIdsPagina);
+      if (error) throw error;
+      return data as unknown as NegocioContato[];
+    },
+  });
+  const contatosPorNegocio = useMemo(() => {
+    const map: Record<string, { id: string; nome: string; linkedin: string | null }[]> = {};
+    negocioContatos.forEach((nc) => {
+      if (!nc.contato) return;
+      (map[nc.negocio_id] ??= []).push(nc.contato);
+    });
+    return map;
+  }, [negocioContatos]);
 
   const temFiltroAtivo = view !== "todos" || !!search.empresaId;
   const limparFiltros = () => {
-    setBusca("");
+    setBuscaDebounced("");
     navigate({ search: {} });
   };
 
   const saveMut = useMutation({
     mutationFn: async (payload: NegocioForm) => {
       if (!payload.nome?.trim()) throw new Error("Nome do negócio é obrigatório");
+      if (payload.status === "Perdida" && !isPerdaMotivosValido(payload.perda_motivos)) {
+        throw new Error("Selecione ao menos um motivo da perda antes de salvar.");
+      }
+      // Validação de prazo só roda quando a migration está aplicada — antes disso
+      // os campos nem existem no formulário/banco.
+      if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
+        const erroPrazo = validarPrazoNegocio({
+          status: payload.status ?? "", proxima_acao: payload.proxima_acao,
+          proximo_followup: payload.proximo_followup, prioridade: payload.prioridade,
+        });
+        if (erroPrazo) throw new Error(erroPrazo);
+      }
       const { contatoIds, ...rest } = payload;
-      const clean = { ...rest, nome: rest.nome!.trim() };
+      const clean = protegerPatchPrazoNegocios(protegerPatchPerdaMotivos({ ...rest, nome: rest.nome!.trim() }));
       let negocioId = payload.id;
       if (negocioId) {
         const { error } = await supabase.from("negocios").update(clean as never).eq("id", negocioId);
@@ -211,16 +306,23 @@ function NegociosPage() {
         if (error) throw error;
         negocioId = (data as { id: string }).id;
       }
-      await supabase.from("negocios_contatos").delete().eq("negocio_id", negocioId);
-      if (contatoIds && contatoIds.length > 0) {
-        const rows = contatoIds.map((contato_id) => ({ negocio_id: negocioId, contato_id }));
-        const { error } = await supabase.from("negocios_contatos").insert(rows as never);
-        if (error) throw error;
-      }
+      await substituirVinculosNegocioContato(supabase, negocioId, contatoIds ?? []);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["negocios"] });
-      qc.invalidateQueries({ queryKey: ["negocios-contatos"] });
+      qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
+      // Achado desta auditoria: nenhum mutation de negócios invalidava o Dashboard —
+      // "Oportunidades abertas" e "Atividades de hoje/atrasadas" (que somam negocios
+      // em aberto) só refletiam a mudança depois do staleTime (30s) expirar sozinho.
+      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
+      // Prefixo sem id — usado pela página de detalhe da Empresa (achado da auditoria de publicação).
+      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["negocios-stats"] });
+      qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
+      // Salvar aqui pode mudar proxima_acao/proximo_followup/prioridade/status,
+      // que afetam a central de Atividades — chave estreitada (achado da
+      // auditoria de performance) para não refazer contatos/tarefas/oportunidades.
+      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
       toast.success("Negócio salvo");
       setOpenDlg(false); setEditing(null);
     },
@@ -232,12 +334,22 @@ function NegociosPage() {
       const { error } = await supabase.from("negocios").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["negocios"] }); toast.success("Negócio removido"); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["negocios"] });
+      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
+      // Simetria com saveMut acima — excluir também deve limpar estes caches (achado da auditoria de publicação).
+      qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
+      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
+      qc.invalidateQueries({ queryKey: ["negocios-stats"] });
+      qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
+      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
+      toast.success("Negócio removido");
+    },
     onError: (e: Error) => toast.error(e.message),
   });
 
   function openEdit(n: Negocio) {
-    setEditing({ ...n, contatoIds: contatosPorNegocio[n.id] ?? [] });
+    setEditing({ ...n, contatoIds: (contatosPorNegocio[n.id] ?? []).map((c) => c.id) });
     setOpenDlg(true);
   }
 
@@ -245,7 +357,13 @@ function NegociosPage() {
     <PageShell>
       <PageHeader
         title="Negócios"
-        description={`${negocios.length} negócios · ${filtered.length} exibidos`}
+        description={
+          isLoading
+            ? "Carregando negócios…"
+            : isError
+              ? "Erro ao carregar negócios — tente atualizar a página."
+              : `${totalNegociosCadastrados} negócios · ${total} exibidos`
+        }
         actions={
           <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
             <DialogTrigger asChild>
@@ -255,7 +373,6 @@ function NegociosPage() {
               value={editing}
               onChange={setEditing}
               empresas={empresas}
-              contatos={contatos}
               responsaveis={responsaveis}
               onSubmit={() => editing && saveMut.mutate(editing)}
               saving={saveMut.isPending}
@@ -281,7 +398,7 @@ function NegociosPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 mb-3">
         <Indicator label="Propostas enviadas" value={stats.enviadas.count} hint={formatMoeda(stats.enviadas.valor)} view="propostas-enviadas" currentView={view} />
         <Indicator label="Em negociação" value={stats.emNegociacao.count} hint={formatMoeda(stats.emNegociacao.valor)} view="em-negociacao" currentView={view} />
         <Indicator label="Ganhos" value={stats.ganhos.count} hint={formatMoeda(stats.ganhos.valor)} tone="success" view="ganhos" currentView={view} />
@@ -290,30 +407,82 @@ function NegociosPage() {
         <Indicator label="Valor ponderado" value={formatMoeda(stats.valorPonderado)} view="valor-ponderado" currentView={view} />
       </div>
 
-      <Card className="p-3 mb-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2">
-          <div className="relative lg:col-span-1">
-            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input placeholder="Buscar negócio…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      {/* Empresa/Status/TipoVenda/Responsável não têm equivalente completo nos 6
+          indicadores (que cobrem só recortes curados de status) — ficam em
+          "Filtros adicionais", preservando exatamente o mesmo estado local que já
+          existia (fEmpresa/fStatus/fTipoVenda/fResp), sem mudar como sincronizam
+          com a URL (auditoria de interface executiva). */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <DebouncedSearchInput
+          className="max-w-sm"
+          placeholder="Buscar negócio…"
+          value={buscaDebounced}
+          onDebouncedChange={setBuscaDebounced}
+        />
+        <OptionalFilters
+          open={optFiltersOpen}
+          onOpenChange={(o) => {
+            if (o) {
+              setDraftEmpresa(fEmpresa);
+              setDraftStatus(fStatus);
+              setDraftTipoVenda(fTipoVenda);
+              setDraftResp(fResp);
+            }
+            setOptFiltersOpen(o);
+          }}
+          activeCount={[fEmpresa, fStatus, fTipoVenda, fResp].filter((v) => v !== "all").length}
+          onApply={() => {
+            setFEmpresa(draftEmpresa);
+            setFStatus(draftStatus);
+            setFTipoVenda(draftTipoVenda);
+            setFResp(draftResp);
+          }}
+          onClear={() => {
+            setFEmpresa("all");
+            setFStatus("all");
+            setFTipoVenda("all");
+            setFResp("all");
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-empresa-negocio">Empresa</Label>
+            <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
+              <SelectTrigger id="opt-filtro-empresa-negocio"><SelectValue placeholder="Empresa" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+            </Select>
           </div>
-          <Select value={fEmpresa} onValueChange={setFEmpresa}>
-            <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fStatus} onValueChange={setFStatus}>
-            <SelectTrigger><SelectValue placeholder="Status" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos status</SelectItem>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fTipoVenda} onValueChange={setFTipoVenda}>
-            <SelectTrigger><SelectValue placeholder="Tipo de venda" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos tipos</SelectItem>{TIPO_VENDA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-          <Select value={fResp} onValueChange={setFResp}>
-            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-      </Card>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-status-negocio">Status</Label>
+            <Select value={draftStatus} onValueChange={setDraftStatus}>
+              <SelectTrigger id="opt-filtro-status-negocio"><SelectValue placeholder="Status" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos status</SelectItem>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-tipovenda-negocio">Tipo de venda</Label>
+            <Select value={draftTipoVenda} onValueChange={setDraftTipoVenda}>
+              <SelectTrigger id="opt-filtro-tipovenda-negocio"><SelectValue placeholder="Tipo de venda" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos tipos</SelectItem>{TIPO_VENDA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-resp-negocio">Responsável</Label>
+            <Select value={draftResp} onValueChange={setDraftResp}>
+              <SelectTrigger id="opt-filtro-resp-negocio"><SelectValue placeholder="Responsável" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </OptionalFilters>
+        {fEmpresa !== "all" && <ActiveFilterChip label={`Empresa: ${empresaMap[fEmpresa] ?? "—"}`} onRemove={() => setFEmpresa("all")} />}
+        {fStatus !== "all" && <ActiveFilterChip label={`Status: ${fStatus}`} onRemove={() => setFStatus("all")} />}
+        {fTipoVenda !== "all" && <ActiveFilterChip label={`Tipo: ${fTipoVenda}`} onRemove={() => setFTipoVenda("all")} />}
+        {fResp !== "all" && (
+          <ActiveFilterChip
+            label={`Responsável: ${responsaveis.find((r) => r.id === fResp)?.nome ?? "—"}`}
+            onRemove={() => setFResp("all")}
+          />
+        )}
+      </div>
 
       <Card>
         <Table>
@@ -335,10 +504,24 @@ function NegociosPage() {
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && filtered.length === 0 && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Nenhum negócio encontrado.</TableCell></TableRow>}
+            {isError && <TableRow><TableCell colSpan={12} className="text-center text-destructive py-8">Erro ao carregar negócios — tente atualizar a página.</TableCell></TableRow>}
+            {!isLoading && !isError && total === 0 && (
+              <TableRow><TableCell colSpan={12}>
+                <EmptyState
+                  icon={Handshake}
+                  title="Nenhum negócio encontrado."
+                  description="Crie um negócio quando houver proposta, negociação ou oportunidade comercial concreta."
+                  action={
+                    <Button size="sm" onClick={() => { setEditing({ ...EMPTY }); setOpenDlg(true); }}>
+                      <Plus className="h-4 w-4 mr-1" /> Novo negócio
+                    </Button>
+                  }
+                />
+              </TableCell></TableRow>
+            )}
             {paged.map((n) => {
               const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
-              const contatoIds = contatosPorNegocio[n.id] ?? [];
+              const contatosDoNegocio = contatosPorNegocio[n.id] ?? [];
               return (
                 <TableRow key={n.id}>
                   <TableCell>
@@ -351,12 +534,12 @@ function NegociosPage() {
                       : <span className="text-muted-foreground">—</span>}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {contatoIds.length === 0
+                    {contatosDoNegocio.length === 0
                       ? <span className="text-muted-foreground">—</span>
-                      : contatoIds.map((cid, i) => (
-                          <span key={cid}>
+                      : contatosDoNegocio.map((c, i) => (
+                          <span key={c.id}>
                             {i > 0 && ", "}
-                            <Link to="/contatos/$id" params={{ id: cid }} className="hover:underline hover:text-accent">{contatoMap[cid] ?? "—"}</Link>
+                            <Link to="/contatos/$id" params={{ id: c.id }} className="hover:underline hover:text-accent">{c.nome}</Link>
                           </span>
                         ))}
                   </TableCell>
@@ -379,7 +562,7 @@ function NegociosPage() {
             })}
           </TableBody>
         </Table>
-        <ListPagination page={safePage} totalPages={totalPages} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+        <ListPagination page={safePage} totalPages={totalPages} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
       </Card>
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
@@ -408,9 +591,9 @@ function Indicator({ label, value, hint, tone, view, currentView }: {
   const ativo = !!view && view === currentView;
   const card = (
     <Card className={view ? `transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full ${ativo ? "border-accent ring-1 ring-accent/40" : ""}` : "h-full"}>
-      <CardContent className="p-4">
+      <CardContent className="p-3">
         <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
-        <div className={`text-xl font-semibold mt-1 ${toneClass}`}>{value}</div>
+        <div className={`text-lg font-semibold mt-0.5 ${toneClass}`}>{value}</div>
         {hint && <div className="text-xs text-muted-foreground mt-0.5">{hint}</div>}
       </CardContent>
     </Card>
@@ -425,130 +608,5 @@ function Indicator({ label, value, hint, tone, view, currentView }: {
     >
       {card}
     </Link>
-  );
-}
-
-function NegocioDialog({
-  value, onChange, empresas, contatos, responsaveis, onSubmit, saving,
-}: {
-  value: NegocioForm | null;
-  onChange: (v: NegocioForm | null) => void;
-  empresas: Empresa[];
-  contatos: Contato[];
-  responsaveis: Responsavel[];
-  onSubmit: () => void;
-  saving: boolean;
-}) {
-  if (!value) return null;
-  const set = (k: keyof NegocioForm, v: unknown) => onChange({ ...value, [k]: v });
-  const contatosDaEmpresa = value.empresa_id ? contatos.filter((c) => c.empresa_id === value.empresa_id) : contatos;
-  const contatoIds = value.contatoIds ?? [];
-  const toggleContato = (id: string) => {
-    const next = contatoIds.includes(id) ? contatoIds.filter((c) => c !== id) : [...contatoIds, id];
-    set("contatoIds", next);
-  };
-
-  return (
-    <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-      <DialogHeader><DialogTitle>{value.id ? "Editar negócio" : "Novo negócio"}</DialogTitle></DialogHeader>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2"><Label>Nome do negócio *</Label><Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
-        <div>
-          <Label>Empresa</Label>
-          <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Status</Label>
-          <Select value={value.status ?? "Proposta em preparação"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div className="col-span-2">
-          <Label>Contatos envolvidos</Label>
-          <div className="border rounded-md p-2 max-h-32 overflow-y-auto space-y-1">
-            {contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato disponível.</div>}
-            {contatosDaEmpresa.map((c) => (
-              <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox checked={contatoIds.includes(c.id)} onCheckedChange={() => toggleContato(c.id)} />
-                {c.nome}
-              </label>
-            ))}
-          </div>
-        </div>
-        <div>
-          <Label>Tipo de venda</Label>
-          <Select value={value.tipo_venda ?? ""} onValueChange={(v) => set("tipo_venda", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{TIPO_VENDA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div><Label>Tipo de licença/plano</Label><Input value={value.tipo_licenca ?? ""} onChange={(e) => set("tipo_licenca", e.target.value)} /></div>
-        <div><Label>Quantidade de licenças</Label><Input type="number" min={0} value={value.quantidade_licencas ?? ""} onChange={(e) => set("quantidade_licencas", e.target.value ? Number(e.target.value) : null)} /></div>
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <Label>Período contratado</Label>
-            <Select value={value.periodo_contratado ?? ""} onValueChange={(v) => set("periodo_contratado", v)}>
-              <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-              <SelectContent>{PERIODO_CONTRATADO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-          <div className="w-28">
-            <Label>Duração (meses)</Label>
-            <Input type="number" min={0} value={value.duracao_meses ?? ""} onChange={(e) => set("duracao_meses", e.target.value ? Number(e.target.value) : null)} />
-          </div>
-        </div>
-        <div><Label>Valor por licença</Label><Input type="number" min={0} value={value.valor_licenca ?? ""} onChange={(e) => set("valor_licenca", e.target.value ? Number(e.target.value) : null)} /></div>
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <Label>Valor total da proposta</Label>
-            <Input type="number" min={0} value={value.valor_total ?? ""} onChange={(e) => set("valor_total", e.target.value ? Number(e.target.value) : null)} />
-          </div>
-          <div className="w-24">
-            <Label>Moeda</Label>
-            <Select value={value.moeda ?? "BRL"} onValueChange={(v) => set("moeda", v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>{MOEDAS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-        </div>
-        <div><Label>Probabilidade de fechamento (%)</Label><Input type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
-        <div>
-          <Label>Responsável comercial</Label>
-          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Sem responsável</SelectItem>
-              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div><Label>Data de envio da proposta</Label><Input type="date" value={value.data_envio_proposta ?? ""} onChange={(e) => set("data_envio_proposta", e.target.value || null)} /></div>
-        <div><Label>Previsão de fechamento</Label><Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
-        <div><Label>Próximo follow-up</Label><Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
-        <div><Label>Link da proposta</Label><Input value={value.link_proposta ?? ""} onChange={(e) => set("link_proposta", e.target.value)} placeholder="https://…" /></div>
-        <div className="col-span-2 flex flex-wrap gap-4">
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <Checkbox checked={!!value.inclui_suporte} onCheckedChange={(c) => set("inclui_suporte", !!c)} /> Inclui suporte
-          </label>
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <Checkbox checked={!!value.inclui_treinamento} onCheckedChange={(c) => set("inclui_treinamento", !!c)} /> Inclui treinamento
-          </label>
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
-            <Checkbox checked={!!value.inclui_consultoria} onCheckedChange={(c) => set("inclui_consultoria", !!c)} /> Inclui consultoria/modelagem
-          </label>
-        </div>
-        {value.status === "Perdida" && (
-          <div className="col-span-2"><Label>Motivo da perda</Label><Input value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} /></div>
-        )}
-        <div className="col-span-2"><Label>Observações</Label><Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
-      </div>
-      <DialogFooter>
-        <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
-      </DialogFooter>
-    </DialogContent>
   );
 }

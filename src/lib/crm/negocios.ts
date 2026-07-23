@@ -4,6 +4,7 @@
  * verdade para o indicador de "situação de negócios" usado em /empresas, na página
  * individual da empresa e nos cards/filtros de /negocios.
  */
+import { PRIORIDADE_EMPRESA } from "./constants";
 
 /** Status que contam como "proposta enviada" (inclui desfechos Ganha/Perdida). */
 export const STATUS_NEGOCIO_PROPOSTA_ENVIADA = [
@@ -161,4 +162,115 @@ export function matchesNegocioView(negocio: NegocioMin, view: NegocioView): bool
     case "valor-ponderado": return (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(negocio.status);
     case "todos": default: return true;
   }
+}
+
+/** Ids de status equivalentes ao `.in("status", STATUS_...)` que cada view aplica na
+ * query server-side de /negocios — usada só para montar o filtro Supabase; a régua de
+ * negócio em si continua sendo matchesNegocioView/STATUS_NEGOCIO_* acima (fonte única). */
+export function statusPermitidosPorView(view: NegocioView): readonly string[] | null {
+  switch (view) {
+    case "propostas-enviadas": return STATUS_NEGOCIO_PROPOSTA_ENVIADA;
+    case "em-negociacao": return STATUS_NEGOCIO_EM_NEGOCIACAO;
+    case "ganhos": return ["Ganha"];
+    case "perdidos": return ["Perdida"];
+    case "valor-em-aberto":
+    case "valor-ponderado":
+      return STATUS_NEGOCIO_EM_ABERTO;
+    case "todos":
+    default:
+      return null;
+  }
+}
+
+export type StatsNegocios = {
+  enviadas: { count: number; valor: number };
+  emNegociacao: { count: number; valor: number };
+  ganhos: { count: number; valor: number };
+  perdidos: { count: number; valor: number };
+  valorAberto: number;
+  valorPonderado: number;
+};
+
+/**
+ * Agrega os cards de /negocios (contagem + soma de valor_total por grupo de
+ * status, mais valor ponderado por probabilidade) a partir de uma lista JÁ
+ * filtrada pelos filtros manuais (busca/empresa/responsável/status/tipoVenda)
+ * — nunca aplica a `view` em si, para os cards sempre refletirem "e se eu
+ * clicar nesta view agora" (mesma regra de sempre, só extraída para ser
+ * chamada tanto no client quanto testada isoladamente sem mock de rede).
+ */
+export function calcularStatsNegocios(
+  negociosFiltrados: { status: string; valor_total: number | null; probabilidade: number | null }[],
+): StatsNegocios {
+  const sum = (arr: typeof negociosFiltrados) => arr.reduce((s, n) => s + Number(n.valor_total ?? 0), 0);
+  const enviadas = negociosFiltrados.filter((n) => (STATUS_NEGOCIO_PROPOSTA_ENVIADA as readonly string[]).includes(n.status));
+  const emNegociacao = negociosFiltrados.filter((n) => (STATUS_NEGOCIO_EM_NEGOCIACAO as readonly string[]).includes(n.status));
+  const ganhos = negociosFiltrados.filter((n) => n.status === "Ganha");
+  const perdidos = negociosFiltrados.filter((n) => n.status === "Perdida");
+  const abertos = negociosFiltrados.filter((n) => (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(n.status));
+  const valorPonderado = abertos.reduce(
+    (s, n) => s + Number(n.valor_total ?? 0) * (Number(n.probabilidade ?? 0) / 100),
+    0,
+  );
+  return {
+    enviadas: { count: enviadas.length, valor: sum(enviadas) },
+    emNegociacao: { count: emNegociacao.length, valor: sum(emNegociacao) },
+    ganhos: { count: ganhos.length, valor: sum(ganhos) },
+    perdidos: { count: perdidos.length, valor: sum(perdidos) },
+    valorAberto: sum(abertos),
+    valorPonderado,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Prazo de negócios (migration 20260713110000, aplicada em 2026-07-14) —
+// ativo/encerrado, validação e resolução da linha de "próxima ação" usada
+// pela central de Atividades e pelo Dashboard. Mesmo padrão de
+// oportunidades.ts (isOportunidadeAtiva/validarPrazoOportunidade/
+// proximaAcaoOportunidade) — fonte única, nenhum outro lugar deve refazer
+// esta régua com suas próprias palavras.
+// ---------------------------------------------------------------------------
+
+/** true para qualquer status "em aberto" (mesma lista de STATUS_NEGOCIO_EM_ABERTO, que já inclui "Pausada"). */
+export function isNegocioAtivo(status: string): boolean {
+  return (STATUS_NEGOCIO_EM_ABERTO as readonly string[]).includes(status);
+}
+
+/**
+ * Valida os campos de acompanhamento antes de salvar um negócio ATIVO —
+ * `null` quando válido (ou quando o negócio já está encerrado, que nunca
+ * exige estes campos). Só deve ser chamada quando PRAZO_OPORTUNIDADES_DISPONIVEL
+ * for `true` (antes disso os campos nem existem no banco/formulário).
+ * `proximo_followup` já é uma coluna real hoje (não depende da flag).
+ */
+export function validarPrazoNegocio(n: {
+  status: string;
+  proxima_acao?: string | null;
+  proximo_followup?: string | null;
+  prioridade?: string | null;
+}): string | null {
+  if (!isNegocioAtivo(n.status)) return null;
+  if (!n.proxima_acao?.trim()) return "Informe a próxima ação antes de salvar.";
+  if (!n.proximo_followup) return "Informe a data da próxima ação antes de salvar.";
+  if (!n.prioridade || !(PRIORIDADE_EMPRESA as readonly string[]).includes(n.prioridade)) {
+    return "Selecione uma prioridade válida antes de salvar.";
+  }
+  return null;
+}
+
+/**
+ * Resolve {dataPrevista, prioridade, proximoPasso} de um negócio para a
+ * central de Atividades/Dashboard — `proximo_followup` (data) já é uma coluna
+ * real hoje, sempre usada; `proxima_acao`/`prioridade` só são usados quando
+ * `disponivel` (a migration aplicada) for true.
+ */
+export function proximaAcaoNegocio(
+  n: { proximo_followup: string | null; proxima_acao?: string | null; prioridade?: string | null },
+  disponivel: boolean,
+): { dataPrevista: string | null; prioridade: string | null; proximoPasso: string | null } {
+  return {
+    dataPrevista: n.proximo_followup ?? null,
+    proximoPasso: disponivel ? (n.proxima_acao ?? null) : null,
+    prioridade: disponivel ? (n.prioridade ?? null) : null,
+  };
 }
