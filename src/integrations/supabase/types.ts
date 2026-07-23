@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.5"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       config_listas: {
@@ -53,27 +78,25 @@ export type Database = {
           id: string
           idioma: string | null
           linkedin: string | null
+          linkedin_chave: string | null
           linkedin_normalizado: string | null
           motivo_perda: string | null
           nome: string
+          nome_normalizado: string | null
           observacoes: string | null
           pais: string | null
-          // perda_motivos: migration 20260713100000_perda_motivos.sql aplicada em
-          // 2026-07-14 — coluna já existe no banco real.
           perda_motivos: string[]
           prioridade: string
           proximo_followup: string | null
           responsavel_id: string | null
           senioridade: string | null
-          // servicos_produtos: migration 20260717090000_contatos_servicos_produtos.sql
-          // criada, NÃO aplicada — coluna ainda não existe no banco real (ver
-          // schemaFlags.ts, SERVICOS_PRODUTOS_DISPONIVEL). Substitui o antigo
-          // servico_produto (singular, nunca aplicado/nunca funcional).
           servicos_produtos: string[]
           status: string
           tags: string[] | null
           telefone: string | null
           updated_at: string
+          verificacao_convite_em: string | null
+          verificacoes_convite: number
         }
         Insert: {
           area?: string | null
@@ -89,9 +112,11 @@ export type Database = {
           id?: string
           idioma?: string | null
           linkedin?: string | null
+          linkedin_chave?: string | null
           linkedin_normalizado?: string | null
           motivo_perda?: string | null
           nome: string
+          nome_normalizado?: string | null
           observacoes?: string | null
           pais?: string | null
           perda_motivos?: string[]
@@ -104,6 +129,8 @@ export type Database = {
           tags?: string[] | null
           telefone?: string | null
           updated_at?: string
+          verificacao_convite_em?: string | null
+          verificacoes_convite?: number
         }
         Update: {
           area?: string | null
@@ -119,9 +146,11 @@ export type Database = {
           id?: string
           idioma?: string | null
           linkedin?: string | null
+          linkedin_chave?: string | null
           linkedin_normalizado?: string | null
           motivo_perda?: string | null
           nome?: string
+          nome_normalizado?: string | null
           observacoes?: string | null
           pais?: string | null
           perda_motivos?: string[]
@@ -134,6 +163,8 @@ export type Database = {
           tags?: string[] | null
           telefone?: string | null
           updated_at?: string
+          verificacao_convite_em?: string | null
+          verificacoes_convite?: number
         }
         Relationships: [
           {
@@ -154,10 +185,6 @@ export type Database = {
       }
       empresas: {
         Row: {
-          // commodity: removida do banco pela migration
-          // 20260717091000_remove_commodity_empresas.sql (NÃO aplicada — a
-          // coluna ainda existe no banco real até a migration ser aplicada,
-          // mas nenhum código deste projeto lê/grava mais este campo).
           created_at: string
           estado: string | null
           id: string
@@ -224,9 +251,6 @@ export type Database = {
           },
         ]
       }
-      // Adicionado manualmente (migration 20260712160000_historico_transicoes_status.sql
-      // ainda não aplicada/regenerada neste ambiente) — conferir contra o schema real
-      // e regenerar via Supabase CLI assim que a migration for aplicada.
       historico_transicoes_status: {
         Row: {
           contato_id: string
@@ -410,10 +434,8 @@ export type Database = {
           motivo_perda: string | null
           nome: string
           observacoes: string | null
-          periodo_contratado: string | null
-          // perda_motivos: migration 20260713100000 aplicada em 2026-07-14 (já existe).
-          // prioridade/proxima_acao: migration 20260713110000 aplicada em 2026-07-14 (já existem).
           perda_motivos: string[]
+          periodo_contratado: string | null
           prioridade: string
           probabilidade: number | null
           produto: string
@@ -443,8 +465,8 @@ export type Database = {
           motivo_perda?: string | null
           nome: string
           observacoes?: string | null
-          periodo_contratado?: string | null
           perda_motivos?: string[]
+          periodo_contratado?: string | null
           prioridade?: string
           probabilidade?: number | null
           produto?: string
@@ -474,8 +496,8 @@ export type Database = {
           motivo_perda?: string | null
           nome?: string
           observacoes?: string | null
-          periodo_contratado?: string | null
           perda_motivos?: string[]
+          periodo_contratado?: string | null
           prioridade?: string
           probabilidade?: number | null
           produto?: string
@@ -555,8 +577,6 @@ export type Database = {
           motivo_perda: string | null
           nome: string
           observacoes: string | null
-          // perda_motivos: migration 20260713100000 aplicada em 2026-07-14 (já existe).
-          // prioridade/proximo_followup: migration 20260713110000 aplicada em 2026-07-14 (já existem).
           perda_motivos: string[]
           prioridade: string
           probabilidade: number | null
@@ -630,9 +650,6 @@ export type Database = {
           },
         ]
       }
-      // Adicionado manualmente (migration 20260712170000_proxima_acao_empresa.sql
-      // ainda não aplicada/regenerada neste ambiente) — conferir contra o schema real
-      // e regenerar via Supabase CLI assim que a migration for aplicada.
       proxima_acao_empresa: {
         Row: {
           atualizado_por: string | null
@@ -690,10 +707,10 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "proxima_acao_empresa_empresa_id_fkey"
-            columns: ["empresa_id"]
+            foreignKeyName: "proxima_acao_empresa_atualizado_por_fkey"
+            columns: ["atualizado_por"]
             isOneToOne: false
-            referencedRelation: "empresas"
+            referencedRelation: "responsaveis"
             referencedColumns: ["id"]
           },
           {
@@ -701,6 +718,20 @@ export type Database = {
             columns: ["contato_id"]
             isOneToOne: false
             referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_criado_por_fkey"
+            columns: ["criado_por"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "proxima_acao_empresa_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
             referencedColumns: ["id"]
           },
           {
@@ -745,6 +776,42 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      tarefa_contatos: {
+        Row: {
+          contato_id: string
+          created_at: string
+          id: string
+          tarefa_id: string
+        }
+        Insert: {
+          contato_id: string
+          created_at?: string
+          id?: string
+          tarefa_id: string
+        }
+        Update: {
+          contato_id?: string
+          created_at?: string
+          id?: string
+          tarefa_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tarefa_contatos_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tarefa_contatos_tarefa_id_fkey"
+            columns: ["tarefa_id"]
+            isOneToOne: false
+            referencedRelation: "tarefas"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       tarefas: {
         Row: {
@@ -816,48 +883,15 @@ export type Database = {
           },
         ]
       }
-      tarefa_contatos: {
-        Row: {
-          contato_id: string
-          created_at: string
-          id: string
-          tarefa_id: string
-        }
-        Insert: {
-          contato_id: string
-          created_at?: string
-          id?: string
-          tarefa_id: string
-        }
-        Update: {
-          contato_id?: string
-          created_at?: string
-          id?: string
-          tarefa_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "tarefa_contatos_contato_id_fkey"
-            columns: ["contato_id"]
-            isOneToOne: false
-            referencedRelation: "contatos"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tarefa_contatos_tarefa_id_fkey"
-            columns: ["tarefa_id"]
-            isOneToOne: false
-            referencedRelation: "tarefas"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      immutable_unaccent: { Args: { "": string }; Returns: string }
+      show_limit: { Args: never; Returns: number }
+      show_trgm: { Args: { "": string }; Returns: string[] }
+      unaccent: { Args: { "": string }; Returns: string }
     }
     Enums: {
       [_ in never]: never
@@ -986,6 +1020,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },
