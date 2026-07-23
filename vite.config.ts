@@ -6,10 +6,18 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+// `process.env.VERCEL` é definida automaticamente pela Vercel durante o
+// build — nunca precisa ser configurada manualmente. Sem isso, o preset
+// padrão do wrapper (Cloudflare Workers) seria usado também na Vercel,
+// gerando uma saída que a Vercel não sabe servir. Não afeta dev local nem
+// o build para Cloudflare (permanecem no preset padrão).
+const isVercelBuild = Boolean(process.env.VERCEL);
+
 export default defineConfig({
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  ...(isVercelBuild ? { nitro: { preset: "vercel" } } : {}),
 });
