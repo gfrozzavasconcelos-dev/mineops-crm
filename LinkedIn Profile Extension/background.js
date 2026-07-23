@@ -40,7 +40,6 @@ const STORAGE_KEY_URL = "mineops_crm_supabase_url";
 const STORAGE_KEY_KEY = "mineops_crm_supabase_key";
 const STORAGE_KEY_LOGS = "mineops_crm_extension_logs";
 const STORAGE_KEY_CRM_APP_URL = "mineops_crm_app_url";
-const STORAGE_KEY_PANEL_OPEN = "mineops_crm_panel_open";
 // Cache de empresas/responsaveis compartilhado entre TODAS as abas via
 // chrome.storage.local (achado da auditoria de performance: antes cada aba
 // tinha seu próprio cache no content script, então abrir várias abas de
