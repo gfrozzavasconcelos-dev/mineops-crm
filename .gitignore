@@ -69,3 +69,6 @@ supabase/.temp/
 *.sln
 *.sw?
 .local-backups/
+
+.vercel
+.env*
