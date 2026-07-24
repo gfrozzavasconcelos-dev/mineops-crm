@@ -26,6 +26,10 @@ import { formatDateBR, formatMoeda } from "@/lib/crm/format";
 type Periodo = "7" | "30" | "90" | "ano" | "personalizado";
 type Visao = "geral" | "empresa";
 const PERIODOS: Periodo[] = ["7", "30", "90", "ano", "personalizado"];
+// Nível de módulo (nunca muda) — antes recriado a cada render de ResumoComercial
+// e por isso de fora do array de dependências do useMemo de serieHistorico
+// (achado do check-up pós-segurança: react-hooks/exhaustive-deps).
+const MARCOS_HISTORICO = ["Reunião realizada", "Apresentação enviada", "Oportunidade criada"] as const;
 
 type IndicadoresSearch = {
   periodo?: Periodo;
@@ -311,9 +315,8 @@ function ResumoComercial({
   const funil = useMemo(() => calcularFunilCompleto(sequencias, PARES_FUNIL_CONTATO), [sequencias]);
   const tempos = useMemo(() => calcularTempoPorEtapa(sequencias), [sequencias]);
   const ciclo = useMemo(() => calcularCicloComercialMedio(sequencias), [sequencias]);
-  const marcosHistorico = ["Reunião realizada", "Apresentação enviada", "Oportunidade criada"] as const;
   const serieHistorico = useMemo(
-    () => marcosHistorico.map((status) => ({
+    () => MARCOS_HISTORICO.map((status) => ({
       status,
       pontos: calcularHistoricoPorPeriodo(historicoNoPeriodo, [status], desde, ate),
     })),
