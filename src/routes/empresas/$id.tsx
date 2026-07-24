@@ -77,6 +77,7 @@ import {
 } from "@/lib/crm/atividades";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
+import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
 import {
@@ -430,12 +431,14 @@ function EmpresaDetailPage() {
       });
     },
     onSuccess: () => {
+      // Lista própria desta página + o mesmo conjunto usado por
+      // contatos/index.tsx (achado desta auditoria: a lista aqui estava
+      // desatualizada em relação a invalidarCacheContatos — faltavam
+      // "alta-prioridade", "atividades/contatos" e "contatos-min-nome",
+      // deixando o Dashboard e as telas de Atividades desatualizados após
+      // editar status/prioridade de um contato por aqui).
       qc.invalidateQueries({ queryKey: ["contatos-por-empresa", id] });
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
+      invalidarCacheContatos(qc);
       toast.success("Contato atualizado");
     },
     onError: (e: Error) => toast.error(e.message),

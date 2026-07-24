@@ -1099,6 +1099,7 @@ function ContatosPage() {
         label="contato"
         onClear={() => setSelected(new Set())}
         onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        isPending={bulkDelMut.isPending}
       />
 
       <Card>

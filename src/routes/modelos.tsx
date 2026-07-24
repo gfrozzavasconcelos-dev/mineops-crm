@@ -52,6 +52,7 @@ function ModelosPage() {
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("modelos_mensagem").delete().eq("id", id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["modelos"] }),
+    onError: (e: Error) => toast.error(e.message),
   });
 
   return (

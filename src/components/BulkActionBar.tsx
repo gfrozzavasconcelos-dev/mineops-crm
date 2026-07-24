@@ -7,12 +7,18 @@ import {
 import { Trash2, X } from "lucide-react";
 
 export function BulkActionBar({
-  count, label, onClear, onDeleteConfirmed,
+  count, label, onClear, onDeleteConfirmed, isPending,
 }: {
   count: number;
   label: string;
   onClear: () => void;
   onDeleteConfirmed: () => void;
+  // Estado de pending da mutation de exclusão em lote do chamador — sem isso,
+  // o diálogo fecha assim que "Excluir" é clicado (antes da mutation
+  // terminar) e nada impede reabrir o diálogo e confirmar de novo sobre a
+  // MESMA seleção enquanto a exclusão anterior ainda está em voo, arriscando
+  // 2 exclusões em lote concorrentes (achado desta auditoria).
+  isPending?: boolean;
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   if (count === 0) return null;
@@ -21,8 +27,8 @@ export function BulkActionBar({
       <div className="flex items-center justify-between gap-2 mb-3 px-3 py-2 rounded-md border bg-muted/40 text-sm">
         <span>{count} {label}{count > 1 ? "s" : ""} selecionado{count > 1 ? "s" : ""}</span>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={onClear}><X className="h-4 w-4 mr-1" />Limpar seleção</Button>
-          <Button variant="destructive" size="sm" onClick={() => setConfirmOpen(true)}><Trash2 className="h-4 w-4 mr-1" />Excluir selecionados</Button>
+          <Button variant="outline" size="sm" onClick={onClear} disabled={isPending}><X className="h-4 w-4 mr-1" />Limpar seleção</Button>
+          <Button variant="destructive" size="sm" onClick={() => setConfirmOpen(true)} disabled={isPending}><Trash2 className="h-4 w-4 mr-1" />Excluir selecionados</Button>
         </div>
       </div>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
@@ -32,8 +38,10 @@ export function BulkActionBar({
             <AlertDialogDescription>Esta ação não pode ser desfeita.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { onDeleteConfirmed(); setConfirmOpen(false); }}>Excluir</AlertDialogAction>
+            <AlertDialogCancel disabled={isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction disabled={isPending} onClick={() => { onDeleteConfirmed(); setConfirmOpen(false); }}>
+              {isPending ? "Excluindo…" : "Excluir"}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

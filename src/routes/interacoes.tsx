@@ -261,6 +261,7 @@ function InteracoesPage() {
       qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
       toast.success("Interação removida");
     },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   const bulkDelMut = useMutation({
@@ -355,6 +356,7 @@ function InteracoesPage() {
         label="interação"
         onClear={() => setSelected(new Set())}
         onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        isPending={bulkDelMut.isPending}
       />
 
       <Card>

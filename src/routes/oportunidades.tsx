@@ -214,6 +214,14 @@ function OpsPage() {
       qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
     },
+    // Sem onError, um arraste que falhasse (rede, RLS) ficava mudo: nenhum
+    // toast, e como o cache só é atualizado dentro de onSuccess, o card no
+    // Kanban podia parecer "movido" na interação mas nunca persistir — só se
+    // revelava depois de um refresh (achado desta auditoria).
+    onError: (e: Error) => {
+      toast.error(e.message);
+      qc.invalidateQueries({ queryKey: ["oportunidades"] });
+    },
   });
 
   const fmt = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });

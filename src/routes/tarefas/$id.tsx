@@ -100,6 +100,7 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
     },
+    onError: (e: Error) => toast.error(e.message),
   });
   const reagendarMut = useMutation({
     mutationFn: async () => {

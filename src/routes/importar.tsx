@@ -321,6 +321,21 @@ function ImportPage() {
   async function confirmarImportarContatos() {
     if (!previewContatos) return;
     setImportando(true);
+    try {
+      await confirmarImportarContatosImpl();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao importar contatos. Nada foi gravado além do que o toast/relatório indicar.");
+    } finally {
+      setImportando(false);
+    }
+  }
+
+  // Corpo real da confirmação — extraído para que o try/finally acima sempre
+  // libere o botão "Confirmar importação" mesmo se algum await abaixo lançar
+  // (antes, uma falha de rede/Supabase no meio do fluxo deixava `importando`
+  // travado em `true` para sempre, sem toast, exigindo recarregar a página).
+  async function confirmarImportarContatosImpl() {
+    if (!previewContatos) return;
 
     // (1) Revalida empresas contra o estado FRESCO do banco — outra sessão
     // pode ter criado a mesma empresa entre o preview e esta confirmação.
@@ -471,6 +486,18 @@ function ImportPage() {
   async function confirmarImportarEmpresas() {
     if (!previewEmpresas) return;
     setImportando(true);
+    try {
+      await confirmarImportarEmpresasImpl();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao importar empresas.");
+    } finally {
+      setImportando(false);
+    }
+  }
+
+  // Ver comentário equivalente em confirmarImportarContatosImpl.
+  async function confirmarImportarEmpresasImpl() {
+    if (!previewEmpresas) return;
     const novas = previewEmpresas.resultados.filter((r) => r.acao === "nova");
     const porLinha = new Map(previewEmpresas.linhas.map((l) => [l.linha, l]));
     const payloads = novas

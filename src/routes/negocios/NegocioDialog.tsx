@@ -31,7 +31,11 @@ export function NegocioDialog({
   saving: boolean;
 }) {
   const empresaId = value?.empresa_id ?? null;
-  const { data: contatosDaEmpresa = [], isLoading: carregandoContatos } = useQuery({
+  const {
+    data: contatosDaEmpresa = [],
+    isLoading: carregandoContatos,
+    isError: erroContatos,
+  } = useQuery({
     queryKey: ["negocio-dialog-contatos-empresa", empresaId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -78,7 +82,12 @@ export function NegocioDialog({
           <div className="border rounded-md p-2 max-h-32 overflow-y-auto space-y-1">
             {!empresaId && <div className="text-xs text-muted-foreground">Selecione uma empresa para ver os contatos disponíveis.</div>}
             {empresaId && carregandoContatos && <div className="text-xs text-muted-foreground">Carregando contatos…</div>}
-            {empresaId && !carregandoContatos && contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato cadastrado para esta empresa.</div>}
+            {empresaId && !carregandoContatos && erroContatos && (
+              <div className="text-xs text-destructive">
+                Erro ao carregar contatos desta empresa — tente reabrir o formulário.
+              </div>
+            )}
+            {empresaId && !carregandoContatos && !erroContatos && contatosDaEmpresa.length === 0 && <div className="text-xs text-muted-foreground">Nenhum contato cadastrado para esta empresa.</div>}
             {contatosDaEmpresa.map((c) => (
               <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer">
                 <Checkbox checked={contatoIds.includes(c.id)} onCheckedChange={() => toggleContato(c.id)} />
