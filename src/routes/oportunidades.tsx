@@ -186,7 +186,12 @@ function OpsPage() {
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
       qc.invalidateQueries({ queryKey: ["oportunidades-por-empresa"] });
       qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
+      toast.success("Oportunidade removida");
     },
+    // Sem onError, uma exclusão que falhasse (rede, RLS) ficava muda: o diálogo
+    // já fecha no mesmo clique (setToDelete(null)), então nenhum feedback
+    // chegava ao usuário (achado do check-up pós-segurança).
+    onError: (e: Error) => toast.error(e.message),
   });
   const moveMut = useMutation({
     mutationFn: async ({ id, etapa, motivo_perda, perda_motivos }: {
@@ -392,7 +397,12 @@ function OpsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+            <AlertDialogAction
+              disabled={delMut.isPending}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+            >
+              Remover
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
