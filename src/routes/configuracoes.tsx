@@ -58,6 +58,7 @@ function ConfigPage() {
   const delResp = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("responsaveis").delete().eq("id", id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["responsaveis"] }),
+    onError: (e: Error) => toast.error(e.message),
   });
 
   const addConfig = useMutation({
@@ -72,6 +73,7 @@ function ConfigPage() {
   const delConfig = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("config_listas").delete().eq("id", id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["config_listas"] }),
+    onError: (e: Error) => toast.error(e.message),
   });
 
   return (

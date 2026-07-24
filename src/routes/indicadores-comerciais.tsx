@@ -145,7 +145,7 @@ function IndicadoresPage() {
         // nesse caso a UI mostra estado vazio explícito nas 3 seções que dependem
         // dela, nunca um erro nem um número inventado a partir só do status atual
         // (mesma filosofia de historico.ts).
-        console.warn("[indicadores] histórico de transições indisponível (best-effort):", (error as Error).message);
+        if (import.meta.env.DEV) console.warn("[indicadores] histórico de transições indisponível (best-effort):", (error as Error).message);
         return [] as HistoricoRow[];
       }
     },

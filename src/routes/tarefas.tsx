@@ -361,6 +361,7 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
     },
+    onError: (e: Error) => toast.error(e.message),
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("tarefas").delete().eq("id", id); if (error) throw error; },
@@ -373,6 +374,7 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
     },
+    onError: (e: Error) => toast.error(e.message),
   });
   const bulkDelMut = useMutation({
     mutationFn: async (ids: string[]) => {

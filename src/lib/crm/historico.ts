@@ -53,6 +53,10 @@ export async function registrarTransicaoStatus(
     observacao: params.observacao ?? null,
   });
   if (error) {
+    // NÃO usar import.meta.env.DEV aqui: este módulo roda tanto no browser
+    // (Vite) quanto nos testes via tsx/Node puro, onde import.meta.env não
+    // existe e o acesso lançaria — quebrando o contrato "best-effort, nunca
+    // lança" (ver historico.test.ts). Mantido sempre logado, como já era.
     console.error("[historico_transicoes_status] falha ao registrar transição (não bloqueante)", error);
   }
 }

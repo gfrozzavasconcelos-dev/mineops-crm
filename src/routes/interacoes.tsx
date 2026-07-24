@@ -261,6 +261,7 @@ function InteracoesPage() {
       qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
       toast.success("Interação removida");
     },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   const bulkDelMut = useMutation({
