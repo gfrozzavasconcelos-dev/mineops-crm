@@ -99,6 +99,13 @@ function ContatoDetailPage() {
 
   const { data: contato, isLoading, isError, error: contatoError } = useQuery({
     queryKey: ["contato", id],
+    // Segunda camada de proteção (além do cancelQueries/removeQueries de
+    // useExcluirContato): mesmo que algum invalidate genérico atinja esta
+    // queryKey enquanto a página ainda está montada durante a navegação pós-
+    // exclusão, `enabled: false` impede um novo fetch de um registro que
+    // acabou de ser excluído (era a causa do 406 do Supabase — `.single()`
+    // sem nenhuma linha).
+    enabled: !excluirMut.isPending && !excluirMut.isSuccess,
     queryFn: async () => {
       const { data, error } = await supabase.from("contatos")
         .select(comSelectServicosProdutos("id,nome,empresa_id,cargo,area,senioridade,linkedin,linkedin_normalizado,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos"))
