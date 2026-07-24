@@ -89,7 +89,7 @@ import {
 } from "@/lib/crm/schemaFlags";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
-import { sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
+import { sanitizeSearchText, escapeIlike, getLinkedinHref } from "@/lib/crm/format";
 import {
   STATUS_SEM_ATIVIDADE,
   hojeISO,
@@ -1472,9 +1472,9 @@ function ContatosPage() {
                   )}
                   <TableCell>
                     <div className="flex gap-1 justify-end">
-                      {c.linkedin && (
+                      {getLinkedinHref(c.linkedin) && (
                         <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn">
-                          <a href={c.linkedin} target="_blank" rel="noreferrer">
+                          <a href={getLinkedinHref(c.linkedin)!} target="_blank" rel="noreferrer">
                             <ExternalLink className="h-4 w-4" />
                           </a>
                         </Button>

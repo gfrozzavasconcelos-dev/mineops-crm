@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Download } from "lucide-react";
-import { downloadCSV, parseCSV } from "@/lib/crm/csv";
+import { downloadCSV, parseCSV, validarTamanhoArquivoCSV, validarLinhasCSV } from "@/lib/crm/csv";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { prepararLinhaContatoCSV, type LinhaContatoPreparada } from "@/lib/crm/prepararContatoImportacao";
 import { analisarContatosParaImportar, type ResultadoAnaliseContato } from "@/lib/crm/dedupe";
@@ -60,8 +60,18 @@ export function ImportarContatosEmpresaDialog({
     setAnalisando(true);
     setResultado(null);
     try {
+      const erroTamanho = validarTamanhoArquivoCSV(file);
+      if (erroTamanho) {
+        toast.error(erroTamanho);
+        return;
+      }
       const text = await file.text();
       const rows = parseCSV(text);
+      const erroLinhas = validarLinhasCSV(rows.length);
+      if (erroLinhas) {
+        toast.error(erroLinhas);
+        return;
+      }
       const linhas = rows.map((r, idx) =>
         prepararLinhaContatoCSV(r, idx + 2, { empresaFixa: { id: empresaId, nome: empresaNome } }),
       );

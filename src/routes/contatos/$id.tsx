@@ -36,7 +36,7 @@ import {
   protegerPatchPerdaMotivos, protegerPatchServicosProduto, comSelectServicosProdutos,
   garantirPatchNaoVazio,
 } from "@/lib/crm/schemaFlags";
-import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
+import { formatDateBR, isValidEmail, isValidUrl, getLinkedinHref } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
@@ -483,9 +483,9 @@ function ContatoDetailPage() {
             {contato.cargo && <> · {contato.cargo}</>}
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {contato.linkedin && (
+            {getLinkedinHref(contato.linkedin) && (
               <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                <a href={contato.linkedin} target="_blank" rel="noreferrer"><ExternalLink className="h-3 w-3 mr-1" /> Abrir LinkedIn</a>
+                <a href={getLinkedinHref(contato.linkedin)!} target="_blank" rel="noreferrer"><ExternalLink className="h-3 w-3 mr-1" /> Abrir LinkedIn</a>
               </Button>
             )}
             {mensagens && (

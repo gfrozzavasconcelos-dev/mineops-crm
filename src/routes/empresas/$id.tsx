@@ -65,7 +65,7 @@ import {
   protegerPatchPerdaMotivos, comSelectPerdaMotivos,
   comSelectServicosProdutos, protegerPatchServicosProduto, garantirPatchNaoVazio,
 } from "@/lib/crm/schemaFlags";
-import { formatDateBR, formatMoeda, getLinkedinHref } from "@/lib/crm/format";
+import { formatDateBR, formatMoeda, getLinkedinHref, getSafeExternalHref } from "@/lib/crm/format";
 import { toCSV, downloadCSV, slugifyNomeEmpresa } from "@/lib/crm/csv";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
 import {
@@ -735,16 +735,16 @@ function EmpresaDetailPage() {
               .join(" · ")}
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {empresa.linkedin && (
+            {getLinkedinHref(empresa.linkedin) && (
               <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                <a href={empresa.linkedin} target="_blank" rel="noreferrer">
+                <a href={getLinkedinHref(empresa.linkedin)!} target="_blank" rel="noreferrer">
                   <ExternalLink className="h-3 w-3 mr-1" /> LinkedIn
                 </a>
               </Button>
             )}
-            {empresa.website && (
+            {getSafeExternalHref(empresa.website) && (
               <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                <a href={empresa.website} target="_blank" rel="noreferrer">
+                <a href={getSafeExternalHref(empresa.website)!} target="_blank" rel="noreferrer">
                   <ExternalLink className="h-3 w-3 mr-1" /> Website
                 </a>
               </Button>

@@ -56,6 +56,28 @@ export function getLinkedinHref(raw: string | null | undefined): string | null {
 }
 
 /**
+ * Mesma validação de `getLinkedinHref`, mas para qualquer URL externa salva
+ * pelo usuário (ex.: `empresas.website`) — sem restrição de host, só de
+ * protocolo (http/https). Nunca retorna `javascript:`/`data:`/`vbscript:`/
+ * qualquer outro esquema a partir de um valor salvo no banco (achado da
+ * auditoria de segurança: vários `<a href>` usavam o valor cru direto).
+ */
+export function getSafeExternalHref(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const comProtocolo = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let url: URL;
+  try {
+    url = new URL(comProtocolo);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  return url.toString();
+}
+
+/**
  * Valida o parâmetro `?redirect=` usado para voltar à rota original após o login e
  * devolve um caminho seguro para navegação interna, ou `null` se não for seguro.
  * Só aceita caminho relativo começando com uma única barra (nunca `//host` ou
