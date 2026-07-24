@@ -39,20 +39,40 @@
 -- `service_role` continua fora do frontend/extensao (nao alterado aqui).
 -- ============================================================================
 
+-- Mapa tabela -> nome REAL da policy aberta original (revisão desta etapa:
+-- `'open ' || tabela` não bate para `modelos_mensagem` e `config_listas` —
+-- as duas foram criadas com o nome curto "open modelos"/"open config" em
+-- 20260706225833_*.sql, não "open modelos_mensagem"/"open config_listas".
+-- Um `drop policy if exists` com o nome errado não falha (é `if exists`),
+-- só não dropa nada — a policy antiga `using (true)` sobreviveria e, como
+-- toda policy é PERMISSIVE por padrão (combinadas por OR), continuaria
+-- liberando acesso anônimo a essas duas tabelas mesmo com a policy nova
+-- criada ao lado. Conferido contra o nome real de cada `CREATE POLICY` em
+-- todas as migrations (nenhuma tabela tem mais de uma policy hoje).
 do $$
 declare
-  tabela text;
+  rec record;
 begin
-  foreach tabela in array array[
-    'empresas','contatos','interacoes','tarefas','oportunidades',
-    'negocios','negocios_contatos','modelos_mensagem','config_listas',
-    'responsaveis','tarefa_contatos','proxima_acao_empresa'
-  ]
+  for rec in
+    select * from (values
+      ('empresas', 'open empresas'),
+      ('contatos', 'open contatos'),
+      ('interacoes', 'open interacoes'),
+      ('tarefas', 'open tarefas'),
+      ('oportunidades', 'open oportunidades'),
+      ('negocios', 'open negocios'),
+      ('negocios_contatos', 'open negocios_contatos'),
+      ('modelos_mensagem', 'open modelos'),
+      ('config_listas', 'open config'),
+      ('responsaveis', 'open responsaveis'),
+      ('tarefa_contatos', 'open tarefa_contatos'),
+      ('proxima_acao_empresa', 'open proxima_acao_empresa')
+    ) as t(tabela, policy_antiga)
   loop
-    execute format('drop policy if exists %I on public.%I', 'open ' || tabela, tabela);
+    execute format('drop policy if exists %I on public.%I', rec.policy_antiga, rec.tabela);
     execute format(
       'create policy %I on public.%I for all using (auth.uid() is not null) with check (auth.uid() is not null)',
-      'authenticated only ' || tabela, tabela
+      'authenticated only ' || rec.tabela, rec.tabela
     );
   end loop;
 end $$;
@@ -69,16 +89,26 @@ create policy "authenticated only historico_transicoes_status select/insert"
 -- ============================================================================
 -- do $$
 -- declare
---   tabela text;
+--   rec record;
 -- begin
---   foreach tabela in array array[
---     'empresas','contatos','interacoes','tarefas','oportunidades',
---     'negocios','negocios_contatos','modelos_mensagem','config_listas',
---     'responsaveis','tarefa_contatos','proxima_acao_empresa'
---   ]
+--   for rec in
+--     select * from (values
+--       ('empresas', 'open empresas'),
+--       ('contatos', 'open contatos'),
+--       ('interacoes', 'open interacoes'),
+--       ('tarefas', 'open tarefas'),
+--       ('oportunidades', 'open oportunidades'),
+--       ('negocios', 'open negocios'),
+--       ('negocios_contatos', 'open negocios_contatos'),
+--       ('modelos_mensagem', 'open modelos'),
+--       ('config_listas', 'open config'),
+--       ('responsaveis', 'open responsaveis'),
+--       ('tarefa_contatos', 'open tarefa_contatos'),
+--       ('proxima_acao_empresa', 'open proxima_acao_empresa')
+--     ) as t(tabela, policy_antiga)
 --   loop
---     execute format('drop policy if exists %I on public.%I', 'authenticated only ' || tabela, tabela);
---     execute format('create policy %I on public.%I for all using (true) with check (true)', 'open ' || tabela, tabela);
+--     execute format('drop policy if exists %I on public.%I', 'authenticated only ' || rec.tabela, rec.tabela);
+--     execute format('create policy %I on public.%I for all using (true) with check (true)', rec.policy_antiga, rec.tabela);
 --   end loop;
 -- end $$;
 --
