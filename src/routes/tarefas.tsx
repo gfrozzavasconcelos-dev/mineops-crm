@@ -236,7 +236,13 @@ function TarefasPage() {
       const q = aplicarFiltrosTarefas(
         supabase
           .from("tarefas")
-          .select("*, tarefa_contatos(contato:contatos(id,nome,linkedin,cargo))")
+          // Colunas explícitas (achado do check-up: `select("*")` buscava também
+          // `contato_id`, coluna legada que não é mais lida/escrita aqui — ver
+          // comentário do tipo `Tarefa` acima).
+          .select(
+            "id,titulo,tipo,empresa_id,data_vencimento,prioridade,status,observacoes,concluida_em,responsavel_id," +
+              "tarefa_contatos(contato:contatos(id,nome,linkedin,cargo))",
+          )
           .abortSignal(signal),
       );
 
@@ -334,7 +340,7 @@ function TarefasPage() {
         if (insErr) throw insErr;
       }
     },
-    onSuccess: () => {
+    onSuccess: (_data, p) => {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
@@ -342,6 +348,9 @@ function TarefasPage() {
       // (achado da auditoria de performance: editar/criar tarefa não atualizava a
       // central de Atividades até o staleTime expirar sozinho).
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
+      // Edição de tarefa existente: sem isso, a página de detalhe (["tarefa", id])
+      // mostrava o valor antigo por até 30s (achado do check-up pós-segurança).
+      if (p.id) qc.invalidateQueries({ queryKey: ["tarefa", p.id] });
       toast.success("Tarefa salva"); setOpenDlg(false); setEditing(null);
     },
     onError: (e: Error) => toast.error(e.message),
@@ -355,11 +364,12 @@ function TarefasPage() {
       }).eq("id", t.id);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, t) => {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
+      qc.invalidateQueries({ queryKey: ["tarefa", t.id] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -368,11 +378,12 @@ function TarefasPage() {
     // Faltava invalidar o Dashboard aqui — as demais mutations desta tela já fazem
     // isso (achado da auditoria de publicação: exclusão individual deixava a
     // contagem de tarefas do Dashboard desatualizada).
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
+      qc.invalidateQueries({ queryKey: ["tarefa", id] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -381,12 +392,13 @@ function TarefasPage() {
       const { error } = await supabase.from("tarefas").delete().in("id", ids);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, ids) => {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
       // Só "tarefas" — este arquivo só grava na tabela tarefas (ver nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
+      ids.forEach((id) => qc.invalidateQueries({ queryKey: ["tarefa", id] }));
       toast.success("Tarefas removidas");
       setSelected(new Set());
     },
@@ -596,7 +608,12 @@ function TarefasPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+            <AlertDialogAction
+              disabled={delMut.isPending}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+            >
+              Remover
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

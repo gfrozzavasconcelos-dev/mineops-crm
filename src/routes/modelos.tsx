@@ -95,7 +95,12 @@ function ModelosPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+            <AlertDialogAction
+              disabled={delMut.isPending}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+            >
+              Remover
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

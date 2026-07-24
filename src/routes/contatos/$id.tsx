@@ -78,8 +78,13 @@ function formatMoeda(valor: number | null, moeda: string): string {
 }
 
 function copiarTexto(texto: string, label: string) {
-  navigator.clipboard.writeText(texto);
-  toast.success(`${label} copiada`);
+  // writeText() é assíncrono e pode rejeitar (permissão negada, contexto
+  // inseguro, foco perdido) — sem tratar a promise, o toast de sucesso
+  // aparecia mesmo quando a cópia de fato falhava (achado do check-up).
+  navigator.clipboard.writeText(texto).then(
+    () => toast.success(`${label} copiada`),
+    () => toast.error(`Não foi possível copiar ${label.toLowerCase()}`),
+  );
 }
 
 function ContatoDetailPage() {

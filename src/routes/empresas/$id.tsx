@@ -484,10 +484,12 @@ function EmpresaDetailPage() {
 
   function invalidarProximaAcao() {
     qc.invalidateQueries({ queryKey: ["proxima-acao-empresa", id] });
-    // "Atividades de hoje"/"atrasadas" ainda não leem proxima_acao_empresa
-    // nesta fase (ver Pendências do relatório) — invalidar por prefixo já
-    // deixa a query pronta para quando essa integração existir, sem custo.
-    qc.invalidateQueries({ queryKey: ["atividades"] });
+    // Removida a invalidação de ["atividades"] (achado do check-up pós-segurança):
+    // "Atividades de hoje"/"atrasadas" ainda não leem proxima_acao_empresa, então
+    // esse prefixo disparava até 5 refetches de tabela inteira (useAtividadesData.ts)
+    // a cada criar/editar/concluir/remover ação manual, sem nenhum efeito visível.
+    // Reintroduzir de forma específica (ex.: ["atividades","proxima-acao-empresa"])
+    // quando essa integração existir de fato.
   }
 
   const salvarAcaoMut = useMutation({
