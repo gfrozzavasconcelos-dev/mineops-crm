@@ -707,6 +707,7 @@ function EmpresasPage() {
         label="empresa"
         onClear={() => setSelected(new Set())}
         onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        isPending={bulkDelMut.isPending}
       />
 
       <Card>

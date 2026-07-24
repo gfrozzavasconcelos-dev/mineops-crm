@@ -482,6 +482,7 @@ function TarefasPage() {
         label="tarefa"
         onClear={() => setSelected(new Set())}
         onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        isPending={bulkDelMut.isPending}
       />
 
       <Card>

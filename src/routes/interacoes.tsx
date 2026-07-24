@@ -355,6 +355,7 @@ function InteracoesPage() {
         label="interação"
         onClear={() => setSelected(new Set())}
         onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        isPending={bulkDelMut.isPending}
       />
 
       <Card>
