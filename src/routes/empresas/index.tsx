@@ -53,6 +53,7 @@ import {
 } from "@/lib/crm/situacao";
 import { getSituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { comSelectVerificacoesAceite } from "@/lib/crm/schemaFlags";
 import { EmpresaDialog } from "./EmpresaDialog";
 import {
   FilterableColumnHeader,
@@ -230,8 +231,17 @@ function EmpresasPage() {
   // em si é buscada só na query paginada abaixo, com .range() real.
   const { data: contatosStatus = [], isLoading: contatosStatusLoading } = useQuery({
     queryKey: ["dashboard", "contatos"],
+    // MESMO select do Dashboard (comSelectVerificacoesAceite), não só a mesma
+    // chave: as duas telas compartilham 1 cache sob esta key, então um select
+    // diferente aqui faria o Dashboard herdar linhas sem
+    // verificacoes_convite/verificacao_convite_em quando esta tela busca
+    // primeiro, quebrando silenciosamente a exclusão da categoria "3
+    // verificações sem aceite" nas telas de Atividades/Dashboard.
     queryFn: () =>
-      fetchAllRows<ContatoMin>("contatos", "status,prioridade,proximo_followup,empresa_id"),
+      fetchAllRows<ContatoMin>(
+        "contatos",
+        comSelectVerificacoesAceite("status,prioridade,proximo_followup,empresa_id"),
+      ),
   });
   // Indicador de Negócios/Propostas usa EXCLUSIVAMENTE a tabela `negocios` — não confundir
   // com `oportunidades` (avanço comercial inicial, entidade separada).
