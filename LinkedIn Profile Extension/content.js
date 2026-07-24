@@ -46,6 +46,8 @@ const FEEDBACK = {
   campoConfirmado: "Contato atualizado e confirmado no CRM.",
   observacoesSalvas: "Observações salvas e confirmadas no CRM.",
   erroPermissao: "Erro de permissão no Supabase. Verifique RLS/chave.",
+  naoAutenticado:
+    "Faça login na extensão para continuar (clique com o botão direito no ícone da extensão > Opções).",
   falhaConexao: "Falha de conexão. Tente novamente.",
   erroConsulta: "Erro ao consultar o CRM",
   sincronizando: "Sincronizando LinkedIn...",
@@ -209,6 +211,11 @@ function enviarMensagem(msg) {
 
 function mensagemDeErro(resp) {
   if (!resp) return FEEDBACK.falhaConexao;
+  // Checado ANTES de CODES_PERMISSAO: "sem sessão"/"sessão expirada" precisa
+  // de uma ação diferente ("faça login") de "RLS negou"/"chave ausente"
+  // (ambos genéricos em erroPermissao) — mensagem certa evita o usuário
+  // tentar mexer em URL/chave quando na verdade só precisa logar de novo.
+  if (resp.code === "AUTH_REQUIRED") return FEEDBACK.naoAutenticado;
   if (CODES_PERMISSAO.has(resp.code)) return FEEDBACK.erroPermissao;
   if (CODES_CONEXAO.has(resp.code)) return FEEDBACK.falhaConexao;
   return resp.message || FEEDBACK.falhaConexao;

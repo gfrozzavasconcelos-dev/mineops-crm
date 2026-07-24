@@ -13,6 +13,15 @@ const botaoTestar = document.getElementById("testar-conexao");
 const botaoRestaurar = document.getElementById("restaurar-oficial");
 const feedback = document.getElementById("feedback");
 
+// Autenticação (Supabase Auth — mesma conta do CRM web).
+const authStatus = document.getElementById("auth-status");
+const authLogin = document.getElementById("auth-login");
+const campoEmail = document.getElementById("auth-email");
+const campoSenha = document.getElementById("auth-password");
+const botaoEntrar = document.getElementById("auth-entrar");
+const botaoSair = document.getElementById("auth-sair");
+const authFeedback = document.getElementById("auth-feedback");
+
 function enviarMensagem(msg) {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(msg, (resposta) => {
@@ -114,11 +123,67 @@ async function restaurarConfigOficial() {
   carregarConfigAtual();
 }
 
+// ---------------------------------------------------------------------------
+// Autenticação — mesma conta de e-mail/senha do CRM web (Supabase Auth).
+// Nunca guarda a senha aqui nem em lugar nenhum: só envia ao background.js
+// para a chamada de login, e limpa o campo logo em seguida.
+// ---------------------------------------------------------------------------
+function mostrarAuthFeedback(texto, tipo) {
+  authFeedback.textContent = texto;
+  authFeedback.className = tipo || "";
+}
+
+async function carregarStatusAuth() {
+  const resp = await enviarMensagem({ type: "AUTH_GET_STATUS" });
+  if (resp.ok && resp.authenticated) {
+    authStatus.textContent = `Logado como ${resp.email}`;
+    authLogin.style.display = "none";
+    botaoSair.style.display = "inline-block";
+  } else {
+    authStatus.textContent = "Não autenticado — entre com sua conta do CRM EC Projetos.";
+    authLogin.style.display = "block";
+    botaoSair.style.display = "none";
+  }
+}
+
+async function entrar() {
+  const email = campoEmail.value.trim();
+  const password = campoSenha.value;
+  if (!email || !password) {
+    mostrarAuthFeedback("Informe e-mail e senha.", "erro");
+    return;
+  }
+  botaoEntrar.disabled = true;
+  mostrarAuthFeedback("Entrando...", "");
+  const resp = await enviarMensagem({ type: "AUTH_SIGN_IN", email, password });
+  botaoEntrar.disabled = false;
+  campoSenha.value = "";
+  if (!resp.ok) {
+    mostrarAuthFeedback(resp.message || "Não foi possível entrar.", "erro");
+    return;
+  }
+  mostrarAuthFeedback("Login realizado com sucesso.", "sucesso");
+  carregarStatusAuth();
+}
+
+async function sair() {
+  botaoSair.disabled = true;
+  await enviarMensagem({ type: "AUTH_SIGN_OUT" });
+  botaoSair.disabled = false;
+  mostrarAuthFeedback("Sessão encerrada.", "sucesso");
+  carregarStatusAuth();
+}
+
 botaoSalvar.addEventListener("click", salvarConfig);
 botaoTestar.addEventListener("click", testarConexao);
 botaoRestaurar.addEventListener("click", restaurarConfigOficial);
+botaoEntrar.addEventListener("click", entrar);
+botaoSair.addEventListener("click", sair);
 // Só o listener — a chamada direta redundante (script sem defer, no fim do
 // body) fazia carregarConfigAtual() rodar 2x a cada abertura de Opções,
 // dobrando GET_EXTENSION_CONFIG sem necessidade (achado da auditoria de
 // performance).
-document.addEventListener("DOMContentLoaded", carregarConfigAtual);
+document.addEventListener("DOMContentLoaded", () => {
+  carregarConfigAtual();
+  carregarStatusAuth();
+});
