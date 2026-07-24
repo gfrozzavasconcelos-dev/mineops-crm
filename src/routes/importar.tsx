@@ -9,7 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Download, Copy } from "lucide-react";
-import { toCSV, downloadCSV, parseCSV } from "@/lib/crm/csv";
+import {
+  toCSV,
+  downloadCSV,
+  parseCSV,
+  validarTamanhoArquivoCSV,
+  validarLinhasCSV,
+} from "@/lib/crm/csv";
 import { normalizarEtapaOportunidade } from "@/lib/crm/oportunidades";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
@@ -251,8 +257,18 @@ function ImportPage() {
    * fica em previewContatos até o usuário confirmar.
    */
   async function analisarContatos(file: File) {
+    const erroTamanho = validarTamanhoArquivoCSV(file);
+    if (erroTamanho) {
+      toast.error(erroTamanho);
+      return;
+    }
     const text = await file.text();
     const rows = parseCSV(text);
+    const erroLinhas = validarLinhasCSV(rows.length);
+    if (erroLinhas) {
+      toast.error(erroLinhas);
+      return;
+    }
 
     // Resolve TODOS os nomes de empresa do arquivo em memória, uma única vez
     // (Seção 6 do pedido) — nunca uma consulta por linha. Empresa ausente no
@@ -450,8 +466,18 @@ function ImportPage() {
 
   /** Etapa 1 (análise/preview): classifica cada linha por nome normalizado, sem gravar nada. */
   async function analisarEmpresas(file: File) {
+    const erroTamanho = validarTamanhoArquivoCSV(file);
+    if (erroTamanho) {
+      toast.error(erroTamanho);
+      return;
+    }
     const text = await file.text();
     const rows = parseCSV(text);
+    const erroLinhas = validarLinhasCSV(rows.length);
+    if (erroLinhas) {
+      toast.error(erroLinhas);
+      return;
+    }
     const linhas = rows.map((r, idx) => {
       const nome = (r["Nome"] ?? r["nome"] ?? "").trim();
       const segmentoRaw = r["Segmento"] ?? r["segmento"] ?? null;
@@ -519,8 +545,18 @@ function ImportPage() {
   }
 
   async function importTarefas(file: File) {
+    const erroTamanho = validarTamanhoArquivoCSV(file);
+    if (erroTamanho) {
+      toast.error(erroTamanho);
+      return;
+    }
     const text = await file.text();
     const rows = parseCSV(text);
+    const erroLinhas = validarLinhasCSV(rows.length);
+    if (erroLinhas) {
+      toast.error(erroLinhas);
+      return;
+    }
     let invalidas = 0;
     const payloads: Record<string, unknown>[] = [];
     for (const r of rows) {
@@ -548,8 +584,18 @@ function ImportPage() {
   }
 
   async function importOportunidades(file: File) {
+    const erroTamanho = validarTamanhoArquivoCSV(file);
+    if (erroTamanho) {
+      toast.error(erroTamanho);
+      return;
+    }
     const text = await file.text();
     const rows = parseCSV(text);
+    const erroLinhas = validarLinhasCSV(rows.length);
+    if (erroLinhas) {
+      toast.error(erroLinhas);
+      return;
+    }
     let invalidas = 0;
     const payloads: Record<string, unknown>[] = [];
     for (const r of rows) {

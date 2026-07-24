@@ -29,6 +29,15 @@ test("toCSV: valor null/undefined vira célula vazia, nunca a string 'null'/'und
   assert.equal(csv, "Nome,Observações\nJoão,");
 });
 
+test("toCSV: neutraliza CSV/Excel formula injection prefixando aspas simples em valores que começam com =, +, - ou @", () => {
+  assert.equal(toCSV([{ Observações: '=HYPERLINK("http://evil","clique")' }]), 'Observações\n"\'=HYPERLINK(""http://evil"",""clique"")"');
+  assert.equal(toCSV([{ Cargo: "+1 (11) 99999-9999" }]), "Cargo\n'+1 (11) 99999-9999");
+  assert.equal(toCSV([{ Nome: '-DDE(CACHE("A1"))' }]), 'Nome\n"\'-DDE(CACHE(""A1""))"');
+  assert.equal(toCSV([{ Nome: "@SUM(1+1)" }]), "Nome\n'@SUM(1+1)");
+  // valor legítimo que não começa com um desses caracteres nunca é prefixado
+  assert.equal(toCSV([{ Nome: "João - Diretor" }]), "Nome\nJoão - Diretor");
+});
+
 test("parseCSV: round-trip com toCSV preserva valores com vírgula/aspas/acentos", () => {
   const linhas = [{ Nome: "João Ação", Empresa: 'Ac"me, Ltda' }];
   const csv = toCSV(linhas);

@@ -277,6 +277,175 @@ async function fetchComRetry(url, options) {
 }
 
 // ---------------------------------------------------------------------------
+// Autenticação (Supabase Auth via GoTrue REST) — a extensão usa a MESMA conta
+// de e-mail/senha do CRM web (nenhum usuário técnico, nenhuma policy anônima
+// separada). Sem SDK: chamadas diretas a /auth/v1/*, mesmo padrão de
+// supabaseRequest para dados. Sessão persistida em chrome.storage.local —
+// access_token/refresh_token/expires_at/email, NUNCA a senha. Toda operação
+// de dados (supabaseRequest) passa a exigir sessão válida: sem sessão, nem
+// tenta a chamada — nunca há fallback anônimo (achado crítico da auditoria
+// de segurança: antes, apikey e Authorization usavam a mesma chave anon,
+// dando à extensão o mesmo acesso irrestrito de qualquer visitante).
+// ---------------------------------------------------------------------------
+const STORAGE_KEY_AUTH_SESSION = "mineops_crm_auth_session";
+const TOKEN_REFRESH_MARGIN_S = 60; // renova um pouco antes de expirar de verdade
+
+async function getSession() {
+  const stored = await chrome.storage.local.get([STORAGE_KEY_AUTH_SESSION]);
+  const session = stored[STORAGE_KEY_AUTH_SESSION];
+  if (!session || typeof session !== "object") return null;
+  if (!session.access_token || !session.refresh_token || !session.expires_at) return null;
+  return session;
+}
+
+async function saveSession(session) {
+  await chrome.storage.local.set({ [STORAGE_KEY_AUTH_SESSION]: session });
+}
+
+/** Limpa a sessão E os caches compartilhados (empresas/responsáveis) — dado
+ * comercial em cache não deve sobreviver a uma troca de usuário na mesma
+ * instalação (mesma correção já aplicada no CRM web para o React Query). */
+async function clearSessionAndCache() {
+  await chrome.storage.local.remove([
+    STORAGE_KEY_AUTH_SESSION,
+    STORAGE_KEY_CACHE_EMPRESAS,
+    STORAGE_KEY_CACHE_RESPONSAVEIS,
+  ]);
+}
+
+function sessionFromAuthPayload(payload) {
+  const expiresIn = Number(payload.expires_in) || 3600;
+  return {
+    access_token: payload.access_token,
+    refresh_token: payload.refresh_token,
+    expires_at: Math.floor(Date.now() / 1000) + expiresIn,
+    email: payload.user?.email || null,
+  };
+}
+
+/** POST em /auth/v1/token — nunca loga e-mail, senha ou o corpo da resposta
+ * (pode ecoar credenciais inválidas). */
+async function authRequest(grantType, body) {
+  const config = await getConfig();
+  if (!config.url || !config.key) {
+    return {
+      ok: false,
+      code: "SUPABASE_NOT_CONFIGURED",
+      message: "Supabase não configurado. Abra as opções da extensão.",
+    };
+  }
+  const url = `${config.url.replace(/\/+$/, "")}/auth/v1/token?grant_type=${grantType}`;
+  let resp;
+  try {
+    resp = await fetchComRetry(url, {
+      method: "POST",
+      headers: { apikey: config.key, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    if (err && err.message === "TIMEOUT") {
+      return { ok: false, code: "TIMEOUT", message: "Tempo esgotado ao falar com o Supabase." };
+    }
+    return { ok: false, code: "NETWORK_ERROR", message: "Falha de conexão com o Supabase." };
+  }
+  let payload = null;
+  try {
+    payload = await resp.json();
+  } catch {
+    payload = null;
+  }
+  if (!resp.ok) {
+    return {
+      ok: false,
+      code: resp.status === 400 ? "AUTH_INVALID_CREDENTIALS" : "AUTH_ERROR",
+      message: payload?.error_description || payload?.msg || "Falha ao autenticar.",
+    };
+  }
+  return { ok: true, payload };
+}
+
+async function handleAuthSignIn(msg) {
+  const email = (msg.email || "").trim();
+  const password = msg.password || "";
+  if (!email || !password) {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Informe e-mail e senha." };
+  }
+  const resp = await authRequest("password", { email, password });
+  if (!resp.ok) return resp;
+  const session = sessionFromAuthPayload(resp.payload);
+  if (!session.access_token || !session.refresh_token) {
+    return { ok: false, code: "AUTH_ERROR", message: "Resposta de autenticação inválida." };
+  }
+  await saveSession(session);
+  return { ok: true, email: session.email };
+}
+
+async function handleAuthSignOut() {
+  const session = await getSession();
+  // Local primeiro: o usuário já fica deslogado do ponto de vista da
+  // extensão mesmo que a revogação remota (best-effort, abaixo) falhe.
+  await clearSessionAndCache();
+  if (session?.access_token) {
+    try {
+      const config = await getConfig();
+      await fetchComRetry(`${config.url.replace(/\/+$/, "")}/auth/v1/logout`, {
+        method: "POST",
+        headers: { apikey: config.key, Authorization: `Bearer ${session.access_token}` },
+      });
+    } catch {
+      // best-effort — revogação remota não bloqueia o logout local
+    }
+  }
+  return { ok: true };
+}
+
+async function handleAuthGetStatus() {
+  const session = await getSession();
+  if (!session) return { ok: true, authenticated: false };
+  return { ok: true, authenticated: true, email: session.email };
+}
+
+// Concorrência: 2 chamadas simultâneas com o token perto de expirar não devem
+// disparar 2 refreshes ao mesmo tempo (o 2º refresh_token já teria sido
+// invalidado pelo 1º) — mesmo espírito do guard de corrida já usado em
+// handleCreateContact para slugs concorrentes, aqui para a renovação de sessão.
+let refreshEmAndamento = null;
+
+async function renovarSessao(session) {
+  if (refreshEmAndamento) return refreshEmAndamento;
+  refreshEmAndamento = (async () => {
+    const resp = await authRequest("refresh_token", { refresh_token: session.refresh_token });
+    if (!resp.ok) {
+      await clearSessionAndCache();
+      return null;
+    }
+    const novaSessao = sessionFromAuthPayload(resp.payload);
+    if (!novaSessao.access_token || !novaSessao.refresh_token) {
+      await clearSessionAndCache();
+      return null;
+    }
+    await saveSession(novaSessao);
+    return novaSessao;
+  })();
+  try {
+    return await refreshEmAndamento;
+  } finally {
+    refreshEmAndamento = null;
+  }
+}
+
+/** Devolve um access_token válido (renovando se necessário), ou `null` se não
+ * houver sessão / a renovação falhar — NUNCA um fallback anônimo. */
+async function getValidAccessToken() {
+  const session = await getSession();
+  if (!session) return null;
+  const agora = Math.floor(Date.now() / 1000);
+  if (session.expires_at - agora > TOKEN_REFRESH_MARGIN_S) return session.access_token;
+  const renovada = await renovarSessao(session);
+  return renovada ? renovada.access_token : null;
+}
+
+// ---------------------------------------------------------------------------
 // Cliente REST do Supabase (PostgREST) — única função que monta requisições.
 // ---------------------------------------------------------------------------
 async function supabaseRequest(path, { method = "GET", body } = {}) {
@@ -296,10 +465,20 @@ async function supabaseRequest(path, { method = "GET", body } = {}) {
     };
   }
 
+  const accessToken = await getValidAccessToken();
+  if (!accessToken) {
+    return {
+      ok: false,
+      code: "AUTH_REQUIRED",
+      message:
+        "Faça login na extensão para continuar (clique com o botão direito no ícone da extensão > Opções).",
+    };
+  }
+
   const url = `${config.url.replace(/\/+$/, "")}/rest/v1/${path}`;
   const headers = {
     apikey: config.key,
-    Authorization: `Bearer ${config.key}`,
+    Authorization: `Bearer ${accessToken}`,
     Accept: "application/json",
   };
   if (body !== undefined) {
@@ -331,6 +510,22 @@ async function supabaseRequest(path, { method = "GET", body } = {}) {
     return { ok: true, status: resp.status, data };
   }
 
+  // 401 aqui significa que o access_token foi rejeitado pelo servidor (revogado,
+  // usuário desativado, etc.) mesmo após a renovação acima ter aparentemente
+  // funcionado — limpa a sessão local e devolve o MESMO código/mensagem de
+  // "sem sessão" (AUTH_REQUIRED), nunca SUPABASE_UNAUTHORIZED (que sugeriria
+  // "verifique RLS/chave" em vez de "faça login de novo") — evita também
+  // qualquer retry automático repetindo uma chamada fadada a falhar de novo.
+  if (resp.status === 401) {
+    await clearSessionAndCache();
+    return {
+      ok: false,
+      code: "AUTH_REQUIRED",
+      message:
+        "Sessão expirada — faça login na extensão de novo (clique com o botão direito no ícone da extensão > Opções).",
+    };
+  }
+
   let corpoErro = null;
   try {
     corpoErro = await resp.json();
@@ -347,8 +542,9 @@ async function supabaseRequest(path, { method = "GET", body } = {}) {
   // erro de permissão ("Verifique RLS/chave") — um 404 real (projeto/URL
   // errado, tabela ausente neste projeto) mostraria essa mensagem enganosa em
   // vez de apontar para a causa certa.
+  // 401 nunca chega aqui (return antecipado acima) — código removido do mapa
+  // para não ficar morto/enganoso.
   const codeMap = {
-    401: "SUPABASE_UNAUTHORIZED",
     403: "SUPABASE_FORBIDDEN_RLS",
     404: "SUPABASE_NOT_FOUND",
     409: "SUPABASE_CONFLICT",
@@ -1536,6 +1732,12 @@ async function handleMessage(msg) {
       return handleResetConfig();
     case "TEST_SUPABASE_CONNECTION":
       return handleTestConnection();
+    case "AUTH_SIGN_IN":
+      return handleAuthSignIn(msg);
+    case "AUTH_SIGN_OUT":
+      return handleAuthSignOut();
+    case "AUTH_GET_STATUS":
+      return handleAuthGetStatus();
     default:
       return {
         ok: false,

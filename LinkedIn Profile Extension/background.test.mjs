@@ -24,6 +24,21 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const linkedinUtilsSource = readFileSync(path.join(__dirname, "linkedin-utils.js"), "utf8");
 const backgroundSource = readFileSync(path.join(__dirname, "background.js"), "utf8");
 
+// Mesma chave/formato de STORAGE_KEY_AUTH_SESSION em background.js — usada
+// como valor padrão do mock de chrome.storage.local.get abaixo, para que os
+// testes já existentes (escritos antes da autenticação da extensão) continuem
+// exercitando supabaseRequest normalmente, sem precisar de sessão explícita
+// em cada um. Testes que precisam simular "sem sessão"/"sessão expirada"
+// sobrescrevem chrome.storage.local.get por conta própria (ver seção de
+// testes de autenticação, mais abaixo).
+const CHAVE_SESSAO_TESTE = "mineops_crm_auth_session";
+const SESSAO_VALIDA_TESTE = {
+  access_token: "token-teste",
+  refresh_token: "refresh-teste",
+  expires_at: Math.floor(Date.now() / 1000) + 3600,
+  email: "teste@ecprojetos.com.br",
+};
+
 function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {}) {
   // onActionClicked/onTabsUpdated/onTabsActivated (opcionais): capturam a
   // função registrada pelo respectivo chrome.*.addListener no momento em que
@@ -47,7 +62,13 @@ function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {
           addListener: onActionClicked || (() => {}),
         },
       },
-      storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+      storage: {
+        local: {
+          get: async () => ({ [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE }),
+          set: async () => {},
+          remove: async () => {},
+        },
+      },
       tabs: {
         onUpdated: { addListener: onTabsUpdated || (() => {}) },
         onActivated: { addListener: onTabsActivated || (() => {}) },
@@ -389,7 +410,7 @@ test("LIST_EMPRESAS/LIST_RESPONSAVEIS: 2ª chamada dentro do TTL reaproveita o c
     chamadasFetch++;
     return { ok: true, status: 200, json: async () => [{ id: "e1", nome: "Empresa 1" }] };
   };
-  const armazenado = {};
+  const armazenado = { [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE };
   sandbox.chrome.storage.local.get = async (chaves) =>
     Object.fromEntries(chaves.filter((k) => k in armazenado).map((k) => [k, armazenado[k]]));
   sandbox.chrome.storage.local.set = async (valores) => Object.assign(armazenado, valores);
@@ -412,6 +433,7 @@ test("LIST_EMPRESAS: cache expirado (fora do TTL) dispara uma nova requisição 
   };
   // Cache já presente, mas com timestamp muito antigo (fora do TTL de 90s).
   sandbox.chrome.storage.local.get = async () => ({
+    [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE,
     mineops_crm_cache_empresas: { at: Date.now() - 200_000, data: [{ id: "velho", nome: "Desatualizado" }] },
   });
   sandbox.chrome.storage.local.set = async () => {};
@@ -1443,4 +1465,320 @@ test("handleSyncLinkedin: já sincronizado (linkedin e linkedin_normalizado já 
   assert.equal(resp.ok, true);
   assert.equal(resp.code, "CONTACT_ALREADY_SYNCED");
   assert.equal(patchChamado, false);
+});
+
+// ---------------------------------------------------------------------------
+// Autenticação da extensão (Supabase Auth) — achado crítico da auditoria de
+// segurança: a extensão usava a chave anônima como Authorization, dando a
+// qualquer instalação o mesmo acesso irrestrito de um visitante não logado.
+// ---------------------------------------------------------------------------
+
+test("supabaseRequest: sem sessão (chrome.storage.local vazio) nunca chama fetch — retorna AUTH_REQUIRED direto", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.storage.local.get = async () => ({});
+  let chamouFetch = false;
+  sandbox.fetch = async () => {
+    chamouFetch = true;
+    return { ok: true, status: 200, json: async () => [] };
+  };
+  const resp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "AUTH_REQUIRED");
+  assert.equal(chamouFetch, false, "sem sessão, nenhuma chamada de rede deveria acontecer (nunca fallback anônimo)");
+});
+
+test("AUTH_SIGN_IN: login válido salva a sessão e libera operações de dados em seguida", async () => {
+  const sandbox = carregarSandbox();
+  const armazenado = {};
+  sandbox.chrome.storage.local.get = async (chaves) =>
+    Object.fromEntries(chaves.filter((k) => k in armazenado).map((k) => [k, armazenado[k]]));
+  sandbox.chrome.storage.local.set = async (valores) => Object.assign(armazenado, valores);
+  let tokenEnviadoNaChamadaDeDados = null;
+  sandbox.fetch = async (url, opts) => {
+    if (String(url).includes("/auth/v1/token")) {
+      const body = JSON.parse(opts.body);
+      assert.equal(body.email, "usuario@ecprojetos.com.br");
+      assert.equal(body.password, "senha-correta");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: "access-real",
+          refresh_token: "refresh-real",
+          expires_in: 3600,
+          user: { email: "usuario@ecprojetos.com.br" },
+        }),
+      };
+    }
+    tokenEnviadoNaChamadaDeDados = opts.headers.Authorization;
+    return { ok: true, status: 200, json: async () => [{ id: "e1", nome: "Empresa 1" }] };
+  };
+
+  const loginResp = await sandbox.handleMessage({
+    type: "AUTH_SIGN_IN",
+    email: "usuario@ecprojetos.com.br",
+    password: "senha-correta",
+  });
+  assert.equal(loginResp.ok, true);
+  assert.equal(loginResp.email, "usuario@ecprojetos.com.br");
+
+  const dadosResp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.equal(dadosResp.ok, true);
+  assert.equal(tokenEnviadoNaChamadaDeDados, "Bearer access-real", "a chamada de dados deveria usar o access_token da sessão, nunca a anon key");
+});
+
+test("AUTH_SIGN_IN: login inválido (400 do Supabase) devolve erro claro, nenhuma sessão é salva", async () => {
+  const sandbox = carregarSandbox();
+  let salvouAlgo = false;
+  sandbox.chrome.storage.local.get = async () => ({});
+  sandbox.chrome.storage.local.set = async () => {
+    salvouAlgo = true;
+  };
+  sandbox.fetch = async () => ({
+    ok: false,
+    status: 400,
+    json: async () => ({ error_description: "Invalid login credentials" }),
+  });
+
+  const resp = await sandbox.handleMessage({
+    type: "AUTH_SIGN_IN",
+    email: "usuario@ecprojetos.com.br",
+    password: "senha-errada",
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "AUTH_INVALID_CREDENTIALS");
+  assert.equal(salvouAlgo, false, "login que falhou nunca deveria gravar nada em storage");
+});
+
+test("AUTH_SIGN_IN: e-mail ou senha vazios são rejeitados sem chamar a rede", async () => {
+  const sandbox = carregarSandbox();
+  let chamouFetch = false;
+  sandbox.fetch = async () => {
+    chamouFetch = true;
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const resp1 = await sandbox.handleMessage({ type: "AUTH_SIGN_IN", email: "", password: "x" });
+  const resp2 = await sandbox.handleMessage({ type: "AUTH_SIGN_IN", email: "a@b.com", password: "" });
+  assert.equal(resp1.ok, false);
+  assert.equal(resp2.ok, false);
+  assert.equal(chamouFetch, false);
+});
+
+test("AUTH_GET_STATUS: sessão persistida é restaurada (extensão reaberta) sem exigir login de novo", async () => {
+  const sandbox = carregarSandbox(); // default do sandbox já inclui SESSAO_VALIDA_TESTE
+  const resp = await sandbox.handleMessage({ type: "AUTH_GET_STATUS" });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.authenticated, true);
+  assert.equal(resp.email, SESSAO_VALIDA_TESTE.email);
+});
+
+test("AUTH_GET_STATUS: sem sessão salva -> authenticated:false", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.storage.local.get = async () => ({});
+  const resp = await sandbox.handleMessage({ type: "AUTH_GET_STATUS" });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.authenticated, false);
+});
+
+test("AUTH_SIGN_OUT: limpa a sessão E o cache de empresas/responsáveis (dado comercial não deveria sobreviver à troca de usuário)", async () => {
+  const sandbox = carregarSandbox();
+  const armazenado = {
+    mineops_crm_auth_session: SESSAO_VALIDA_TESTE,
+    mineops_crm_cache_empresas: { at: Date.now(), data: [{ id: "e1" }] },
+    mineops_crm_cache_responsaveis: { at: Date.now(), data: [{ id: "r1" }] },
+  };
+  sandbox.chrome.storage.local.get = async (chaves) =>
+    Object.fromEntries(chaves.filter((k) => k in armazenado).map((k) => [k, armazenado[k]]));
+  let chavesRemovidas = null;
+  sandbox.chrome.storage.local.remove = async (chaves) => {
+    chavesRemovidas = chaves;
+    chaves.forEach((k) => delete armazenado[k]);
+  };
+  sandbox.fetch = async (url) => {
+    assert.match(String(url), /\/auth\/v1\/logout/);
+    return { ok: true, status: 204, json: async () => ({}) };
+  };
+
+  const resp = await sandbox.handleMessage({ type: "AUTH_SIGN_OUT" });
+  assert.equal(resp.ok, true);
+  assert.ok(chavesRemovidas.includes("mineops_crm_auth_session"));
+  assert.ok(chavesRemovidas.includes("mineops_crm_cache_empresas"));
+  assert.ok(chavesRemovidas.includes("mineops_crm_cache_responsaveis"));
+});
+
+test("AUTH_SIGN_OUT: revogação remota falhando não impede o logout local (best-effort)", async () => {
+  const sandbox = carregarSandbox();
+  let removeuLocal = false;
+  sandbox.chrome.storage.local.remove = async () => {
+    removeuLocal = true;
+  };
+  sandbox.fetch = async () => {
+    throw new Error("rede indisponível");
+  };
+  const resp = await sandbox.handleMessage({ type: "AUTH_SIGN_OUT" });
+  assert.equal(resp.ok, true);
+  assert.equal(removeuLocal, true);
+});
+
+test("supabaseRequest: sessão expirada, sem refresh_token válido -> AUTH_REQUIRED, nenhuma chamada de dados é feita", async () => {
+  const sandbox = carregarSandbox();
+  const armazenado = {
+    mineops_crm_auth_session: {
+      access_token: "access-velho",
+      refresh_token: "refresh-velho",
+      expires_at: Math.floor(Date.now() / 1000) - 10, // já expirado
+      email: "usuario@ecprojetos.com.br",
+    },
+  };
+  sandbox.chrome.storage.local.get = async (chaves) =>
+    Object.fromEntries(chaves.filter((k) => k in armazenado).map((k) => [k, armazenado[k]]));
+  sandbox.chrome.storage.local.set = async (valores) => Object.assign(armazenado, valores);
+  sandbox.chrome.storage.local.remove = async (chaves) => chaves.forEach((k) => delete armazenado[k]);
+
+  let chamouDados = false;
+  sandbox.fetch = async (url) => {
+    if (String(url).includes("/auth/v1/token")) {
+      return { ok: false, status: 400, json: async () => ({ error_description: "Invalid Refresh Token" }) };
+    }
+    chamouDados = true;
+    return { ok: true, status: 200, json: async () => [] };
+  };
+
+  const resp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "AUTH_REQUIRED");
+  assert.equal(chamouDados, false);
+  assert.equal(armazenado["mineops_crm_auth_session"], undefined, "sessão inválida deveria ser limpa");
+});
+
+test("supabaseRequest: access_token perto de expirar é renovado automaticamente via refresh_token, requisição de dados usa o NOVO token", async () => {
+  const sandbox = carregarSandbox();
+  const armazenado = {
+    mineops_crm_auth_session: {
+      access_token: "access-quase-vencido",
+      refresh_token: "refresh-valido",
+      expires_at: Math.floor(Date.now() / 1000) + 10, // dentro da margem de renovação (60s)
+      email: "usuario@ecprojetos.com.br",
+    },
+  };
+  sandbox.chrome.storage.local.get = async (chaves) =>
+    Object.fromEntries(chaves.filter((k) => k in armazenado).map((k) => [k, armazenado[k]]));
+  sandbox.chrome.storage.local.set = async (valores) => Object.assign(armazenado, valores);
+
+  let tokenUsadoNaChamadaDeDados = null;
+  sandbox.fetch = async (url, opts) => {
+    if (String(url).includes("/auth/v1/token?grant_type=refresh_token")) {
+      const body = JSON.parse(opts.body);
+      assert.equal(body.refresh_token, "refresh-valido");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: "access-renovado",
+          refresh_token: "refresh-novo",
+          expires_in: 3600,
+          user: { email: "usuario@ecprojetos.com.br" },
+        }),
+      };
+    }
+    tokenUsadoNaChamadaDeDados = opts.headers.Authorization;
+    return { ok: true, status: 200, json: async () => [] };
+  };
+
+  const resp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.equal(resp.ok, true);
+  assert.equal(tokenUsadoNaChamadaDeDados, "Bearer access-renovado");
+  assert.equal(armazenado["mineops_crm_auth_session"].access_token, "access-renovado");
+});
+
+test("supabaseRequest: 2 chamadas concorrentes com token perto de expirar disparam só 1 refresh (nunca 2 refreshes simultâneos)", async () => {
+  const sandbox = carregarSandbox();
+  const armazenado = {
+    mineops_crm_auth_session: {
+      access_token: "access-quase-vencido",
+      refresh_token: "refresh-valido",
+      expires_at: Math.floor(Date.now() / 1000) + 10,
+      email: "usuario@ecprojetos.com.br",
+    },
+  };
+  sandbox.chrome.storage.local.get = async (chaves) =>
+    Object.fromEntries(chaves.filter((k) => k in armazenado).map((k) => [k, armazenado[k]]));
+  sandbox.chrome.storage.local.set = async (valores) => Object.assign(armazenado, valores);
+
+  let chamadasRefresh = 0;
+  sandbox.fetch = async (url) => {
+    if (String(url).includes("grant_type=refresh_token")) {
+      chamadasRefresh++;
+      await new Promise((r) => setTimeout(r, 20));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: "access-renovado", refresh_token: "refresh-novo", expires_in: 3600, user: { email: "x@y.com" } }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => [] };
+  };
+
+  const [r1, r2] = await Promise.all([
+    sandbox.handleMessage({ type: "LIST_EMPRESAS" }),
+    sandbox.handleMessage({ type: "LIST_RESPONSAVEIS" }),
+  ]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(chamadasRefresh, 1, "2 chamadas concorrentes com token perto de expirar deveriam compartilhar 1 único refresh");
+});
+
+test("supabaseRequest: resposta 401 do PostgREST limpa a sessão e pede login de novo (nunca retry automático repetindo a mesma chamada)", async () => {
+  const sandbox = carregarSandbox();
+  const armazenado = { mineops_crm_auth_session: SESSAO_VALIDA_TESTE };
+  sandbox.chrome.storage.local.get = async (chaves) =>
+    Object.fromEntries(chaves.filter((k) => k in armazenado).map((k) => [k, armazenado[k]]));
+  sandbox.chrome.storage.local.remove = async (chaves) => chaves.forEach((k) => delete armazenado[k]);
+  let chamadasFetch = 0;
+  sandbox.fetch = async () => {
+    chamadasFetch++;
+    return { ok: false, status: 401, json: async () => ({ message: "JWT expired" }) };
+  };
+
+  const resp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "AUTH_REQUIRED");
+  assert.equal(chamadasFetch, 1, "um 401 nunca deveria disparar retry automático da mesma chamada");
+  assert.equal(armazenado["mineops_crm_auth_session"], undefined);
+});
+
+test("supabaseRequest: resposta 403 (RLS negou) nunca é tratada como sucesso", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({ ok: false, status: 403, json: async () => ({ message: "permission denied" }) });
+  const resp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "SUPABASE_FORBIDDEN_RLS");
+});
+
+test("Autenticação: nenhuma chamada de console.* em background.js inclui token, senha, access_token ou refresh_token", () => {
+  // Mesma verificação estática já usada para a chave do Supabase — agora
+  // estendida às credenciais/sessão de autenticação. Varre todas as chamadas
+  // de log literais do arquivo-fonte (não em runtime), então cobre também
+  // qualquer log futuro adicionado sem teste dedicado.
+  const chamadasDeLog = backgroundSource.match(/console\.(log|warn|error|info)\([^)]*\)/g) || [];
+  for (const chamada of chamadasDeLog) {
+    assert.ok(!/\bpassword\b/i.test(chamada), `log não deveria incluir "password": ${chamada}`);
+    assert.ok(!/\baccess_token\b/i.test(chamada), `log não deveria incluir "access_token": ${chamada}`);
+    assert.ok(!/\brefresh_token\b/i.test(chamada), `log não deveria incluir "refresh_token": ${chamada}`);
+  }
+});
+
+test("roteamento de mensagens inclui AUTH_SIGN_IN, AUTH_SIGN_OUT e AUTH_GET_STATUS", () => {
+  assert.match(backgroundSource, /case "AUTH_SIGN_IN":/);
+  assert.match(backgroundSource, /case "AUTH_SIGN_OUT":/);
+  assert.match(backgroundSource, /case "AUTH_GET_STATUS":/);
+});
+
+test("supabaseRequest nunca usa a anon key como Authorization — usa o access_token da sessão autenticada", () => {
+  // Regressão direta do achado crítico: antes, o Authorization usava a mesma
+  // anon key pública, dando à extensão o mesmo acesso de um visitante
+  // anônimo. Confirma estaticamente que o Authorization agora vem de
+  // getValidAccessToken(), nunca de config.key.
+  assert.doesNotMatch(backgroundSource, /Authorization: `Bearer \$\{config\.key\}`/);
+  assert.match(backgroundSource, /Authorization: `Bearer \$\{accessToken\}`/);
 });

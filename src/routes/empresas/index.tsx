@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
+import { sanitizeSearchText, escapeIlike, getLinkedinHref } from "@/lib/crm/format";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -848,9 +848,9 @@ function EmpresasPage() {
                         {stats.conversaAtiva} em conversa
                       </Link>
                     </div>
-                    {e.linkedin && (
+                    {getLinkedinHref(e.linkedin) && (
                       <a
-                        href={e.linkedin}
+                        href={getLinkedinHref(e.linkedin)!}
                         target="_blank"
                         rel="noreferrer"
                         className="text-xs text-accent hover:underline"

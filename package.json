@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test:linkedin-extension": "node --test \"LinkedIn Profile Extension/*.test.mjs\"",
-    "test:crm": "tsx --test src/lib/crm/*.test.ts",
+    "test:crm": "tsx --test src/lib/crm/*.test.ts src/hooks/*.test.ts",
     "typecheck": "tsc --noEmit && npm run typecheck:scripts",
     "typecheck:scripts": "tsc -p scripts/tsconfig.json --noEmit",
     "import:contatos": "tsx scripts/import-contatos.ts",

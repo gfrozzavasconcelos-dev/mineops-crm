@@ -8,7 +8,7 @@
 
 | Script | Cobre | Runner |
 |---|---|---|
-| `npm run test:crm` | `src/lib/crm/*.test.ts` (regras de negócio puras) | `tsx --test` |
+| `npm run test:crm` | `src/lib/crm/*.test.ts` (regras de negócio puras) e `src/hooks/*.test.ts` (hooks de mutation/query testáveis via `MutationObserver`/`QueryClient`, sem DOM) | `tsx --test` |
 | `npm run test:linkedin-extension` | `LinkedIn Profile Extension/*.test.mjs` (única extensão ativa) | `node --test` |
 | `npx tsc --noEmit` (ou `npm run typecheck`) | Type-check de `src/**` | — |
 | `npm run typecheck:scripts` | Type-check de `scripts/**` (não coberto por `tsc --noEmit` da raiz — `scripts/tsconfig.json` é um projeto TS separado) | — |
@@ -49,6 +49,14 @@ com exit code 0 (falso-verde), silenciosamente, desde a remoção das pastas.
 
 - Módulos puros de regra de negócio (`src/lib/crm/*.ts`): teste unitário
   simples, sem mock de rede, sem DOM.
+- Hooks de mutation/query centralizados (`src/hooks/*.ts`, ex.:
+  `useExcluirContato`): extrair as `mutationOptions`/`queryOptions` numa
+  função exportada separada do próprio hook (que só chama `useMutation`/
+  `useQuery` com elas) e testar essa função com um `QueryClient` real +
+  `MutationObserver`/`QueryObserver` de `@tanstack/react-query` — reproduz o
+  ciclo de vida real (`onMutate`/`mutationFn`/`onSuccess`/`onError`,
+  cache) sem precisar de React nem de DOM (ver
+  `src/hooks/useExcluirContato.test.ts`).
 - Extensão Chrome (`LinkedIn Profile Extension/`): quando o arquivo tem
   efeito colateral de topo (ex.: `content.js`), usar sandbox `node:vm` com
   `document`/`chrome` falsos (ver

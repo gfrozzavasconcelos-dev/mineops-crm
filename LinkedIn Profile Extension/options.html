@@ -102,7 +102,27 @@
 <body>
   <div class="card">
     <h1>MineOps CRM — LinkedIn Connector</h1>
-    <p class="subtitulo">Configuração da conexão com o Supabase do CRM SIMUL8 (EC Projetos).</p>
+    <p class="subtitulo">Entre com sua conta do CRM EC Projetos para habilitar a extensão.</p>
+
+    <div id="auth-status" class="status-atual"></div>
+
+    <div id="auth-login">
+      <label for="auth-email">E-mail</label>
+      <input type="text" id="auth-email" autocomplete="username" placeholder="voce@ecprojetos.com.br" />
+
+      <label for="auth-password">Senha</label>
+      <input type="password" id="auth-password" autocomplete="current-password" />
+
+      <button id="auth-entrar" type="button">Entrar</button>
+      <div id="auth-feedback"></div>
+    </div>
+
+    <button id="auth-sair" type="button" class="secundario" style="display: none">Sair</button>
+  </div>
+
+  <div class="card" style="margin-top: 16px">
+    <h1>Configuração avançada</h1>
+    <p class="subtitulo">Conexão com o Supabase do CRM SIMUL8 (EC Projetos) — normalmente não precisa mexer aqui.</p>
 
     <label for="supabase-url">Supabase URL</label>
     <input type="text" id="supabase-url" placeholder="https://biwzcyeziuggvnsvyyks.supabase.co" />

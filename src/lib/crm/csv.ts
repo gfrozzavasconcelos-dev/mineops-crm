@@ -3,7 +3,15 @@ export function toCSV(rows: Record<string, unknown>[]): string {
   const headers = Object.keys(rows[0]);
   const esc = (v: unknown) => {
     if (v == null) return "";
-    const s = String(v).replace(/"/g, '""');
+    let s = String(v);
+    // Mitigação de CSV/Excel formula injection (OWASP): um valor salvo que já
+    // começa com =, +, - ou @ (ex.: observação/cargo importado ou editado
+    // manualmente contendo "=HYPERLINK(...)") seria interpretado como fórmula
+    // ao abrir a exportação no Excel/Sheets. O prefixo de aspas simples é a
+    // mitigação padrão — neutraliza a fórmula sem alterar o valor armazenado
+    // no banco (só o arquivo exportado).
+    if (/^[=+\-@]/.test(s)) s = `'${s}`;
+    s = s.replace(/"/g, '""');
     return /[",\n;]/.test(s) ? `"${s}"` : s;
   };
   const head = headers.join(",");
@@ -35,6 +43,33 @@ export function downloadCSV(filename: string, csv: string) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+// Limites de importação (achado da auditoria de segurança: nenhum arquivo
+// tinha limite de tamanho/linhas antes — um CSV de centenas de MB (acidental
+// ou malicioso) era lido inteiro em memória e percorrido de forma síncrona,
+// travando a aba). Generosos o bastante para o uso comercial atual (a base
+// tem ~3 mil contatos hoje) sem abrir espaço para um arquivo patológico.
+export const CSV_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+export const CSV_MAX_LINHAS = 20_000;
+
+/** Valida o arquivo ANTES de ler o conteúdo — retorna a mensagem de erro, ou `null` se ok. */
+export function validarTamanhoArquivoCSV(file: File): string | null {
+  if (file.size === 0) return "Arquivo vazio.";
+  if (file.size > CSV_MAX_BYTES) {
+    return `Arquivo muito grande (${(file.size / (1024 * 1024)).toFixed(1)} MB) — o limite é ${CSV_MAX_BYTES / (1024 * 1024)} MB.`;
+  }
+  return null;
+}
+
+/** Valida a quantidade de linhas APÓS o parse — retorna a mensagem de erro, ou `null` se ok. */
+export function validarLinhasCSV(linhas: number): string | null {
+  if (linhas === 0)
+    return "Nenhuma linha de dados encontrada no arquivo (só o cabeçalho, ou arquivo malformado).";
+  if (linhas > CSV_MAX_LINHAS) {
+    return `Arquivo com ${linhas.toLocaleString("pt-BR")} linhas — o limite por importação é ${CSV_MAX_LINHAS.toLocaleString("pt-BR")}. Divida o arquivo em partes menores.`;
+  }
+  return null;
 }
 
 export function parseCSV(text: string): Record<string, string>[] {

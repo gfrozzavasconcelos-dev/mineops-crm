@@ -36,7 +36,7 @@ import {
   protegerPatchPerdaMotivos, protegerPatchServicosProduto, comSelectServicosProdutos,
   garantirPatchNaoVazio,
 } from "@/lib/crm/schemaFlags";
-import { formatDateBR, isValidEmail, isValidUrl } from "@/lib/crm/format";
+import { formatDateBR, isValidEmail, isValidUrl, getLinkedinHref } from "@/lib/crm/format";
 import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
@@ -99,6 +99,13 @@ function ContatoDetailPage() {
 
   const { data: contato, isLoading, isError, error: contatoError } = useQuery({
     queryKey: ["contato", id],
+    // Segunda camada de proteção (além do cancelQueries/removeQueries de
+    // useExcluirContato): mesmo que algum invalidate genérico atinja esta
+    // queryKey enquanto a página ainda está montada durante a navegação pós-
+    // exclusão, `enabled: false` impede um novo fetch de um registro que
+    // acabou de ser excluído (era a causa do 406 do Supabase — `.single()`
+    // sem nenhuma linha).
+    enabled: !excluirMut.isPending && !excluirMut.isSuccess,
     queryFn: async () => {
       const { data, error } = await supabase.from("contatos")
         .select(comSelectServicosProdutos("id,nome,empresa_id,cargo,area,senioridade,linkedin,linkedin_normalizado,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos"))
@@ -483,9 +490,9 @@ function ContatoDetailPage() {
             {contato.cargo && <> · {contato.cargo}</>}
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {contato.linkedin && (
+            {getLinkedinHref(contato.linkedin) && (
               <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                <a href={contato.linkedin} target="_blank" rel="noreferrer"><ExternalLink className="h-3 w-3 mr-1" /> Abrir LinkedIn</a>
+                <a href={getLinkedinHref(contato.linkedin)!} target="_blank" rel="noreferrer"><ExternalLink className="h-3 w-3 mr-1" /> Abrir LinkedIn</a>
               </Button>
             )}
             {mensagens && (
