@@ -4,7 +4,7 @@
 
 - URL: https://github.com/gfrozzavasconcelos-dev/mineops-crm
 - Branch de produção: `main`
-- Commit validado: `e1cd4e9` (2026-07-23)
+- Commit validado: `899e567` (2026-07-24) — RLS aplicada nas 13 tabelas, acesso anônimo bloqueado, extensão LinkedIn autenticada (PR #3) e check-up de estabilidade/performance pós-segurança (PR #4)
 
 ## 2. Configuração do projeto
 
