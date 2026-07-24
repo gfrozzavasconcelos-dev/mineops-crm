@@ -45,9 +45,14 @@ function TarefaDetailPage() {
   const { data: tarefa, isLoading, isError } = useQuery({
     queryKey: ["tarefa", id],
     queryFn: async () => {
+      // Colunas explícitas (achado do check-up: `select("*")` buscava também
+      // `contato_id`, coluna legada que não é mais lida/escrita aqui).
       const { data, error } = await supabase
         .from("tarefas")
-        .select("*, tarefa_contatos(contato:contatos(id,nome,linkedin,cargo))")
+        .select(
+          "id,titulo,tipo,empresa_id,data_vencimento,prioridade,status,observacoes,concluida_em,responsavel_id,created_at," +
+            "tarefa_contatos(contato:contatos(id,nome,linkedin,cargo))",
+        )
         .eq("id", id)
         .single();
       if (error) throw error;
@@ -247,7 +252,7 @@ function TarefaDetailPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => delMut.mutate()}>Remover</AlertDialogAction>
+            <AlertDialogAction disabled={delMut.isPending} onClick={() => delMut.mutate()}>Remover</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

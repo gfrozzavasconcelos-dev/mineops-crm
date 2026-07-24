@@ -214,9 +214,15 @@ function EmpresasPage() {
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => {
+      // select "id,nome" (sem "ativo", nunca lido nesta tela) — igual aos ~14
+      // outros consumidores de ["responsaveis"] no app. Achado do check-up:
+      // como TODOS compartilham a mesma queryKey, quem popular o cache primeiro
+      // decide o shape para todo mundo; ter um select divergente aqui era uma
+      // armadilha latente (campo `ativo` viraria `undefined` silenciosamente
+      // dependendo da ordem de navegação).
       const { data, error } = await supabase
         .from("responsaveis")
-        .select("id,nome,ativo")
+        .select("id,nome")
         .order("nome");
       if (error) throw error;
       return data as Responsavel[];
@@ -515,7 +521,7 @@ function EmpresasPage() {
         if (error) throw error;
       }
     },
-    onSuccess: () => {
+    onSuccess: (_data, payload) => {
       qc.invalidateQueries({ queryKey: ["empresas"] });
       // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
       // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
@@ -523,6 +529,10 @@ function EmpresasPage() {
       // Criar empresa muda o total geral e o universo de ids (migração server-side).
       qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
       qc.invalidateQueries({ queryKey: ["empresas-ids"] });
+      // Edição (payload.id definido): sem isso, abrir a página de detalhe logo
+      // depois de editar na listagem mostrava o valor antigo até o staleTime
+      // expirar (achado do check-up — mesma classe de bug em negócios/tarefas).
+      if (payload.id) qc.invalidateQueries({ queryKey: ["empresa", payload.id] });
       toast.success("Empresa salva");
       setOpenDlg(false);
       setEditing(null);
@@ -538,11 +548,13 @@ function EmpresasPage() {
         .eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: ["empresas"] });
       // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
       // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
+      // Ver comentário equivalente em saveMut acima.
+      qc.invalidateQueries({ queryKey: ["empresa", id] });
       toast.success("Salvo");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -553,13 +565,14 @@ function EmpresasPage() {
       const { error } = await supabase.from("empresas").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: ["empresas"] });
       // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
       // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
       qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
       qc.invalidateQueries({ queryKey: ["empresas-ids"] });
+      qc.invalidateQueries({ queryKey: ["empresa", id] });
       toast.success("Empresa removida");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -570,13 +583,14 @@ function EmpresasPage() {
       const { error } = await supabase.from("empresas").delete().in("id", ids);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, ids) => {
       qc.invalidateQueries({ queryKey: ["empresas"] });
       // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
       // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
       qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
       qc.invalidateQueries({ queryKey: ["empresas-ids"] });
+      ids.forEach((id) => qc.invalidateQueries({ queryKey: ["empresa", id] }));
       toast.success("Empresas removidas");
       setSelected(new Set());
     },
@@ -1004,6 +1018,7 @@ function EmpresasPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
+              disabled={delMut.isPending}
               onClick={() => {
                 if (toDelete) delMut.mutate(toDelete.id);
                 setToDelete(null);

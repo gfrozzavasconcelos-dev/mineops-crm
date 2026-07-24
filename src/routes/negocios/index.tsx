@@ -308,7 +308,7 @@ function NegociosPage() {
       }
       await substituirVinculosNegocioContato(supabase, negocioId, contatoIds ?? []);
     },
-    onSuccess: () => {
+    onSuccess: (_data, payload) => {
       qc.invalidateQueries({ queryKey: ["negocios"] });
       qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
       // Achado desta auditoria: nenhum mutation de negócios invalidava o Dashboard —
@@ -323,6 +323,9 @@ function NegociosPage() {
       // que afetam a central de Atividades — chave estreitada (achado da
       // auditoria de performance) para não refazer contatos/tarefas/oportunidades.
       qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
+      // Edição de negócio existente: sem isso, a página de detalhe (["negocio", id])
+      // mostrava o valor antigo por até 30s (achado do check-up pós-segurança).
+      if (payload.id) qc.invalidateQueries({ queryKey: ["negocio", payload.id] });
       toast.success("Negócio salvo");
       setOpenDlg(false); setEditing(null);
     },
@@ -334,7 +337,7 @@ function NegociosPage() {
       const { error } = await supabase.from("negocios").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
       qc.invalidateQueries({ queryKey: ["negocios"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
       // Simetria com saveMut acima — excluir também deve limpar estes caches (achado da auditoria de publicação).
@@ -343,6 +346,7 @@ function NegociosPage() {
       qc.invalidateQueries({ queryKey: ["negocios-stats"] });
       qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
       qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
+      qc.invalidateQueries({ queryKey: ["negocio", id] });
       toast.success("Negócio removido");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -575,7 +579,12 @@ function NegociosPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}>Remover</AlertDialogAction>
+            <AlertDialogAction
+              disabled={delMut.isPending}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+            >
+              Remover
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
