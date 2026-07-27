@@ -9,6 +9,18 @@
   perfil por vez). README completo:
   `LinkedIn Profile Extension/README.md`.
 
+## [ATUAL] Autenticação própria via Supabase Auth (não mais `anon key`)
+
+A extensão faz login/logout com a mesma conta do CRM web (Supabase Auth) —
+sessão guardada em `chrome.storage.local` (nunca a senha), token renovado
+automaticamente por `getValidAccessToken()` e usado como `Authorization` em
+toda chamada de dados (`background.js`, `supabaseRequest()`). Sem sessão
+válida, a extensão nunca cai num fallback anônimo — retorna `AUTH_REQUIRED`
+localmente. Isso foi o pré-requisito que desbloqueou a migration de RLS
+`20260724100000_rls_exige_autenticacao.sql` (ver
+`docs/claude/supabase-e-migrations.md` — migration escrita, ainda **não
+aplicada** ao banco).
+
 ## [OBSOLETO] Extensões descontinuadas (removidas do repositório)
 
 - **`chrome-extension/`** — conector individual anterior. Substituído por

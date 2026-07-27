@@ -68,6 +68,16 @@ com exit code 0 (falso-verde), silenciosamente, desde a remoção das pastas.
   tarefa é aceitável quando não há `jsdom` no projeto — não adicionar
   `jsdom` como dependência nova só para isso sem autorização.
 
+## [ATUAL] CI local versionada
+
+`.github/workflows/ci.yml` roda em `pull_request`/`push` para `main`:
+`npm ci` → `typecheck` → `test:crm` → `test:linkedin-extension` → `build` →
+`npm audit --omit=dev`. Sem secrets, sem acesso ao Supabase, sem deploy —
+mesmos comandos desta página, na mesma ordem recomendada de fechamento de
+tarefa. Não substitui a validação manual descrita acima durante o
+desenvolvimento, só garante que a suíte completa roda antes de qualquer
+merge para `main`.
+
 ## [DECIDIDO] Sincronização entre CRM e extensão
 
 Regras replicadas na extensão (status, área) têm scripts de sincronização

@@ -6,6 +6,25 @@
 > projeto Supabase: `docs/plano-migracao-supabase.md`. **Nenhuma credencial
 > foi copiada para este arquivo nem para nenhum outro em `docs/claude/`.**
 
+## [ATUAL] RLS — migration de fechamento escrita, não aplicada (2026-07-24)
+
+`supabase/migrations/20260724100000_rls_exige_autenticacao.sql` substitui as
+policies abertas (`USING (true)`) por `auth.uid() IS NOT NULL` em todas as
+tabelas de dados (empresas, contatos, interações, tarefas, oportunidades,
+negócios, negocios_contatos, modelos_mensagem, config_listas, responsaveis,
+tarefa_contatos, proxima_acao_empresa, historico_transicoes_status) — `anon`
+perde todo acesso, `authenticated` mantém o acesso atual da equipe (sem
+RBAC, decisão já documentada em `AuthProvider.tsx`), `service_role`
+inalterado. Rollback incluído no próprio arquivo (reverte para `USING
+(true)`). Pré-requisito que bloqueava esta migration (extensão LinkedIn
+usava só a `anon key`, sem sessão própria) foi resolvido: a extensão agora
+autentica via Supabase Auth com a mesma conta do CRM web (ver
+`docs/claude/extensao-linkedin.md`). **O cabeçalho do próprio arquivo
+declara "NAO APLICADA ainda"** — aplicar via `supabase db push` é decisão do
+usuário; não presumir aplicada só porque o arquivo existe no repositório.
+Até essa decisão, a seção abaixo ("RLS: hoje as políticas conhecidas são
+abertas") continua sendo o estado real do banco.
+
 ## [ATUAL] Migrations versionadas
 
 22 arquivos em `supabase/migrations/` (de `20260706225833_...` a

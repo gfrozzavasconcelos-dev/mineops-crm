@@ -4,6 +4,60 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## Fluxo ativo de desenvolvimento (2026-07-27)
+
+- Desenvolvimento direto no VS Code, com o Claude Code como executor local
+  (leitura/edição de código, testes, build, git local) — não há mais fluxo
+  ativo via Lovable.
+- **Lovable é legado histórico**: não é ambiente de desenvolvimento ativo,
+  não publica, não é dependência operacional e não é decisão pendente.
+  Dependências com "lovable" no nome (`@lovable.dev/vite-tanstack-config`,
+  `lovable-tagger`) permanecem no `package.json` porque ainda são consumidas
+  pelo build atual (confirmado antes de qualquer remoção) — não remover só
+  por causa do nome.
+- **Vercel é o ambiente de produção** (deploy manual, autorizado
+  separadamente — nunca automático a partir de uma sessão do Claude Code).
+- Controle de versão: Git, branch de trabalho atual (verificar
+  `git branch --show-current`), commits locais primeiro, push só com
+  autorização explícita.
+- RLS do Supabase: **camada de aplicação** autenticada de ponta a ponta —
+  `RouteGuard.tsx` exige sessão Supabase Auth em toda rota web, a extensão
+  LinkedIn agora também autentica com a mesma conta (login/logout via
+  Supabase Auth, token renovado, nunca a `anon key` — ver
+  `docs/claude/extensao-linkedin.md`), e `service_role` nunca é usado no
+  frontend/extensão. **A camada de RLS no banco em si ainda não foi
+  fechada**: a migration `20260724100000_rls_exige_autenticacao.sql` (troca
+  as policies abertas `USING (true)` por `auth.uid() IS NOT NULL`) está
+  escrita e com rollback pronto, mas seu próprio cabeçalho declara "NAO
+  APLICADA ainda" — aplicar é decisão do usuário (ver
+  `docs/claude/supabase-e-migrations.md`), não presumir aplicada só porque o
+  arquivo existe.
+- Extensão LinkedIn: autenticada (Supabase Auth própria, não mais `anon
+  key`), ações manuais (nunca automáticas).
+- RBAC: **não implementado** — decisão atual, não pendência esquecida.
+- Backfill `servicos_produtos`/SIMUL8: **não executado**.
+- CSP: `Content-Security-Policy-Report-Only` (nunca enforcing) definida em
+  `vite.config.ts`, aplicada via `nitro.routeRules` — confirmada presente em
+  `.output/public/_headers` após `npm run build`. Promover para enforcing
+  exige validação dedicada em ambiente equivalente ao deploy e autorização
+  separada (não faz parte deste ciclo).
+- CI local versionada em `.github/workflows/ci.yml` (`pull_request`/`push`
+  para `main`): `npm ci`, typecheck, `test:crm`, `test:linkedin-extension`,
+  `build`, `npm audit --omit=dev`. Sem secrets, sem acesso ao Supabase, sem
+  deploy.
+- Testes atuais: `npm run test:crm` (632 testes) e
+  `npm run test:linkedin-extension` (274 testes) — ver `docs/claude/testes.md`.
+- **Limitação de ambiente registrada nesta data**: a sessão local do Claude
+  Code (sandbox) não teve acesso de rede ao projeto Supabase
+  (`biwzcyeziuggvnsvyyks.supabase.co`) — TCP para as duas IPs resolvidas
+  expirou por timeout (confirmado via `curl` direto, fora do navegador).
+  Validação visual autenticada (login real, telas com dados ao vivo,
+  mutations interceptadas) não pôde ser executada nesta sessão por esse
+  motivo — não é falha de código, é limitação de conectividade do ambiente
+  de execução. Rotas públicas (`/login`, `/esqueci-senha`,
+  `/redefinir-senha`, 404) não dependem do Supabase para renderizar e
+  continuam validadas.
+
 ## Achado da preparação de publicação: `origin/main` com `types.ts` desatualizado (2026-07-23)
 
 Ao auditar a branch `feature/extrator-multiempresa-simul8` para publicação,
