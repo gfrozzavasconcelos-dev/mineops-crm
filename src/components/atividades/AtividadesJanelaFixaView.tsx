@@ -576,12 +576,12 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                       <TableCell>
                         <div className="flex gap-1 justify-end flex-wrap">
                           {getLinkedinHref(a.linkedin) && (
-                            <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn">
+                            <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn" aria-label="Abrir LinkedIn">
                               <a href={getLinkedinHref(a.linkedin)!} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" /></a>
                             </Button>
                           )}
                           {copiarRelevante?.texto && (
-                            <Button size="icon" variant="ghost" title={copiarRelevante.label} onClick={() => copiarTexto(copiarRelevante.texto!, copiarRelevante.label)}>
+                            <Button size="icon" variant="ghost" title={copiarRelevante.label} aria-label={copiarRelevante.label} onClick={() => copiarTexto(copiarRelevante.texto!, copiarRelevante.label)}>
                               <Copy className="h-4 w-4" />
                             </Button>
                           )}
@@ -591,6 +591,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                               variant="ghost"
                               disabled={salvandoPorContato.has(`${a.contatoId}:verificacaoAceite`)}
                               title={`Ainda não aceitou — registra verificação ${a.verificacoesConvite + 1} de ${MAX_VERIFICACOES_ACEITE}`}
+                              aria-label={`Ainda não aceitou — registra verificação ${a.verificacoesConvite + 1} de ${MAX_VERIFICACOES_ACEITE}`}
                               onClick={() => {
                                 const chave = `${a.contatoId}:verificacaoAceite`;
                                 salvandoPorContato.add(chave);
@@ -604,7 +605,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                             </Button>
                           ) : (
                             podeReagendar && (
-                              <Button size="icon" variant="ghost" title={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia })}>
+                              <Button size="icon" variant="ghost" disabled={reagendarContatoMut.isPending} title={a.rotuloReagendar!} aria-label={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia })}>
                                 <CalendarClock className="h-4 w-4 text-warning-foreground" />
                               </Button>
                             )
@@ -671,15 +672,15 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                   <TableCell className="text-sm">{t.responsavelNome}</TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
-                      <Button size="icon" variant="ghost" title="Marcar concluída" onClick={() => concluirTarefaMut.mutate(t.id)}>
+                      <Button size="icon" variant="ghost" disabled={concluirTarefaMut.isPending} title="Marcar concluída" aria-label="Marcar concluída" onClick={() => concluirTarefaMut.mutate(t.id)}>
                         <Check className="h-4 w-4 text-success" />
                       </Button>
                       {isAtividadeAtrasada(t) && (
-                        <Button size="icon" variant="ghost" title="Reagendar +1 dia" onClick={() => reagendarTarefaMut.mutate(t.id)}>
+                        <Button size="icon" variant="ghost" disabled={reagendarTarefaMut.isPending} title="Reagendar +1 dia" aria-label="Reagendar +1 dia" onClick={() => reagendarTarefaMut.mutate(t.id)}>
                           <CalendarClock className="h-4 w-4 text-warning-foreground" />
                         </Button>
                       )}
-                      <Button size="icon" variant="ghost" asChild title="Abrir tarefa">
+                      <Button size="icon" variant="ghost" asChild title="Abrir tarefa" aria-label="Abrir tarefa">
                         <Link to="/tarefas/$id" params={{ id: t.id }}><ExternalLink className="h-4 w-4" /></Link>
                       </Button>
                     </div>
@@ -769,19 +770,22 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
         onCancel={() => setPerdaPendente(null)}
         onConfirm={(motivos, observacao) => {
           if (!perdaPendente) return;
-          alterarStatusCadenciaMut.mutate({
-            id: perdaPendente.contatoId,
-            patch: {
-              ...aplicarRegraFollowupPorStatus(
-                { status: perdaPendente.statusAtual, data_primeira_abordagem: perdaPendente.dataPrimeiraAbordagem },
-                "Perdido",
-              ),
-              perda_motivos: motivos,
-              motivo_perda: observacao,
+          // Só fecha no onSuccess (achado da auditoria global).
+          alterarStatusCadenciaMut.mutate(
+            {
+              id: perdaPendente.contatoId,
+              patch: {
+                ...aplicarRegraFollowupPorStatus(
+                  { status: perdaPendente.statusAtual, data_primeira_abordagem: perdaPendente.dataPrimeiraAbordagem },
+                  "Perdido",
+                ),
+                perda_motivos: motivos,
+                motivo_perda: observacao,
+              },
+              historico: { statusAnterior: perdaPendente.statusAtual, empresaId: perdaPendente.empresaId },
             },
-            historico: { statusAnterior: perdaPendente.statusAtual, empresaId: perdaPendente.empresaId },
-          });
-          setPerdaPendente(null);
+            { onSuccess: () => setPerdaPendente(null) },
+          );
         }}
       />
     </PageShell>

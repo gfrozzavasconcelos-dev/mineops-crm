@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 import { ExternalLink, CheckCircle2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
-import { formatDateBR, getLinkedinHref } from "@/lib/crm/format";
+import { formatDateBR, getLinkedinHref, mensagemErroAmigavel } from "@/lib/crm/format";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
 import { reiniciarVerificacaoAceite, MAX_VERIFICACOES_ACEITE } from "@/lib/crm/verificacoesAceite";
 import { comSelectVerificacoesAceite, VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
@@ -72,7 +72,7 @@ export function VerificacoesSemAceiteSection() {
       invalidarTudo();
       toast.success("Convite aceito — contato voltou ao acompanhamento normal");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível registrar o aceite do convite.")),
   });
 
   const reativarMut = useMutation({
@@ -87,7 +87,7 @@ export function VerificacoesSemAceiteSection() {
       invalidarTudo();
       toast.success("Acompanhamento reativado — contagem de verificações reiniciada");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível reativar o acompanhamento.")),
   });
 
   if (!VERIFICACOES_ACEITE_DISPONIVEL) return null;
@@ -146,9 +146,13 @@ export function VerificacoesSemAceiteSection() {
                     <TableCell className="text-sm text-muted-foreground">{c.cargo || "—"}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{c.responsaveis?.nome ?? "—"}</TableCell>
                     <TableCell className="text-sm">
-                      <span title={c.verificacao_convite_em ? `Terceira verificação: ${formatDateBR(c.verificacao_convite_em)}` : undefined}>
-                        {c.verificacoes_convite}/{MAX_VERIFICACOES_ACEITE}
-                      </span>
+                      {/* Data visível no texto, não só no title (achado da auditoria de
+                          acessibilidade) — antes era a única fonte da data da 3ª verificação,
+                          inacessível por teclado/toque/leitor de tela. */}
+                      {c.verificacoes_convite}/{MAX_VERIFICACOES_ACEITE}
+                      {c.verificacao_convite_em && (
+                        <span className="text-muted-foreground"> · {formatDateBR(c.verificacao_convite_em)}</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
@@ -168,7 +172,7 @@ export function VerificacoesSemAceiteSection() {
                         >
                           <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reativar acompanhamento
                         </Button>
-                        <Button size="icon" variant="ghost" asChild title="Abrir contato">
+                        <Button size="icon" variant="ghost" asChild title="Abrir contato" aria-label="Abrir contato">
                           <Link to="/contatos/$id" params={{ id: c.id }}>
                             <ExternalLink className="h-4 w-4" />
                           </Link>

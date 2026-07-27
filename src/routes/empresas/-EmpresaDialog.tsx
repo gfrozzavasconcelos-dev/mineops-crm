@@ -30,46 +30,46 @@ export function EmpresaDialog({
       <DialogHeader><DialogTitle>{value.id ? "Editar empresa" : "Nova empresa"}</DialogTitle></DialogHeader>
       <div className="grid grid-cols-2 gap-3">
         <div className="col-span-2">
-          <Label>Nome *</Label>
-          <Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} />
+          <Label htmlFor="empresa-nome">Nome *</Label>
+          <Input id="empresa-nome" value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} />
         </div>
-        <div><Label>País</Label><Input value={value.pais ?? ""} onChange={(e) => set("pais", e.target.value)} /></div>
-        <div><Label>Estado/UF</Label><Input value={value.estado ?? ""} onChange={(e) => set("estado", e.target.value)} /></div>
+        <div><Label htmlFor="empresa-pais">País</Label><Input id="empresa-pais" value={value.pais ?? ""} onChange={(e) => set("pais", e.target.value)} /></div>
+        <div><Label htmlFor="empresa-estado">Estado/UF</Label><Input id="empresa-estado" value={value.estado ?? ""} onChange={(e) => set("estado", e.target.value)} /></div>
         <div>
-          <Label>Segmento</Label>
+          <Label id="empresa-segmento-label">Segmento</Label>
           <Select value={value.segmento ?? ""} onValueChange={(v) => set("segmento", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="empresa-segmento-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{SEGMENTOS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div><Label>Tipo de operação</Label><Input value={value.tipo_operacao ?? ""} onChange={(e) => set("tipo_operacao", e.target.value)} /></div>
+        <div><Label htmlFor="empresa-tipo-operacao">Tipo de operação</Label><Input id="empresa-tipo-operacao" value={value.tipo_operacao ?? ""} onChange={(e) => set("tipo_operacao", e.target.value)} /></div>
         <div>
-          <Label>Porte</Label>
+          <Label id="empresa-porte-label">Porte</Label>
           <Select value={value.porte ?? ""} onValueChange={(v) => set("porte", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="empresa-porte-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{["Pequena","Média","Grande","Multinacional"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div><Label>Website</Label><Input value={value.website ?? ""} onChange={(e) => set("website", e.target.value)} /></div>
-        <div><Label>LinkedIn</Label><Input value={value.linkedin ?? ""} onChange={(e) => set("linkedin", e.target.value)} /></div>
+        <div><Label htmlFor="empresa-website">Website</Label><Input id="empresa-website" value={value.website ?? ""} onChange={(e) => set("website", e.target.value)} /></div>
+        <div><Label htmlFor="empresa-linkedin">LinkedIn</Label><Input id="empresa-linkedin" value={value.linkedin ?? ""} onChange={(e) => set("linkedin", e.target.value)} /></div>
         <div>
-          <Label>Status</Label>
+          <Label id="empresa-status-label">Status</Label>
           <Select value={value.status ?? "Não iniciada"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="empresa-status-label"><SelectValue /></SelectTrigger>
             <SelectContent>{STATUS_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Prioridade</Label>
+          <Label id="empresa-prioridade-label">Prioridade</Label>
           <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="empresa-prioridade-label"><SelectValue /></SelectTrigger>
             <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Responsável comercial</Label>
+          <Label id="empresa-responsavel-label">Responsável comercial</Label>
           <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="empresa-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sem responsável</SelectItem>
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
@@ -85,8 +85,8 @@ export function EmpresaDialog({
           <Label htmlFor="empresa-mapeada" className="cursor-pointer">Mapeada</Label>
         </div>
         <div className="col-span-2">
-          <Label>Observações</Label>
-          <Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} />
+          <Label htmlFor="empresa-observacoes">Observações</Label>
+          <Textarea id="empresa-observacoes" rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} />
         </div>
       </div>
       <DialogFooter>

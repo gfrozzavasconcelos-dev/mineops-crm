@@ -15,7 +15,7 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
-import { formatMoeda } from "@/lib/crm/format";
+import { formatMoeda, mensagemErroAmigavel } from "@/lib/crm/format";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import {
@@ -46,10 +46,18 @@ function NegocioDetailPage() {
   const qc = useQueryClient();
   const [perdaPendente, setPerdaPendente] = useState(false);
 
-  const { data: negocio, isLoading, isError, error: negocioError } = useQuery({
+  const { data: negocio, isLoading, isError, isRefetching, refetch, error: negocioError } = useQuery({
     queryKey: ["negocio", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("negocios").select("*").eq("id", id).single();
+      // Colunas explícitas (achado da auditoria global) — mesmo padrão já
+      // usado no restante deste arquivo e na listagem em negocios/index.tsx.
+      const { data, error } = await supabase
+        .from("negocios")
+        .select(
+          "id,nome,empresa_id,responsavel_id,status,produto,tipo_venda,quantidade_licencas,tipo_licenca,periodo_contratado,duracao_meses,valor_licenca,valor_total,moeda,inclui_suporte,inclui_treinamento,inclui_consultoria,data_envio_proposta,data_prevista_fechamento,proximo_followup,probabilidade,observacoes,link_proposta,motivo_perda,perda_motivos,proxima_acao,prioridade",
+        )
+        .eq("id", id)
+        .single();
       if (error) throw error;
       return data as Negocio;
     },
@@ -124,7 +132,7 @@ function NegocioDetailPage() {
       qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
       toast.success("Salvo");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração.")),
   });
 
   const contatosMut = useMutation({
@@ -138,7 +146,7 @@ function NegocioDetailPage() {
       qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
       toast.success("Contatos envolvidos atualizados");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar os contatos envolvidos.")),
   });
 
   if (isLoading || isError || !negocio) {
@@ -148,6 +156,7 @@ function NegocioDetailPage() {
           isLoading={isLoading} isError={isError} isEmpty={!isLoading && !isError && !negocio}
           errorLabel="Erro ao carregar este negócio — verifique sua conexão e atualize a página."
           emptyLabel="Negócio não encontrado."
+          onRetry={() => refetch()} isRetrying={isRefetching}
         />
       </PageShell>
     );
@@ -162,13 +171,14 @@ function NegocioDetailPage() {
   return (
     <PageShell>
       <div className="flex items-center gap-2 mb-4 flex-wrap">
-        <Button variant="ghost" size="icon" asChild><Link to="/negocios"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <Button variant="ghost" size="icon" aria-label="Voltar" asChild><Link to="/negocios"><ArrowLeft className="h-4 w-4" /></Link></Button>
         <h1 className="text-xl font-semibold">{negocio.nome}</h1>
         <InlineBadgeSelect
           value={negocio.status}
           options={STATUS_NEGOCIO}
           renderBadge={(v) => <StatusBadge value={v} />}
           disabled={fieldMut.isPending}
+          ariaLabel="Alterar status do negócio"
           onSave={(v) => {
             if (v === "Perdida") setPerdaPendente(true);
             else fieldMut.mutate({ status: v });
@@ -182,8 +192,11 @@ function NegocioDetailPage() {
         entidade="negócio"
         onCancel={() => setPerdaPendente(false)}
         onConfirm={(motivos, observacao) => {
-          fieldMut.mutate({ status: "Perdida", perda_motivos: motivos, motivo_perda: observacao });
-          setPerdaPendente(false);
+          // Só fecha no onSuccess (achado da auditoria global).
+          fieldMut.mutate(
+            { status: "Perdida", perda_motivos: motivos, motivo_perda: observacao },
+            { onSuccess: () => setPerdaPendente(false) },
+          );
         }}
       />
 
@@ -196,6 +209,7 @@ function NegocioDetailPage() {
                 value={negocio.empresa_id ?? ""}
                 placeholder="Selecionar"
                 options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
+                ariaLabel="Alterar empresa"
                 onSave={(v) => fieldMut.mutate({ empresa_id: v })}
               />
             </Field>
@@ -204,6 +218,7 @@ function NegocioDetailPage() {
                 value={negocio.tipo_venda ?? ""}
                 placeholder="Selecionar"
                 options={TIPO_VENDA.map((s) => ({ value: s, label: s }))}
+                ariaLabel="Alterar tipo de venda"
                 onSave={(v) => fieldMut.mutate({ tipo_venda: v })}
               />
             </Field>
@@ -218,6 +233,7 @@ function NegocioDetailPage() {
                 value={negocio.periodo_contratado ?? ""}
                 placeholder="Selecionar"
                 options={PERIODO_CONTRATADO.map((s) => ({ value: s, label: s }))}
+                ariaLabel="Alterar período contratado"
                 onSave={(v) => fieldMut.mutate({ periodo_contratado: v })}
               />
             </Field>
@@ -234,6 +250,7 @@ function NegocioDetailPage() {
               <InlineSelect
                 value={negocio.moeda}
                 options={MOEDAS.map((m) => ({ value: m, label: m }))}
+                ariaLabel="Alterar moeda"
                 onSave={(v) => fieldMut.mutate({ moeda: v })}
               />
             </Field>
@@ -244,6 +261,7 @@ function NegocioDetailPage() {
               <InlineSelect
                 value={negocio.responsavel_id ?? "none"}
                 options={[{ value: "none", label: "—" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
+                ariaLabel="Alterar responsável"
                 onSave={(v) => fieldMut.mutate({ responsavel_id: v === "none" ? null : v })}
               />
             </Field>
@@ -270,6 +288,7 @@ function NegocioDetailPage() {
                   <InlineSelect
                     value={negocio.prioridade ?? "Média"}
                     options={PRIORIDADE_EMPRESA.map((p) => ({ value: p, label: p }))}
+                    ariaLabel="Alterar prioridade"
                     onSave={(v) => fieldMut.mutate({ prioridade: v })}
                   />
                 </Field>
@@ -286,6 +305,7 @@ function NegocioDetailPage() {
                     options={MOTIVOS_PERDA}
                     labels={MOTIVO_PERDA_LABEL}
                     align="start"
+                    ariaLabel="Alterar motivo da perda"
                     onSave={(v) => fieldMut.mutate({ perda_motivos: v })}
                   />
                 </Field>
@@ -314,13 +334,13 @@ function NegocioDetailPage() {
               </div>
               <div className="flex flex-wrap gap-4 pt-2">
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox checked={negocio.inclui_suporte} onCheckedChange={(c) => fieldMut.mutate({ inclui_suporte: !!c })} /> Suporte
+                  <Checkbox checked={negocio.inclui_suporte} disabled={fieldMut.isPending} onCheckedChange={(c) => fieldMut.mutate({ inclui_suporte: !!c })} /> Suporte
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox checked={negocio.inclui_treinamento} onCheckedChange={(c) => fieldMut.mutate({ inclui_treinamento: !!c })} /> Treinamento
+                  <Checkbox checked={negocio.inclui_treinamento} disabled={fieldMut.isPending} onCheckedChange={(c) => fieldMut.mutate({ inclui_treinamento: !!c })} /> Treinamento
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox checked={negocio.inclui_consultoria} onCheckedChange={(c) => fieldMut.mutate({ inclui_consultoria: !!c })} /> Consultoria
+                  <Checkbox checked={negocio.inclui_consultoria} disabled={fieldMut.isPending} onCheckedChange={(c) => fieldMut.mutate({ inclui_consultoria: !!c })} /> Consultoria
                 </label>
               </div>
             </CardContent>

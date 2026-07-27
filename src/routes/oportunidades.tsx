@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { ETAPAS_FUNIL, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { mensagemErroAmigavel } from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
   normalizarEtapaOportunidade, isEtapaOficial, removerFlagClienteOportunidade,
@@ -33,6 +34,7 @@ import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardBut
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
+import { PriorityBadge } from "@/components/StatusBadge";
 
 export const Route = createFileRoute("/oportunidades")({
   component: OpsPage,
@@ -81,7 +83,7 @@ function OpsPage() {
   const [dragOverEtapa, setDragOverEtapa] = useState<string | null>(null);
   const [perdaPendente, setPerdaPendente] = useState<string | null>(null);
 
-  const { data: ops = [], isLoading, isError } = useQuery({
+  const { data: ops = [], isLoading, isError, isRefetching, refetch } = useQuery({
     queryKey: ["oportunidades"],
     queryFn: async () => {
       // fetchAllRows (não select() direto): sem paginação, o PostgREST corta a
@@ -144,6 +146,15 @@ function OpsPage() {
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Op>) => {
       if (!p.nome?.trim()) throw new Error("Nome da oportunidade é obrigatório");
+      // Mesma defesa em profundidade já usada para a validação de prazo logo
+      // abaixo (e para "Perdida" em negocios/index.tsx) — antes só existia no
+      // handler onSubmit do diálogo (revisão funcional/visual desta tarefa,
+      // F-G): uma futura chamada de saveMut.mutate() fora desse handler não
+      // teria nenhuma garantia de que uma oportunidade "Perdido" sempre tem
+      // motivo. A checagem no diálogo foi removida — única fonte agora.
+      if (p.etapa === "Perdido" && !isPerdaMotivosValido(p.perda_motivos)) {
+        throw new Error("Selecione ao menos um motivo da perda antes de salvar.");
+      }
       // Validação de prazo só roda quando a migration está aplicada — antes disso
       // os campos nem existem no formulário/banco, não faz sentido exigi-los.
       if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
@@ -153,7 +164,13 @@ function OpsPage() {
         });
         if (erroPrazo) throw new Error(erroPrazo);
       }
-      const opFields = protegerPatchPrazoOportunidades(protegerPatchPerdaMotivos(removerFlagClienteOportunidade(p)));
+      // Mesmo padrão de negocios/index.tsx (achado da mesma auditoria global) —
+      // string vazia digitada e apagada vira null, nunca "" persistido.
+      const opFields = protegerPatchPrazoOportunidades(protegerPatchPerdaMotivos({
+        ...removerFlagClienteOportunidade(p),
+        proxima_acao: p.proxima_acao || null,
+        observacoes: p.observacoes || null,
+      }));
       if (p.id) {
         const { error } = await supabase.from("oportunidades").update(opFields as never).eq("id", p.id);
         if (error) throw error;
@@ -175,7 +192,7 @@ function OpsPage() {
       qc.invalidateQueries({ queryKey: ["atividades", "oportunidades"] });
       toast.success("Oportunidade salva"); setOpenDlg(false); setEditing(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a oportunidade.")),
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("oportunidades").delete().eq("id", id); if (error) throw error; },
@@ -191,7 +208,7 @@ function OpsPage() {
     // Sem onError, uma exclusão que falhasse (rede, RLS) ficava muda: o diálogo
     // já fecha no mesmo clique (setToDelete(null)), então nenhum feedback
     // chegava ao usuário (achado do check-up pós-segurança).
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a oportunidade.")),
   });
   const moveMut = useMutation({
     mutationFn: async ({ id, etapa, motivo_perda, perda_motivos }: {
@@ -224,7 +241,7 @@ function OpsPage() {
     // Kanban podia parecer "movido" na interação mas nunca persistir — só se
     // revelava depois de um refresh (achado desta auditoria).
     onError: (e: Error) => {
-      toast.error(e.message);
+      toast.error(mensagemErroAmigavel(e, "Não foi possível mover a oportunidade."));
       qc.invalidateQueries({ queryKey: ["oportunidades"] });
     },
   });
@@ -262,24 +279,7 @@ function OpsPage() {
                 onChange={setEditing}
                 empresas={empresas}
                 responsaveis={responsaveis}
-                onSubmit={() => {
-                  if (!editing) return;
-                  if (editing.etapa === "Perdido" && !isPerdaMotivosValido(editing.perda_motivos)) {
-                    toast.error("Selecione ao menos um motivo da perda antes de salvar.");
-                    return;
-                  }
-                  if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
-                    const erroPrazo = validarPrazoOportunidade({
-                      etapa: editing.etapa ?? "", proxima_acao: editing.proxima_acao,
-                      proximo_followup: editing.proximo_followup, prioridade: editing.prioridade,
-                    });
-                    if (erroPrazo) {
-                      toast.error(erroPrazo);
-                      return;
-                    }
-                  }
-                  saveMut.mutate(editing);
-                }}
+                onSubmit={() => editing && saveMut.mutate(editing)}
                 saving={saveMut.isPending}
               />
             </Dialog>
@@ -325,7 +325,14 @@ function OpsPage() {
       )}
 
       {isLoading && <div className="text-center text-muted-foreground py-8">Carregando…</div>}
-      {isError && <div className="text-center text-destructive py-8">Erro ao carregar oportunidades — tente atualizar a página.</div>}
+      {isError && (
+        <div className="text-center text-destructive py-8">
+          Erro ao carregar oportunidades.{" "}
+          <button type="button" disabled={isRefetching} onClick={() => refetch()} className="underline hover:no-underline disabled:opacity-50">
+            {isRefetching ? "Tentando…" : "Tentar novamente"}
+          </button>
+        </div>
+      )}
       {!isLoading && !isError && <div className="flex gap-2 overflow-x-auto pb-3 -mx-1 px-1">
         {etapasExibidas.map((etapa) => {
           const items = opsPorEtapa.get(etapa) ?? [];
@@ -356,13 +363,22 @@ function OpsPage() {
                 {items.map((o) => (
                   <div
                     key={o.id}
-                    draggable
+                    draggable={!moveMut.isPending}
                     onDragStart={() => setDragId(o.id)}
                     onDragEnd={() => setDragId(null)}
                     className={`border rounded-md p-2 bg-card hover:border-accent transition-colors cursor-grab active:cursor-grabbing ${dragId === o.id ? "opacity-40" : ""}`}
                   >
-                    <div className="font-medium text-sm">{o.nome}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <div className="font-medium text-sm truncate" title={o.nome}>{o.nome}</div>
+                      {/* Prioridade já existe no dado (select "prioridade" na query, editável
+                          no diálogo) mas não aparecia em lugar nenhum do card — só abrindo o
+                          diálogo de edição (revisão funcional/visual desta tarefa, F-G).
+                          PriorityBadge já usado em Tarefas/Negócios, nenhum componente novo. */}
+                      {PRAZO_OPORTUNIDADES_DISPONIVEL && o.prioridade && (
+                        <div className="shrink-0"><PriorityBadge value={o.prioridade} /></div>
+                      )}
+                    </div>
+                    <div className="text-xs text-muted-foreground truncate" title={o.empresa_id ? eMap[o.empresa_id] : undefined}>
                       {o.empresa_id && eMap[o.empresa_id]
                         ? <Link to="/empresas/$id" params={{ id: o.empresa_id }} className="hover:underline hover:text-accent" onClick={(e) => e.stopPropagation()}>{eMap[o.empresa_id]}</Link>
                         : "—"}
@@ -373,12 +389,12 @@ function OpsPage() {
                       <div className="text-xs text-accent mt-1 truncate" title={o.proxima_acao}>→ {o.proxima_acao}</div>
                     )}
                     <div className="flex gap-1 mt-2">
-                      <Select value={o.etapa} onValueChange={(v) => moverEtapa(o.id, v)}>
+                      <Select value={o.etapa} onValueChange={(v) => moverEtapa(o.id, v)} disabled={moveMut.isPending}>
                         <SelectTrigger className="h-7 text-xs min-w-0 flex-1"><SelectValue className="truncate" /></SelectTrigger>
                         <SelectContent>{ETAPAS_FUNIL.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                       </Select>
-                      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => { setEditing(o); setOpenDlg(true); }}><Pencil className="h-3 w-3" /></Button>
-                      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setToDelete(o)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label={`Editar ${o.nome}`} onClick={() => { setEditing(o); setOpenDlg(true); }}><Pencil className="h-3 w-3" /></Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label={`Excluir ${o.nome}`} onClick={() => setToDelete(o)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
                     </div>
                   </div>
                 ))}
@@ -399,7 +415,7 @@ function OpsPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delMut.isPending}
-              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) }); }}
             >
               Remover
             </AlertDialogAction>
@@ -414,8 +430,10 @@ function OpsPage() {
         onCancel={() => setPerdaPendente(null)}
         onConfirm={(motivos, observacao) => {
           if (!perdaPendente) return;
-          moveMut.mutate({ id: perdaPendente, etapa: "Perdido", perda_motivos: motivos, motivo_perda: observacao });
-          setPerdaPendente(null);
+          moveMut.mutate(
+            { id: perdaPendente, etapa: "Perdido", perda_motivos: motivos, motivo_perda: observacao },
+            { onSuccess: () => setPerdaPendente(null) },
+          );
         }}
       />
     </PageShell>
@@ -434,44 +452,44 @@ function OpDialog({
     <DialogContent className="max-w-xl">
       <DialogHeader><DialogTitle>{value.id ? "Editar oportunidade" : "Nova oportunidade"}</DialogTitle></DialogHeader>
       <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2"><Label>Nome *</Label><Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="oportunidade-nome">Nome *</Label><Input id="oportunidade-nome" value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
         <div>
-          <Label>Empresa</Label>
+          <Label id="oportunidade-empresa-label">Empresa</Label>
           <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="oportunidade-empresa-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
           <Label>Contato principal</Label>
-          <ContatoCombobox value={value.contato_id} onChange={(c) => set("contato_id", c?.id ?? null)} placeholder="Buscar contato…" />
+          <ContatoCombobox value={value.contato_id} onChange={(c) => set("contato_id", c?.id ?? null)} placeholder="Buscar contato…" ariaLabel="Contato principal" />
         </div>
         <div>
-          <Label>Etapa</Label>
+          <Label id="oportunidade-etapa-label">Etapa</Label>
           <Select value={value.etapa ?? ""} onValueChange={(v) => set("etapa", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="oportunidade-etapa-label"><SelectValue /></SelectTrigger>
             <SelectContent>{ETAPAS_FUNIL.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div><Label>Valor estimado (R$)</Label><Input type="number" value={value.valor_estimado ?? ""} onChange={(e) => set("valor_estimado", e.target.value ? Number(e.target.value) : null)} /></div>
-        <div><Label>Probabilidade %</Label><Input type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
-        <div><Label>Abertura</Label><Input type="date" value={value.data_abertura ?? ""} onChange={(e) => set("data_abertura", e.target.value)} /></div>
+        <div><Label htmlFor="oportunidade-valor">Valor estimado (R$)</Label><Input id="oportunidade-valor" type="number" value={value.valor_estimado ?? ""} onChange={(e) => set("valor_estimado", e.target.value ? Number(e.target.value) : null)} /></div>
+        <div><Label htmlFor="oportunidade-probabilidade">Probabilidade %</Label><Input id="oportunidade-probabilidade" type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
+        <div><Label htmlFor="oportunidade-abertura">Abertura</Label><Input id="oportunidade-abertura" type="date" value={value.data_abertura ?? ""} onChange={(e) => set("data_abertura", e.target.value)} /></div>
         <div>
-          <Label>Data estimada de fechamento</Label>
-          <Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} />
+          <Label htmlFor="oportunidade-previsao-fechamento">Data estimada de fechamento</Label>
+          <Input id="oportunidade-previsao-fechamento" type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} />
           <p className="text-xs text-muted-foreground mt-1">A data estimada de fechamento representa a previsão comercial de conclusão.</p>
         </div>
         <div>
-          <Label>Responsável comercial</Label>
+          <Label id="oportunidade-responsavel-label">Responsável comercial</Label>
           <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="oportunidade-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sem responsável</SelectItem>
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
-        <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="oportunidade-proxima-acao">Próxima ação</Label><Input id="oportunidade-proxima-acao" value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
         {/* Data da próxima ação/Prioridade — migration 20260713110000 aplicada em
             2026-07-14. Guardados por PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim
             (defensivo): se a flag algum dia voltar a `false`, os campos ficam
@@ -479,25 +497,25 @@ function OpDialog({
         {PRAZO_OPORTUNIDADES_DISPONIVEL && (
           <>
             <div>
-              <Label>Data da próxima ação</Label>
-              <Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} />
+              <Label htmlFor="oportunidade-proximo-followup">Data da próxima ação</Label>
+              <Input id="oportunidade-proximo-followup" type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} />
               <p className="text-xs text-muted-foreground mt-1">A data da próxima ação define quando esta oportunidade aparecerá em Atividades de hoje ou Atividades atrasadas.</p>
             </div>
             <div>
-              <Label>Prioridade</Label>
+              <Label id="oportunidade-prioridade-label">Prioridade</Label>
               <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-labelledby="oportunidade-prioridade-label"><SelectValue /></SelectTrigger>
                 <SelectContent>{PRIORIDADE_EMPRESA.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
               </Select>
             </div>
           </>
         )}
-        <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="oportunidade-observacoes">Observações</Label><Textarea id="oportunidade-observacoes" rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
         {value.etapa === "Perdido" && (
           <div className="col-span-2 space-y-2">
             <div>
-              <Label>Motivo da perda *</Label>
-              <div className="space-y-1.5 mt-1">
+              <Label id="oportunidade-motivo-perda-label">Motivo da perda *</Label>
+              <div role="group" aria-labelledby="oportunidade-motivo-perda-label" className="space-y-1.5 mt-1">
                 {MOTIVOS_PERDA.map((m) => {
                   const marcados = value.perda_motivos ?? [];
                   return (
@@ -515,8 +533,8 @@ function OpDialog({
               </div>
             </div>
             <div>
-              <Label>Observação (opcional)</Label>
-              <Textarea rows={2} value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} />
+              <Label htmlFor="oportunidade-motivo-perda-obs">Observação (opcional)</Label>
+              <Textarea id="oportunidade-motivo-perda-obs" rows={2} value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} />
             </div>
           </div>
         )}

@@ -101,6 +101,19 @@ test("sanitizeRedirectPath rejeita caminho que não começa com barra", () => {
 test("sanitizeRedirectPath rejeita /login (evita loop de redirecionamento)", () => {
   assert.equal(sanitizeRedirectPath("/login"), null);
   assert.equal(sanitizeRedirectPath("/login?redirect=/contatos"), null);
+  assert.equal(sanitizeRedirectPath("/login#secao"), null);
+});
+
+// RouteGuard usa location.href (pathname + search + hash) desde a correção
+// desta auditoria — antes usava só pathname e perdia querystrings como
+// "?view=..." ao redirecionar para /login. Cobre exatamente a combinação que
+// RouteGuard agora passa para esta função.
+test("sanitizeRedirectPath aceita pathname + search + hash juntos (RouteGuard usa location.href)", () => {
+  assert.equal(
+    sanitizeRedirectPath("/contatos?view=alta-prioridade-sem-abordagem#topo"),
+    "/contatos?view=alta-prioridade-sem-abordagem#topo",
+  );
+  assert.equal(sanitizeRedirectPath("/empresas/123#observacoes"), "/empresas/123#observacoes");
 });
 
 // ---------------------------------------------------------------------------

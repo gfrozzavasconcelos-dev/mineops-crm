@@ -20,6 +20,8 @@ import {
   comSelectVerificacoesAceite, protegerPatchVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
 import { registrarVerificacaoAceite, estaNaCategoriaEspecialVerificacao } from "@/lib/crm/verificacoesAceite";
+import { mensagemErroAmigavel } from "@/lib/crm/format";
+import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 
 export type ContatoRow = {
   id: string; nome: string; empresa_id: string | null; cargo: string; area: string | null;
@@ -256,17 +258,12 @@ export function useAtividadesData() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
+      // Fonte única (achado da auditoria global) — mesmo conjunto de
+      // cacheKeys.ts, antes duplicado manualmente aqui.
+      invalidarCacheContatos(qc);
       toast.success("Follow-up reagendado");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível reagendar o follow-up.")),
   });
 
   /**
@@ -321,7 +318,11 @@ export function useAtividadesData() {
           : `Verificação ${resultado.novaContagem} de 3 registrada — follow-up reagendado.`,
       );
     },
-    onError: (e: Error) => toast.error(e.message),
+    // O erro de concorrência lançado acima (`new Error("Este contato já foi
+    // atualizado...")`) não tem `.code` — mensagemErroAmigavel devolve essa
+    // mensagem exatamente como está; só um erro vindo do Supabase (com
+    // `.code`) seria trocado por uma mensagem segura.
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível registrar a verificação de aceite.")),
   });
 
   // Edição de "Status da cadência" nas visões de Atividades (hoje/atrasadas) —
@@ -348,18 +349,13 @@ export function useAtividadesData() {
       });
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
+      // Fonte única + "contatos-por-empresa" (específico desta mutation,
+      // fora do conjunto comum de cacheKeys.ts).
+      invalidarCacheContatos(qc);
       qc.invalidateQueries({ queryKey: ["contatos-por-empresa"] });
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
       toast.success("Status atualizado");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar o status.")),
   });
 
   const reagendarTarefaMut = useMutation({
@@ -373,7 +369,7 @@ export function useAtividadesData() {
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       toast.success("Tarefa reagendada");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível reagendar a tarefa.")),
   });
 
   const concluirTarefaMut = useMutation({
@@ -387,7 +383,7 @@ export function useAtividadesData() {
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       toast.success("Tarefa concluída");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível concluir a tarefa.")),
   });
 
   // Só ativas quando PRAZO_OPORTUNIDADES_DISPONIVEL for true (a UI que chama
@@ -409,7 +405,7 @@ export function useAtividadesData() {
       qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
       toast.success("Próxima ação atualizada");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a próxima ação da oportunidade.")),
   });
 
   const salvarProximaAcaoNegocioMut = useMutation({
@@ -428,7 +424,7 @@ export function useAtividadesData() {
       qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
       toast.success("Próxima ação atualizada");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a próxima ação do negócio.")),
   });
 
   return {

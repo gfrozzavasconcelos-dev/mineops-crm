@@ -329,7 +329,18 @@ export function InlineTextarea({
   }
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={() => setEditing(true)}
+      onKeyDown={(e) => {
+        // Achado da auditoria de acessibilidade: era um <div onClick>, só entrava
+        // no modo de edição via mouse. tabIndex/role/onKeyDown tornam alcançável
+        // por teclado sem mudar o layout existente.
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setEditing(true);
+        }
+      }}
       className="cursor-text hover:bg-muted/50 rounded p-1.5 -m-1.5 whitespace-pre-wrap min-h-[2em] transition-colors"
     >
       {value ? (

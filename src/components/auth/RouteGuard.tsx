@@ -26,6 +26,11 @@ function TelaCarregando() {
 export function RouteGuard({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  // href = pathname + search + hash (achado da auditoria global: usar só o
+  // pathname aqui descartava querystrings como "?view=..." ao passar pelo
+  // /login — qualquer link profundo com filtro/visão salva na URL perdia o
+  // filtro depois do login).
+  const href = useRouterState({ select: (s) => s.location.href });
   const navigate = useNavigate();
   const publica = ROTAS_PUBLICAS.has(pathname);
 
@@ -33,14 +38,14 @@ export function RouteGuard({ children }: { children: ReactNode }) {
     if (auth.status === "loading") return;
 
     if (auth.status === "anonymous" && !publica) {
-      const redirect = sanitizeRedirectPath(pathname);
+      const redirect = sanitizeRedirectPath(href);
       navigate({ to: "/login", search: redirect ? { redirect } : {}, replace: true });
       return;
     }
     if (auth.status === "authenticated" && pathname === "/login") {
       navigate({ to: "/", replace: true });
     }
-  }, [auth.status, pathname, publica, navigate]);
+  }, [auth.status, pathname, href, publica, navigate]);
 
   if (auth.status === "loading") return <TelaCarregando />;
   if (auth.status === "anonymous" && !publica) return <TelaCarregando />;

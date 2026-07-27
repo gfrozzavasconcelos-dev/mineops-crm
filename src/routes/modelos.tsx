@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { Plus, Copy, Pencil, Trash2 } from "lucide-react";
 import { TIPO_MODELO, CANAIS } from "@/lib/crm/constants";
+import { mensagemErroAmigavel } from "@/lib/crm/format";
 
 export const Route = createFileRoute("/modelos")({ component: ModelosPage });
 
@@ -31,10 +32,13 @@ function ModelosPage() {
   const [editing, setEditing] = useState<Partial<Modelo> | null>(null);
   const [toDelete, setToDelete] = useState<Modelo | null>(null);
 
-  const { data: modelos = [], isError: modelosError } = useQuery({
+  const { data: modelos = [], isLoading: modelosLoading, isError: modelosError } = useQuery({
     queryKey: ["modelos"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("modelos_mensagem").select("*").order("nome");
+      const { data, error } = await supabase
+        .from("modelos_mensagem")
+        .select("id,nome,tipo,canal,idioma,texto,variaveis")
+        .order("nome");
       if (error) throw error;
       return data as Modelo[];
     },
@@ -47,12 +51,12 @@ function ModelosPage() {
       else { const { error } = await supabase.from("modelos_mensagem").insert(p as never); if (error) throw error; }
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["modelos"] }); toast.success("Modelo salvo"); setOpenDlg(false); setEditing(null); },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar o modelo de mensagem.")),
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("modelos_mensagem").delete().eq("id", id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["modelos"] }),
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir o modelo de mensagem.")),
   });
 
   return (
@@ -74,17 +78,21 @@ function ModelosPage() {
                   <div className="text-xs text-muted-foreground">{m.tipo} · {m.canal} · {m.idioma}</div>
                 </div>
                 <div className="flex gap-1">
-                  <Button size="icon" variant="ghost" onClick={() => { navigator.clipboard.writeText(m.texto); toast.success("Copiado"); }}><Copy className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" onClick={() => { setEditing(m); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" onClick={() => setToDelete(m)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  <Button size="icon" variant="ghost" aria-label={`Copiar texto de ${m.nome}`} onClick={() => { navigator.clipboard.writeText(m.texto); toast.success("Copiado"); }}><Copy className="h-4 w-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label={`Editar ${m.nome}`} onClick={() => { setEditing(m); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label={`Excluir ${m.nome}`} onClick={() => setToDelete(m)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                 </div>
               </div>
               <pre className="mt-3 text-sm whitespace-pre-wrap bg-muted/50 rounded p-3 max-h-40 overflow-y-auto">{m.texto}</pre>
             </CardContent>
           </Card>
         ))}
-        {modelosError && <div className="text-destructive">Erro ao carregar modelos — tente atualizar a página.</div>}
-        {!modelosError && modelos.length === 0 && <div className="text-muted-foreground">Nenhum modelo cadastrado.</div>}
+        {modelosLoading && <div className="text-muted-foreground">Carregando…</div>}
+        {!modelosLoading && modelosError && <div className="text-destructive">Erro ao carregar modelos — tente atualizar a página.</div>}
+        {/* isLoading precisa vir antes desta checagem (achado da auditoria global) — sem
+            ele, "Nenhum modelo cadastrado" aparecia por um instante a cada carregamento,
+            já que `modelos` começa como [] antes da resposta chegar. */}
+        {!modelosLoading && !modelosError && modelos.length === 0 && <div className="text-muted-foreground">Nenhum modelo cadastrado.</div>}
       </div>
 
       <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
@@ -97,7 +105,7 @@ function ModelosPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delMut.isPending}
-              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) }); }}
             >
               Remover
             </AlertDialogAction>
@@ -117,25 +125,25 @@ function ModeloDialog({ value, onChange, onSubmit, saving }: {
     <DialogContent className="max-w-2xl">
       <DialogHeader><DialogTitle>{value.id ? "Editar modelo" : "Novo modelo"}</DialogTitle></DialogHeader>
       <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2"><Label>Nome *</Label><Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="modelo-nome">Nome *</Label><Input id="modelo-nome" value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
         <div>
-          <Label>Tipo</Label>
+          <Label id="modelo-tipo-label">Tipo</Label>
           <Select value={value.tipo ?? ""} onValueChange={(v) => set("tipo", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="modelo-tipo-label"><SelectValue /></SelectTrigger>
             <SelectContent>{TIPO_MODELO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Canal</Label>
+          <Label id="modelo-canal-label">Canal</Label>
           <Select value={value.canal ?? ""} onValueChange={(v) => set("canal", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="modelo-canal-label"><SelectValue /></SelectTrigger>
             <SelectContent>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div><Label>Idioma</Label><Input value={value.idioma ?? ""} onChange={(e) => set("idioma", e.target.value)} /></div>
+        <div><Label htmlFor="modelo-idioma">Idioma</Label><Input id="modelo-idioma" value={value.idioma ?? ""} onChange={(e) => set("idioma", e.target.value)} /></div>
         <div className="col-span-2">
-          <Label>Texto *</Label>
-          <Textarea rows={8} value={value.texto ?? ""} onChange={(e) => set("texto", e.target.value)} />
+          <Label htmlFor="modelo-texto">Texto *</Label>
+          <Textarea id="modelo-texto" rows={8} value={value.texto ?? ""} onChange={(e) => set("texto", e.target.value)} />
           <div className="text-xs text-muted-foreground mt-1">Variáveis: {VARIAVEIS.join(" ")}</div>
         </div>
       </div>

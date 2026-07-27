@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ export function ContatoCombobox({
   empresaId,
   placeholder = "Selecionar contato",
   disabled,
+  ariaLabel,
 }: {
   value: string | null | undefined;
   /** Recebe a opção completa (id/nome/empresa_id/cargo) para permitir preencher
@@ -36,10 +37,16 @@ export function ContatoCombobox({
   empresaId?: string | null;
   placeholder?: string;
   disabled?: boolean;
+  /** Nome do campo (ex.: "Contato principal") — achado da auditoria de
+   * acessibilidade: o texto visível do trigger é só o nome do contato/
+   * placeholder, nunca o nome do campo, então sem isso um leitor de tela não
+   * anuncia qual campo é. Combinado com o valor atual no aria-label final. */
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [busca, setBusca] = useState("");
   const [buscaDebounced, setBuscaDebounced] = useState("");
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setBuscaDebounced(busca), 350);
@@ -106,10 +113,12 @@ export function ContatoCombobox({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          ref={triggerRef}
           type="button"
           variant="outline"
           role="combobox"
           aria-expanded={open}
+          aria-label={ariaLabel ? `${ariaLabel}: ${rotulo ?? placeholder}` : undefined}
           disabled={disabled}
           className="w-full justify-between font-normal h-9"
         >
@@ -118,7 +127,26 @@ export function ContatoCombobox({
           </span>
           <span className="flex items-center gap-1 shrink-0">
             {value && !disabled && (
-              <span title="Limpar seleção" onClick={(e) => { e.stopPropagation(); onChange(null); }}>
+              // Achado da auditoria de acessibilidade: era um <span onClick>, focável só no
+              // mouse. tabIndex/role/onKeyDown tornam o "limpar" alcançável via teclado sem
+              // mudar o layout existente. O span some do DOM assim que value fica null (a
+              // condição acima deixa de bater) — sem o foco explícito no trigger, o foco
+              // ficaria perdido (volta para o document.body) depois de limpar via teclado.
+              <span
+                role="button"
+                tabIndex={0}
+                title="Limpar seleção"
+                aria-label="Limpar seleção"
+                onClick={(e) => { e.stopPropagation(); onChange(null); triggerRef.current?.focus(); }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onChange(null);
+                    triggerRef.current?.focus();
+                  }
+                }}
+              >
                 <X className="h-3.5 w-3.5 opacity-50 hover:opacity-100" />
               </span>
             )}

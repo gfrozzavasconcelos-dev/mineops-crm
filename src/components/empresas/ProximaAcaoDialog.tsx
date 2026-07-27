@@ -77,8 +77,9 @@ export function ProximaAcaoDialog({
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
-            <Label>Descrição da ação *</Label>
+            <Label htmlFor="proxima-acao-descricao">Descrição da ação *</Label>
             <Textarea
+              id="proxima-acao-descricao"
               autoFocus
               rows={2}
               value={valores.descricao}
@@ -87,12 +88,12 @@ export function ProximaAcaoDialog({
             />
           </div>
           <div>
-            <Label>Contato associado</Label>
+            <Label id="proxima-acao-contato-label">Contato associado</Label>
             <Select
               value={valores.contato_id ?? "none"}
               onValueChange={(v) => setValores({ ...valores, contato_id: v === "none" ? null : v })}
             >
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="proxima-acao-contato-label"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Nenhum</SelectItem>
                 {contatos.map((c) => (
@@ -102,12 +103,12 @@ export function ProximaAcaoDialog({
             </Select>
           </div>
           <div>
-            <Label>Próximo contato sugerido</Label>
+            <Label id="proxima-acao-proximo-contato-label">Próximo contato sugerido</Label>
             <Select
               value={valores.proximo_contato_sugerido_id ?? "none"}
               onValueChange={(v) => setValores({ ...valores, proximo_contato_sugerido_id: v === "none" ? null : v })}
             >
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="proxima-acao-proximo-contato-label"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Nenhum</SelectItem>
                 {contatos.map((c) => (
@@ -117,28 +118,30 @@ export function ProximaAcaoDialog({
             </Select>
           </div>
           <div>
-            <Label>Data prevista{modoReagendar ? " *" : ""}</Label>
+            <Label htmlFor="proxima-acao-data">Data prevista{modoReagendar ? " *" : ""}</Label>
             <Input
+              id="proxima-acao-data"
               type="date"
               value={valores.data_prevista ?? ""}
               onChange={(e) => setValores({ ...valores, data_prevista: e.target.value || null })}
             />
           </div>
           <div>
-            <Label>Hora (opcional)</Label>
+            <Label htmlFor="proxima-acao-hora">Hora (opcional)</Label>
             <Input
+              id="proxima-acao-hora"
               type="time"
               value={valores.hora ?? ""}
               onChange={(e) => setValores({ ...valores, hora: e.target.value || null })}
             />
           </div>
           <div>
-            <Label>Responsável</Label>
+            <Label id="proxima-acao-responsavel-label">Responsável</Label>
             <Select
               value={valores.responsavel_id ?? "none"}
               onValueChange={(v) => setValores({ ...valores, responsavel_id: v === "none" ? null : v })}
             >
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="proxima-acao-responsavel-label"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Sem responsável</SelectItem>
                 {responsaveis.map((r) => (
@@ -148,9 +151,9 @@ export function ProximaAcaoDialog({
             </Select>
           </div>
           <div>
-            <Label>Prioridade</Label>
+            <Label id="proxima-acao-prioridade-label">Prioridade</Label>
             <Select value={valores.prioridade} onValueChange={(v) => setValores({ ...valores, prioridade: v })}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="proxima-acao-prioridade-label"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {PRIORIDADE_EMPRESA.map((p) => (
                   <SelectItem key={p} value={p}>{p}</SelectItem>
@@ -159,8 +162,9 @@ export function ProximaAcaoDialog({
             </Select>
           </div>
           <div className="col-span-2">
-            <Label>Observações</Label>
+            <Label htmlFor="proxima-acao-observacoes">Observações</Label>
             <Textarea
+              id="proxima-acao-observacoes"
               rows={2}
               value={valores.observacoes ?? ""}
               onChange={(e) => setValores({ ...valores, observacoes: e.target.value || null })}

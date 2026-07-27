@@ -2,6 +2,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
+import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 
 async function excluirContatoNoSupabase(id: string) {
   const { error } = await supabase.from("contatos").delete().eq("id", id);
@@ -32,18 +33,13 @@ export function criarOpcoesExcluirContato(
       return id;
     },
     onSuccess: (id: string) => {
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      // "contatos-dedicado" é a queryKey das páginas de cadência (Em conversa,
-      // Convites enviados etc.) — prefixo diferente de "contatos".
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
+      // Fonte única (achado da auditoria global): antes duplicava manualmente
+      // o mesmo conjunto de 8 chaves já centralizado em cacheKeys.ts — risco
+      // de drift se uma chave nova fosse adicionada só num dos dois lugares.
+      invalidarCacheContatos(qc);
       // Prefixo (sem o id da empresa/contato específico) — invalida qualquer
-      // página da empresa que esteja montada agora.
+      // página da empresa que esteja montada agora. Específico da exclusão,
+      // não faz parte do conjunto comum de criar/editar.
       qc.invalidateQueries({ queryKey: ["contatos-por-empresa"] });
       // REMOVE (não invalida) só o registro que acabou de ser excluído — pega
       // ["contato", id] e ["contato", id, "ultima-perda"] pelo mesmo prefixo,

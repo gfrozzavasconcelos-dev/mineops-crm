@@ -62,24 +62,24 @@ export function NegocioDialog({
     <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
       <DialogHeader><DialogTitle>{value.id ? "Editar negócio" : "Novo negócio"}</DialogTitle></DialogHeader>
       <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2"><Label>Nome do negócio *</Label><Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="negocio-nome">Nome do negócio *</Label><Input id="negocio-nome" value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
         <div>
-          <Label>Empresa</Label>
+          <Label id="negocio-empresa-label">Empresa</Label>
           <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="negocio-empresa-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Status</Label>
+          <Label id="negocio-status-label">Status</Label>
           <Select value={value.status ?? "Proposta em preparação"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="negocio-status-label"><SelectValue /></SelectTrigger>
             <SelectContent>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div className="col-span-2">
-          <Label>Contatos envolvidos</Label>
-          <div className="border rounded-md p-2 max-h-32 overflow-y-auto space-y-1">
+          <Label id="negocio-contatos-label">Contatos envolvidos</Label>
+          <div role="group" aria-labelledby="negocio-contatos-label" className="border rounded-md p-2 max-h-32 overflow-y-auto space-y-1">
             {!empresaId && <div className="text-xs text-muted-foreground">Selecione uma empresa para ver os contatos disponíveis.</div>}
             {empresaId && carregandoContatos && <div className="text-xs text-muted-foreground">Carregando contatos…</div>}
             {empresaId && !carregandoContatos && erroContatos && (
@@ -97,71 +97,71 @@ export function NegocioDialog({
           </div>
         </div>
         <div>
-          <Label>Tipo de venda</Label>
+          <Label id="negocio-tipo-venda-label">Tipo de venda</Label>
           <Select value={value.tipo_venda ?? ""} onValueChange={(v) => set("tipo_venda", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="negocio-tipo-venda-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{TIPO_VENDA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div><Label>Tipo de licença/plano</Label><Input value={value.tipo_licenca ?? ""} onChange={(e) => set("tipo_licenca", e.target.value)} /></div>
-        <div><Label>Quantidade de licenças</Label><Input type="number" min={0} value={value.quantidade_licencas ?? ""} onChange={(e) => set("quantidade_licencas", e.target.value ? Number(e.target.value) : null)} /></div>
+        <div><Label htmlFor="negocio-tipo-licenca">Tipo de licença/plano</Label><Input id="negocio-tipo-licenca" value={value.tipo_licenca ?? ""} onChange={(e) => set("tipo_licenca", e.target.value)} /></div>
+        <div><Label htmlFor="negocio-qtd-licencas">Quantidade de licenças</Label><Input id="negocio-qtd-licencas" type="number" min={0} value={value.quantidade_licencas ?? ""} onChange={(e) => set("quantidade_licencas", e.target.value ? Number(e.target.value) : null)} /></div>
         <div className="flex gap-2">
           <div className="flex-1">
-            <Label>Período contratado</Label>
+            <Label id="negocio-periodo-label">Período contratado</Label>
             <Select value={value.periodo_contratado ?? ""} onValueChange={(v) => set("periodo_contratado", v)}>
-              <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectTrigger aria-labelledby="negocio-periodo-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
               <SelectContent>{PERIODO_CONTRATADO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="w-28">
-            <Label>Duração (meses)</Label>
-            <Input type="number" min={0} value={value.duracao_meses ?? ""} onChange={(e) => set("duracao_meses", e.target.value ? Number(e.target.value) : null)} />
+            <Label htmlFor="negocio-duracao">Duração (meses)</Label>
+            <Input id="negocio-duracao" type="number" min={0} value={value.duracao_meses ?? ""} onChange={(e) => set("duracao_meses", e.target.value ? Number(e.target.value) : null)} />
           </div>
         </div>
-        <div><Label>Valor por licença</Label><Input type="number" min={0} value={value.valor_licenca ?? ""} onChange={(e) => set("valor_licenca", e.target.value ? Number(e.target.value) : null)} /></div>
+        <div><Label htmlFor="negocio-valor-licenca">Valor por licença</Label><Input id="negocio-valor-licenca" type="number" min={0} value={value.valor_licenca ?? ""} onChange={(e) => set("valor_licenca", e.target.value ? Number(e.target.value) : null)} /></div>
         <div className="flex gap-2">
           <div className="flex-1">
-            <Label>Valor total da proposta</Label>
-            <Input type="number" min={0} value={value.valor_total ?? ""} onChange={(e) => set("valor_total", e.target.value ? Number(e.target.value) : null)} />
+            <Label htmlFor="negocio-valor-total">Valor total da proposta</Label>
+            <Input id="negocio-valor-total" type="number" min={0} value={value.valor_total ?? ""} onChange={(e) => set("valor_total", e.target.value ? Number(e.target.value) : null)} />
           </div>
           <div className="w-24">
-            <Label>Moeda</Label>
+            <Label id="negocio-moeda-label">Moeda</Label>
             <Select value={value.moeda ?? "BRL"} onValueChange={(v) => set("moeda", v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="negocio-moeda-label"><SelectValue /></SelectTrigger>
               <SelectContent>{MOEDAS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
             </Select>
           </div>
         </div>
-        <div><Label>Probabilidade de fechamento (%)</Label><Input type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
+        <div><Label htmlFor="negocio-probabilidade">Probabilidade de fechamento (%)</Label><Input id="negocio-probabilidade" type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
         <div>
-          <Label>Responsável comercial</Label>
+          <Label id="negocio-responsavel-label">Responsável comercial</Label>
           <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="negocio-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sem responsável</SelectItem>
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
-        <div><Label>Data de envio da proposta</Label><Input type="date" value={value.data_envio_proposta ?? ""} onChange={(e) => set("data_envio_proposta", e.target.value || null)} /></div>
-        <div><Label>Previsão de fechamento</Label><Input type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
+        <div><Label htmlFor="negocio-data-envio">Data de envio da proposta</Label><Input id="negocio-data-envio" type="date" value={value.data_envio_proposta ?? ""} onChange={(e) => set("data_envio_proposta", e.target.value || null)} /></div>
+        <div><Label htmlFor="negocio-previsao-fechamento">Previsão de fechamento</Label><Input id="negocio-previsao-fechamento" type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
         <div>
-          <Label>Próximo follow-up</Label>
-          <Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} />
+          <Label htmlFor="negocio-proximo-followup">Próximo follow-up</Label>
+          <Input id="negocio-proximo-followup" type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} />
           <p className="text-xs text-muted-foreground mt-1">A data da próxima ação define quando este negócio aparecerá em Atividades de hoje ou Atividades atrasadas.</p>
         </div>
-        <div><Label>Link da proposta</Label><Input value={value.link_proposta ?? ""} onChange={(e) => set("link_proposta", e.target.value)} placeholder="https://…" /></div>
+        <div><Label htmlFor="negocio-link-proposta">Link da proposta</Label><Input id="negocio-link-proposta" value={value.link_proposta ?? ""} onChange={(e) => set("link_proposta", e.target.value)} placeholder="https://…" /></div>
         {/* Próxima ação/Prioridade — migration 20260713110000 aplicada em
             2026-07-14. proximo_followup (acima) já era real desde antes — nunca
             duplicado nem teve sua semântica alterada. Guardados por
             PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim (defensivo). */}
         {PRAZO_OPORTUNIDADES_DISPONIVEL && (
           <>
-            <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+            <div className="col-span-2"><Label htmlFor="negocio-proxima-acao">Próxima ação</Label><Input id="negocio-proxima-acao" value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
             <div>
-              <Label>Prioridade</Label>
+              <Label id="negocio-prioridade-label">Prioridade</Label>
               <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-labelledby="negocio-prioridade-label"><SelectValue /></SelectTrigger>
                 <SelectContent>{PRIORIDADE_EMPRESA.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
               </Select>
             </div>
@@ -181,8 +181,8 @@ export function NegocioDialog({
         {value.status === "Perdida" && (
           <div className="col-span-2 space-y-2">
             <div>
-              <Label>Motivo da perda *</Label>
-              <div className="space-y-1.5 mt-1">
+              <Label id="negocio-motivo-perda-label">Motivo da perda *</Label>
+              <div role="group" aria-labelledby="negocio-motivo-perda-label" className="space-y-1.5 mt-1">
                 {MOTIVOS_PERDA.map((m) => {
                   const marcados = value.perda_motivos ?? [];
                   return (
@@ -200,12 +200,12 @@ export function NegocioDialog({
               </div>
             </div>
             <div>
-              <Label>Observação (opcional)</Label>
-              <Input value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} />
+              <Label htmlFor="negocio-motivo-perda-obs">Observação (opcional)</Label>
+              <Input id="negocio-motivo-perda-obs" value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} />
             </div>
           </div>
         )}
-        <div className="col-span-2"><Label>Observações</Label><Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="negocio-observacoes">Observações</Label><Textarea id="negocio-observacoes" rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
       </div>
       <DialogFooter>
         <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>

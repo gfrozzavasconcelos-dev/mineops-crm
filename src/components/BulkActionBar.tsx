@@ -12,7 +12,11 @@ export function BulkActionBar({
   count: number;
   label: string;
   onClear: () => void;
-  onDeleteConfirmed: () => void;
+  // Recebe um callback `onDone` — o chamador só deve invocá-lo dentro do
+  // onSuccess da própria mutation (achado da auditoria global: antes o
+  // diálogo fechava no mesmo clique, antes de saber se a exclusão em lote
+  // teve sucesso; um erro de rede/RLS ficava sem o diálogo para dar contexto).
+  onDeleteConfirmed: (onDone: () => void) => void;
   // Estado de pending da mutation de exclusão em lote do chamador — sem isso,
   // o diálogo fecha assim que "Excluir" é clicado (antes da mutation
   // terminar) e nada impede reabrir o diálogo e confirmar de novo sobre a
@@ -39,7 +43,7 @@ export function BulkActionBar({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isPending}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction disabled={isPending} onClick={() => { onDeleteConfirmed(); setConfirmOpen(false); }}>
+            <AlertDialogAction disabled={isPending} onClick={() => onDeleteConfirmed(() => setConfirmOpen(false))}>
               {isPending ? "Excluindo…" : "Excluir"}
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -30,6 +30,7 @@ import {
   type ResolucaoEmpresaImportacao, type EmpresaExistenteParaResolucao,
 } from "@/lib/crm/dedupe";
 import { normalizarEmpresaChaveComparacao } from "@/lib/crm/identidadeEmpresa";
+import { mensagemErroAmigavel } from "@/lib/crm/format";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
@@ -115,7 +116,12 @@ function ImportPage() {
     queryKey: ["importar", "interacoes"],
     enabled: false,
     queryFn: async () => {
-      const rows = await fetchAllRows<Record<string, unknown>>("interacoes", "*");
+      // Colunas explícitas (achado da auditoria global): só as usadas pelo
+      // sort acima e por exportInteracoes abaixo.
+      const rows = await fetchAllRows<Record<string, unknown>>(
+        "interacoes",
+        "data,contato_id,empresa_id,canal,tipo,resumo,resultado,proxima_acao,proximo_followup",
+      );
       return rows.sort((a, b) => String(b.data).localeCompare(String(a.data)));
     },
   });
@@ -125,7 +131,10 @@ function ImportPage() {
     queryKey: ["importar", "tarefas"],
     enabled: false,
     queryFn: async () => {
-      const rows = await fetchAllRows<Record<string, unknown>>("tarefas", "*");
+      const rows = await fetchAllRows<Record<string, unknown>>(
+        "tarefas",
+        "titulo,tipo,contato_id,empresa_id,data_vencimento,prioridade,status,observacoes",
+      );
       return rows.sort((a, b) => String(a.data_vencimento ?? "9999").localeCompare(String(b.data_vencimento ?? "9999")));
     },
   });
@@ -135,7 +144,10 @@ function ImportPage() {
     queryKey: ["importar", "oportunidades"],
     enabled: false,
     queryFn: async () => {
-      const rows = await fetchAllRows<Record<string, unknown>>("oportunidades", "*");
+      const rows = await fetchAllRows<Record<string, unknown>>(
+        "oportunidades",
+        "nome,empresa_id,contato_id,etapa,valor_estimado,probabilidade,data_abertura,data_prevista_fechamento,proxima_acao,observacoes",
+      );
       return rows.sort((a, b) => String(b.data_abertura).localeCompare(String(a.data_abertura)));
     },
   });
@@ -184,13 +196,18 @@ function ImportPage() {
     });
   }
   function exportContatos() {
+    // Regra permanente de exportação de CONTATOS (docs/claude/importacao-exportacao.md):
+    // exclui somente Status e Prioridade, mantém os demais campos seguros —
+    // este ponto ainda os incluía ("[PENDENTE DE AJUSTE DE CÓDIGO]" documentado,
+    // corrigido na auditoria global). Não se aplica à exportação de Empresas
+    // (regra é específica de Contatos, sem menção equivalente para Empresas).
     tentarExportar({
       entidade: "contatos", loading: contatosLoading, error: contatosError, rows: contatos,
       nomeArquivo: `contatos_${new Date().toISOString().slice(0,10)}.csv`,
       linhas: () => (contatos as Record<string, unknown>[]).map((c) => ({
         Nome: c.nome, Empresa: empMap[c.empresa_id as string] ?? "", Cargo: c.cargo, Área: c.area,
         Senioridade: c.senioridade, LinkedIn: c.linkedin, Email: c.email, Telefone: c.telefone,
-        Status: c.status, Prioridade: c.prioridade, Canal: c.canal_principal, Fonte: c.fonte,
+        Canal: c.canal_principal, Fonte: c.fonte,
         "Serviço/Produto": formatarServicosProdutoCSV(c.servicos_produtos as string[] | null),
         "Próx. follow-up": c.proximo_followup,
       })),
@@ -340,7 +357,7 @@ function ImportPage() {
     try {
       await confirmarImportarContatosImpl();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao importar contatos. Nada foi gravado além do que o toast/relatório indicar.");
+      toast.error(mensagemErroAmigavel(e, "Falha ao importar contatos. Nada foi gravado além do que o toast/relatório indicar."));
     } finally {
       setImportando(false);
     }
@@ -515,7 +532,7 @@ function ImportPage() {
     try {
       await confirmarImportarEmpresasImpl();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao importar empresas.");
+      toast.error(mensagemErroAmigavel(e, "Falha ao importar empresas."));
     } finally {
       setImportando(false);
     }
@@ -691,6 +708,10 @@ function ImportCard({
   onFile: (file: File) => void;
   result?: string;
 }) {
+  // useId (achado da auditoria global): ImportCard é reusável — um id fixo
+  // arriscaria duplicação se a página um dia renderizar mais de uma instância
+  // ao mesmo tempo.
+  const inputId = useId();
   return (
     <Card>
       <CardHeader><CardTitle className="text-base">{title}</CardTitle></CardHeader>
@@ -699,8 +720,8 @@ function ImportCard({
           Colunas esperadas: <code>{columns}</code>. {note}
         </div>
         <div>
-          <Label>Arquivo CSV</Label>
-          <Input type="file" accept=".csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
+          <Label htmlFor={inputId}>Arquivo CSV</Label>
+          <Input id={inputId} type="file" accept=".csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
         </div>
         {result && <div className="text-sm text-muted-foreground">{result}</div>}
         <div className="pt-1">

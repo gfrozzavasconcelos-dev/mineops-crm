@@ -39,18 +39,18 @@ function ConfigPage() {
   // cache (achado desta auditoria). As mutations abaixo invalidam as DUAS
   // chaves, para que um responsável novo/removido aqui também atualize os
   // dropdowns das outras telas.
-  const { data: responsaveis = [], isError: responsaveisError } = useQuery({
+  const { data: responsaveis = [], isLoading: responsaveisLoading, isError: responsaveisError } = useQuery({
     queryKey: ["responsaveis-admin"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("responsaveis").select("*").order("nome");
+      const { data, error } = await supabase.from("responsaveis").select("id,nome,email,ativo").order("nome");
       if (error) throw error;
       return data as Responsavel[];
     },
   });
-  const { data: configs = [], isError: configsError } = useQuery({
+  const { data: configs = [], isLoading: configsLoading, isError: configsError } = useQuery({
     queryKey: ["config_listas"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("config_listas").select("*").order("ordem");
+      const { data, error } = await supabase.from("config_listas").select("id,tipo,valor").order("ordem");
       if (error) throw error;
       return data as ConfigItem[];
     },
@@ -116,16 +116,17 @@ function ConfigPage() {
               <div key={r.id} className="flex items-center gap-2 border rounded-md px-3 py-1.5 text-sm">
                 <span>{r.nome}</span>
                 {r.email && <span className="text-xs text-muted-foreground">{r.email}</span>}
-                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setRespToDelete(r)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+                <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={`Remover ${r.nome}`} onClick={() => setRespToDelete(r)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
               </div>
             ))}
-            {responsaveisError && <span className="text-sm text-destructive">Erro ao carregar responsáveis — tente atualizar a página.</span>}
-            {!responsaveisError && responsaveis.length === 0 && <span className="text-sm text-muted-foreground">Nenhum responsável</span>}
+            {responsaveisLoading && <span className="text-sm text-muted-foreground">Carregando…</span>}
+            {!responsaveisLoading && responsaveisError && <span className="text-sm text-destructive">Erro ao carregar responsáveis — tente atualizar a página.</span>}
+            {!responsaveisLoading && !responsaveisError && responsaveis.length === 0 && <span className="text-sm text-muted-foreground">Nenhum responsável</span>}
           </div>
           <div className="flex gap-2">
-            <Input placeholder="Nome" value={novoResp.nome} onChange={(e) => setNovoResp({ ...novoResp, nome: e.target.value })} />
-            <Input placeholder="E-mail (opcional)" value={novoResp.email} onChange={(e) => setNovoResp({ ...novoResp, email: e.target.value })} />
-            <Button onClick={() => addResp.mutate()}><Plus className="h-4 w-4 mr-1" />Adicionar</Button>
+            <Input aria-label="Nome do responsável" placeholder="Nome" value={novoResp.nome} onChange={(e) => setNovoResp({ ...novoResp, nome: e.target.value })} />
+            <Input aria-label="E-mail do responsável" placeholder="E-mail (opcional)" value={novoResp.email} onChange={(e) => setNovoResp({ ...novoResp, email: e.target.value })} />
+            <Button disabled={addResp.isPending} onClick={() => addResp.mutate()}><Plus className="h-4 w-4 mr-1" />Adicionar</Button>
           </div>
         </CardContent>
       </Card>
@@ -136,8 +137,10 @@ function ConfigPage() {
             key={t.key}
             title={t.label}
             items={configs.filter((c) => c.tipo === t.key)}
+            isLoading={configsLoading}
             hasError={configsError}
-            onAdd={(v) => addConfig.mutate({ tipo: t.key, valor: v })}
+            isAdding={addConfig.isPending && addConfig.variables?.tipo === t.key}
+            onAdd={(v, onSuccess) => addConfig.mutate({ tipo: t.key, valor: v }, { onSuccess })}
             onDel={(item) => setConfigToDelete({ item, tipoLabel: t.label })}
           />
         ))}
@@ -155,7 +158,7 @@ function ConfigPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delResp.isPending}
-              onClick={() => { if (respToDelete) delResp.mutate(respToDelete.id); setRespToDelete(null); }}
+              onClick={() => { if (respToDelete) delResp.mutate(respToDelete.id, { onSuccess: () => setRespToDelete(null) }); }}
             >
               Remover
             </AlertDialogAction>
@@ -175,7 +178,7 @@ function ConfigPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delConfig.isPending}
-              onClick={() => { if (configToDelete) delConfig.mutate(configToDelete.item.id); setConfigToDelete(null); }}
+              onClick={() => { if (configToDelete) delConfig.mutate(configToDelete.item.id, { onSuccess: () => setConfigToDelete(null) }); }}
             >
               Remover
             </AlertDialogAction>
@@ -186,8 +189,9 @@ function ConfigPage() {
   );
 }
 
-function ConfigListCard({ title, items, hasError, onAdd, onDel }: {
-  title: string; items: ConfigItem[]; hasError?: boolean; onAdd: (v: string) => void; onDel: (item: ConfigItem) => void;
+function ConfigListCard({ title, items, isLoading, hasError, isAdding, onAdd, onDel }: {
+  title: string; items: ConfigItem[]; isLoading?: boolean; hasError?: boolean; isAdding?: boolean;
+  onAdd: (v: string, onSuccess: () => void) => void; onDel: (item: ConfigItem) => void;
 }) {
   const [v, setV] = useState("");
   return (
@@ -198,15 +202,27 @@ function ConfigListCard({ title, items, hasError, onAdd, onDel }: {
           {items.map((i) => (
             <Badge key={i.id} variant="outline" className="gap-1">
               {i.valor}
-              <button className="ml-1 text-destructive/70 hover:text-destructive" onClick={() => onDel(i)}>×</button>
+              <button className="ml-1 text-destructive/70 hover:text-destructive" aria-label={`Remover ${i.valor}`} onClick={() => onDel(i)}>×</button>
             </Badge>
           ))}
-          {hasError && <span className="text-xs text-destructive">Erro ao carregar — tente atualizar a página.</span>}
-          {!hasError && items.length === 0 && <span className="text-xs text-muted-foreground">Vazio</span>}
+          {isLoading && <span className="text-xs text-muted-foreground">Carregando…</span>}
+          {!isLoading && hasError && <span className="text-xs text-destructive">Erro ao carregar — tente atualizar a página.</span>}
+          {!isLoading && !hasError && items.length === 0 && <span className="text-xs text-muted-foreground">Vazio</span>}
         </div>
         <div className="flex gap-2">
-          <Input placeholder="Novo valor" value={v} onChange={(e) => setV(e.target.value)} />
-          <Button onClick={() => { if (v.trim()) { onAdd(v.trim()); setV(""); } }}><Plus className="h-4 w-4" /></Button>
+          <Input aria-label={`Novo valor de ${title}`} placeholder="Novo valor" value={v} onChange={(e) => setV(e.target.value)} disabled={isAdding} />
+          <Button
+            aria-label="Adicionar item"
+            disabled={isAdding}
+            onClick={() => {
+              // Só limpa o input no onSuccess (achado da auditoria global) — antes
+              // limpava no mesmo clique, perdendo o texto digitado se a mutation falhasse.
+              const valor = v.trim();
+              if (valor) onAdd(valor, () => setV(""));
+            }}
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
         </div>
       </CardContent>
     </Card>

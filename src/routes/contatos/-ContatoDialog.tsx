@@ -46,17 +46,18 @@ export function ContatoDialog({
     <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
       <DialogHeader><DialogTitle>{value.id ? "Editar contato" : "Novo contato"}</DialogTitle></DialogHeader>
       <div className="grid grid-cols-2 gap-3">
-        <div><Label>Nome *</Label><Input value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
+        <div><Label htmlFor="contato-nome">Nome *</Label><Input id="contato-nome" value={value.nome ?? ""} onChange={(e) => set("nome", e.target.value)} /></div>
         <div>
-          <Label>Empresa *</Label>
+          <Label id="contato-empresa-label">Empresa *</Label>
           <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="contato-empresa-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Cargo *</Label>
+          <Label htmlFor="contato-cargo">Cargo *</Label>
           <Input
+            id="contato-cargo"
             value={value.cargo ?? ""}
             onChange={(e) => set("cargo", e.target.value)}
             onBlur={() => {
@@ -71,54 +72,54 @@ export function ContatoDialog({
         </div>
         <div className="flex items-end gap-2">
           <div className="flex-1">
-            <Label>Área</Label>
+            <Label id="contato-area-label">Área</Label>
             <Select value={value.area ?? ""} onValueChange={(v) => set("area", v)}>
-              <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectTrigger aria-labelledby="contato-area-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
               <SelectContent>{AREAS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={sugerirArea}><Wand2 className="h-4 w-4 mr-1" />Sugerir</Button>
         </div>
         <div>
-          <Label>Senioridade</Label>
+          <Label id="contato-senioridade-label">Senioridade</Label>
           <Select value={value.senioridade ?? ""} onValueChange={(v) => set("senioridade", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="contato-senioridade-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{SENIORIDADES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div className="flex items-end gap-2">
           <div className="flex-1">
-            <Label>Prioridade</Label>
+            <Label id="contato-prioridade-label">Prioridade</Label>
             <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="contato-prioridade-label"><SelectValue /></SelectTrigger>
               <SelectContent>{PRIORIDADE_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={sugerir}><Wand2 className="h-4 w-4 mr-1" />Sugerir</Button>
         </div>
-        <div><Label>LinkedIn</Label><Input value={value.linkedin ?? ""} onChange={(e) => set("linkedin", e.target.value)} /></div>
-        <div><Label>E-mail</Label><Input value={value.email ?? ""} onChange={(e) => set("email", e.target.value)} /></div>
-        <div><Label>Telefone</Label><Input value={value.telefone ?? ""} onChange={(e) => set("telefone", e.target.value)} /></div>
-        <div><Label>País</Label><Input value={value.pais ?? ""} onChange={(e) => set("pais", e.target.value)} /></div>
-        <div><Label>Idioma</Label><Input value={value.idioma ?? ""} onChange={(e) => set("idioma", e.target.value)} /></div>
+        <div><Label htmlFor="contato-linkedin">LinkedIn</Label><Input id="contato-linkedin" value={value.linkedin ?? ""} onChange={(e) => set("linkedin", e.target.value)} /></div>
+        <div><Label htmlFor="contato-email">E-mail</Label><Input id="contato-email" value={value.email ?? ""} onChange={(e) => set("email", e.target.value)} /></div>
+        <div><Label htmlFor="contato-telefone">Telefone</Label><Input id="contato-telefone" value={value.telefone ?? ""} onChange={(e) => set("telefone", e.target.value)} /></div>
+        <div><Label htmlFor="contato-pais">País</Label><Input id="contato-pais" value={value.pais ?? ""} onChange={(e) => set("pais", e.target.value)} /></div>
+        <div><Label htmlFor="contato-idioma">Idioma</Label><Input id="contato-idioma" value={value.idioma ?? ""} onChange={(e) => set("idioma", e.target.value)} /></div>
         <div>
-          <Label>Status</Label>
+          <Label id="contato-status-label">Status</Label>
           <Select value={value.status ?? "Não abordado"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="contato-status-label"><SelectValue /></SelectTrigger>
             <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Canal principal</Label>
+          <Label id="contato-canal-label">Canal principal</Label>
           <Select value={value.canal_principal ?? ""} onValueChange={(v) => set("canal_principal", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="contato-canal-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Fonte</Label>
+          <Label id="contato-fonte-label">Fonte</Label>
           <Select value={value.fonte ?? ""} onValueChange={(v) => set("fonte", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="contato-fonte-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{FONTES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
@@ -144,21 +145,21 @@ export function ContatoDialog({
             })}
           </div>
         </div>
-        <div><Label>1ª abordagem</Label><Input type="date" value={value.data_primeira_abordagem ?? ""} onChange={(e) => set("data_primeira_abordagem", e.target.value || null)} /></div>
-        <div><Label>Última interação</Label><Input type="date" value={value.data_ultima_interacao ?? ""} onChange={(e) => set("data_ultima_interacao", e.target.value || null)} /></div>
-        <div><Label>Próximo follow-up</Label><Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
+        <div><Label htmlFor="contato-1a-abordagem">1ª abordagem</Label><Input id="contato-1a-abordagem" type="date" value={value.data_primeira_abordagem ?? ""} onChange={(e) => set("data_primeira_abordagem", e.target.value || null)} /></div>
+        <div><Label htmlFor="contato-ultima-interacao">Última interação</Label><Input id="contato-ultima-interacao" type="date" value={value.data_ultima_interacao ?? ""} onChange={(e) => set("data_ultima_interacao", e.target.value || null)} /></div>
+        <div><Label htmlFor="contato-proximo-followup">Próximo follow-up</Label><Input id="contato-proximo-followup" type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
         <div>
-          <Label>Responsável comercial</Label>
+          <Label id="contato-responsavel-label">Responsável comercial</Label>
           <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="contato-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sem responsável</SelectItem>
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
-        <div className="col-span-2"><Label>Tags (vírgula)</Label><Input value={(value.tags ?? []).join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))} /></div>
-        <div className="col-span-2"><Label>Observações</Label><Textarea rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="contato-tags">Tags (vírgula)</Label><Input id="contato-tags" value={(value.tags ?? []).join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((t) => t.trim()).filter(Boolean))} /></div>
+        <div className="col-span-2"><Label htmlFor="contato-observacoes">Observações</Label><Textarea id="contato-observacoes" rows={3} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
       </div>
       <DialogFooter>
         <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>

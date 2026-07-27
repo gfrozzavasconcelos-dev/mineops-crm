@@ -404,6 +404,17 @@ function Dashboard() {
         />
       </div>
 
+      {/* /atividades (central que une contato/tarefa/oportunidade numa só agenda)
+          existia sem nenhum ponto de entrada no app — nem sidebar, nem link, nem
+          card (achado da auditoria global). Corrigido com o mínimo necessário:
+          link contextual ao lado das duas visões-irmãs (hoje/atrasadas), sem
+          adicionar item de sidebar (essas duas também não têm um). */}
+      <div className="mb-3 -mt-1.5">
+        <Link to="/atividades" className="text-xs text-muted-foreground hover:text-accent hover:underline">
+          Ver central de atividades (contatos, tarefas e oportunidades) →
+        </Link>
+      </div>
+
       {(empresasFalhou || contatosFalhou || tarefasFalhou || oportunidadesFalhou || negociosFalhou) && (
         <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30 mb-3">
           <AlertTriangle className="h-4 w-4 shrink-0" />

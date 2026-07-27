@@ -65,7 +65,7 @@ import {
   protegerPatchPerdaMotivos, comSelectPerdaMotivos,
   comSelectServicosProdutos, protegerPatchServicosProduto, garantirPatchNaoVazio,
 } from "@/lib/crm/schemaFlags";
-import { formatDateBR, formatMoeda, getLinkedinHref, getSafeExternalHref } from "@/lib/crm/format";
+import { formatDateBR, formatMoeda, getLinkedinHref, getSafeExternalHref, mensagemErroAmigavel } from "@/lib/crm/format";
 import { toCSV, downloadCSV, slugifyNomeEmpresa } from "@/lib/crm/csv";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
 import {
@@ -153,6 +153,8 @@ function EmpresaDetailPage() {
     data: empresa,
     isLoading,
     isError,
+    isRefetching,
+    refetch,
     error: empresaError,
   } = useQuery({
     queryKey: ["empresa", id],
@@ -318,7 +320,7 @@ function EmpresaDetailPage() {
       toast.success("Empresa atualizada");
       setOpenEdit(false);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a empresa.")),
   });
 
   // Toggle imediato, fora do diálogo de edição (mesmo padrão de negocios/$id.tsx
@@ -338,7 +340,7 @@ function EmpresaDetailPage() {
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
       toast.success("Empresa atualizada");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a empresa.")),
   });
 
   // Exportação de TODOS os contatos desta empresa — consulta dedicada (nunca
@@ -401,7 +403,7 @@ function EmpresaDetailPage() {
       downloadCSV(`contatos-${slugifyNomeEmpresa(empresa!.nome)}-${data}.csv`, csv);
       toast.success(`${rows.length} contato${rows.length === 1 ? "" : "s"} exportado${rows.length === 1 ? "" : "s"}`);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível exportar os contatos desta empresa.")),
   });
 
   // Edição rápida (chips) dos contatos direto nesta página — mesmo padrão e
@@ -441,7 +443,7 @@ function EmpresaDetailPage() {
       invalidarCacheContatos(qc);
       toast.success("Contato atualizado");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar o contato.")),
   });
   // Estado de salvamento por CONTATO+CAMPO (nunca a mutation inteira) — ver
   // src/hooks/usePendingKeys.ts e mesma correção em contatos/index.tsx.
@@ -481,6 +483,10 @@ function EmpresaDetailPage() {
     },
   });
   const [acaoDialog, setAcaoDialog] = useState<"criar" | "editar" | "reagendar" | null>(null);
+  // Achado da auditoria global: "Remover" próxima ação disparava a mutation
+  // destrutiva direto no clique, sem confirmação — diferente de excluir
+  // contato/empresa, que já pedem confirmação.
+  const [confirmarRemoverAcao, setConfirmarRemoverAcao] = useState(false);
 
   function invalidarProximaAcao() {
     qc.invalidateQueries({ queryKey: ["proxima-acao-empresa", id] });
@@ -530,7 +536,7 @@ function EmpresaDetailPage() {
       toast.success(vars.statusAlvo === "reagendada" ? "Ação reagendada" : "Próxima ação salva");
       setAcaoDialog(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a próxima ação.")),
   });
 
   const statusAcaoMut = useMutation({
@@ -542,7 +548,7 @@ function EmpresaDetailPage() {
       invalidarProximaAcao();
       toast.success(vars.status === "concluida" ? "Ação concluída" : "Ação cancelada");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a ação.")),
   });
 
   const removerAcaoMut = useMutation({
@@ -554,7 +560,7 @@ function EmpresaDetailPage() {
       invalidarProximaAcao();
       toast.success("Ação removida");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível remover a ação.")),
   });
 
   // O CRM não tem perfis de acesso granulares (ver AuthProvider.tsx — decisão de
@@ -606,6 +612,7 @@ function EmpresaDetailPage() {
           isEmpty={!isLoading && !isError && !empresa}
           errorLabel="Erro ao carregar esta empresa — verifique sua conexão e atualize a página."
           emptyLabel="Empresa não encontrada."
+          onRetry={() => refetch()} isRetrying={isRefetching}
         />
       </PageShell>
     );
@@ -615,7 +622,7 @@ function EmpresaDetailPage() {
     <PageShell>
       <div className="mb-4">
         <div className="flex items-center gap-2 flex-wrap">
-          <Button variant="ghost" size="icon" asChild>
+          <Button variant="ghost" size="icon" aria-label="Voltar" asChild>
             <Link to="/empresas">
               <ArrowLeft className="h-4 w-4" />
             </Link>
@@ -640,7 +647,7 @@ function EmpresaDetailPage() {
             }}
           >
             <DialogTrigger asChild>
-              <Button variant="ghost" size="icon" className="ml-auto">
+              <Button variant="ghost" size="icon" className="ml-auto" aria-label={`Editar ${empresa.nome}`}>
                 <Pencil className="h-4 w-4" />
               </Button>
             </DialogTrigger>
@@ -651,12 +658,12 @@ function EmpresaDetailPage() {
               {edit && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <Label>Status</Label>
+                    <Label id="editar-empresa-status-label">Status</Label>
                     <Select
                       value={edit.status ?? ""}
                       onValueChange={(v) => setEdit({ ...edit, status: v })}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger aria-labelledby="editar-empresa-status-label">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -669,12 +676,12 @@ function EmpresaDetailPage() {
                     </Select>
                   </div>
                   <div>
-                    <Label>Prioridade</Label>
+                    <Label id="editar-empresa-prioridade-label">Prioridade</Label>
                     <Select
                       value={edit.prioridade ?? ""}
                       onValueChange={(v) => setEdit({ ...edit, prioridade: v })}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger aria-labelledby="editar-empresa-prioridade-label">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -687,14 +694,14 @@ function EmpresaDetailPage() {
                     </Select>
                   </div>
                   <div className="col-span-2">
-                    <Label>Responsável comercial</Label>
+                    <Label id="editar-empresa-responsavel-label">Responsável comercial</Label>
                     <Select
                       value={edit.responsavel_id ?? "none"}
                       onValueChange={(v) =>
                         setEdit({ ...edit, responsavel_id: v === "none" ? null : v })
                       }
                     >
-                      <SelectTrigger>
+                      <SelectTrigger aria-labelledby="editar-empresa-responsavel-label">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -708,8 +715,9 @@ function EmpresaDetailPage() {
                     </Select>
                   </div>
                   <div className="col-span-2">
-                    <Label>Observações</Label>
+                    <Label htmlFor="editar-empresa-observacoes">Observações</Label>
                     <Textarea
+                      id="editar-empresa-observacoes"
                       rows={3}
                       value={edit.observacoes ?? ""}
                       onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })}
@@ -881,7 +889,7 @@ function EmpresaDetailPage() {
                 size="sm"
                 variant="ghost"
                 disabled={removerAcaoMut.isPending}
-                onClick={() => removerAcaoMut.mutate(acaoManual.id)}
+                onClick={() => setConfirmarRemoverAcao(true)}
               >
                 <Trash2 className="h-3.5 w-3.5 mr-1" /> Remover
               </Button>
@@ -1155,12 +1163,15 @@ function EmpresaDetailPage() {
         onCancel={() => setPerdaPendenteContato(null)}
         onConfirm={(motivos, observacao) => {
           if (!perdaPendenteContato) return;
-          fieldMutContato.mutate({
-            id: perdaPendenteContato.id,
-            patch: { ...perdaPendenteContato.patch, perda_motivos: motivos, motivo_perda: observacao },
-            historicoStatusAnterior: perdaPendenteContato.statusAnterior,
-          });
-          setPerdaPendenteContato(null);
+          // Só fecha no onSuccess (achado da auditoria global).
+          fieldMutContato.mutate(
+            {
+              id: perdaPendenteContato.id,
+              patch: { ...perdaPendenteContato.patch, perda_motivos: motivos, motivo_perda: observacao },
+              historicoStatusAnterior: perdaPendenteContato.statusAnterior,
+            },
+            { onSuccess: () => setPerdaPendenteContato(null) },
+          );
         }}
       />
 
@@ -1183,6 +1194,29 @@ function EmpresaDetailPage() {
               }}
             >
               {excluirContatoMut.isPending ? "Excluindo…" : "Excluir contato"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmarRemoverAcao} onOpenChange={setConfirmarRemoverAcao}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover próxima ação?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta ação manual será removida permanentemente desta empresa.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removerAcaoMut.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={removerAcaoMut.isPending}
+              onClick={() => {
+                if (!acaoManual) return;
+                removerAcaoMut.mutate(acaoManual.id, { onSuccess: () => setConfirmarRemoverAcao(false) });
+              }}
+            >
+              {removerAcaoMut.isPending ? "Removendo…" : "Remover"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

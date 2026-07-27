@@ -35,17 +35,17 @@ export function ListPagination({
       </div>
       {totalPages > 1 && (
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => onPageChange(1)} title="Primeira página">
+          <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => onPageChange(1)} title="Primeira página" aria-label="Primeira página">
             <ChevronsLeft className="h-4 w-4" />
           </Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => onPageChange(page - 1)} title="Página anterior">
+          <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => onPageChange(page - 1)} title="Página anterior" aria-label="Página anterior">
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="px-2 whitespace-nowrap">Página {page} de {totalPages}</span>
-          <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => onPageChange(page + 1)} title="Próxima página">
+          <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => onPageChange(page + 1)} title="Próxima página" aria-label="Próxima página">
             <ChevronRight className="h-4 w-4" />
           </Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => onPageChange(totalPages)} title="Última página">
+          <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => onPageChange(totalPages)} title="Última página" aria-label="Última página">
             <ChevronsRight className="h-4 w-4" />
           </Button>
         </div>

@@ -54,6 +54,7 @@ import {
 import { ListPagination } from "@/components/ListPagination";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { BulkActionBar } from "@/components/BulkActionBar";
+import { EmptyState } from "@/components/EmptyState";
 import { ActivityBadge } from "@/components/ActivityBadge";
 import { toast } from "sonner";
 import {
@@ -66,6 +67,7 @@ import {
   MessageSquare,
   ExternalLink,
   Filter,
+  Users,
 } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import {
@@ -89,7 +91,7 @@ import {
 } from "@/lib/crm/schemaFlags";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
-import { sanitizeSearchText, escapeIlike, getLinkedinHref, isValidEmail } from "@/lib/crm/format";
+import { sanitizeSearchText, escapeIlike, getLinkedinHref, isValidEmail, mensagemErroAmigavel } from "@/lib/crm/format";
 import {
   STATUS_SEM_ATIVIDADE,
   hojeISO,
@@ -217,7 +219,7 @@ export type Contato = {
   servicos_produtos?: string[] | null;
 };
 export type Empresa = { id: string; nome: string };
-export type Responsavel = { id: string; nome: string; ativo?: boolean };
+export type Responsavel = { id: string; nome: string };
 
 const EMPTY: Partial<Contato> = {
   nome: "",
@@ -386,9 +388,13 @@ function ContatosPage() {
   const { data: responsaveis = [] } = useQuery({
     queryKey: ["responsaveis"],
     queryFn: async () => {
+      // Mesmo select ("id,nome") usado por ~14 outros consumidores da mesma
+      // chave ["responsaveis"] — achado da auditoria global: esta era a única
+      // instância pedindo "ativo" (nunca lido aqui), o que arriscava servir um
+      // shape divergente do cache dependendo de quem populasse primeiro.
       const { data, error } = await supabase
         .from("responsaveis")
-        .select("id,nome,ativo")
+        .select("id,nome")
         .order("nome");
       if (error) throw error;
       return data as Responsavel[];
@@ -556,6 +562,7 @@ function ContatosPage() {
     data: totalCount = 0,
     isLoading: totalLoading,
     isError: totalError,
+    refetch: refetchTotal,
   } = useQuery({
     queryKey: ["contatos", "total", filtrosSemPagina],
     placeholderData: keepPreviousData,
@@ -575,6 +582,8 @@ function ContatosPage() {
     data: contatosPage = [],
     isLoading: rowsLoading,
     isError: rowsError,
+    isRefetching: rowsRefetching,
+    refetch: refetchRows,
   } = useQuery({
     queryKey: ["contatos", "page", queryFiltros],
     placeholderData: keepPreviousData,
@@ -726,6 +735,10 @@ function ContatosPage() {
         // Mesmo valor já normalizado/validado acima — nunca uma segunda
         // derivação divergente do que foi checado.
         email: emailNormalizado,
+        // Mesmo padrão (achado da auditoria global): telefone/observações
+        // digitados e depois apagados viravam "" em vez de null.
+        telefone: payload.telefone || null,
+        observacoes: payload.observacoes || null,
         area,
         senioridade,
       }));
@@ -758,7 +771,7 @@ function ContatosPage() {
       setOpenDlg(false);
       setEditing(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar o contato.")),
   });
 
   const fieldMut = useMutation({
@@ -779,7 +792,7 @@ function ContatosPage() {
       invalidarCacheContatos(qc);
       toast.success("Salvo");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração.")),
   });
 
   // Estado de salvamento por CONTATO+CAMPO (nunca por página/mutation inteira)
@@ -815,7 +828,7 @@ function ContatosPage() {
       toast.success("Contatos removidos");
       setSelected(new Set());
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir os contatos selecionados.")),
   });
 
   const isAtividadesView = view === "atividades-hoje";
@@ -939,11 +952,15 @@ function ContatosPage() {
   }
 
   function copyList() {
+    // Regra permanente de exportação (docs/claude/importacao-exportacao.md):
+    // exclui somente Status e Prioridade — este ponto ainda os incluía
+    // (achado documentado como "[PENDENTE DE AJUSTE DE CÓDIGO]", corrigido
+    // na auditoria global). Mesma exclusão aplicada em importar.tsx.
     const rows = contatosPage.map((c) => {
       const emp = empresaMap[c.empresa_id ?? ""] ?? "";
-      return `${emp} | ${c.nome} | ${c.cargo} | ${c.linkedin ?? ""} | ${c.status} | ${c.prioridade}`;
+      return `${emp} | ${c.nome} | ${c.cargo} | ${c.linkedin ?? ""}`;
     });
-    const text = ["Empresa | Nome | Cargo | LinkedIn | Status | Prioridade", ...rows].join("\n");
+    const text = ["Empresa | Nome | Cargo | LinkedIn", ...rows].join("\n");
     navigator.clipboard.writeText(text);
     toast.success(`${contatosPage.length} contatos copiados (página atual)`);
   }
@@ -1110,7 +1127,7 @@ function ContatosPage() {
         count={selected.size}
         label="contato"
         onClear={() => setSelected(new Set())}
-        onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        onDeleteConfirmed={(onDone) => bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })}
         isPending={bulkDelMut.isPending}
       />
 
@@ -1119,7 +1136,7 @@ function ContatosPage() {
           <TableHeader>
             <TableRow>
               <TableHead className="w-8">
-                <Checkbox checked={allPagedSelected} onCheckedChange={toggleAll} />
+                <Checkbox checked={allPagedSelected} aria-label="Selecionar todos" onCheckedChange={toggleAll} />
               </TableHead>
               <TableHead>
                 <FilterableColumnHeader
@@ -1274,7 +1291,7 @@ function ContatosPage() {
                 </FilterableColumnHeader>
               </TableHead>
               {isAtividadesView && <TableHead>Atraso</TableHead>}
-              <TableHead className="w-32"></TableHead>
+              <TableHead className="w-32"><span className="sr-only">Ações</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1291,17 +1308,26 @@ function ContatosPage() {
             {isError && (
               <TableRow>
                 <TableCell colSpan={colSpanTabela} className="text-center text-destructive py-8">
-                  Erro ao carregar contatos — tente atualizar a página.
+                  Erro ao carregar contatos.{" "}
+                  <button
+                    type="button"
+                    disabled={rowsRefetching}
+                    onClick={() => { refetchRows(); refetchTotal(); }}
+                    className="underline hover:no-underline disabled:opacity-50"
+                  >
+                    {rowsRefetching ? "Tentando…" : "Tentar novamente"}
+                  </button>
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && !isError && totalCount === 0 && (
               <TableRow>
-                <TableCell
-                  colSpan={colSpanTabela}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  Nenhum contato encontrado.
+                <TableCell colSpan={colSpanTabela}>
+                  <EmptyState
+                    icon={Users}
+                    title="Nenhum contato encontrado."
+                    description="Ajuste os filtros ou cadastre um novo contato."
+                  />
                 </TableCell>
               </TableRow>
             )}
@@ -1313,6 +1339,7 @@ function ContatosPage() {
                   <TableCell>
                     <Checkbox
                       checked={selected.has(c.id)}
+                      aria-label={`Selecionar ${c.nome}`}
                       onCheckedChange={() => toggleOne(c.id)}
                     />
                   </TableCell>
@@ -1358,6 +1385,7 @@ function ContatosPage() {
                         placeholder="Área"
                         options={AREA_OPTIONS}
                         disabled={salvandoCampo.has(`${c.id}:area`)}
+                        ariaLabel={`Alterar área de ${c.nome}`}
                         onSave={(v) => salvarCampo(c.id, "area", { area: v })}
                       />
                       <span>·</span>
@@ -1380,6 +1408,7 @@ function ContatosPage() {
                           placeholder="Senioridade"
                           options={SENIORIDADE_OPTIONS}
                           disabled={salvandoCampo.has(`${c.id}:senioridade`)}
+                          ariaLabel={`Alterar senioridade de ${c.nome}`}
                           onSave={(v) => salvarCampo(c.id, "senioridade", { senioridade: v })}
                         />
                       </span>
@@ -1403,6 +1432,7 @@ function ContatosPage() {
                         options={STATUS_CONTATO}
                         renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
                         disabled={salvandoCampo.has(`${c.id}:status`)}
+                        ariaLabel={`Alterar status de ${c.nome}`}
                         onSave={(v) => {
                           const patch = aplicarRegraFollowupPorStatus(c, v);
                           if (v === "Perdido") setPerdaPendente({ id: c.id, patch, statusAnterior: c.status, empresaId: c.empresa_id });
@@ -1414,6 +1444,7 @@ function ContatosPage() {
                         options={CANAIS_CONVERSA}
                         align="start"
                         disabled={salvandoCampo.has(`${c.id}:canais_conversa`)}
+                        ariaLabel={`Alterar canais de conversa de ${c.nome}`}
                         onSave={(v) => salvarCampo(c.id, "canais_conversa", { canais_conversa: v })}
                       />
                     </div>
@@ -1441,6 +1472,7 @@ function ContatosPage() {
                       options={PRIORIDADE_CONTATO}
                       renderBadge={(v) => <PriorityBadge value={v} />}
                       disabled={salvandoCampo.has(`${c.id}:prioridade`)}
+                      ariaLabel={`Alterar prioridade de ${c.nome}`}
                       onSave={(v) => salvarCampo(c.id, "prioridade", { prioridade: v })}
                     />
                   </TableCell>
@@ -1452,6 +1484,7 @@ function ContatosPage() {
                         ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
                       ]}
                       disabled={salvandoCampo.has(`${c.id}:responsavel_id`)}
+                      ariaLabel={`Alterar responsável de ${c.nome}`}
                       onSave={(v) => salvarCampo(c.id, "responsavel_id", { responsavel_id: v === "none" ? null : v })}
                     />
                   </TableCell>
@@ -1485,7 +1518,7 @@ function ContatosPage() {
                   <TableCell>
                     <div className="flex gap-1 justify-end">
                       {getLinkedinHref(c.linkedin) && (
-                        <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn">
+                        <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn" aria-label="Abrir LinkedIn">
                           <a href={getLinkedinHref(c.linkedin)!} target="_blank" rel="noreferrer">
                             <ExternalLink className="h-4 w-4" />
                           </a>
@@ -1493,7 +1526,7 @@ function ContatosPage() {
                       )}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button size="icon" variant="ghost" title="Copiar mensagem sugerida">
+                          <Button size="icon" variant="ghost" title="Copiar mensagem sugerida" aria-label="Copiar mensagem sugerida">
                             <MessageSquare className="h-4 w-4" />
                           </Button>
                         </DropdownMenuTrigger>
@@ -1535,6 +1568,7 @@ function ContatosPage() {
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label={`Editar ${c.nome}`}
                         onClick={() => {
                           setEditing(c);
                           setOpenDlg(true);
@@ -1545,6 +1579,7 @@ function ContatosPage() {
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label={`Excluir ${c.nome}`}
                         disabled={delMut.isPending}
                         onClick={() => setToDelete(c)}
                       >
@@ -1591,8 +1626,9 @@ function ContatosPage() {
             <AlertDialogAction
               disabled={delMut.isPending}
               onClick={() => {
-                if (toDelete) delMut.mutate(toDelete.id);
-                setToDelete(null);
+                // Só fecha no onSuccess (achado da auditoria global) — antes fechava
+                // no mesmo clique, antes de saber se a exclusão teve sucesso.
+                if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) });
               }}
             >
               {delMut.isPending ? "Excluindo…" : "Excluir contato"}
@@ -1608,13 +1644,17 @@ function ContatosPage() {
         onCancel={() => setPerdaPendente(null)}
         onConfirm={(motivos, observacao) => {
           if (!perdaPendente) return;
-          fieldMut.mutate({
-            id: perdaPendente.id,
-            patch: { ...perdaPendente.patch, perda_motivos: motivos, motivo_perda: observacao },
-            historicoStatusAnterior: perdaPendente.statusAnterior,
-            empresaId: perdaPendente.empresaId,
-          });
-          setPerdaPendente(null);
+          // Só fecha no onSuccess (achado da auditoria global) — antes fechava no
+          // mesmo clique, antes de saber se a gravação teve sucesso.
+          fieldMut.mutate(
+            {
+              id: perdaPendente.id,
+              patch: { ...perdaPendente.patch, perda_motivos: motivos, motivo_perda: observacao },
+              historicoStatusAnterior: perdaPendente.statusAnterior,
+              empresaId: perdaPendente.empresaId,
+            },
+            { onSuccess: () => setPerdaPendente(null) },
+          );
         }}
       />
     </PageShell>

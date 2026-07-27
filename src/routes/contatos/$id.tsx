@@ -36,7 +36,8 @@ import {
   protegerPatchPerdaMotivos, protegerPatchServicosProduto, comSelectServicosProdutos,
   garantirPatchNaoVazio,
 } from "@/lib/crm/schemaFlags";
-import { formatDateBR, isValidEmail, isValidUrl, getLinkedinHref } from "@/lib/crm/format";
+import { formatDateBR, isValidEmail, isValidUrl, getLinkedinHref, mensagemErroAmigavel } from "@/lib/crm/format";
+import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
 import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
@@ -102,7 +103,7 @@ function ContatoDetailPage() {
   // página (o contato não existe mais) para uma rota segura.
   const excluirMut = useExcluirContato({ onSuccess: () => navigate({ to: "/contatos" }) });
 
-  const { data: contato, isLoading, isError, error: contatoError } = useQuery({
+  const { data: contato, isLoading, isError, isRefetching, refetch, error: contatoError } = useQuery({
     queryKey: ["contato", id],
     // Segunda camada de proteção (além do cancelQueries/removeQueries de
     // useExcluirContato): mesmo que algum invalidate genérico atinja esta
@@ -233,23 +234,14 @@ function ContatoDetailPage() {
       });
     },
     onSuccess: () => {
+      // Fonte única (achado da auditoria global) + a chave específica deste
+      // registro, fora do conjunto comum de cacheKeys.ts.
       qc.invalidateQueries({ queryKey: ["contato", id] });
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      // Este diálogo edita status/prioridade/responsável/follow-up — os mesmos campos que
-      // fieldMut (edição inline) já invalida no Dashboard; faltava aqui (achado desta auditoria).
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      // Mesmos contadores invalidados em contatos/index.tsx (achado da auditoria de
-      // publicação: esta página deixava os contadores de qualidade de dados desatualizados).
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
+      invalidarCacheContatos(qc);
       toast.success("Contato atualizado");
       setOpenEdit(false);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar o contato.")),
   });
 
   const fieldMut = useMutation({
@@ -269,19 +261,10 @@ function ContatoDetailPage() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["contato", id] });
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
-      // Só "contatos" — este mutation só grava na tabela contatos (ver nota em
-      // contatos/index.tsx sobre invalidação por prefixo do Dashboard).
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["contatos-sem-empresa-count"] });
-      qc.invalidateQueries({ queryKey: ["contatos-atividade-vencida-count"] });
-      qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["alta-prioridade"] });
-      qc.invalidateQueries({ queryKey: ["contatos-min-nome"] });
+      invalidarCacheContatos(qc);
       toast.success("Salvo");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração.")),
   });
 
   // Estado de salvamento por CAMPO (nunca a página/mutation inteira) — antes,
@@ -356,6 +339,7 @@ function ContatoDetailPage() {
           isLoading={isLoading} isError={isError} isEmpty={!isLoading && !isError && !contato}
           errorLabel="Erro ao carregar este contato — verifique sua conexão e atualize a página."
           emptyLabel="Contato não encontrado."
+          onRetry={() => refetch()} isRetrying={isRefetching}
         />
       </PageShell>
     );
@@ -374,7 +358,7 @@ function ContatoDetailPage() {
     <PageShell>
       <div className="mb-4">
         <div className="flex items-center gap-2 flex-wrap">
-          <Button variant="ghost" size="icon" asChild><Link to="/contatos"><ArrowLeft className="h-4 w-4" /></Link></Button>
+          <Button variant="ghost" size="icon" aria-label="Voltar" asChild><Link to="/contatos"><ArrowLeft className="h-4 w-4" /></Link></Button>
           <h1 className="text-xl font-semibold">{contato.nome}</h1>
           <StatusBadge value={contato.status} />
           <PriorityBadge value={contato.prioridade} />
@@ -386,46 +370,46 @@ function ContatoDetailPage() {
           )}
           <Dialog open={openEdit} onOpenChange={(o) => { setOpenEdit(o); if (o) setEdit(contato); }}>
             <DialogTrigger asChild>
-              <Button variant="ghost" size="icon" className="ml-auto"><Pencil className="h-4 w-4" /></Button>
+              <Button variant="ghost" size="icon" className="ml-auto" aria-label={`Editar ${contato.nome}`}><Pencil className="h-4 w-4" /></Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader><DialogTitle>Editar abordagem</DialogTitle></DialogHeader>
               {edit && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <Label>Status da abordagem</Label>
+                    <Label id="editar-abordagem-status-label">Status da abordagem</Label>
                     <Select value={edit.status ?? ""} onValueChange={(v) => setEdit({ ...edit, status: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-labelledby="editar-abordagem-status-label"><SelectValue /></SelectTrigger>
                       <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
                   <div>
-                    <Label>Prioridade</Label>
+                    <Label id="editar-abordagem-prioridade-label">Prioridade</Label>
                     <Select value={edit.prioridade ?? ""} onValueChange={(v) => setEdit({ ...edit, prioridade: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-labelledby="editar-abordagem-prioridade-label"><SelectValue /></SelectTrigger>
                       <SelectContent>{PRIORIDADE_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
                   <div>
-                    <Label>Responsável comercial</Label>
+                    <Label id="editar-abordagem-responsavel-label">Responsável comercial</Label>
                     <Select value={edit.responsavel_id ?? "none"} onValueChange={(v) => setEdit({ ...edit, responsavel_id: v === "none" ? null : v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-labelledby="editar-abordagem-responsavel-label"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">Sem responsável</SelectItem>
                         {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
-                  <div><Label>Próximo follow-up</Label><Input type="date" value={edit.proximo_followup ?? ""} onChange={(e) => setEdit({ ...edit, proximo_followup: e.target.value })} /></div>
+                  <div><Label htmlFor="editar-abordagem-followup">Próximo follow-up</Label><Input id="editar-abordagem-followup" type="date" value={edit.proximo_followup ?? ""} onChange={(e) => setEdit({ ...edit, proximo_followup: e.target.value })} /></div>
                   <div className="col-span-2">
-                    <Label>Observações</Label>
-                    <Textarea rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
+                    <Label htmlFor="editar-abordagem-observacoes">Observações</Label>
+                    <Textarea id="editar-abordagem-observacoes" rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
                   </div>
                   {edit.status === "Perdido" && (
                     <div className="col-span-2 space-y-3">
                       <div>
-                        <Label>Motivo da perda *</Label>
-                        <div className="space-y-1.5 mt-1">
+                        <Label id="editar-abordagem-motivo-perda-label">Motivo da perda *</Label>
+                        <div role="group" aria-labelledby="editar-abordagem-motivo-perda-label" className="space-y-1.5 mt-1">
                           {MOTIVOS_PERDA.map((m) => {
                             const marcados = edit.perda_motivos ?? [];
                             return (
@@ -448,8 +432,9 @@ function ContatoDetailPage() {
                         </div>
                       </div>
                       <div>
-                        <Label>Observação (opcional)</Label>
+                        <Label htmlFor="editar-abordagem-motivo-perda-obs">Observação (opcional)</Label>
                         <Textarea
+                          id="editar-abordagem-motivo-perda-obs"
                           rows={2}
                           value={edit.motivo_perda ?? ""}
                           onChange={(e) => setEdit({ ...edit, motivo_perda: e.target.value })}
@@ -480,6 +465,7 @@ function ContatoDetailPage() {
           <Button
             variant="ghost"
             size="icon"
+            aria-label={`Excluir ${contato.nome}`}
             disabled={excluirMut.isPending}
             onClick={() => setConfirmarExclusao(true)}
           >
@@ -539,6 +525,7 @@ function ContatoDetailPage() {
                   placeholder="Selecionar"
                   options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
                   disabled={salvandoCampo.has("empresa_id")}
+                  ariaLabel="Alterar empresa"
                   onSave={(v) => salvarCampo("empresa_id", { empresa_id: v })}
                 />
               </Field>
@@ -564,6 +551,7 @@ function ContatoDetailPage() {
                   placeholder="Selecionar"
                   options={AREAS.map((a) => ({ value: a, label: a }))}
                   disabled={salvandoCampo.has("area")}
+                  ariaLabel="Alterar área"
                   onSave={(v) => salvarCampo("area", { area: v })}
                 />
               </Field>
@@ -574,6 +562,7 @@ function ContatoDetailPage() {
                     placeholder="Selecionar"
                     options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
                     disabled={salvandoCampo.has("senioridade")}
+                    ariaLabel="Alterar senioridade"
                     onSave={(v) => salvarCampo("senioridade", { senioridade: v })}
                   />
                 </span>
@@ -631,6 +620,7 @@ function ContatoDetailPage() {
                   value={contato.status}
                   options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
                   disabled={salvandoCampo.has("status")}
+                  ariaLabel="Alterar status da abordagem"
                   onSave={(v) => {
                     const patch = aplicarRegraFollowupPorStatus(contato, v);
                     if (v === "Perdido") setPerdaPendente({ patch, statusAnterior: contato.status });
@@ -647,6 +637,7 @@ function ContatoDetailPage() {
                       labels={MOTIVO_PERDA_LABEL}
                       align="start"
                       disabled={salvandoCampo.has("perda_motivos")}
+                      ariaLabel="Alterar motivo da perda"
                       onSave={(v) => salvarCampo("perda_motivos", { perda_motivos: v })}
                     />
                   </Field>
@@ -665,6 +656,7 @@ function ContatoDetailPage() {
                   value={contato.prioridade}
                   options={PRIORIDADE_CONTATO.map((s) => ({ value: s, label: s }))}
                   disabled={salvandoCampo.has("prioridade")}
+                  ariaLabel="Alterar prioridade"
                   onSave={(v) => salvarCampo("prioridade", { prioridade: v })}
                 />
               </Field>
@@ -684,6 +676,7 @@ function ContatoDetailPage() {
                   value={contato.canais_conversa ?? []}
                   options={CANAIS_CONVERSA}
                   disabled={salvandoCampo.has("canais_conversa")}
+                  ariaLabel="Alterar canais de conversa"
                   onSave={(v) => salvarCampo("canais_conversa", { canais_conversa: v })}
                 />
               </Field>
@@ -692,6 +685,7 @@ function ContatoDetailPage() {
                   value={contato.responsavel_id ?? "none"}
                   options={[{ value: "none", label: "Sem responsável" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
                   disabled={salvandoCampo.has("responsavel_id")}
+                  ariaLabel="Alterar responsável"
                   onSave={(v) => salvarCampo("responsavel_id", { responsavel_id: v === "none" ? null : v })}
                 />
               </Field>
@@ -877,13 +871,16 @@ function ContatoDetailPage() {
         onCancel={() => setPerdaPendente(null)}
         onConfirm={(motivos, observacao) => {
           if (!perdaPendente) return;
-          fieldMut.mutate({
-            ...perdaPendente.patch,
-            perda_motivos: motivos,
-            motivo_perda: observacao,
-            historicoStatusAnterior: perdaPendente.statusAnterior,
-          });
-          setPerdaPendente(null);
+          // Só fecha no onSuccess (achado da auditoria global).
+          fieldMut.mutate(
+            {
+              ...perdaPendente.patch,
+              perda_motivos: motivos,
+              motivo_perda: observacao,
+              historicoStatusAnterior: perdaPendente.statusAnterior,
+            },
+            { onSuccess: () => setPerdaPendente(null) },
+          );
         }}
       />
 
@@ -926,8 +923,8 @@ function ContatoDetailPage() {
             <AlertDialogAction
               disabled={excluirMut.isPending}
               onClick={() => {
-                excluirMut.mutate(id);
-                setConfirmarExclusao(false);
+                // Só fecha no onSuccess (achado da auditoria global).
+                excluirMut.mutate(id, { onSuccess: () => setConfirmarExclusao(false) });
               }}
             >
               {excluirMut.isPending ? "Excluindo…" : "Excluir contato"}

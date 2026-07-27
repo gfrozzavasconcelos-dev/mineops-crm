@@ -13,6 +13,7 @@ import { analisarContatosParaImportar, type ResultadoAnaliseContato } from "@/li
 import { inserirEmLotes } from "@/lib/crm/importLotes";
 import { protegerPatchServicosProduto } from "@/lib/crm/schemaFlags";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
+import { mensagemErroAmigavel } from "@/lib/crm/format";
 import { PreviewImportacao } from "./PreviewImportacao";
 
 type ContatoExistenteMin = { id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null };
@@ -92,7 +93,7 @@ export function ImportarContatosEmpresaDialog({
 
       setPreview({ linhas, resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha) });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao ler o arquivo CSV");
+      toast.error(mensagemErroAmigavel(e, "Falha ao ler o arquivo CSV"));
     } finally {
       setAnalisando(false);
     }
@@ -127,7 +128,7 @@ export function ImportarContatosEmpresaDialog({
       // Sem isso, uma falha aqui (rede/RLS) deixava o botão preso em
       // "Importando…" para sempre, sem nenhum aviso ao usuário (achado desta
       // auditoria) — mesmo cuidado que `analisar()` já tinha acima.
-      toast.error(e instanceof Error ? e.message : "Falha ao importar os contatos");
+      toast.error(mensagemErroAmigavel(e, "Falha ao importar os contatos"));
     } finally {
       setImportando(false);
     }

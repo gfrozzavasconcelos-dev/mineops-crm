@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { sanitizeSearchText, escapeIlike, getLinkedinHref } from "@/lib/crm/format";
+import { sanitizeSearchText, escapeIlike, getLinkedinHref, mensagemErroAmigavel } from "@/lib/crm/format";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,9 +39,11 @@ import {
 import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
+import { EmptyState } from "@/components/EmptyState";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, X } from "lucide-react";
+import { Plus, Pencil, Trash2, X, Building2 } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
+import { usePendingKeys } from "@/hooks/usePendingKeys";
 import { SEGMENTOS, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
   contatosStats,
@@ -434,6 +436,8 @@ function EmpresasPage() {
     data: empresasPage = [],
     isLoading: empresasLoading,
     isError,
+    isRefetching: empresasRefetching,
+    refetch: refetchEmpresas,
   } = useQuery({
     queryKey: ["empresas", "page", queryFiltros],
     placeholderData: keepPreviousData,
@@ -509,7 +513,15 @@ function EmpresasPage() {
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Empresa>) => {
       if (!payload.nome?.trim()) throw new Error("Nome da empresa é obrigatório");
-      const clean = { ...payload, nome: payload.nome.trim() };
+      const clean = {
+        ...payload,
+        nome: payload.nome.trim(),
+        // Achado da auditoria global: mesmo gap de contatos/negócios/oportunidades
+        // (campo digitado e depois apagado virava "" em vez de null).
+        website: payload.website || null,
+        linkedin: payload.linkedin || null,
+        observacoes: payload.observacoes || null,
+      };
       if (payload.id) {
         const { error } = await supabase
           .from("empresas")
@@ -537,7 +549,7 @@ function EmpresasPage() {
       setOpenDlg(false);
       setEditing(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a empresa.")),
   });
 
   const fieldMut = useMutation({
@@ -557,8 +569,19 @@ function EmpresasPage() {
       qc.invalidateQueries({ queryKey: ["empresa", id] });
       toast.success("Salvo");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração.")),
   });
+
+  // Mesmo padrão de contatos/index.tsx (achado da auditoria global): antes,
+  // fieldMut.isPending desabilitava a mesma célula em TODAS as linhas enquanto
+  // qualquer uma estivesse salvando — editar o Segmento da empresa A travava
+  // momentaneamente o Status da empresa B.
+  const salvandoCampo = usePendingKeys();
+  function salvarCampo(empresaId: string, campo: string, patch: Partial<Empresa>) {
+    const chave = `${empresaId}:${campo}`;
+    salvandoCampo.add(chave);
+    fieldMut.mutate({ id: empresaId, patch }, { onSettled: () => salvandoCampo.remove(chave) });
+  }
 
   const delMut = useMutation({
     mutationFn: async (id: string) => {
@@ -575,7 +598,7 @@ function EmpresasPage() {
       qc.invalidateQueries({ queryKey: ["empresa", id] });
       toast.success("Empresa removida");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a empresa.")),
   });
 
   const bulkDelMut = useMutation({
@@ -594,7 +617,7 @@ function EmpresasPage() {
       toast.success("Empresas removidas");
       setSelected(new Set());
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir as empresas selecionadas.")),
   });
 
   // Chips de filtro ativo — mesma fonte de verdade (search/URL) usada pelos
@@ -720,7 +743,7 @@ function EmpresasPage() {
         count={selected.size}
         label="empresa"
         onClear={() => setSelected(new Set())}
-        onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        onDeleteConfirmed={(onDone) => bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })}
         isPending={bulkDelMut.isPending}
       />
 
@@ -729,7 +752,7 @@ function EmpresasPage() {
           <TableHeader>
             <TableRow>
               <TableHead className="w-8">
-                <Checkbox checked={allPagedSelected} onCheckedChange={toggleAll} />
+                <Checkbox checked={allPagedSelected} aria-label="Selecionar todas" onCheckedChange={toggleAll} />
               </TableHead>
               <TableHead>Empresa</TableHead>
               <TableHead>
@@ -799,7 +822,7 @@ function EmpresasPage() {
                   )}
                 </FilterableColumnHeader>
               </TableHead>
-              <TableHead className="w-24"></TableHead>
+              <TableHead className="w-24"><span className="sr-only">Ações</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -813,14 +836,26 @@ function EmpresasPage() {
             {isError && (
               <TableRow>
                 <TableCell colSpan={11} className="text-center text-destructive py-8">
-                  Erro ao carregar empresas — tente atualizar a página.
+                  Erro ao carregar empresas.{" "}
+                  <button
+                    type="button"
+                    disabled={empresasRefetching}
+                    onClick={() => refetchEmpresas()}
+                    className="underline hover:no-underline disabled:opacity-50"
+                  >
+                    {empresasRefetching ? "Tentando…" : "Tentar novamente"}
+                  </button>
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && !isError && total === 0 && (
               <TableRow>
-                <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
-                  Nenhuma empresa encontrada.
+                <TableCell colSpan={11}>
+                  <EmptyState
+                    icon={Building2}
+                    title="Nenhuma empresa encontrada."
+                    description="Ajuste os filtros ou cadastre uma nova empresa."
+                  />
                 </TableCell>
               </TableRow>
             )}
@@ -831,6 +866,7 @@ function EmpresasPage() {
                   <TableCell>
                     <Checkbox
                       checked={selected.has(e.id)}
+                      aria-label={`Selecionar ${e.nome}`}
                       onCheckedChange={() => toggleOne(e.id)}
                     />
                   </TableCell>
@@ -878,19 +914,19 @@ function EmpresasPage() {
                       value={e.segmento ?? ""}
                       placeholder="Selecionar"
                       options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
-                      onSave={(v) => fieldMut.mutate({ id: e.id, patch: { segmento: v } })}
+                      disabled={salvandoCampo.has(`${e.id}:segmento`)}
+                      ariaLabel={`Alterar segmento de ${e.nome}`}
+                      onSave={(v) => salvarCampo(e.id, "segmento", { segmento: v })}
                     />
                   </TableCell>
                   <TableCell className="text-sm">
                     <InlineText
                       value={[e.pais, e.estado].filter(Boolean).join(" / ") || null}
                       placeholder="—"
+                      disabled={salvandoCampo.has(`${e.id}:pais_estado`)}
                       onSave={(v) => {
                         const [pais, estado] = v.split("/").map((s) => s.trim());
-                        fieldMut.mutate({
-                          id: e.id,
-                          patch: { pais: pais || null, estado: estado || null },
-                        });
+                        salvarCampo(e.id, "pais_estado", { pais: pais || null, estado: estado || null });
                       }}
                     />
                   </TableCell>
@@ -899,7 +935,9 @@ function EmpresasPage() {
                       value={e.status}
                       options={STATUS_EMPRESA}
                       renderBadge={(v) => <StatusBadge value={v} />}
-                      onSave={(v) => fieldMut.mutate({ id: e.id, patch: { status: v } })}
+                      disabled={salvandoCampo.has(`${e.id}:status`)}
+                      ariaLabel={`Alterar status de ${e.nome}`}
+                      onSave={(v) => salvarCampo(e.id, "status", { status: v })}
                     />
                   </TableCell>
                   <TableCell>
@@ -907,7 +945,9 @@ function EmpresasPage() {
                       value={e.prioridade}
                       options={PRIORIDADE_EMPRESA}
                       renderBadge={(v) => <PriorityBadge value={v} />}
-                      onSave={(v) => fieldMut.mutate({ id: e.id, patch: { prioridade: v } })}
+                      disabled={salvandoCampo.has(`${e.id}:prioridade`)}
+                      ariaLabel={`Alterar prioridade de ${e.nome}`}
+                      onSave={(v) => salvarCampo(e.id, "prioridade", { prioridade: v })}
                     />
                   </TableCell>
                   <TableCell>
@@ -949,9 +989,9 @@ function EmpresasPage() {
                     <Checkbox
                       checked={!isEmpresaNaoMapeada(e)}
                       title="Marcar/desmarcar como mapeada"
-                      onCheckedChange={(c) =>
-                        fieldMut.mutate({ id: e.id, patch: { mapeada: !!c } })
-                      }
+                      aria-label={`Marcar/desmarcar ${e.nome} como mapeada`}
+                      disabled={salvandoCampo.has(`${e.id}:mapeada`)}
+                      onCheckedChange={(c) => salvarCampo(e.id, "mapeada", { mapeada: !!c })}
                     />
                   </TableCell>
                   <TableCell className="text-sm">
@@ -961,12 +1001,9 @@ function EmpresasPage() {
                         { value: "none", label: "—" },
                         ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
                       ]}
-                      onSave={(v) =>
-                        fieldMut.mutate({
-                          id: e.id,
-                          patch: { responsavel_id: v === "none" ? null : v },
-                        })
-                      }
+                      ariaLabel={`Alterar responsável de ${e.nome}`}
+                      disabled={salvandoCampo.has(`${e.id}:responsavel_id`)}
+                      onSave={(v) => salvarCampo(e.id, "responsavel_id", { responsavel_id: v === "none" ? null : v })}
                     />
                   </TableCell>
                   <TableCell>
@@ -974,6 +1011,7 @@ function EmpresasPage() {
                       <Button
                         size="icon"
                         variant="ghost"
+                        aria-label={`Editar ${e.nome}`}
                         onClick={() => {
                           setEditing(e);
                           setOpenDlg(true);
@@ -981,7 +1019,7 @@ function EmpresasPage() {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button size="icon" variant="ghost" onClick={() => setToDelete(e)}>
+                      <Button size="icon" variant="ghost" aria-label={`Excluir ${e.nome}`} onClick={() => setToDelete(e)}>
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
                     </div>
@@ -1020,8 +1058,8 @@ function EmpresasPage() {
             <AlertDialogAction
               disabled={delMut.isPending}
               onClick={() => {
-                if (toDelete) delMut.mutate(toDelete.id);
-                setToDelete(null);
+                // Só fecha no onSuccess (achado da auditoria global).
+                if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) });
               }}
             >
               Remover

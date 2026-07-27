@@ -29,12 +29,35 @@ export function QueryState({
   isLoading, isError, isEmpty, loadingLabel = "Carregando…",
   errorLabel = "Erro ao carregar dados — verifique sua conexão e atualize a página.",
   emptyLabel = "Registro não encontrado.",
+  onRetry, isRetrying,
 }: {
   isLoading: boolean; isError: boolean; isEmpty: boolean;
   loadingLabel?: string; errorLabel?: string; emptyLabel?: string;
+  /** Política conservadora de retry (achado da auditoria global): só para
+   * falhas de LEITURA (esta é sempre uma query, nunca uma mutation) — o
+   * refetch é idempotente por natureza. Opcional e retrocompatível: quem não
+   * passar `onRetry` continua vendo só a mensagem, como antes. */
+  onRetry?: () => void;
+  isRetrying?: boolean;
 }) {
   if (isLoading) return <div className="text-muted-foreground">{loadingLabel}</div>;
-  if (isError) return <div className="text-destructive">{errorLabel}</div>;
+  if (isError) {
+    return (
+      <div className="text-destructive flex items-center gap-3">
+        <span>{errorLabel}</span>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={isRetrying}
+            className="text-sm underline hover:no-underline disabled:opacity-50 shrink-0"
+          >
+            {isRetrying ? "Tentando…" : "Tentar novamente"}
+          </button>
+        )}
+      </div>
+    );
+  }
   if (isEmpty) return <div className="text-muted-foreground">{emptyLabel}</div>;
   return null;
 }

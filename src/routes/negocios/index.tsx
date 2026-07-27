@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +27,7 @@ import {
   protegerPatchPerdaMotivos, protegerPatchPrazoNegocios, PRAZO_OPORTUNIDADES_DISPONIVEL,
 } from "@/lib/crm/schemaFlags";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
-import { formatDateBR, formatMoeda, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
+import { formatDateBR, formatMoeda, sanitizeSearchText, escapeIlike, mensagemErroAmigavel } from "@/lib/crm/format";
 import {
   NEGOCIO_VIEWS, type NegocioView, isNegocioView,
   statusPermitidosPorView, calcularStatsNegocios, validarPrazoNegocio,
@@ -176,17 +177,23 @@ function NegociosPage() {
   const { data: stats = calcularStatsNegocios([]), isLoading: statsLoading } = useQuery({
     queryKey: ["negocios-stats", filtrosManuais],
     queryFn: async () => {
-      let q = supabase.from("negocios").select("status,valor_total,probabilidade");
-      if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
-      if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
-      if (fResp !== "all") q = q.eq("responsavel_id", fResp);
-      if (fStatus !== "all") q = q.eq("status", fStatus);
-      if (fTipoVenda !== "all") q = q.eq("tipo_venda", fTipoVenda);
-      const { data, error } = await q;
-      if (error) throw error;
-      return calcularStatsNegocios(
-        (data ?? []) as { status: string; valor_total: number | null; probabilidade: number | null }[],
+      // fetchAllRows (achado da auditoria global): a busca direta sem .range()
+      // truncava silenciosamente em 1000 linhas (limite padrão do PostgREST) —
+      // os totais dos cards (soma/contagem por status) ficariam incorretos sem
+      // aviso caso o conjunto filtrado de negócios um dia passe desse volume.
+      const rows = await fetchAllRows<{ status: string; valor_total: number | null; probabilidade: number | null }>(
+        "negocios",
+        "status,valor_total,probabilidade",
+        (q) => {
+          if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
+          if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+          if (fResp !== "all") q = q.eq("responsavel_id", fResp);
+          if (fStatus !== "all") q = q.eq("status", fStatus);
+          if (fTipoVenda !== "all") q = q.eq("tipo_venda", fTipoVenda);
+          return q;
+        },
       );
+      return calcularStatsNegocios(rows);
     },
   });
 
@@ -226,11 +233,23 @@ function NegociosPage() {
     data: paged = [],
     isLoading: negociosLoading,
     isError,
+    isRefetching,
+    refetch,
   } = useQuery({
     queryKey: ["negocios", "page", queryFiltros],
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
-      const q = aplicarFiltrosNegocios(supabase.from("negocios").select("*").abortSignal(signal));
+      // Colunas explícitas (achado da auditoria global): evita trafegar
+      // colunas futuras não usadas pela UI e mantém o padrão já usado no
+      // resto do arquivo/detalhe. Precisa cobrir 1:1 o tipo Negocio acima.
+      const q = aplicarFiltrosNegocios(
+        supabase
+          .from("negocios")
+          .select(
+            "id,nome,empresa_id,responsavel_id,status,produto,tipo_venda,quantidade_licencas,tipo_licenca,periodo_contratado,duracao_meses,valor_licenca,valor_total,moeda,inclui_suporte,inclui_treinamento,inclui_consultoria,data_envio_proposta,data_prevista_fechamento,proximo_followup,probabilidade,observacoes,link_proposta,motivo_perda,perda_motivos,proxima_acao,prioridade,created_at",
+          )
+          .abortSignal(signal),
+      );
 
       const from = (page - 1) * PAGE_SIZE;
       const to = from + PAGE_SIZE - 1;
@@ -296,7 +315,19 @@ function NegociosPage() {
         if (erroPrazo) throw new Error(erroPrazo);
       }
       const { contatoIds, ...rest } = payload;
-      const clean = protegerPatchPrazoNegocios(protegerPatchPerdaMotivos({ ...rest, nome: rest.nome!.trim() }));
+      // Mesmo padrão já usado para nome/e-mail em contatos/index.tsx e para
+      // estes 4 campos no editor inline de negocios/$id.tsx (`v || null`) —
+      // sem isso, string vazia digitada e apagada no diálogo ficava gravada
+      // como "" em vez de null (achado da auditoria global). Nunca converte
+      // ausência (undefined, campo não tocado) em vazio nem o contrário.
+      const clean = protegerPatchPrazoNegocios(protegerPatchPerdaMotivos({
+        ...rest,
+        nome: rest.nome!.trim(),
+        link_proposta: rest.link_proposta || null,
+        proxima_acao: rest.proxima_acao || null,
+        motivo_perda: rest.motivo_perda || null,
+        observacoes: rest.observacoes || null,
+      }));
       let negocioId = payload.id;
       if (negocioId) {
         const { error } = await supabase.from("negocios").update(clean as never).eq("id", negocioId);
@@ -329,7 +360,7 @@ function NegociosPage() {
       toast.success("Negócio salvo");
       setOpenDlg(false); setEditing(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar o negócio.")),
   });
 
   const delMut = useMutation({
@@ -349,7 +380,7 @@ function NegociosPage() {
       qc.invalidateQueries({ queryKey: ["negocio", id] });
       toast.success("Negócio removido");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir o negócio.")),
   });
 
   function openEdit(n: Negocio) {
@@ -503,12 +534,21 @@ function NegociosPage() {
               <TableHead>Próx. follow-up</TableHead>
               <TableHead>Prob.</TableHead>
               <TableHead>Responsável</TableHead>
-              <TableHead className="w-20"></TableHead>
+              <TableHead className="w-20"><span className="sr-only">Ações</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {isError && <TableRow><TableCell colSpan={12} className="text-center text-destructive py-8">Erro ao carregar negócios — tente atualizar a página.</TableCell></TableRow>}
+            {isError && (
+              <TableRow>
+                <TableCell colSpan={12} className="text-center text-destructive py-8">
+                  Erro ao carregar negócios.{" "}
+                  <button type="button" disabled={isRefetching} onClick={() => refetch()} className="underline hover:no-underline disabled:opacity-50">
+                    {isRefetching ? "Tentando…" : "Tentar novamente"}
+                  </button>
+                </TableCell>
+              </TableRow>
+            )}
             {!isLoading && !isError && total === 0 && (
               <TableRow><TableCell colSpan={12}>
                 <EmptyState
@@ -529,7 +569,9 @@ function NegociosPage() {
               return (
                 <TableRow key={n.id}>
                   <TableCell>
-                    <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium hover:underline hover:text-accent">{n.nome}</Link>
+                    <div className="max-w-[200px] truncate" title={n.nome}>
+                      <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium hover:underline hover:text-accent">{n.nome}</Link>
+                    </div>
                     {n.tipo_venda && <div className="text-xs text-muted-foreground">{n.tipo_venda}</div>}
                   </TableCell>
                   <TableCell className="text-sm">
@@ -537,7 +579,7 @@ function NegociosPage() {
                       ? <Link to="/empresas/$id" params={{ id: n.empresa_id }} className="hover:underline hover:text-accent">{empresaMap[n.empresa_id]}</Link>
                       : <span className="text-muted-foreground">—</span>}
                   </TableCell>
-                  <TableCell className="text-sm">
+                  <TableCell className="text-sm max-w-[200px] truncate" title={contatosDoNegocio.map((c) => c.nome).join(", ") || undefined}>
                     {contatosDoNegocio.length === 0
                       ? <span className="text-muted-foreground">—</span>
                       : contatosDoNegocio.map((c, i) => (
@@ -557,8 +599,8 @@ function NegociosPage() {
                   <TableCell className="text-sm">{respMap[n.responsavel_id ?? ""] ?? "—"}</TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
-                      <Button size="icon" variant="ghost" onClick={() => openEdit(n)}><Pencil className="h-4 w-4" /></Button>
-                      <Button size="icon" variant="ghost" onClick={() => setToDelete(n)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                      <Button size="icon" variant="ghost" aria-label={`Editar ${n.nome}`} onClick={() => openEdit(n)}><Pencil className="h-4 w-4" /></Button>
+                      <Button size="icon" variant="ghost" aria-label={`Excluir ${n.nome}`} onClick={() => setToDelete(n)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -581,7 +623,7 @@ function NegociosPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delMut.isPending}
-              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) }); }}
             >
               Remover
             </AlertDialogAction>

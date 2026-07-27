@@ -15,7 +15,7 @@ import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { ArrowLeft, Check, Trash2, CalendarClock } from "lucide-react";
 import { toast } from "sonner";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
-import { formatDateBR } from "@/lib/crm/format";
+import { formatDateBR, mensagemErroAmigavel } from "@/lib/crm/format";
 import { classificarTarefaPorData, removerFlagsClienteTarefa, somarDias, hojeISO } from "@/lib/crm/atividades";
 
 export const Route = createFileRoute("/tarefas/$id")({
@@ -42,7 +42,7 @@ function TarefaDetailPage() {
   const qc = useQueryClient();
   const [toDelete, setToDelete] = useState(false);
 
-  const { data: tarefa, isLoading, isError } = useQuery({
+  const { data: tarefa, isLoading, isError, isRefetching, refetch } = useQuery({
     queryKey: ["tarefa", id],
     queryFn: async () => {
       // Colunas explícitas (achado do check-up: `select("*")` buscava também
@@ -86,7 +86,7 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       toast.success("Salvo");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração.")),
   });
   const toggleMut = useMutation({
     mutationFn: async () => {
@@ -105,7 +105,7 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a tarefa.")),
   });
   const reagendarMut = useMutation({
     mutationFn: async () => {
@@ -120,7 +120,7 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       toast.success("Tarefa reagendada");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível reagendar a tarefa.")),
   });
   const delMut = useMutation({
     mutationFn: async () => {
@@ -135,14 +135,14 @@ function TarefaDetailPage() {
       toast.success("Tarefa removida");
       navigate({ to: "/tarefas" });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a tarefa.")),
   });
 
   if (isLoading || isError || !tarefa) {
     return (
       <PageShell>
-        <Button variant="ghost" size="icon" asChild className="mb-3"><Link to="/tarefas"><ArrowLeft className="h-4 w-4" /></Link></Button>
-        <QueryState isLoading={isLoading} isError={isError} isEmpty={!tarefa} emptyLabel="Tarefa não encontrada." />
+        <Button variant="ghost" size="icon" aria-label="Voltar" asChild className="mb-3"><Link to="/tarefas"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <QueryState isLoading={isLoading} isError={isError} isEmpty={!tarefa} emptyLabel="Tarefa não encontrada." onRetry={() => refetch()} isRetrying={isRefetching} />
       </PageShell>
     );
   }
@@ -153,7 +153,7 @@ function TarefaDetailPage() {
   return (
     <PageShell>
       <div className="flex items-center gap-2 mb-4 flex-wrap">
-        <Button variant="ghost" size="icon" asChild><Link to="/tarefas"><ArrowLeft className="h-4 w-4" /></Link></Button>
+        <Button variant="ghost" size="icon" aria-label="Voltar" asChild><Link to="/tarefas"><ArrowLeft className="h-4 w-4" /></Link></Button>
         <h1 className={`text-xl font-semibold ${tarefa.status === "Concluída" ? "line-through text-muted-foreground" : ""}`}>
           <InlineText value={tarefa.titulo} onSave={(v) => {
             const t = v.trim();
@@ -182,13 +182,13 @@ function TarefaDetailPage() {
           <CardHeader><CardTitle className="text-base">Dados da tarefa</CardTitle></CardHeader>
           <CardContent className="text-sm space-y-2">
             <Field label="Tipo">
-              <InlineSelect value={tarefa.tipo ?? ""} placeholder="Selecionar" options={TIPO_TAREFA.map((s) => ({ value: s, label: s }))} onSave={(v) => fieldMut.mutate({ tipo: v })} />
+              <InlineSelect value={tarefa.tipo ?? ""} placeholder="Selecionar" options={TIPO_TAREFA.map((s) => ({ value: s, label: s }))} ariaLabel="Alterar tipo" onSave={(v) => fieldMut.mutate({ tipo: v })} />
             </Field>
             <Field label="Status">
-              <InlineSelect value={tarefa.status} options={STATUS_TAREFA.map((s) => ({ value: s, label: s }))} onSave={(v) => fieldMut.mutate({ status: v, concluida_em: v === "Concluída" ? new Date().toISOString() : null })} />
+              <InlineSelect value={tarefa.status} options={STATUS_TAREFA.map((s) => ({ value: s, label: s }))} ariaLabel="Alterar status" onSave={(v) => fieldMut.mutate({ status: v, concluida_em: v === "Concluída" ? new Date().toISOString() : null })} />
             </Field>
             <Field label="Prioridade">
-              <InlineSelect value={tarefa.prioridade} options={PRIORIDADE_EMPRESA.map((s) => ({ value: s, label: s }))} onSave={(v) => fieldMut.mutate({ prioridade: v })} />
+              <InlineSelect value={tarefa.prioridade} options={PRIORIDADE_EMPRESA.map((s) => ({ value: s, label: s }))} ariaLabel="Alterar prioridade" onSave={(v) => fieldMut.mutate({ prioridade: v })} />
             </Field>
             <Field label="Vencimento">
               <InlineText type="date" value={tarefa.data_vencimento} valueClassName={vencida ? "text-destructive font-medium" : ""} onSave={(v) => fieldMut.mutate({ data_vencimento: v || null })} />
@@ -198,6 +198,7 @@ function TarefaDetailPage() {
                 value={tarefa.empresa_id ?? ""}
                 placeholder="Selecionar"
                 options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
+                ariaLabel="Alterar empresa relacionada"
                 onSave={(v) => fieldMut.mutate({ empresa_id: v || null })}
               />
             </Field>
@@ -205,6 +206,7 @@ function TarefaDetailPage() {
               <InlineSelect
                 value={tarefa.responsavel_id ?? "none"}
                 options={[{ value: "none", label: "Sem responsável" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
+                ariaLabel="Alterar responsável"
                 onSave={(v) => fieldMut.mutate({ responsavel_id: v === "none" ? null : v })}
               />
             </Field>

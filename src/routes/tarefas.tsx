@@ -22,7 +22,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { ActivityBadge } from "@/components/ActivityBadge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
-import { formatDateBR, formatarContatosResumo } from "@/lib/crm/format";
+import { formatDateBR, formatarContatosResumo, mensagemErroAmigavel } from "@/lib/crm/format";
 import { toast } from "sonner";
 import { Plus, Pencil, Check, Trash2, CheckCircle2, X } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
@@ -227,6 +227,8 @@ function TarefasPage() {
     data: tarefasPage = [],
     isLoading: tarefasLoading,
     isError,
+    isRefetching: tarefasRefetching,
+    refetch: refetchTarefas,
   } = useQuery({
     queryKey: ["tarefas", "page", queryFiltros],
     placeholderData: keepPreviousData,
@@ -353,7 +355,7 @@ function TarefasPage() {
       if (p.id) qc.invalidateQueries({ queryKey: ["tarefa", p.id] });
       toast.success("Tarefa salva"); setOpenDlg(false); setEditing(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a tarefa.")),
   });
   const toggleMut = useMutation({
     mutationFn: async (t: Tarefa) => {
@@ -371,7 +373,7 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefa", t.id] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a tarefa.")),
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("tarefas").delete().eq("id", id); if (error) throw error; },
@@ -385,7 +387,7 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefa", id] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a tarefa.")),
   });
   const bulkDelMut = useMutation({
     mutationFn: async (ids: string[]) => {
@@ -402,7 +404,7 @@ function TarefasPage() {
       toast.success("Tarefas removidas");
       setSelected(new Set());
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir as tarefas selecionadas.")),
   });
 
   return (
@@ -495,7 +497,7 @@ function TarefasPage() {
         count={selected.size}
         label="tarefa"
         onClear={() => setSelected(new Set())}
-        onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        onDeleteConfirmed={(onDone) => bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })}
         isPending={bulkDelMut.isPending}
       />
 
@@ -503,8 +505,8 @@ function TarefasPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-8"><Checkbox checked={allPagedSelected} onCheckedChange={toggleAll} /></TableHead>
-              <TableHead className="w-10"></TableHead>
+              <TableHead className="w-8"><Checkbox checked={allPagedSelected} aria-label="Selecionar todas" onCheckedChange={toggleAll} /></TableHead>
+              <TableHead className="w-10"><span className="sr-only">Concluir/Reabrir</span></TableHead>
               <TableHead>Tarefa</TableHead>
               <TableHead>Tipo</TableHead>
               <TableHead>Contato / Empresa</TableHead>
@@ -532,12 +534,21 @@ function TarefasPage() {
                 direction={sortField === "responsavel_id" ? sortDir : null}
                 onSort={() => handleSort("responsavel_id")}
               />
-              <TableHead className="w-24"></TableHead>
+              <TableHead className="w-24"><span className="sr-only">Ações</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar tarefas — tente atualizar a página.</TableCell></TableRow>}
+            {isError && (
+              <TableRow>
+                <TableCell colSpan={10} className="text-center text-destructive py-8">
+                  Erro ao carregar tarefas.{" "}
+                  <button type="button" disabled={tarefasRefetching} onClick={() => refetchTarefas()} className="underline hover:no-underline disabled:opacity-50">
+                    {tarefasRefetching ? "Tentando…" : "Tentar novamente"}
+                  </button>
+                </TableCell>
+              </TableRow>
+            )}
             {!isLoading && !isError && total === 0 && (
               <TableRow><TableCell colSpan={10}>
                 <EmptyState
@@ -549,21 +560,25 @@ function TarefasPage() {
             )}
             {pagedOrdenada.map((t) => (
               <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
-                <TableCell><Checkbox checked={selected.has(t.id)} onCheckedChange={() => toggleOne(t.id)} /></TableCell>
+                <TableCell><Checkbox checked={selected.has(t.id)} aria-label={`Selecionar ${t.titulo}`} onCheckedChange={() => toggleOne(t.id)} /></TableCell>
                 <TableCell>
-                  <Button size="icon" variant="ghost" disabled={toggleMut.isPending} onClick={() => toggleMut.mutate(t)} title={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}>
+                  <Button size="icon" variant="ghost" disabled={toggleMut.isPending} onClick={() => toggleMut.mutate(t)} title={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"} aria-label={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}>
                     <Check className={`h-4 w-4 ${t.status === "Concluída" ? "text-success" : "text-muted-foreground"}`} />
                   </Button>
                 </TableCell>
                 <TableCell className={t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"}>
-                  <TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink>
+                  <div className="max-w-[240px] truncate" title={t.titulo}>
+                    <TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink>
+                  </div>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                 <TableCell className="text-sm">
                   {t.contatos.length === 0 && "—"}
                   {t.contatos.length > 0 && (
                     <div className="flex items-center gap-1 flex-wrap" aria-label={formatarContatosResumo(t.contatos)}>
-                      <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} />
+                      <span className="max-w-[160px] truncate inline-block" title={t.contatos[0].nome}>
+                        <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} />
+                      </span>
                       {t.contatos.length > 1 && (
                         <span
                           className="text-xs text-muted-foreground shrink-0"
@@ -589,8 +604,8 @@ function TarefasPage() {
                 <TableCell className="text-sm">{rMap[t.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" onClick={() => { setEditing(removerFlagsClienteTarefa(t)); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" onClick={() => setToDelete(t)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    <Button size="icon" variant="ghost" aria-label={`Editar ${t.titulo}`} onClick={() => { setEditing(removerFlagsClienteTarefa(t)); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" aria-label={`Excluir ${t.titulo}`} onClick={() => setToDelete(t)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                   </div>
                 </TableCell>
               </TableRow>
@@ -610,7 +625,7 @@ function TarefasPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delMut.isPending}
-              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) }); }}
             >
               Remover
             </AlertDialogAction>
@@ -647,55 +662,56 @@ function TarefaDialog({
     <DialogContent className="max-w-xl">
       <DialogHeader><DialogTitle>{value.id ? "Editar tarefa" : "Nova tarefa"}</DialogTitle></DialogHeader>
       <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2"><Label>Título *</Label><Input value={value.titulo ?? ""} onChange={(e) => set("titulo", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="tarefa-titulo">Título *</Label><Input id="tarefa-titulo" value={value.titulo ?? ""} onChange={(e) => set("titulo", e.target.value)} /></div>
         <div>
-          <Label>Tipo</Label>
+          <Label id="tarefa-tipo-label">Tipo</Label>
           <Select value={value.tipo ?? ""} onValueChange={(v) => set("tipo", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="tarefa-tipo-label"><SelectValue /></SelectTrigger>
             <SelectContent>{TIPO_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div><Label>Vencimento</Label><Input type="date" value={value.data_vencimento ?? ""} onChange={(e) => set("data_vencimento", e.target.value || null)} /></div>
+        <div><Label htmlFor="tarefa-vencimento">Vencimento</Label><Input id="tarefa-vencimento" type="date" value={value.data_vencimento ?? ""} onChange={(e) => set("data_vencimento", e.target.value || null)} /></div>
         <div>
-          <Label>Empresa</Label>
+          <Label id="tarefa-empresa-label">Empresa</Label>
           <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="tarefa-empresa-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div className="col-span-2">
-          <Label>Contatos envolvidos</Label>
+          <Label id="tarefa-contatos-label">Contatos envolvidos</Label>
           <ContatosEnvolvidosField
             empresaId={value.empresa_id}
             value={value.contatos ?? []}
             onChange={(c) => set("contatos", c)}
+            labelledBy="tarefa-contatos-label"
           />
         </div>
         <div>
-          <Label>Prioridade</Label>
+          <Label id="tarefa-prioridade-label">Prioridade</Label>
           <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="tarefa-prioridade-label"><SelectValue /></SelectTrigger>
             <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Status</Label>
+          <Label id="tarefa-status-label">Status</Label>
           <Select value={value.status ?? "Aberta"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="tarefa-status-label"><SelectValue /></SelectTrigger>
             <SelectContent>{STATUS_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Responsável comercial</Label>
+          <Label id="tarefa-responsavel-label">Responsável comercial</Label>
           <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="tarefa-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sem responsável</SelectItem>
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
-        <div className="col-span-2"><Label>Observações</Label><Textarea rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="tarefa-observacoes">Observações</Label><Textarea id="tarefa-observacoes" rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
       </div>
       <DialogFooter><Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button></DialogFooter>
     </DialogContent>
@@ -709,11 +725,12 @@ function TarefaDialog({
  * seleção múltipla dentro de um diálogo em vez de persistir a cada clique).
  */
 function ContatosEnvolvidosField({
-  empresaId, value, onChange,
+  empresaId, value, onChange, labelledBy,
 }: {
   empresaId: string | null | undefined;
   value: ContatoTarefa[];
   onChange: (next: ContatoTarefa[]) => void;
+  labelledBy?: string;
 }) {
   const [busca, setBusca] = useState("");
 
@@ -771,15 +788,15 @@ function ContatosEnvolvidosField({
           {value.map((c) => (
             <span key={c.id} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-accent/10 text-accent border border-accent/30">
               {c.nome}
-              <button type="button" onClick={() => toggle(c)} title="Remover" className="hover:opacity-70">
+              <button type="button" onClick={() => toggle(c)} title="Remover" aria-label={`Remover ${c.nome}`} className="hover:opacity-70">
                 <X className="h-3 w-3" />
               </button>
             </span>
           ))}
         </div>
       )}
-      <Input placeholder="Buscar por nome ou cargo…" value={busca} onChange={(e) => setBusca(e.target.value)} className="h-8 text-sm" />
-      <div className="border rounded-md max-h-36 overflow-y-auto">
+      <Input aria-label="Buscar contato por nome ou cargo" placeholder="Buscar por nome ou cargo…" value={busca} onChange={(e) => setBusca(e.target.value)} className="h-8 text-sm" />
+      <div role="group" aria-labelledby={labelledBy} className="border rounded-md max-h-36 overflow-y-auto">
         {isLoading && <div className="text-xs text-muted-foreground p-2">Carregando contatos…</div>}
         {!isLoading && filtrados.length === 0 && <div className="text-xs text-muted-foreground p-2">Nenhum contato encontrado para esta empresa.</div>}
         {!isLoading && filtrados.map((c) => (

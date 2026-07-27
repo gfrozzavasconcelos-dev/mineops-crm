@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { Plus, Pencil, Trash2, MessageSquareText } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
-import { formatDateBR, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
+import { formatDateBR, sanitizeSearchText, escapeIlike, mensagemErroAmigavel } from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
@@ -173,6 +173,8 @@ function InteracoesPage() {
     data: paged = [],
     isLoading: rowsLoading,
     isError,
+    isRefetching,
+    refetch,
   } = useQuery({
     queryKey: ["interacoes", "page", queryFiltros],
     placeholderData: keepPreviousData,
@@ -248,7 +250,7 @@ function InteracoesPage() {
       toast.success("Interação registrada");
       setOpenDlg(false); setEditing(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível registrar a interação.")),
   });
 
   const delMut = useMutation({
@@ -261,7 +263,7 @@ function InteracoesPage() {
       qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
       toast.success("Interação removida");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a interação.")),
   });
 
   const bulkDelMut = useMutation({
@@ -275,7 +277,7 @@ function InteracoesPage() {
       toast.success("Interações removidas");
       setSelected(new Set());
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir as interações selecionadas.")),
   });
 
   return (
@@ -355,7 +357,7 @@ function InteracoesPage() {
         count={selected.size}
         label="interação"
         onClear={() => setSelected(new Set())}
-        onDeleteConfirmed={() => bulkDelMut.mutate(Array.from(selected))}
+        onDeleteConfirmed={(onDone) => bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })}
         isPending={bulkDelMut.isPending}
       />
 
@@ -363,7 +365,7 @@ function InteracoesPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-8"><Checkbox checked={allPagedSelected} onCheckedChange={toggleAll} /></TableHead>
+              <TableHead className="w-8"><Checkbox checked={allPagedSelected} aria-label="Selecionar todas" onCheckedChange={toggleAll} /></TableHead>
               <TableHead>Data</TableHead>
               <TableHead>Contato</TableHead>
               <TableHead>Empresa</TableHead>
@@ -372,12 +374,21 @@ function InteracoesPage() {
               <TableHead>Resultado</TableHead>
               <TableHead>Próx. follow-up</TableHead>
               <TableHead>Responsável</TableHead>
-              <TableHead className="w-24"></TableHead>
+              <TableHead className="w-24"><span className="sr-only">Ações</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar interações — tente atualizar a página.</TableCell></TableRow>}
+            {isError && (
+              <TableRow>
+                <TableCell colSpan={10} className="text-center text-destructive py-8">
+                  Erro ao carregar interações.{" "}
+                  <button type="button" disabled={isRefetching} onClick={() => refetch()} className="underline hover:no-underline disabled:opacity-50">
+                    {isRefetching ? "Tentando…" : "Tentar novamente"}
+                  </button>
+                </TableCell>
+              </TableRow>
+            )}
             {!isLoading && !isError && total === 0 && (
               <TableRow><TableCell colSpan={10}>
                 <EmptyState
@@ -394,7 +405,7 @@ function InteracoesPage() {
             )}
             {paged.map((i) => (
               <TableRow key={i.id}>
-                <TableCell><Checkbox checked={selected.has(i.id)} onCheckedChange={() => toggleOne(i.id)} /></TableCell>
+                <TableCell><Checkbox checked={selected.has(i.id)} aria-label={`Selecionar interação${i.contato ? ` de ${i.contato.nome}` : ""}`} onCheckedChange={() => toggleOne(i.id)} /></TableCell>
                 <TableCell className="text-sm">{new Date(i.data).toLocaleDateString("pt-BR")}</TableCell>
                 <TableCell className="text-sm">
                   {i.contato ? <ContatoNomeLinkedin id={i.contato.id} nome={i.contato.nome} linkedin={i.contato.linkedin} /> : "—"}
@@ -411,8 +422,8 @@ function InteracoesPage() {
                 <TableCell className="text-sm">{respMap[i.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" onClick={() => { setEditing(i); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" onClick={() => setToDelete(i)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    <Button size="icon" variant="ghost" aria-label={`Editar interação de ${i.tipo}`} onClick={() => { setEditing(i); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" aria-label={`Excluir interação de ${i.tipo}`} onClick={() => setToDelete(i)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                   </div>
                 </TableCell>
               </TableRow>
@@ -432,7 +443,7 @@ function InteracoesPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delMut.isPending}
-              onClick={() => { if (toDelete) delMut.mutate(toDelete.id); setToDelete(null); }}
+              onClick={() => { if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) }); }}
             >
               Remover
             </AlertDialogAction>
@@ -462,6 +473,7 @@ function InteracaoDialog({
           <ContatoCombobox
             value={value.contato_id}
             placeholder="Buscar contato…"
+            ariaLabel="Contato"
             onChange={(c) => {
               // "Auto pelo contato": só preenche a empresa se ela ainda não tiver sido
               // escolhida manualmente — mesma regra que antes rodava em saveMut, agora
@@ -473,47 +485,47 @@ function InteracaoDialog({
           />
         </div>
         <div>
-          <Label>Empresa</Label>
+          <Label id="interacao-empresa-label">Empresa</Label>
           <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger><SelectValue placeholder="Auto pelo contato" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="interacao-empresa-label"><SelectValue placeholder="Auto pelo contato" /></SelectTrigger>
             <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div><Label>Data</Label><Input type="datetime-local" value={value.data?.slice(0,16) ?? ""} onChange={(e) => set("data", e.target.value)} /></div>
+        <div><Label htmlFor="interacao-data">Data</Label><Input id="interacao-data" type="datetime-local" value={value.data?.slice(0,16) ?? ""} onChange={(e) => set("data", e.target.value)} /></div>
         <div>
-          <Label>Canal</Label>
+          <Label id="interacao-canal-label">Canal</Label>
           <Select value={value.canal ?? ""} onValueChange={(v) => set("canal", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="interacao-canal-label"><SelectValue /></SelectTrigger>
             <SelectContent>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Tipo</Label>
+          <Label id="interacao-tipo-label">Tipo</Label>
           <Select value={value.tipo ?? ""} onValueChange={(v) => set("tipo", v)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-labelledby="interacao-tipo-label"><SelectValue /></SelectTrigger>
             <SelectContent>{TIPO_INTERACAO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Resultado</Label>
+          <Label id="interacao-resultado-label">Resultado</Label>
           <Select value={value.resultado ?? ""} onValueChange={(v) => set("resultado", v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="interacao-resultado-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>{RESULTADO_INTERACAO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>
-          <Label>Responsável comercial</Label>
+          <Label id="interacao-responsavel-label">Responsável comercial</Label>
           <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <SelectTrigger aria-labelledby="interacao-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">Sem responsável</SelectItem>
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
-        <div className="col-span-2"><Label>Resumo</Label><Textarea rows={3} value={value.resumo ?? ""} onChange={(e) => set("resumo", e.target.value)} /></div>
-        <div className="col-span-2"><Label>Próxima ação</Label><Input value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
-        <div><Label>Próximo follow-up</Label><Input type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
+        <div className="col-span-2"><Label htmlFor="interacao-resumo">Resumo</Label><Textarea id="interacao-resumo" rows={3} value={value.resumo ?? ""} onChange={(e) => set("resumo", e.target.value)} /></div>
+        <div className="col-span-2"><Label htmlFor="interacao-proxima-acao">Próxima ação</Label><Input id="interacao-proxima-acao" value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+        <div><Label htmlFor="interacao-proximo-followup">Próximo follow-up</Label><Input id="interacao-proximo-followup" type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
       </div>
       <DialogFooter>
         <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>

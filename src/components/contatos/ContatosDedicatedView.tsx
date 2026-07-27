@@ -4,7 +4,7 @@ import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
@@ -12,7 +12,7 @@ import { ListPagination } from "@/components/ListPagination";
 import { EmptyState } from "@/components/EmptyState";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
-import { Search, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { formatDateBR, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 
 const PAGE_SIZE = 50;
@@ -45,16 +45,11 @@ export function ContatosDedicatedView({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   aplicarCriterio: (q: any) => any;
 }) {
-  const [busca, setBusca] = useState("");
   const [buscaDebounced, setBuscaDebounced] = useState("");
   const [fEmpresa, setFEmpresa] = useState("all");
   const [fResponsavel, setFResponsavel] = useState("all");
   const [page, setPage] = useState(1);
 
-  useEffect(() => {
-    const t = setTimeout(() => setBuscaDebounced(busca), 300);
-    return () => clearTimeout(t);
-  }, [busca]);
   useEffect(() => { setPage(1); }, [buscaDebounced, fEmpresa, fResponsavel]);
 
   const { data: empresas = [] } = useQuery({
@@ -107,10 +102,11 @@ export function ContatosDedicatedView({
 
       <Card className="p-2.5 mb-3">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-          <div className="relative">
-            <Search className="h-4 w-4 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input placeholder="Buscar por nome ou cargo…" className="pl-8" value={busca} onChange={(e) => setBusca(e.target.value)} />
-          </div>
+          <DebouncedSearchInput
+            value={buscaDebounced}
+            onDebouncedChange={setBuscaDebounced}
+            placeholder="Buscar por nome ou cargo…"
+          />
           <Select value={fEmpresa} onValueChange={setFEmpresa}>
             <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
             <SelectContent>
