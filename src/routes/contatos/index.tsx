@@ -101,7 +101,7 @@ import {
   isFollowupVencido,
   isFollowupHoje,
 } from "@/lib/crm/atividades";
-import { ContatoDialog } from "./ContatoDialog";
+import { ContatoDialog } from "./-ContatoDialog";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import {

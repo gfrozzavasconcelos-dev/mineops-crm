@@ -392,7 +392,7 @@ export function useAtividadesData() {
 
   // Só ativas quando PRAZO_OPORTUNIDADES_DISPONIVEL for true (a UI que chama
   // estas mutations já esconde os controles correspondentes enquanto a flag
-  // for false — ver oportunidades.tsx/NegocioDialog.tsx). Protegidas mesmo
+  // for false — ver oportunidades.tsx/-NegocioDialog.tsx). Protegidas mesmo
   // assim (protegerPatchPrazoOportunidades/Negocios), nunca confiam só na UI.
   const salvarProximaAcaoOportunidadeMut = useMutation({
     mutationFn: async ({ id, proxima_acao, proximo_followup, prioridade }: {

@@ -54,7 +54,7 @@ import {
 import { getSituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { comSelectVerificacoesAceite } from "@/lib/crm/schemaFlags";
-import { EmpresaDialog } from "./EmpresaDialog";
+import { EmpresaDialog } from "./-EmpresaDialog";
 import {
   FilterableColumnHeader,
   MultiSelectFilterList,

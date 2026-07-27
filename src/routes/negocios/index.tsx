@@ -34,7 +34,7 @@ import {
 import {
   QUERY_KEY_NEGOCIO_CONTATOS, queryKeyNegocioContatosPorPagina, substituirVinculosNegocioContato,
 } from "@/lib/crm/negocioContatos";
-import { NegocioDialog } from "./NegocioDialog";
+import { NegocioDialog } from "./-NegocioDialog";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 

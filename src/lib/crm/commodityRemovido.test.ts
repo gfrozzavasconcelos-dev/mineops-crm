@@ -15,7 +15,7 @@ import path from "node:path";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ARQUIVOS = [
   "../../routes/empresas/index.tsx",
-  "../../routes/empresas/EmpresaDialog.tsx",
+  "../../routes/empresas/-EmpresaDialog.tsx",
   "../../routes/empresas/$id.tsx",
   "../../routes/importar.tsx",
   "../../lib/crm/constants.ts",
