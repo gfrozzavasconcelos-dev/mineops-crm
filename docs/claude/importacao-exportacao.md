@@ -88,23 +88,21 @@ Formato: UTF-8 com BOM (`downloadCSV` em `src/lib/crm/csv.ts` já grava o BOM
 de aspas/vírgulas/quebras de linha (`toCSV`), nunca commitar o arquivo real
 gerado.
 
-### [PENDENTE DE AJUSTE DE CÓDIGO] Discrepância com o código atual
+### [RESOLVIDO] Discrepância com o código atual (corrigida na auditoria global)
 
 O `CLAUDE.md` antigo definia o formato padrão de cópia/exportação como
 `Empresa | Nome | Cargo | LinkedIn | Status | Prioridade` — **incluindo**
-Status e Prioridade. Isso contradiz a regra permanente acima (que os
-**exclui**). Confirmado no código que **ambas** as implementações atuais
-ainda seguem o formato antigo:
+Status e Prioridade, contradizendo a regra permanente acima. As duas
+implementações que ainda seguiam o formato antigo foram corrigidas:
 
-- `src/routes/contatos/index.tsx` (`copyList`, "Copiar página atual") — usa
-  literalmente `"Empresa | Nome | Cargo | LinkedIn | Status | Prioridade"`.
-- `src/routes/importar.tsx` (exportação CSV de contatos, linha ~203) —
-  inclui `Status: c.status, Prioridade: c.prioridade` no objeto exportado.
+- `src/routes/contatos/index.tsx` (`copyList`, "Copiar página atual") — agora
+  usa `"Empresa | Nome | Cargo | LinkedIn"`, sem Status/Prioridade.
+- `src/routes/importar.tsx` (`exportContatos`) — não inclui mais
+  `Status`/`Prioridade` no objeto exportado.
 
-**Nenhum código foi alterado nesta reorganização** (fora do escopo — só
-documentação). Este é um item de implementação futura: ajustar as duas
-funções acima para excluir Status/Prioridade do resultado, mantendo os
-demais campos da lista permitida.
+Confirmado por leitura direta do código atual (não só grep/documentação).
+`exportEmpresas` no mesmo arquivo **não é afetado** — a regra é específica de
+Contatos, sem menção equivalente para Empresas.
 
 ## Importação mínima (--minimo)
 
