@@ -340,7 +340,7 @@ function AtividadesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Funcionário</TableHead>
+                  <TableHead>Contato</TableHead>
                   <TableHead>Empresa</TableHead>
                   <TableHead>Cargo / Área</TableHead>
                   <TableHead>Status da cadência</TableHead>

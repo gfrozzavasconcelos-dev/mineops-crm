@@ -52,11 +52,17 @@ export type TransicaoStatus = {
   data_transicao: string; // ISO
 };
 
-/** Pares adjacentes da régua oficial de abordagem — base padrão para o funil de contatos. */
+/**
+ * Pares adjacentes da régua oficial de abordagem — base padrão para o funil de
+ * contatos. "Perdido" e "Cliente" são estados terminais (não sequenciais entre
+ * si) — excluídos tanto como origem quanto como destino de qualquer par, para
+ * nunca gerar uma etapa sem sentido como "Perdido → Cliente" só porque os dois
+ * aparecem adjacentes na lista de ordenação/badges de STATUS_ABORDAGEM_OFICIAIS.
+ */
 export const PARES_FUNIL_CONTATO: readonly [string, string][] = STATUS_ABORDAGEM_OFICIAIS
   .slice(0, -1)
   .map((s, i) => [s, STATUS_ABORDAGEM_OFICIAIS[i + 1]] as [string, string])
-  .filter(([, para]) => para !== "Perdido");
+  .filter(([de, para]) => de !== "Perdido" && para !== "Perdido");
 
 export type SequenciaContato = { contatoId: string; statusAtual: string; eventos: { status: string; data: string }[] };
 

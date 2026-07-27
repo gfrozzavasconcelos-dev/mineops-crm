@@ -979,7 +979,7 @@ function ContatosPage() {
             : isError
               ? "Erro ao carregar contatos — tente atualizar a página."
               : view === "alta-prioridade-sem-abordagem"
-                ? "Funcionários prioritários que ainda não receberam primeira abordagem."
+                ? "Contatos prioritários que ainda não receberam primeira abordagem."
                 : `${totalCount.toLocaleString("pt-BR")} contatos · ${contatosPage.length} exibidos`
         }
         actions={
