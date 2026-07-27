@@ -100,6 +100,24 @@ export function formatarContatosResumo(contatos: { nome: string }[]): string {
   return `${contatos[0].nome} +${contatos.length - 1}`;
 }
 
+/**
+ * Traduz um erro de mutation para uma mensagem segura de exibir ao usuário —
+ * nunca repassa o texto cru de um erro do Postgres/PostgREST (que pode citar
+ * nome de tabela/coluna/constraint interna, ex.: "violates foreign key
+ * constraint \"contatos_empresa_id_fkey\""). Reconhece os 2 casos mais comuns
+ * (violação de unicidade e de chave estrangeira) com mensagem específica;
+ * qualquer outro erro cai numa mensagem genérica. Erros lançados propositalmente
+ * pelo próprio app (ex.: `throw new Error("Nome obrigatório")`, sem código do
+ * Postgres) são exibidos como estão — só mensagem vinda do banco é filtrada.
+ */
+export function mensagemErroAmigavel(erro: unknown, generica = "Não foi possível completar a ação."): string {
+  const e = erro as { code?: string; message?: string } | null | undefined;
+  if (!e?.code) return e?.message || generica;
+  if (e.code === "23505") return "Já existe um registro com esse mesmo valor.";
+  if (e.code === "23503") return "Não é possível concluir: este registro está vinculado a outro dado do sistema.";
+  return generica;
+}
+
 /** Formata valor monetário no padrão brasileiro (ex.: R$ 120.000). Retorna "—" se vazio. */
 export function formatMoeda(valor: number | null | undefined, moeda: string = "BRL"): string {
   if (valor == null) return "—";

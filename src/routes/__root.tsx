@@ -45,6 +45,20 @@ function NotFoundComponent() {
 }
 
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+  // Revertido (auditoria de revisão): `reportLovableError` logo abaixo já
+  // reenvia o MESMO objeto `error` de forma incondicional (dev e produção),
+  // então suprimir só este console.error em produção não reduz exposição
+  // nenhuma — o dado já sai por outro caminho de qualquer forma. E como o
+  // sink de `reportLovableError` (`window.__lovableEvents`, injetado pelo
+  // Lovable Cloud) não está confirmado como presente no ambiente real de
+  // produção (Vercel, ver docs/DEPLOY_VERCEL.md), gatear o console.error
+  // arriscava apagar o único sinal de diagnóstico realmente disponível para
+  // um crash de boundary em produção, sem ganho de segurança comprovado.
+  // Console de erro aqui é visível só na sessão do próprio usuário afetado
+  // (não é log de servidor nem enviado a terceiro) — categoria de risco
+  // diferente dos `console.error` já gateados em telas com mutation (esses
+  // já têm toast.error equivalente, então gatear ali é só remover
+  // redundância; aqui não há outro sinal).
   console.error(error);
   const router = useRouter();
   useEffect(() => {

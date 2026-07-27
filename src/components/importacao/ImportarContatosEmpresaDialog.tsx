@@ -101,28 +101,36 @@ export function ImportarContatosEmpresaDialog({
   async function confirmar() {
     if (!preview || importando) return;
     setImportando(true);
-    const novos = preview.resultados.filter((r) => r.acao === "novo");
-    const porLinha = new Map(preview.linhas.map((l) => [l.linha, l]));
-    const payloads = novos
-      .map((r) => porLinha.get(r.linha)?.payload)
-      .filter((p): p is Record<string, unknown> => !!p)
-      .map((p) => protegerPatchServicosProduto(p));
-    const { ok, fail } = await inserirEmLotes("contatos", payloads);
-    setImportando(false);
-    setResultado(
-      `${ok} importados, ${fail} falharam ao gravar, `
-      + `${preview.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados), `
-      + `${preview.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados), `
-      + `${preview.resultados.filter((r) => r.acao === "conflito").length} em conflito — LinkedIn já cadastrado em outra empresa (ignorados), `
-      + `${preview.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
-    );
-    setPreview(null);
-    // Uma única invalidação por cache ao final — nunca por linha. Mesmo
-    // conjunto usado por contatos/index.tsx/importar.tsx (fonte única).
-    qc.invalidateQueries({ queryKey: ["contatos-por-empresa", empresaId] });
-    invalidarCacheContatos(qc);
-    qc.invalidateQueries({ queryKey: ["importar", "contatos"] });
-    toast.success(`${ok} contato${ok === 1 ? "" : "s"} importado${ok === 1 ? "" : "s"} para ${empresaNome}`);
+    try {
+      const novos = preview.resultados.filter((r) => r.acao === "novo");
+      const porLinha = new Map(preview.linhas.map((l) => [l.linha, l]));
+      const payloads = novos
+        .map((r) => porLinha.get(r.linha)?.payload)
+        .filter((p): p is Record<string, unknown> => !!p)
+        .map((p) => protegerPatchServicosProduto(p));
+      const { ok, fail } = await inserirEmLotes("contatos", payloads);
+      setResultado(
+        `${ok} importados, ${fail} falharam ao gravar, `
+        + `${preview.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados), `
+        + `${preview.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados), `
+        + `${preview.resultados.filter((r) => r.acao === "conflito").length} em conflito — LinkedIn já cadastrado em outra empresa (ignorados), `
+        + `${preview.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
+      );
+      setPreview(null);
+      // Uma única invalidação por cache ao final — nunca por linha. Mesmo
+      // conjunto usado por contatos/index.tsx/importar.tsx (fonte única).
+      qc.invalidateQueries({ queryKey: ["contatos-por-empresa", empresaId] });
+      invalidarCacheContatos(qc);
+      qc.invalidateQueries({ queryKey: ["importar", "contatos"] });
+      toast.success(`${ok} contato${ok === 1 ? "" : "s"} importado${ok === 1 ? "" : "s"} para ${empresaNome}`);
+    } catch (e) {
+      // Sem isso, uma falha aqui (rede/RLS) deixava o botão preso em
+      // "Importando…" para sempre, sem nenhum aviso ao usuário (achado desta
+      // auditoria) — mesmo cuidado que `analisar()` já tinha acima.
+      toast.error(e instanceof Error ? e.message : "Falha ao importar os contatos");
+    } finally {
+      setImportando(false);
+    }
   }
 
   const avisosDivergencia = preview

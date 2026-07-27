@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { mensagemErroAmigavel } from "@/lib/crm/format";
 
 async function excluirContatoNoSupabase(id: string) {
   const { error } = await supabase.from("contatos").delete().eq("id", id);
@@ -55,7 +56,7 @@ export function criarOpcoesExcluirContato(
       toast.success("Contato excluído");
       opts?.onSuccess?.(id);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e)),
   };
 }
 

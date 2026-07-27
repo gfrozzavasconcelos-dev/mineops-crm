@@ -7,8 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
+import { isValidEmail, mensagemErroAmigavel } from "@/lib/crm/format";
 
 export const Route = createFileRoute("/configuracoes")({ component: ConfigPage });
 
@@ -27,8 +32,15 @@ function ConfigPage() {
   // Lança em erro (não descarta silenciosamente) — sem isso, uma falha de rede/RLS
   // ficava indistinguível de "nenhum responsável cadastrado" (achado da auditoria
   // de estabilidade).
+  // Chave própria (não "responsaveis") — esta tela busca select("*") (precisa de
+  // email/ativo para a administração), enquanto ~12 outras telas usam
+  // select("id,nome") sob a chave "responsaveis" para popular dropdown. Chave
+  // compartilhada com formatos diferentes arriscava servir um shape errado do
+  // cache (achado desta auditoria). As mutations abaixo invalidam as DUAS
+  // chaves, para que um responsável novo/removido aqui também atualize os
+  // dropdowns das outras telas.
   const { data: responsaveis = [], isError: responsaveisError } = useQuery({
-    queryKey: ["responsaveis"],
+    queryKey: ["responsaveis-admin"],
     queryFn: async () => {
       const { data, error } = await supabase.from("responsaveis").select("*").order("nome");
       if (error) throw error;
@@ -45,20 +57,36 @@ function ConfigPage() {
   });
 
   const [novoResp, setNovoResp] = useState({ nome: "", email: "" });
+  const [respToDelete, setRespToDelete] = useState<Responsavel | null>(null);
+  const [configToDelete, setConfigToDelete] = useState<{ item: ConfigItem; tipoLabel: string } | null>(null);
+
+  function invalidarResponsaveis() {
+    qc.invalidateQueries({ queryKey: ["responsaveis-admin"] });
+    qc.invalidateQueries({ queryKey: ["responsaveis"] });
+  }
 
   const addResp = useMutation({
     mutationFn: async () => {
-      if (!novoResp.nome.trim()) throw new Error("Nome obrigatório");
-      const { error } = await supabase.from("responsaveis").insert({ nome: novoResp.nome, email: novoResp.email || null });
+      const nome = novoResp.nome.trim();
+      // Mesmo valor trimado usado na validação e na gravação — sem isso, um
+      // e-mail digitado com espaço nas pontas passava na checagem (que
+      // validava a versão trimada) mas era salvo com o espaço (achado da
+      // revisão desta auditoria); e um valor só de espaços seria salvo como
+      // string não vazia em vez de tratado como campo ausente (`|| null`
+      // só descarta string literalmente vazia).
+      const email = novoResp.email.trim();
+      if (!nome) throw new Error("Nome obrigatório");
+      if (email && !isValidEmail(email)) throw new Error("E-mail em formato inválido");
+      const { error } = await supabase.from("responsaveis").insert({ nome, email: email || null });
       if (error) throw error;
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["responsaveis"] }); setNovoResp({ nome: "", email: "" }); toast.success("Adicionado"); },
-    onError: (e: Error) => toast.error(e.message),
+    onSuccess: () => { invalidarResponsaveis(); setNovoResp({ nome: "", email: "" }); toast.success("Adicionado"); },
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e)),
   });
   const delResp = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("responsaveis").delete().eq("id", id); if (error) throw error; },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["responsaveis"] }),
-    onError: (e: Error) => toast.error(e.message),
+    onSuccess: () => { invalidarResponsaveis(); toast.success("Responsável removido"); },
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e)),
   });
 
   const addConfig = useMutation({
@@ -68,12 +96,12 @@ function ConfigPage() {
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["config_listas"] }),
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e)),
   });
   const delConfig = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("config_listas").delete().eq("id", id); if (error) throw error; },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["config_listas"] }),
-    onError: (e: Error) => toast.error(e.message),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["config_listas"] }); toast.success("Removido"); },
+    onError: (e: Error) => toast.error(mensagemErroAmigavel(e)),
   });
 
   return (
@@ -88,7 +116,7 @@ function ConfigPage() {
               <div key={r.id} className="flex items-center gap-2 border rounded-md px-3 py-1.5 text-sm">
                 <span>{r.nome}</span>
                 {r.email && <span className="text-xs text-muted-foreground">{r.email}</span>}
-                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => delResp.mutate(r.id)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setRespToDelete(r)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
               </div>
             ))}
             {responsaveisError && <span className="text-sm text-destructive">Erro ao carregar responsáveis — tente atualizar a página.</span>}
@@ -110,16 +138,56 @@ function ConfigPage() {
             items={configs.filter((c) => c.tipo === t.key)}
             hasError={configsError}
             onAdd={(v) => addConfig.mutate({ tipo: t.key, valor: v })}
-            onDel={(id) => delConfig.mutate(id)}
+            onDel={(item) => setConfigToDelete({ item, tipoLabel: t.label })}
           />
         ))}
       </div>
+
+      <AlertDialog open={!!respToDelete} onOpenChange={(o) => { if (!o) setRespToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover responsável?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {respToDelete ? `"${respToDelete.nome}" será removido da lista de responsáveis comerciais.` : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={delResp.isPending}
+              onClick={() => { if (respToDelete) delResp.mutate(respToDelete.id); setRespToDelete(null); }}
+            >
+              Remover
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={!!configToDelete} onOpenChange={(o) => { if (!o) setConfigToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover item da lista?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {configToDelete ? `"${configToDelete.item.valor}" será removido de ${configToDelete.tipoLabel}.` : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={delConfig.isPending}
+              onClick={() => { if (configToDelete) delConfig.mutate(configToDelete.item.id); setConfigToDelete(null); }}
+            >
+              Remover
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   );
 }
 
 function ConfigListCard({ title, items, hasError, onAdd, onDel }: {
-  title: string; items: ConfigItem[]; hasError?: boolean; onAdd: (v: string) => void; onDel: (id: string) => void;
+  title: string; items: ConfigItem[]; hasError?: boolean; onAdd: (v: string) => void; onDel: (item: ConfigItem) => void;
 }) {
   const [v, setV] = useState("");
   return (
@@ -130,7 +198,7 @@ function ConfigListCard({ title, items, hasError, onAdd, onDel }: {
           {items.map((i) => (
             <Badge key={i.id} variant="outline" className="gap-1">
               {i.valor}
-              <button className="ml-1 text-destructive/70 hover:text-destructive" onClick={() => onDel(i.id)}>×</button>
+              <button className="ml-1 text-destructive/70 hover:text-destructive" onClick={() => onDel(i)}>×</button>
             </Badge>
           ))}
           {hasError && <span className="text-xs text-destructive">Erro ao carregar — tente atualizar a página.</span>}

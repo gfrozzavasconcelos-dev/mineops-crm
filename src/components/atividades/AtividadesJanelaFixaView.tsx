@@ -538,7 +538,27 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                       <TableCell className="text-sm">
                         {a.empresaId ? <Link to="/empresas/$id" params={{ id: a.empresaId }} className="hover:underline hover:text-accent">{a.empresaNome}</Link> : "—"}
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{[a.cargo, a.area].filter(Boolean).join(" · ") || "—"}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {(() => {
+                          const texto = [a.cargo, a.area].filter(Boolean).join(" · ");
+                          // `line-clamp` só recorta visualmente (CSS) — o nó de
+                          // texto completo continua no DOM, então leitor de
+                          // tela sempre lê o conteúdo inteiro, sem depender de
+                          // foco (revisão desta auditoria: `tabIndex={0}` foi
+                          // removido — texto passivo/informativo não deve virar
+                          // parada de Tab só para expor o `title` ao teclado;
+                          // numa lista de até ~388 linhas isso criaria
+                          // dezenas/centenas de paradas sem nenhuma ação
+                          // associada, mais custo de navegação do que ganho.
+                          // `title` continua servindo o mouse via hover, igual
+                          // ao resto do app).
+                          return texto ? (
+                            <span className="line-clamp-2 max-w-[280px]" title={texto}>
+                              {texto}
+                            </span>
+                          ) : "—";
+                        })()}
+                      </TableCell>
                       <TableCell className="text-sm">
                         <InlineBadgeSelect
                           value={a.statusCadencia}

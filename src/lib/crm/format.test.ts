@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeSearchText, escapeIlike, getLinkedinHref, sanitizeRedirectPath, formatarContatosResumo } from "./format";
+import { sanitizeSearchText, escapeIlike, getLinkedinHref, sanitizeRedirectPath, formatarContatosResumo, mensagemErroAmigavel, isValidEmail } from "./format";
 
 test("sanitizeSearchText remove vírgulas e parênteses (delimitadores do .or())", () => {
   assert.equal(sanitizeSearchText("Silva, (Vale)"), "Silva   Vale");
@@ -121,4 +121,112 @@ test("formatarContatosResumo mostra 'Nome +N' quando há vários contatos", () =
     formatarContatosResumo([{ nome: "Camilo Cavalcanti" }, { nome: "Maria Souza" }, { nome: "João Silva" }]),
     "Camilo Cavalcanti +2",
   );
+});
+
+// ---------------------------------------------------------------------------
+// isValidEmail — usada na validação de "Novo contato" (contatos/index.tsx) e
+// "Novo responsável" (configuracoes.tsx), sempre sobre o valor já trimado
+// pelo chamador (ver comentário nos dois pontos de uso) — aqui testamos só a
+// função em si, formato puro, sem trim (responsabilidade do chamador).
+// ---------------------------------------------------------------------------
+
+test("isValidEmail aceita e-mail em formato válido", () => {
+  assert.equal(isValidEmail("nome@ecprojetos.com.br"), true);
+  assert.equal(isValidEmail("a@b.co"), true);
+});
+
+test("isValidEmail rejeita string sem @", () => {
+  assert.equal(isValidEmail("nomeecprojetos.com.br"), false);
+});
+
+test("isValidEmail rejeita string sem domínio após @", () => {
+  assert.equal(isValidEmail("nome@"), false);
+});
+
+test("isValidEmail rejeita string sem ponto no domínio", () => {
+  assert.equal(isValidEmail("nome@ecprojetos"), false);
+});
+
+test("isValidEmail rejeita string vazia", () => {
+  assert.equal(isValidEmail(""), false);
+});
+
+test("isValidEmail rejeita e-mail com espaço no meio", () => {
+  assert.equal(isValidEmail("nome @ecprojetos.com.br"), false);
+});
+
+// ---------------------------------------------------------------------------
+// mensagemErroAmigavel — usada no onError de mutations (useExcluirContato,
+// configuracoes.tsx) para nunca repassar ao usuário o texto cru de um erro do
+// Postgres/PostgREST (que pode citar tabela/coluna/constraint interna). Só os
+// dois códigos de erro do Postgres mais comuns em mutation de CRUD (23505
+// unicidade, 23503 chave estrangeira) recebem mensagem específica; qualquer
+// outro código cai na mensagem genérica — mesmo que a mensagem original também
+// venha preenchida, ela nunca deve vazar quando há um `code` de banco presente
+// e não reconhecido.
+// ---------------------------------------------------------------------------
+
+test("mensagemErroAmigavel: código 23505 (unicidade) retorna mensagem específica, nunca a mensagem crua", () => {
+  const erroSupabase = {
+    code: "23505",
+    message: 'duplicate key value violates unique constraint "empresas_nome_normalizado_uniq"',
+    details: "Key (nome_normalizado)=(vale) already exists.",
+    hint: null,
+  };
+  assert.equal(mensagemErroAmigavel(erroSupabase), "Já existe um registro com esse mesmo valor.");
+});
+
+test("mensagemErroAmigavel: código 23503 (chave estrangeira) retorna mensagem específica, nunca a mensagem crua", () => {
+  const erroSupabase = {
+    code: "23503",
+    message:
+      'update or delete on table "empresas" violates foreign key constraint "contatos_empresa_id_fkey" on table "contatos"',
+    details: 'Key (id)=(3f2c...) is still referenced from table "contatos".',
+    hint: null,
+  };
+  const resultado = mensagemErroAmigavel(erroSupabase);
+  assert.equal(resultado, "Não é possível concluir: este registro está vinculado a outro dado do sistema.");
+  // Garantia explícita: nenhum fragmento do erro bruto (nome de tabela/constraint/coluna) sobrevive.
+  assert.equal(/constraint|empresas_nome|contatos_empresa_id_fkey|table "/.test(resultado), false);
+});
+
+test("mensagemErroAmigavel: code presente mas desconhecido cai na mensagem genérica, mesmo com message preenchida", () => {
+  const erroSupabase = { code: "42501", message: "permission denied for table empresas" };
+  assert.equal(mensagemErroAmigavel(erroSupabase), "Não foi possível completar a ação.");
+});
+
+test("mensagemErroAmigavel: Error genérico lançado pelo próprio app (sem code) é exibido como está", () => {
+  assert.equal(mensagemErroAmigavel(new Error("Nome é obrigatório")), "Nome é obrigatório");
+  assert.equal(mensagemErroAmigavel(new Error("E-mail em formato inválido")), "E-mail em formato inválido");
+});
+
+test("mensagemErroAmigavel: objeto sem code nem message cai na mensagem genérica", () => {
+  assert.equal(mensagemErroAmigavel({}), "Não foi possível completar a ação.");
+});
+
+test("mensagemErroAmigavel: objeto sem code mas com message exibe a message (mesma regra do Error genérico)", () => {
+  assert.equal(mensagemErroAmigavel({ message: "Vazio" }), "Vazio");
+});
+
+test("mensagemErroAmigavel: string bruta não é ecoada — sem forma seria de distinguir um app-error de um SQL cru, usa a mensagem genérica", () => {
+  assert.equal(mensagemErroAmigavel("qualquer texto solto"), "Não foi possível completar a ação.");
+});
+
+test("mensagemErroAmigavel: null e undefined nunca lançam, sempre caem na mensagem genérica", () => {
+  assert.equal(mensagemErroAmigavel(null), "Não foi possível completar a ação.");
+  assert.equal(mensagemErroAmigavel(undefined), "Não foi possível completar a ação.");
+});
+
+test("mensagemErroAmigavel: aceita mensagem genérica customizada via 2º parâmetro (contrato público)", () => {
+  assert.equal(mensagemErroAmigavel({ code: "40001" }, "Tente novamente em instantes."), "Tente novamente em instantes.");
+  assert.equal(mensagemErroAmigavel(null, "Falha ao salvar."), "Falha ao salvar.");
+});
+
+test("mensagemErroAmigavel: fallback é sempre a mesma string determinística quando o parâmetro não é informado", () => {
+  const a = mensagemErroAmigavel({ code: "99999" });
+  const b = mensagemErroAmigavel({});
+  const c = mensagemErroAmigavel(undefined);
+  assert.equal(a, b);
+  assert.equal(b, c);
+  assert.equal(a, "Não foi possível completar a ação.");
 });

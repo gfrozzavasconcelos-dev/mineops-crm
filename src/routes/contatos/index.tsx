@@ -89,7 +89,7 @@ import {
 } from "@/lib/crm/schemaFlags";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
-import { sanitizeSearchText, escapeIlike, getLinkedinHref } from "@/lib/crm/format";
+import { sanitizeSearchText, escapeIlike, getLinkedinHref, isValidEmail } from "@/lib/crm/format";
 import {
   STATUS_SEM_ATIVIDADE,
   hojeISO,
@@ -696,6 +696,15 @@ function ContatosPage() {
       if (!payload.nome?.trim()) throw new Error("Nome é obrigatório");
       if (!payload.cargo?.trim()) throw new Error("Cargo é obrigatório");
       if (!payload.empresa_id) throw new Error("Empresa é obrigatória");
+      // Mesma normalização de contatos/$id.tsx (edição inline do mesmo campo,
+      // `salvarCampo("email", { email: trimmed || null })`) — nunca grava
+      // string vazia (achado da revisão desta auditoria: `?.trim()` sozinho
+      // preservava "" em vez de virar null, divergindo do padrão já usado em
+      // todo o resto do CRM para campo opcional ausente). `null` explícito
+      // (em vez de `undefined`/chave omitida) também é o que permite limpar
+      // um e-mail já salvo ao editar — omitir a chave manteria o valor antigo.
+      const emailNormalizado = payload.email?.trim() || null;
+      if (emailNormalizado && !isValidEmail(emailNormalizado)) throw new Error("E-mail em formato inválido");
       const cargoNovo = payload.cargo.trim();
       // Área é sugerida automaticamente pelo cargo (preenchimento inicial no
       // ContatoDialog, com botão "Sugerir" para recalcular a qualquer momento),
@@ -714,6 +723,9 @@ function ContatosPage() {
         ...payload,
         nome: payload.nome.trim(),
         cargo: payload.cargo.trim(),
+        // Mesmo valor já normalizado/validado acima — nunca uma segunda
+        // derivação divergente do que foi checado.
+        email: emailNormalizado,
         area,
         senioridade,
       }));
