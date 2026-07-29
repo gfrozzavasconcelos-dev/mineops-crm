@@ -565,7 +565,14 @@ test("getConfig() nunca fica vazio — extensão funciona logo após carregar, s
     !config.key.startsWith("sb_secret_"),
     "default nunca deve ser uma service_role/secret key",
   );
-  assert.equal(config.crmAppUrl, "http://localhost:8080");
+  // Default de produção — nunca um servidor de dev. Numa instalação nova o
+  // botão "Abrir no CRM" tem que levar ao CRM real, não a um localhost que
+  // provavelmente não está rodando.
+  assert.equal(config.crmAppUrl, "https://crm.ecprojetos.com.br");
+  assert.ok(
+    !config.crmAppUrl.includes("localhost"),
+    "default de crmAppUrl nunca deve ser um servidor local",
+  );
 });
 
 test("getConfig() respeita configuração salva manualmente (options.html continua funcionando para override)", async () => {
@@ -949,9 +956,11 @@ test("ensureLinkedInContentScript: URL que não é perfil de pessoa -> não inje
 // ---------------------------------------------------------------------------
 // Auditoria "Dashboard preso em skeleton/hydration mismatch" — Seção 3: a
 // extensão nunca pode agir em http://localhost:8080 (URL de dev do próprio
-// CRM, igual ao DEFAULT_CONFIG.crmUrl deste arquivo) nem em qualquer origem
-// que não seja linkedin.com. Testes dedicados com essa URL EXATA, além dos
-// já existentes com URLs do LinkedIn de seção errada.
+// CRM — era o DEFAULT_CONFIG.crmUrl até 2026-07-29, hoje o default é o CRM de
+// produção; a URL de dev continua sendo testada aqui porque continua em uso
+// real por quem desenvolve, via override em options.html) nem em qualquer
+// origem que não seja linkedin.com. Testes dedicados com essa URL EXATA, além
+// dos já existentes com URLs do LinkedIn de seção errada.
 // ---------------------------------------------------------------------------
 
 test("ensureLinkedInContentScript: http://localhost:8080/ (URL de dev do próprio CRM) -> nunca faz PING nem injeta nada", async () => {

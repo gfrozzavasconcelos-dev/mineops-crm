@@ -11,7 +11,9 @@ importScripts("linkedin-utils.js");
 // prefixo de categoria próprio para diferenciar logs do service worker dos
 // do content script no console do usuário.
 // ---------------------------------------------------------------------------
-const DIAGNOSTICO = true;
+// Desligado por padrão — ver a nota equivalente no topo de content.js (mesmo
+// interruptor, mesma pendência de virar flag de build).
+const DIAGNOSTICO = false;
 function logDiag(categoria, ...args) {
   if (DIAGNOSTICO) console.log(`[EC-CRM-EXT][${categoria}]`, ...args);
 }
@@ -26,7 +28,12 @@ function logDiag(categoria, ...args) {
 const DEFAULT_CONFIG = {
   supabaseUrl: "https://biwzcyeziuggvnsvyyks.supabase.co",
   supabaseAnonKey: "sb_publishable_kRAQeHbHsaXM-qsHcdBUeQ_hgS0HESj",
-  crmUrl: "http://localhost:8080",
+  // Produção, não dev. O default anterior era "http://localhost:8080": numa
+  // instalação nova (ou com o `vite dev` desligado) o botão "Abrir no CRM"
+  // apontava para um servidor que não existe. Default deve valer para o uso
+  // real; quem desenvolve aponta para o localhost em options.html, que é o
+  // caminho excepcional — não o contrário.
+  crmUrl: "https://crm.ecprojetos.com.br",
 };
 
 // Prefixo "mineops_" — nota técnica: chrome.storage.local já é isolado por
@@ -103,6 +110,30 @@ const CONTATOS_SELECT =
 const TIMEOUT_MS = 10000;
 const MAX_RETRIES = 2; // até 3 tentativas no total
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+
+// Teto de linhas nas buscas por ILIKE (níveis 2 e 4). Antes disto elas eram as
+// únicas consultas do arquivo sem `limit` — `nome=ilike.*joao*` com o select
+// completo podia trazer centenas de linhas para depois filtrar no cliente.
+// O valor é deliberadamente generoso: as duas buscas filtram por
+// `linkedin_normalizado=is.null` e por um token específico, então saturar 200
+// linhas não deveria acontecer na prática. Se acontecer, `buscaSaturada()`
+// registra o aviso em vez de degradar em silêncio (um match legítimo poderia
+// ter ficado fora do corte) — a resolução final continua sendo feita por
+// comparação exata no cliente, nunca pelo ILIKE.
+const LIMITE_LINHAS_BUSCA_ILIKE = 200;
+
+/** Avisa quando uma busca por ILIKE encheu o limite — sinal de que o conjunto
+ * candidato foi truncado e um match legítimo pode ter ficado de fora. */
+function buscaSaturada(linhas, contexto) {
+  const saturada = Array.isArray(linhas) && linhas.length >= LIMITE_LINHAS_BUSCA_ILIKE;
+  if (saturada) {
+    logDiag(
+      "BUSCA",
+      `conjunto candidato truncado em ${LIMITE_LINHAS_BUSCA_ILIKE} linhas (${contexto}) — token pouco específico`,
+    );
+  }
+  return saturada;
+}
 
 // ---------------------------------------------------------------------------
 // Configuração (chrome.storage.local)
@@ -249,6 +280,39 @@ function backoffMs(tentativa) {
   return 500 * 2 ** tentativa; // 500ms, 1000ms, 2000ms
 }
 
+// Teto do respeito ao Retry-After: acima disso não vale a pena segurar a
+// requisição (o usuário está esperando uma resposta no painel) — melhor
+// devolver o 429 e deixar a camada de cima tratar como rate limit.
+const RETRY_AFTER_MAX_MS = 30_000;
+
+// Lê o header Retry-After, que o servidor usa para dizer QUANDO tentar de novo.
+// Aceita as duas formas do HTTP: segundos ("120") ou data absoluta
+// ("Wed, 29 Jul 2026 13:00:00 GMT"). Retorna null quando ausente/inválido.
+function retryAfterMs(resp) {
+  const bruto =
+    resp && resp.headers && typeof resp.headers.get === "function"
+      ? resp.headers.get("Retry-After")
+      : null;
+  if (!bruto) return null;
+
+  const texto = String(bruto).trim();
+
+  // Forma 1: delta em segundos.
+  if (/^\d+$/.test(texto)) {
+    const ms = Number(texto) * 1000;
+    return Number.isFinite(ms) && ms >= 0 ? Math.min(ms, RETRY_AFTER_MAX_MS) : null;
+  }
+
+  // Forma 2: data HTTP absoluta.
+  const quando = Date.parse(texto);
+  if (!Number.isNaN(quando)) {
+    const ms = quando - Date.now();
+    return ms > 0 ? Math.min(ms, RETRY_AFTER_MAX_MS) : 0;
+  }
+
+  return null;
+}
+
 async function fetchComRetry(url, options) {
   let ultimoErro;
   for (let tentativa = 0; tentativa <= MAX_RETRIES; tentativa++) {
@@ -258,7 +322,11 @@ async function fetchComRetry(url, options) {
       const resp = await fetch(url, { ...options, signal: controller.signal });
       clearTimeout(timer);
       if (!resp.ok && RETRYABLE_STATUS.has(resp.status) && tentativa < MAX_RETRIES) {
-        await esperar(backoffMs(tentativa));
+        // Quando o servidor diz explicitamente quando voltar (429/503 costumam
+        // dizer), obedecer — o backoff cego de 500/1000/2000ms reincidia dentro
+        // da janela de rate limit e só agravava o bloqueio.
+        const pedido = retryAfterMs(resp);
+        await esperar(pedido === null ? backoffMs(tentativa) : pedido);
         continue;
       }
       return resp;
@@ -614,15 +682,29 @@ async function buscarContatoPorLinkedin(slugLinkedin) {
  */
 async function buscarContatoPorLinkedinBruto(slug) {
   const ancora = extrairAncoraAsciiSlug(slug) || slug;
-  const path = `contatos?linkedin_normalizado=is.null&linkedin=ilike.*${encodeURIComponent(ancora)}*&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const path = `contatos?linkedin_normalizado=is.null&linkedin=ilike.*${encodeURIComponent(ancora)}*&select=${encodeURIComponent(CONTATOS_SELECT)}&limit=${LIMITE_LINHAS_BUSCA_ILIKE}`;
   const resp = await supabaseRequest(path);
   if (!resp.ok) return resp;
   const linhas = Array.isArray(resp.data) ? resp.data : [];
+  const saturada = buscaSaturada(linhas, `nível 2, âncora "${ancora}"`);
   const candidatos = linhas.filter((c) => extrairSlugLinkedin(c.linkedin) === slug);
   if (candidatos.length > 1) {
-    return { ok: true, found: true, duplicate: true, contacts: candidatos, contact: null };
+    return {
+      ok: true,
+      found: true,
+      duplicate: true,
+      contacts: candidatos,
+      contact: null,
+      saturada,
+    };
   }
-  return { ok: true, found: candidatos.length > 0, duplicate: false, contact: candidatos[0] || null };
+  return {
+    ok: true,
+    found: candidatos.length > 0,
+    duplicate: false,
+    contact: candidatos[0] || null,
+    saturada,
+  };
 }
 
 /**
@@ -719,12 +801,13 @@ async function buscarContatosPorNomeSomente(nome) {
   if (!primeiroToken) return { ok: true, matches: [] };
 
   const selectBase = "id,nome,cargo,empresa_id,linkedin,status,empresas(id,nome)";
-  const path = `contatos?select=${encodeURIComponent(selectBase)}&linkedin_normalizado=is.null&nome=ilike.*${encodeURIComponent(primeiroToken)}*`;
+  const path = `contatos?select=${encodeURIComponent(selectBase)}&linkedin_normalizado=is.null&nome=ilike.*${encodeURIComponent(primeiroToken)}*&limit=${LIMITE_LINHAS_BUSCA_ILIKE}`;
   const resp = await supabaseRequest(path);
   if (!resp.ok) return resp;
   const linhas = Array.isArray(resp.data) ? resp.data : [];
+  const saturada = buscaSaturada(linhas, `nível 4, token "${primeiroToken}"`);
   const matches = linhas.filter((c) => normalizeNomeChaveExt(c.nome) === nomeChave);
-  return { ok: true, matches };
+  return { ok: true, matches, saturada };
 }
 
 /**
@@ -990,6 +1073,21 @@ async function handleListResponsaveis() {
  * - nenhum dos dois: contato fica sem empresa vinculada (empresa_id null),
  *   também uma escolha explícita do usuário ("Nenhuma" no seletor).
  */
+/** Invalida o cache compartilhado de empresas (chrome.storage.local, TTL 90s).
+ * Obrigatório depois de criar uma empresa nova — sem isso, o `LIST_EMPRESAS`
+ * seguinte devolvia a lista em cache (ainda sem a empresa recém-criada) por
+ * até 90s. O content.js já invalidava o cache local dele e recarregava
+ * imediatamente, caindo exatamente nesse cache velho do service worker. */
+async function invalidarCacheEmpresas() {
+  try {
+    await chrome.storage.local.remove(STORAGE_KEY_CACHE_EMPRESAS);
+  } catch (err) {
+    // Cache velho é degradação aceitável; nunca deve derrubar a criação do
+    // contato, que é a operação que o usuário realmente pediu.
+    logDiag("CACHE", "falha ao invalidar cache de empresas", err);
+  }
+}
+
 async function resolverEmpresaId(msg) {
   if (msg.empresaId) return { ok: true, empresaId: msg.empresaId };
 
@@ -1002,6 +1100,7 @@ async function resolverEmpresaId(msg) {
   });
   if (resp.ok) {
     const criada = Array.isArray(resp.data) ? resp.data[0] : resp.data;
+    await invalidarCacheEmpresas();
     return { ok: true, empresaId: criada.id, empresaCriada: true, empresaNome: criada.nome };
   }
   if (resp.code === "SUPABASE_CONFLICT") {

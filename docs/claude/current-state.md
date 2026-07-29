@@ -4,6 +4,70 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## Unificação das extensões — Fases 0 e 1 concluídas (2026-07-29)
+
+Início do projeto de fundir a extensão conectora do CRM com o extrator
+multiempresa numa única extensão de prospecção. Plano completo e decisões:
+`docs/claude/extensao-linkedin.md`.
+
+**Fase 0 — inventário e preservação:**
+- As três extensões de scraping viviam **só** em
+  `Desktop\...\2. Extensão Prospecção Google Chrome\`, fora do Git. Copiadas
+  para `extensions/archive/` (`linkedin-scr-v2`, `extension-v3`,
+  `eexxx-experimental`) e versionadas. `extensions/archive/README.md` registra
+  linhagem, o que vale salvar de cada e 10 bugs conhecidos (para não serem
+  reintroduzidos). Pasta ignorada pelo ESLint — código congelado.
+- **Correção de documentação**: `extensao-linkedin.md` afirmava que o extrator
+  multiempresa estava "descontinuado, sem substituto" — era falso.
+- **Cópia externa divergente identificada**: a `LinkedIn Profile Extension` que
+  está no Desktop é de 2026-07-17, **anterior à autenticação** (confirmado por
+  SHA256 e pela ausência de `AUTH_SIGN_IN`). A canônica é a do repo. A externa
+  **não foi apagada** (fora do repo) — recomendado remover.
+- **[DECIDIDO] revisado**: navegação em massa no LinkedIn foi **liberada** por
+  decisão explícita do usuário (antes proibida). Convite/mensagem continuam
+  sempre manuais. Contexto e risco aceito registrados em `extensao-linkedin.md`.
+
+**Fase 1 — correções na extensão ativa** (`LinkedIn Profile Extension/`):
+- `DEFAULT_CONFIG.crmUrl`: `http://localhost:8080` → `https://crm.ecprojetos.com.br`.
+  Em instalação nova o botão "Abrir no CRM" apontava para um servidor de dev.
+  Teste correspondente atualizado (`background.test.mjs`).
+- `DIAGNOSTICO` virado para `false` em `background.js` e `content.js` (estava
+  `true`, despejando ~50 `console.log` em toda página do linkedin.com).
+  **Pendência**: deveria ser flag de build, não constante editada à mão —
+  resolver junto com o passo de build da Fase 2.
+- `fetchComRetry` agora respeita o header `Retry-After` (novo `retryAfterMs`,
+  aceita segundos e data HTTP, teto de 30s). Antes o 429 era retentado 3× com
+  backoff cego de 500/1000/2000ms, reincidindo dentro da janela de rate limit.
+- Novo `invalidarCacheEmpresas()` chamado após criar empresa em
+  `resolverEmpresaId` — antes o `LIST_EMPRESAS` seguinte devolvia a lista em
+  cache, sem a empresa recém-criada, por até 90s.
+- Níveis 2 e 4 de busca ganharam `limit=200` (`LIMITE_LINHAS_BUSCA_ILIKE`) —
+  eram as únicas consultas sem teto. Novo `buscaSaturada()` avisa quando o
+  conjunto candidato é truncado, em vez de degradar em silêncio.
+- `CLAUDE.md` Seção 7 corrigida: mandava rodar `test:extension` e
+  `test:extension-extrator`, que **não existem**. O real é
+  `test:linkedin-extension`; `npx tsc --noEmit` trocado por `npm run typecheck`.
+
+**Descartado após verificação**: adicionar a permission `tabs` (levantada na
+auditoria como "dependência implícita"). Existe teste deliberado exigindo que
+`tabs` fique FORA — `chrome.tabs.query({url})` e ler `tab.url` já funcionam via
+`host_permissions`; a permission só é necessária para abas sem host permission.
+Adicionar ampliaria privilégio sem ganho.
+
+**Adiado para a Fase 2 (bundler), deliberadamente**: remover as ~205 linhas de
+código morto de `linkedin-utils.js` (o motor `resolverContatoExt`/
+`pontuarCandidatoExt` nunca é chamado em runtime — há **dois modelos de
+confiança concorrentes**, e o comentário do arquivo afirma falsamente que o
+motor é usado). Apagar agora quebraria os testes de equivalência com o lado TS;
+com o bundler o espelhamento deixa de existir e o problema se resolve na raiz.
+Mesmo raciocínio para os ~192KB de `*.test.mjs` embarcados na pasta da extensão.
+
+**Validação:** `test:crm` 632/632, `test:linkedin-extension` 274/274,
+`typecheck` sem erros, `build` sucesso. Lint dos arquivos alterados: 44
+violações de formatação **pré-existentes** (baseline em `HEAD` era 45),
+**zero introduzidas** — confirmado por diff de mensagens contra `HEAD`. Nenhuma
+migration aplicada, nenhum dado real alterado, nenhum RLS alterado, sem push.
+
 ## Fluxo ativo de desenvolvimento (2026-07-27)
 
 - Desenvolvimento direto no VS Code, com o Claude Code como executor local

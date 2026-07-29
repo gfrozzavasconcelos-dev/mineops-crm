@@ -114,16 +114,22 @@ No fechamento de uma funcionalidade ou pacote maior:
 
 ```bash
 npm run test:crm
-npm run test:extension
-npx tsc --noEmit
+npm run test:linkedin-extension
+npm run typecheck
 npm run build
 ```
 
-`test:extension` (e `test:extension-extrator`, quando aplicável) deve
-rodar quando a mudança impactar alguma extensão, ou no fechamento de um
-pacote maior. `npm run lint` global não é padrão; lint focado nos arquivos
-alterados é permitido, sem despejar a saída inteira na conversa. Detalhes
-adicionais e convenções por camada: `docs/claude/testes.md`.
+`test:linkedin-extension` deve rodar quando a mudança impactar a extensão, ou
+no fechamento de um pacote maior. `npm run lint` global não é padrão; lint
+focado nos arquivos alterados é permitido, sem despejar a saída inteira na
+conversa. Detalhes adicionais e convenções por camada: `docs/claude/testes.md`.
+
+> Nomes corrigidos em 2026-07-29: este bloco mandava rodar `test:extension` e
+> `test:extension-extrator`, que **não existem** no `package.json` (foram
+> removidos na consolidação de 2026-07-17, junto com as pastas antigas). O
+> script real da extensão é `test:linkedin-extension`. `npm run typecheck`
+> (`tsc --noEmit` + `typecheck:scripts`) substitui o `npx tsc --noEmit` solto,
+> que não cobria os scripts.
 
 ## 8. Formato da resposta final
 
@@ -158,7 +164,8 @@ Seção 2):
 - `oportunidades.md` — Oportunidades vs. Negócios, funil, etapas.
 - `importacao-exportacao.md` — importação (completa e mínima), exportação,
   regras de deduplicação.
-- `extensao-linkedin.md` — arquitetura das duas extensões Chrome.
+- `extensao-linkedin.md` — arquitetura da extensão Chrome ativa, inventário
+  das extensões arquivadas (`extensions/archive/`) e limites de automação.
 - `supabase-e-migrations.md` — migrations, RLS, backup, dry-run.
 - `testes.md` — comandos, política de quando rodar cada um.
 - `ui-ux.md` — princípios visuais e de UX.

@@ -24,7 +24,13 @@
 //    registra campo encontrado ou não, estratégia/seletor usado e o motivo de
 //    rejeitar cada candidato a empresa. Nunca registra token ou credencial.
 // ---------------------------------------------------------------------------
-const DIAGNOSTICO = true;
+// Desligado por padrão (era `true`, o que despejava ~33 console.log em TODA
+// página do linkedin.com, inclusive feed/jobs/messaging). Para depurar, trocar
+// para `true` localmente e recarregar a extensão.
+// Isto deveria ser flag de BUILD (dev vs prod), não constante editada à mão —
+// enquanto a extensão é script clássico sem bundler não há como injetar
+// ambiente. Resolver junto com o passo de build (ver docs/claude/extensao-linkedin.md).
+const DIAGNOSTICO = false;
 function logDiag(categoria, ...args) {
   if (DIAGNOSTICO) console.log(`[EC-CRM-EXT][${categoria}]`, ...args);
 }
