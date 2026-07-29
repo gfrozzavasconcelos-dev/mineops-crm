@@ -9,6 +9,45 @@
   perfil por vez). README completo:
   `LinkedIn Profile Extension/README.md`.
 
+## [ATUAL] Inventário real de extensões (corrigido em 2026-07-29)
+
+Antes desta data este documento afirmava que o extrator multiempresa estava
+"descontinuado, sem substituto". **Isso era falso** — existiam três variantes
+vivas numa pasta do Desktop, fora do Git. Inventário verificado:
+
+| Extensão | Onde | Git | Testes | Fala com o CRM? |
+|---|---|---|---|---|
+| `LinkedIn Profile Extension/` | repo (raiz) | sim | 274 | **sim** (Supabase Auth + REST) |
+| `extensions/archive/extension-v3/` | repo (arquivo) | sim | 0 | não |
+| `extensions/archive/linkedin-scr-v2/` | repo (arquivo) | sim | 0 | não |
+| `extensions/archive/eexxx-experimental/` | repo (arquivo) | sim | 0 | não |
+
+As três de `extensions/archive/` foram trazidas para o Git em 2026-07-29 (Fase
+0 da unificação) — antes viviam só em
+`Desktop\Desenvolvimento EC Projetos\2. Extensão Prospecção Google Chrome\`,
+sem backup. Linhagem, o que vale salvar de cada e os 10 bugs conhecidos:
+`extensions/archive/README.md`. **Nenhuma das três tem qualquer integração com
+Supabase/CRM** (verificado por grep: zero `fetch(`/`supabase`/`Bearer`) — a
+ponte é CSV importado à mão.
+
+## [ATUAL] Cópia externa DIVERGENTE da Profile Extension — não usar
+
+Existe uma segunda cópia de `LinkedIn Profile Extension` em
+`Desktop\...\2. Extensão Prospecção Google Chrome\LinkedIn Profile Extension\`.
+Ela é **anterior à autenticação** (2026-07-17) e está desatualizada.
+Confirmado por hash SHA256 em 2026-07-29:
+
+- `background.js`, `content.js`, `options.html`, `options.js` — **diferentes**
+- `manifest.json`, `linkedin-utils.js`, `panel.css`, `README.md` — idênticos
+- `AUTH_SIGN_IN` presente na cópia do repo, **ausente** na externa
+
+Consequência prática: carregar a pasta externa no Chrome roda a extensão **sem
+Supabase Auth** (usaria a chave anônima direto) e ela vai **parar de
+funcionar** quando a migration de RLS `20260724100000_rls_exige_autenticacao.sql`
+for aplicada. **A cópia canônica é sempre a do repo.** A externa não foi
+apagada (fica fora do repo, decisão do usuário) — recomendação registrada:
+remover para eliminar o risco de instalar a errada.
+
 ## [ATUAL] Autenticação própria via Supabase Auth (não mais `anon key`)
 
 A extensão faz login/logout com a mesma conta do CRM web (Supabase Auth) —
@@ -30,9 +69,12 @@ aplicada** ao banco).
   repositório (arquivos, testes, scripts, referências) nesta tarefa.
 - **`chrome-extension-extrator/`** — extrator multiempresa + classificador
   comercial SIMUL8 (pesquisa por palavra-chave, consolidação, ranking).
-  **Descontinuado, sem substituto** — a funcionalidade multiempresa não foi
-  recriada na extensão atual. Se essa funcionalidade voltar a ser necessária,
-  é um projeto novo, não uma restauração.
+  Removido do repositório nesta linhagem. **Correção (2026-07-29):** a
+  afirmação anterior de que a funcionalidade multiempresa estava
+  "descontinuada, sem substituto" era **falsa** — ela foi reescrita fora do
+  repo em três variantes (hoje em `extensions/archive/`, ver inventário
+  acima). A unificação em curso absorve essa funcionalidade; não é projeto
+  novo nem restauração deste código antigo.
 
 ## [ATUAL] Arquitetura (`LinkedIn Profile Extension/`)
 
@@ -126,12 +168,36 @@ nunca divergem (`src/lib/crm/statusSync.test.ts`, `src/lib/crm/areaSync.test.ts`
 parte de `npm run test:crm`; e `LinkedIn Profile Extension/linkedin-utils.test.mjs`,
 parte de `npm run test:linkedin-extension`).
 
-## [DECIDIDO] Limites de automação no LinkedIn
+## [DECIDIDO] Limites de automação no LinkedIn (revisado em 2026-07-29)
 
-A extensão não automatiza convite, mensagem ou navegação em massa no
-LinkedIn. Toda ação de contato (convite, mensagem) é sempre manual, por
-clique explícito do usuário — a extensão só lê a página e consulta/grava no
-CRM.
+**Convite e mensagem continuam sempre manuais** — a extensão nunca automatiza
+ação de contato. Toda mensagem/convite exige clique explícito do usuário.
+Essa parte da decisão original **permanece integralmente**.
+
+**Navegação em massa: liberada.** A restrição anterior ("a extensão não
+automatiza [...] navegação em massa") foi **revertida por decisão explícita do
+usuário em 2026-07-29**, para viabilizar a unificação com o extrator
+multiempresa (fila de N empresas, scroll sintético e cliques em "Exibir mais"
+na página `/company/*/people/`).
+
+Contexto da decisão, registrado para não se perder:
+
+- O risco foi apresentado com números (delays fixos sem jitter, até 200 cliques
+  por empresa, ~5.000 perfis em ~5 min contínuos, nenhuma pausa entre empresas,
+  nenhuma detecção de CAPTCHA/checkpoint) e a recomendação técnica era
+  **colheita orçada com ritmo humano**.
+- O usuário optou por **priorizar volume**, aceitando explicitamente o risco de
+  restrição/suspensão da conta do LinkedIn.
+- Ajuste de engenharia acordado: na extensão unificada os parâmetros de ritmo
+  (delays, teto de cliques, pausa entre empresas) passam a ser
+  **configuráveis**, com os defaults agressivos escolhidos pelo usuário. Hoje
+  esses valores estão hardcoded no `content.js` da `eexxx-experimental` — isso
+  é dívida técnica, não decisão de produto.
+- Scraping automatizado viola o User Agreement do LinkedIn. O custo relevante
+  não é técnico: é a conta usada na prospecção.
+
+Não reverter esta liberação sem confirmar com o usuário — e não voltar a
+tratá-la como proibida só porque o texto antigo dizia isso.
 
 ## [DECIDIDO] Necessidade de paridade entre CRM e extensão
 

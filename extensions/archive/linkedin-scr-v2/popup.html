@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EC Projetos — Extrator LinkedIn</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      width: 320px;
+      font-family: Arial, Helvetica, sans-serif;
+      background: #0D1B3E;
+      color: #FFFFFF;
+    }
+
+    /* HEADER */
+    .header {
+      background: #0D1B3E;
+      padding: 14px 16px 10px;
+      border-bottom: 2px solid #2B5CB8;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .header-logo {
+      width: 32px;
+      height: 32px;
+      background: #2B5CB8;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 900;
+      color: #6BA826;
+      letter-spacing: -1px;
+      flex-shrink: 0;
+    }
+    .header-text h1 {
+      font-size: 12px;
+      font-weight: 700;
+      color: #FFFFFF;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .header-text p {
+      font-size: 10px;
+      color: #6BA826;
+      letter-spacing: 0.3px;
+      margin-top: 1px;
+    }
+
+    /* BODY */
+    .body { padding: 14px 16px; }
+
+    /* STATUS BADGE */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      background: #0A1428;
+      border: 1px solid #1e3a6e;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 14px;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #555;
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+    .status-dot.idle    { background: #555; }
+    .status-dot.running { background: #f59e0b; animation: pulse 1s infinite; }
+    .status-dot.done    { background: #6BA826; }
+    .status-dot.error   { background: #ef4444; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+    .status-text {
+      font-size: 11px;
+      color: #a0aec0;
+      line-height: 1.3;
+    }
+    .status-text strong { color: #FFFFFF; }
+
+    /* VELOCIDADE */
+    .section-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: #6BA826;
+      margin-bottom: 8px;
+    }
+
+    .speed-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .speed-field label {
+      display: block;
+      font-size: 10px;
+      color: #a0aec0;
+      margin-bottom: 4px;
+    }
+    .speed-field input[type="number"] {
+      width: 100%;
+      background: #0A1428;
+      border: 1px solid #1e3a6e;
+      border-radius: 5px;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-family: Arial, Helvetica, sans-serif;
+      padding: 6px 8px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .speed-field input[type="number"]:focus {
+      border-color: #2B5CB8;
+    }
+    .speed-field .unit {
+      font-size: 9px;
+      color: #555;
+      margin-top: 3px;
+      text-align: right;
+    }
+
+    /* TENTATIVAS */
+    .field-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0A1428;
+      border: 1px solid #1e3a6e;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 14px;
+    }
+    .field-row label {
+      font-size: 11px;
+      color: #a0aec0;
+    }
+    .field-row input[type="number"] {
+      width: 70px;
+      background: #0D1B3E;
+      border: 1px solid #2B5CB8;
+      border-radius: 4px;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-family: Arial, Helvetica, sans-serif;
+      padding: 4px 8px;
+      text-align: center;
+      outline: none;
+    }
+
+    /* PROGRESSO */
+    .progress-wrap {
+      margin-bottom: 14px;
+      display: none;
+    }
+    .progress-wrap.visible { display: block; }
+    .progress-bar-bg {
+      background: #0A1428;
+      border-radius: 4px;
+      height: 6px;
+      overflow: hidden;
+      border: 1px solid #1e3a6e;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #2B5CB8, #6BA826);
+      width: 0%;
+      transition: width 0.3s;
+      border-radius: 4px;
+    }
+    .progress-label {
+      font-size: 10px;
+      color: #a0aec0;
+      margin-top: 4px;
+      text-align: right;
+    }
+
+    /* RESULTADO */
+    .result-box {
+      background: #0A1428;
+      border: 1px solid #1e3a6e;
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 14px;
+      display: none;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+    .result-box.visible { display: block; }
+    .result-box pre {
+      font-size: 10px;
+      color: #a0aec0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.5;
+    }
+    .result-count {
+      font-size: 11px;
+      color: #6BA826;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    /* BOTÕES */
+    .btn-primary {
+      width: 100%;
+      background: #2B5CB8;
+      color: #FFFFFF;
+      border: none;
+      border-radius: 6px;
+      padding: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      font-family: Arial, Helvetica, sans-serif;
+      cursor: pointer;
+      transition: background 0.2s;
+      letter-spacing: 0.3px;
+      margin-bottom: 8px;
+    }
+    .btn-primary:hover:not(:disabled) { background: #1e4a9e; }
+    .btn-primary:disabled { background: #1e3a6e; color: #555; cursor: not-allowed; }
+
+    .btn-secondary {
+      width: 100%;
+      background: transparent;
+      color: #6BA826;
+      border: 1px solid #6BA826;
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: Arial, Helvetica, sans-serif;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-bottom: 8px;
+      display: none;
+    }
+    .btn-secondary:hover { background: #6BA826; color: #0D1B3E; }
+    .btn-secondary.visible { display: block; }
+
+    .btn-stop {
+      width: 100%;
+      background: transparent;
+      color: #ef4444;
+      border: 1px solid #ef4444;
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: Arial, Helvetica, sans-serif;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: none;
+    }
+    .btn-stop:hover { background: #ef4444; color: #FFFFFF; }
+    .btn-stop.visible { display: block; }
+
+    /* FOOTER */
+    .footer {
+      padding: 8px 16px;
+      border-top: 1px solid #1e3a6e;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .footer span { font-size: 9px; color: #333; }
+    .footer .simul8-badge {
+      font-size: 9px;
+      color: #2B5CB8;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    /* SCROLLBAR */
+    .result-box::-webkit-scrollbar { width: 4px; }
+    .result-box::-webkit-scrollbar-track { background: #0A1428; }
+    .result-box::-webkit-scrollbar-thumb { background: #2B5CB8; border-radius: 2px; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="header-logo">EC</div>
+    <div class="header-text">
+      <h1>Extrator LinkedIn</h1>
+      <p>EC Projetos · Rep. oficial SIMUL8 América Latina</p>
+    </div>
+  </div>
+
+  <div class="body">
+
+    <!-- STATUS -->
+    <div class="status-bar">
+      <div class="status-dot idle" id="statusDot"></div>
+      <div class="status-text" id="statusText">Aguardando. Abra a aba <strong>Pessoas</strong> de uma empresa no LinkedIn.</div>
+    </div>
+
+    <!-- VELOCIDADE -->
+    <div class="section-label">Velocidade de extração</div>
+    <div class="speed-grid">
+      <div class="speed-field">
+        <label>Espera após scroll</label>
+        <input type="number" id="scrollWait" value="600" min="200" max="3000" step="100" />
+        <div class="unit">ms</div>
+      </div>
+      <div class="speed-field">
+        <label>Espera após clique</label>
+        <input type="number" id="clickWait" value="800" min="300" max="5000" step="100" />
+        <div class="unit">ms</div>
+      </div>
+    </div>
+
+    <!-- MAX TENTATIVAS -->
+    <div class="field-row">
+      <label>Máx. cliques "Exibir mais"</label>
+      <input type="number" id="maxTentativas" value="200" min="10" max="500" step="10" />
+    </div>
+
+    <!-- PROGRESSO -->
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-label" id="progressLabel">—</div>
+    </div>
+
+    <!-- RESULTADO -->
+    <div class="result-box" id="resultBox">
+      <div class="result-count" id="resultCount"></div>
+      <pre id="resultText"></pre>
+    </div>
+
+    <!-- BOTÕES -->
+    <button class="btn-primary" id="btnStart">▶ Iniciar extração</button>
+    <button class="btn-secondary" id="btnCopy">⎘ Copiar resultado</button>
+    <button class="btn-stop" id="btnStop">■ Parar</button>
+
+  </div>
+
+  <div class="footer">
+    <span>v2.0 · EC Projetos</span>
+    <span class="simul8-badge">SIMUL8 · Minitab</span>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

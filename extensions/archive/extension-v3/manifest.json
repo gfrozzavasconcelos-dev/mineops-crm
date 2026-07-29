@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "EC Projetos — Extrator LinkedIn",
+  "version": "3.0.0",
+  "description": "Extrai nome, cargo e link de perfis LinkedIn. EC Projetos / SIMUL8.",
+  "permissions": ["activeTab", "scripting", "storage", "clipboardWrite", "tabs"],
+  "host_permissions": ["https://www.linkedin.com/*"],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.linkedin.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

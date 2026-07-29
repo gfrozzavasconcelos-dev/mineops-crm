@@ -6,7 +6,11 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", ".output", ".vinxi"] },
+  // `extensions/archive/` guarda as extensões de scraping pré-unificação, só
+  // para preservação e consulta durante o merge — código congelado, com bugs
+  // conhecidos e documentados em `extensions/archive/README.md`. Não é produto
+  // ativo e não deve ser corrigido no lugar; lintar só geraria ruído.
+  { ignores: ["dist", ".output", ".vinxi", "extensions/archive"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
