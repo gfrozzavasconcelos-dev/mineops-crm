@@ -99,7 +99,15 @@ function carregarSandbox({
           ((_msg, cb) =>
             cb({ ok: false, code: "NETWORK_ERROR", message: "stub sem implementação" })),
         lastError: undefined,
-        openOptionsPage: () => {},
+        // openOptionsPage NÃO é declarado aqui DE PROPÓSITO: em content script
+        // real essa função não existe (o content script só recebe um
+        // subconjunto de chrome.runtime — sendMessage, connect, getURL,
+        // getManifest, id, onMessage, onConnect). O fake antigo declarava
+        // `openOptionsPage: () => {}`, ou seja, era MAIS capaz que a
+        // plataforma real — e foi exatamente por isso que 274 testes não
+        // pegaram o bug de "clicar em 'Abrir configurações' não abre nada".
+        // Mantendo o fake fiel à realidade, qualquer tentativa de chamar essa
+        // função no content script quebra o teste, como deve.
         onMessage: { addListener: onRuntimeMessage || (() => {}) },
         getManifest: () => ({ version: "1.0.0" }),
       },
@@ -1839,3 +1847,122 @@ test("consultarContatoAtual: erro HTTP (401/403/500) entra na fase 'error', nunc
   assert.notEqual(sandbox.state.phase, "not_found");
 });
 
+
+// ---------------------------------------------------------------------------
+// Regressão: "Abrir configurações" não abria nada (bug real relatado).
+//
+// CAUSA RAIZ: content.js chamava chrome.runtime.openOptionsPage(), que NÃO
+// existe em content script — só um subconjunto de chrome.runtime é exposto
+// (sendMessage, connect, getURL, getManifest, id, onMessage, onConnect). A
+// chamada lançava TypeError e o clique morria em silêncio. Quem abre a página
+// de opções é o background, via mensagem OPEN_OPTIONS_PAGE.
+//
+// O fake do sandbox declarava openOptionsPage e por isso escondia o bug — ver
+// nota em carregarSandbox(). Estes testes travam as duas pontas.
+// ---------------------------------------------------------------------------
+
+test("content.js NUNCA chama chrome.runtime.openOptionsPage (não existe em content script)", () => {
+  // Verifica CÓDIGO, não prosa: os comentários de content.js explicam
+  // justamente por que essa função não pode ser chamada aqui, e citá-la em
+  // comentário não é um bug. Sem remover comentários antes, o teste acusaria a
+  // própria documentação da correção.
+  const semComentarios = contentSource
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  assert.ok(
+    !/chrome\.runtime\.openOptionsPage/.test(semComentarios),
+    "content.js não deve chamar chrome.runtime.openOptionsPage — precisa mandar OPEN_OPTIONS_PAGE para o background",
+  );
+  // E a prova positiva: o caminho correto existe de verdade.
+  assert.match(semComentarios, /OPEN_OPTIONS_PAGE/);
+});
+
+test("onPanelBodyClick 'abrir-configuracoes' manda OPEN_OPTIONS_PAGE para o background", async () => {
+  const enviadas = [];
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      enviadas.push(msg.type);
+      cb({ ok: true });
+    },
+  });
+  sandbox.onPanelBodyClick({ target: { closest: () => ({ getAttribute: () => "abrir-configuracoes" }) } });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(enviadas, ["OPEN_OPTIONS_PAGE"]);
+});
+
+test("abrirConfiguracoes: falha do background vira aviso visível no painel, nunca um clique silencioso", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) =>
+      cb({ ok: false, code: "OPTIONS_PAGE_FAILED", message: "não deu" }),
+  });
+  await sandbox.abrirConfiguracoes();
+  assert.equal(sandbox.state.erroAberturaConfiguracoes, "não deu");
+});
+
+test("abrirConfiguracoes: sucesso não deixa aviso de erro no painel", async () => {
+  const sandbox = carregarSandbox({ sendMessageImpl: (_msg, cb) => cb({ ok: true }) });
+  await sandbox.abrirConfiguracoes();
+  assert.equal(sandbox.state.erroAberturaConfiguracoes, null);
+});
+
+test("renderErro: erro de sessão promove 'Fazer login' a botão PRIMÁRIO e o coloca antes de 'Tentar novamente'", () => {
+  const sandbox = carregarSandbox();
+  sandbox.aplicarErro({ ok: false, code: "AUTH_REQUIRED", message: "sem sessão" });
+  const html = sandbox.renderErro();
+  assert.match(html, /mineops-crm-btn-primario[^>]*data-action="abrir-configuracoes"/);
+  assert.match(html, /Fazer login na extensão/);
+  assert.ok(
+    html.indexOf("abrir-configuracoes") < html.indexOf("consultar-novamente"),
+    "com erro de sessão, o login deve vir ANTES de 'Tentar novamente'",
+  );
+});
+
+test("renderErro: erro de rede mantém 'Abrir configurações' secundário e 'Tentar novamente' primeiro", () => {
+  const sandbox = carregarSandbox();
+  sandbox.aplicarErro({ ok: false, code: "NETWORK_ERROR", message: "caiu" });
+  const html = sandbox.renderErro();
+  assert.match(html, /mineops-crm-btn-secundario[^>]*data-action="abrir-configuracoes"/);
+  assert.match(html, /Abrir configurações/);
+  assert.ok(
+    html.indexOf("consultar-novamente") < html.indexOf("abrir-configuracoes"),
+    "erro de rede: a ação útil é retentar, então ela vem primeiro",
+  );
+});
+
+test("aplicarErro registra o code para o painel decidir a ação em destaque", () => {
+  const sandbox = carregarSandbox();
+  sandbox.aplicarErro({ ok: false, code: "AUTH_REQUIRED", message: "x" });
+  assert.equal(sandbox.state.errorCode, "AUTH_REQUIRED");
+  assert.equal(sandbox.erroExigeAbrirOpcoes("AUTH_REQUIRED"), true);
+  assert.equal(sandbox.erroExigeAbrirOpcoes("NETWORK_ERROR"), false);
+  assert.equal(sandbox.erroExigeAbrirOpcoes(null), false);
+});
+
+test("onVisibilityChange: voltando à aba depois de logar, reconsulta na hora (sem exigir clique e sem esperar a janela de 60s)", () => {
+  const sandbox = carregarSandbox();
+  let consultas = 0;
+  sandbox.consultarContatoAtual = () => {
+    consultas++;
+  };
+  sandbox.state.panelOpen = true;
+  sandbox.state.busy = false;
+  sandbox.aplicarErro({ ok: false, code: "AUTH_REQUIRED", message: "sem sessão" });
+  sandbox.state.ultimaConsultaEm = Date.now(); // "recente": a regra dos 60s NÃO deve bloquear este caso
+  sandbox.document.visibilityState = "visible";
+  sandbox.onVisibilityChange();
+  assert.equal(consultas, 1);
+});
+
+test("onVisibilityChange: erro de REDE não dispara reconsulta automática ao trocar de aba", () => {
+  const sandbox = carregarSandbox();
+  let consultas = 0;
+  sandbox.consultarContatoAtual = () => {
+    consultas++;
+  };
+  sandbox.state.panelOpen = true;
+  sandbox.state.busy = false;
+  sandbox.aplicarErro({ ok: false, code: "NETWORK_ERROR", message: "caiu" });
+  sandbox.document.visibilityState = "visible";
+  sandbox.onVisibilityChange();
+  assert.equal(consultas, 0);
+});

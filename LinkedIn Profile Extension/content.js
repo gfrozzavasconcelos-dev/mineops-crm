@@ -64,8 +64,11 @@ const FEEDBACK = {
   // de "a extensão nunca foi configurada".
   naoConfigurado:
     "Extensão sem URL/chave do Supabase configuradas. Abra as configurações e use 'Restaurar padrão'.",
-  naoAutenticado:
-    "Faça login na extensão para continuar (clique com o botão direito no ícone da extensão > Opções).",
+  // Instrução de "clique com o botão direito no ícone > Opções" removida: o
+  // botão do painel agora abre as Opções de verdade (antes chamava
+  // chrome.runtime.openOptionsPage() no content script, onde essa função não
+  // existe — o clique não fazia nada e a instrução manual era a única saída).
+  naoAutenticado: "Faça login na extensão para continuar — use o botão abaixo.",
   falhaConexao: "Falha de conexão. Tente novamente.",
   erroConsulta: "Erro ao consultar o CRM",
   sincronizando: "Sincronizando LinkedIn...",
@@ -108,6 +111,14 @@ const state = {
   phase: "idle", // idle | loading | not_found | found | found_by_name_company | possible_match | ambiguous | error
   message: "",
   errorDetail: null,
+  // Código do último erro (ex.: AUTH_REQUIRED) — o painel usa para decidir a
+  // AÇÃO em destaque: erro de sessão/permissão vira um botão primário "Fazer
+  // login", em vez de deixar o caminho do login escondido num botão
+  // secundário genérico ao lado de "Tentar novamente".
+  errorCode: null,
+  // Preenchido só se a própria abertura das Opções falhar — sem isto, um clique
+  // que não funciona não deixa rastro nenhum na interface.
+  erroAberturaConfiguracoes: null,
   extracted: null,
   contact: null,
   currentUrl: null,
@@ -242,10 +253,19 @@ function mensagemDeErro(resp) {
   return resp.message || FEEDBACK.falhaConexao;
 }
 
+/** Erros cuja solução é o usuário LOGAR (ou reconfigurar) na página de Opções —
+ * para esses, o painel promove "Fazer login" a ação primária. */
+function erroExigeAbrirOpcoes(code) {
+  if (!code) return false;
+  return code === "AUTH_REQUIRED" || CODES_NAO_CONFIGURADO.has(code) || CODES_PERMISSAO.has(code);
+}
+
 function aplicarErro(resp) {
   state.phase = "error";
   state.message = mensagemDeErro(resp);
   state.errorDetail = resp ? `${resp.code || "ERRO"}: ${resp.message || "sem detalhe"}` : null;
+  state.errorCode = (resp && resp.code) || null;
+  state.erroAberturaConfiguracoes = null;
   if (resp && CODES_NAO_CONFIGURADO.has(resp.code)) state.crmConfigurado = false;
 }
 
@@ -723,13 +743,37 @@ function onToggleClick() {
   }
 }
 
+/**
+ * Pede ao background para abrir a página de Opções (onde fica o login).
+ *
+ * Por que o login NÃO fica dentro deste painel: o content script compartilha o
+ * DOM com a página do LinkedIn. Um campo de senha montado aqui poderia ser
+ * lido pelo JavaScript da própria página. Credencial só é digitada em
+ * `options.html`, que é uma página de extensão isolada da página visitada.
+ */
+async function abrirConfiguracoes() {
+  const resposta = await enviarMensagem({ type: "OPEN_OPTIONS_PAGE" });
+  if (resposta && resposta.ok) return;
+  // Último recurso: o painel avisa em vez de o clique morrer em silêncio
+  // (era exatamente o sintoma do bug: clicar e nada acontecer).
+  logDiag("PANEL", "não foi possível abrir as opções", resposta);
+  state.erroAberturaConfiguracoes =
+    (resposta && resposta.message) ||
+    "Não foi possível abrir as configurações. Clique no ícone da extensão > Opções.";
+  renderPanel();
+}
+
 function onPanelBodyClick(evento) {
   const alvo = evento.target.closest("[data-action]");
   if (!alvo) return;
   const acao = alvo.getAttribute("data-action");
 
   if (acao === "abrir-configuracoes") {
-    chrome.runtime.openOptionsPage();
+    // NUNCA chamar chrome.runtime.openOptionsPage() aqui: essa função não
+    // existe em content script (só um subconjunto de chrome.runtime é exposto),
+    // então a chamada lançava TypeError e o clique não fazia absolutamente
+    // nada — bug real relatado. Quem abre a página de opções é o background.
+    abrirConfiguracoes();
     return;
   }
   if (state.busy) return;
@@ -1133,17 +1177,35 @@ function renderLinkAbrirNoCrm(contatoId) {
 }
 
 function renderErro() {
+  // Quando o problema é sessão/configuração, a ação útil é UMA: abrir as
+  // Opções e logar. Ela vira o botão primário e vem primeiro; "Tentar
+  // novamente" (que só repetiria o mesmo erro) fica secundário. Antes as duas
+  // eram botões secundários idênticos, e o caminho do login era o menos óbvio
+  // justamente na tela em que ele é a única saída.
+  const precisaLogin = erroExigeAbrirOpcoes(state.errorCode);
+  const rotuloOpcoes = precisaLogin ? "Fazer login na extensão" : "Abrir configurações";
+  const botaoOpcoes = `<button type="button" class="${
+    precisaLogin ? "mineops-crm-btn-primario" : "mineops-crm-btn-secundario"
+  }" data-action="abrir-configuracoes">${rotuloOpcoes}</button>`;
+  const botaoRetentar = `<button type="button" class="mineops-crm-btn-secundario" data-action="consultar-novamente" ${
+    state.busy ? "disabled" : ""
+  }>Tentar novamente</button>`;
+
   return `
     <div class="mineops-crm-titulo">${escapeHtml(FEEDBACK.erroConsulta)}</div>
     <div class="mineops-crm-feedback erro">${escapeHtml(state.message)}</div>
+    ${
+      state.erroAberturaConfiguracoes
+        ? `<div class="mineops-crm-aviso">${escapeHtml(state.erroAberturaConfiguracoes)}</div>`
+        : ""
+    }
     ${
       state.errorDetail
         ? `<details class="mineops-crm-detalhe-tecnico"><summary>Detalhe técnico</summary>${escapeHtml(state.errorDetail)}</details>`
         : ""
     }
     <div class="mineops-crm-acoes">
-      <button type="button" class="mineops-crm-btn-secundario" data-action="consultar-novamente" ${state.busy ? "disabled" : ""}>Tentar novamente</button>
-      <button type="button" class="mineops-crm-btn-secundario" data-action="abrir-configuracoes">Abrir configurações</button>
+      ${precisaLogin ? botaoOpcoes + botaoRetentar : botaoRetentar + botaoOpcoes}
     </div>
   `;
 }
@@ -1995,6 +2057,18 @@ const VERIFICACAO_DESATUALIZADA_MS = 60_000;
 function onVisibilityChange() {
   if (document.visibilityState !== "visible") return;
   if (!state.panelOpen || state.busy) return;
+
+  // Caso "acabei de logar": o usuário saiu desta aba justamente para resolver
+  // sessão/configuração nas Opções. Ao voltar, reconsulta IMEDIATAMENTE, sem
+  // esperar a janela de VERIFICACAO_DESATUALIZADA_MS e sem exigir um clique em
+  // "Tentar novamente" — o painel se recupera sozinho. Só para erro que se
+  // resolve nas Opções; erro de rede continua exigindo ação explícita, para
+  // não entrar em reconsulta automática a cada troca de aba.
+  if (state.phase === "error") {
+    if (erroExigeAbrirOpcoes(state.errorCode)) consultarContatoAtual({ background: true });
+    return;
+  }
+
   const fasesVerificaveis = ["found", "found_by_name_company", "possible_match", "ambiguous", "not_found"];
   if (!fasesVerificaveis.includes(state.phase)) return;
   const desatualizada = !state.ultimaConsultaEm || Date.now() - state.ultimaConsultaEm > VERIFICACAO_DESATUALIZADA_MS;

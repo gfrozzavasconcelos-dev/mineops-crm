@@ -1807,6 +1807,44 @@ async function handleSyncLinkedin(msg) {
 // ---------------------------------------------------------------------------
 // Roteamento de mensagens
 // ---------------------------------------------------------------------------
+/**
+ * Abre a página de Opções (onde fica o login) a pedido do content script.
+ *
+ * CAUSA RAIZ do bug "clicar em 'Abrir configurações' não abre nada":
+ * `chrome.runtime.openOptionsPage()` NÃO existe em content script. Content
+ * script só recebe um subconjunto de `chrome.runtime` (`sendMessage`,
+ * `connect`, `getURL`, `getManifest`, `id`, `onMessage`, `onConnect`) — a
+ * chamada era `undefined` e lançava TypeError, então o clique não fazia nada.
+ * Só um contexto de extensão (service worker, options, popup) pode abrir a
+ * página de opções, por isso isto vive aqui e o painel manda mensagem.
+ *
+ * Fallback: se `openOptionsPage` falhar (ou não existir por algum motivo),
+ * abre `options.html` numa aba nova — o usuário nunca fica sem caminho para
+ * o login, que é justamente o que ele precisa quando esse erro aparece.
+ */
+async function handleOpenOptionsPage() {
+  try {
+    if (typeof chrome.runtime.openOptionsPage === "function") {
+      await chrome.runtime.openOptionsPage();
+      return { ok: true };
+    }
+    throw new Error("openOptionsPage indisponível");
+  } catch (err) {
+    logDiag("BACKGROUND", "openOptionsPage falhou, abrindo options.html em aba", err);
+    try {
+      await chrome.tabs.create({ url: chrome.runtime.getURL("options.html") });
+      return { ok: true, viaAba: true };
+    } catch (err2) {
+      return {
+        ok: false,
+        code: "OPTIONS_PAGE_FAILED",
+        message: "Não foi possível abrir as configurações. Abra pelo ícone da extensão > Opções.",
+        detail: String(err2 && err2.message ? err2.message : err2),
+      };
+    }
+  }
+}
+
 async function handleMessage(msg) {
   if (!msg || typeof msg.type !== "string") {
     return { ok: false, code: "INVALID_PAYLOAD", message: "Mensagem inválida." };
@@ -1846,6 +1884,8 @@ async function handleMessage(msg) {
       return handleAuthSignOut();
     case "AUTH_GET_STATUS":
       return handleAuthGetStatus();
+    case "OPEN_OPTIONS_PAGE":
+      return handleOpenOptionsPage();
     default:
       return {
         ok: false,

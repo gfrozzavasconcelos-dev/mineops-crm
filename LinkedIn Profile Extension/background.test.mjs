@@ -1803,3 +1803,68 @@ test("supabaseRequest nunca usa a anon key como Authorization — usa o access_t
   assert.doesNotMatch(backgroundSource, /Authorization: `Bearer \$\{config\.key\}`/);
   assert.match(backgroundSource, /Authorization: `Bearer \$\{accessToken\}`/);
 });
+
+// ---------------------------------------------------------------------------
+// OPEN_OPTIONS_PAGE — contraparte do fix de "Abrir configurações não abre
+// nada". Só um contexto de extensão (este service worker) pode abrir a página
+// de opções; o content script pede por mensagem. Ver content.test.mjs.
+// ---------------------------------------------------------------------------
+
+test("OPEN_OPTIONS_PAGE: abre a página de opções e responde ok", async () => {
+  const sandbox = carregarSandbox();
+  let chamou = 0;
+  sandbox.chrome.runtime.openOptionsPage = async () => {
+    chamou++;
+  };
+  const resp = await sandbox.handleMessage({ type: "OPEN_OPTIONS_PAGE" });
+  assert.equal(resp.ok, true);
+  assert.equal(chamou, 1);
+});
+
+test("OPEN_OPTIONS_PAGE: se openOptionsPage falhar, abre options.html numa aba (usuário nunca fica sem caminho para o login)", async () => {
+  const sandbox = carregarSandbox();
+  const abertas = [];
+  sandbox.chrome.runtime.openOptionsPage = async () => {
+    throw new Error("indisponível");
+  };
+  sandbox.chrome.runtime.getURL = (p) => `chrome-extension://fake/${p}`;
+  sandbox.chrome.tabs.create = async ({ url }) => {
+    abertas.push(url);
+    return { id: 1 };
+  };
+  const resp = await sandbox.handleMessage({ type: "OPEN_OPTIONS_PAGE" });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.viaAba, true);
+  assert.deepEqual(abertas, ["chrome-extension://fake/options.html"]);
+});
+
+test("OPEN_OPTIONS_PAGE: se os DOIS caminhos falharem, devolve erro explicando como abrir à mão", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.chrome.runtime.openOptionsPage = async () => {
+    throw new Error("indisponível");
+  };
+  sandbox.chrome.runtime.getURL = (p) => p;
+  sandbox.chrome.tabs.create = async () => {
+    throw new Error("sem permissão");
+  };
+  const resp = await sandbox.handleMessage({ type: "OPEN_OPTIONS_PAGE" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "OPTIONS_PAGE_FAILED");
+  assert.match(resp.message, /Opções/);
+});
+
+test("OPEN_OPTIONS_PAGE: ausência da função (não só exceção) também cai no fallback de aba", async () => {
+  const sandbox = carregarSandbox();
+  // Simula o cenário do bug original, mas no lado do background: a função
+  // simplesmente não existe no contexto.
+  delete sandbox.chrome.runtime.openOptionsPage;
+  const abertas = [];
+  sandbox.chrome.runtime.getURL = (p) => `ext://${p}`;
+  sandbox.chrome.tabs.create = async ({ url }) => {
+    abertas.push(url);
+    return { id: 1 };
+  };
+  const resp = await sandbox.handleMessage({ type: "OPEN_OPTIONS_PAGE" });
+  assert.equal(resp.ok, true);
+  assert.deepEqual(abertas, ["ext://options.html"]);
+});
