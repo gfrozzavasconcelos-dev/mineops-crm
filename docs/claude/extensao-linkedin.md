@@ -3,11 +3,105 @@
 > Referenciado por `CLAUDE.md`. Documentação detalhada já existe no README da
 > extensão — este arquivo só resume e evita duplicação.
 
-## [ATUAL] Uma única extensão ativa
+## [DECIDIDO] DUAS extensões ativas e SEPARADAS (2026-08-03)
 
-- **`LinkedIn Profile Extension/`** — conector individual LinkedIn ↔ CRM (1
-  perfil por vez). README completo:
-  `LinkedIn Profile Extension/README.md`.
+Decisão explícita do usuário: **não** unificar as duas numa só. Cada uma tem um
+papel distinto e as duas são mantidas e melhoradas em paralelo.
+
+| Pasta | Papel | Fala com o CRM? |
+|---|---|---|
+| `LinkedIn Profile Extension/` | conector individual LinkedIn ↔ CRM, 1 perfil por vez | **sim** (Supabase Auth + REST) |
+| `LinkedIn Scr Extension/` | scraping da aba "Pessoas" de empresas, em fila | **não** (CSV) |
+
+Histórico: entre 2026-07-29 e 2026-08-03 houve um plano de **fundir** as duas
+numa extensão única de prospecção (colher → triar → comprometer). Esse plano foi
+**revertido pelo usuário em 2026-08-03** antes de qualquer fusão acontecer — só
+a fundação havia sido escrita (`src/lib/crm/triagemProspeccao.ts`, que
+permanece útil como lógica de triagem/rejeição de lixo, mas **não** é ponte
+entre as extensões). Não retomar a fusão sem instrução explícita.
+
+`LinkedIn Profile Extension/` README completo:
+`LinkedIn Profile Extension/README.md`.
+
+## [ATUAL] `LinkedIn Scr Extension/` v4.0.0 — reescrita em 2026-08-03
+
+A pasta continha a variante mais fraca das três arquivadas (v2.0.0: sem fila,
+resultado só em memória do popup, `content.js` inerte). Reescrita absorvendo o
+que prestava da `extension-v3` e da `eexxx`, com os bugs conhecidos corrigidos.
+
+**Arquitetura** (4 arquivos, script clássico sem bundler):
+- `scraper-core.js` — regras PURAS (sem `chrome.*`, sem DOM global): canonização
+  de URL, rejeição de lixo, fronteira de card, escolha de cargo, dedupe,
+  validação de página, CSV. Testável em node (`npm run test:scr-extension`).
+- `content.js` — driver de DOM: rolagem, "Exibir mais", filtro por keyword,
+  watchdog, kill switch. Antes era **inerte**.
+- `background.js` — service worker: fila persistida em `chrome.storage.local`.
+- `popup.html`/`popup.js` — painel de controle. O popup é descartável: fechar
+  não afeta a coleta (antes o resultado vivia em `lastResult`, uma variável do
+  popup — fechar durante a extração perdia tudo).
+
+**Precisão:**
+- **Fronteira de card auto-calibrada** (`scrEncontrarCartao`): sobe no DOM
+  enquanto o ancestral contiver apenas aquele perfil e para antes de englobar um
+  segundo link `/in/`. Substitui o "sobe 4 `parentElement` fixos" das três
+  versões antigas — número mágico que quebrava a cada mudança de wrapper e que,
+  quando subia demais, misturava nome de uma pessoa com cargo de outra.
+- Rejeição explícita de lixo, com motivo: `URL_INVALIDA`, `SLUG_OPACO`,
+  `SEM_NOME`, `NOME_PLACEHOLDER`, `NOME_NAO_PESSOA`. Cobre o `{nome:'—'}` que a
+  v2 empurrava de propósito para todo link não casado, texto de UI capturado
+  como nome ("Pessoas que você talvez conheça", "Seguir") e `LinkedIn Member`.
+- `SLUG_OPACO`: perfil servido com URN interno (`/in/ACwAAA...`) é pessoa real,
+  mas identidade instável — usá-la como chave geraria duplicata garantida.
+- Escolha de cargo ignora grau de conexão, botões, contadores e **localização**
+  (as antigas pegavam "a primeira linha não-lixo" ou "a mais longa", e erravam
+  quando o card traz "Cidade, UF" antes do cargo).
+- Dedupe por **slug canônico**, não pela URL crua: `/in/joao`, `/in/joao/`,
+  `?trk=x` e `JOAO` eram 4 pessoas diferentes para as versões antigas.
+- Botão "Exibir mais" com fallback por TEXTO — antes dependia só da classe
+  interna `scaffold-finite-scroll__load-button`, cuja renomeação parava a coleta
+  em silêncio.
+
+**Automação:**
+- Fila multiempresa persistida em storage, com heartbeat via `chrome.alarms`:
+  sobrevive ao encerramento do service worker (MV3), que era o modo de falha
+  mais comum das antigas ("fila para em silêncio, UI diz em andamento").
+- Filtro por cargo delegado ao próprio LinkedIn, **configurável** — a `eexxx`
+  tinha `'gerente'` hardcoded, o que descartava diretor e superintendente.
+  Quando o campo de busca não é encontrado, isso é reportado como AVISO na UI;
+  a `eexxx` só fazia `console.warn` e coletava a empresa inteira, dando a
+  impressão de que o filtro pegou.
+- Watchdog de conteúdo: espera a contagem de perfis ESTABILIZAR em vez de dormir
+  um tempo fixo — evita extrair no meio da montagem do React.
+- `abaAtiva: true` por padrão: aba em segundo plano sofre throttling de timers
+  do Chrome e sub-coleta em silêncio (a v3 usava `active:false`).
+
+**Bugs corrigidos (os 10 catalogados em `extensions/archive/README.md`):**
+- **Race condition da v3**: `TIMEOUT_EMPRESA = 90s` era menor que o tempo real
+  de coleta → timeout e conclusão tardia avançavam o índice os DOIS. Corrigido
+  com `passoId` (avanço idempotente) e prazo **derivado do ritmo configurado**
+  (~550s no padrão vs. 90s fixo).
+- **Deadlock da eexxx**: não existe mais flag "aguardando" em memória; o avanço
+  é transição de estado em storage.
+- **Kill switch real**: `parar` chega ao content script e é checado dentro de
+  todos os loops. A `eexxx` só marcava `isRunning=false` e a coleta seguia.
+- `normalizarUrl` descarta querystring (a v3 gerava `.../?trk=x/people/`).
+- CSV: **uma tabela só** com BOM (a v3 punha duas tabelas no mesmo arquivo com
+  separadores `=== ... ===`, impedindo importar direto) + CSV separado de
+  descartes/falhas.
+- Teto de cliques sempre aplicado (a `eexxx` usava `while (true)` sem teto).
+
+**Nunca esconder limite atingido**: teto de cliques alcançado e filtro não
+aplicado aparecem como aviso destacado na UI, não só no log — do contrário o
+usuário acha que a empresa foi coberta inteira.
+
+**Testes**: 31 (`npm run test:scr-extension`). Verificado em Chrome real:
+extensão carrega, avanço idempotente comprovado, kill switch limpa o alarme,
+injeção + PING funcionam, e o validador detectou o **authwall/login real** e
+recusou coletar — em vez de raspar a tela de login e gerar lixo.
+
+**Limite de verificação**: a coleta de uma página real de "Pessoas" exige sessão
+autenticada do LinkedIn e não pôde ser exercitada automaticamente. Todo o resto
+foi verificado ao vivo.
 
 ## [ATUAL] Inventário real de extensões (corrigido em 2026-07-29)
 

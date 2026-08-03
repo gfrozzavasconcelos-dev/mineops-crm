@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EC Projetos — Extrator LinkedIn</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      width: 400px;
+      font-family: Arial, Helvetica, sans-serif;
+      background: #0D1B3E;
+      color: #FFFFFF;
+      font-size: 12px;
+    }
+
+    .header {
+      padding: 12px 16px 10px;
+      border-bottom: 2px solid #2B5CB8;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .header-logo {
+      width: 32px; height: 32px; background: #2B5CB8; border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 900; color: #6BA826; letter-spacing: -1px; flex-shrink: 0;
+    }
+    .header-text h1 { font-size: 12px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+    .header-text p { font-size: 10px; color: #6BA826; margin-top: 1px; }
+
+    .body { padding: 12px 16px 16px; }
+
+    .status-bar {
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(43,92,184,.18); border: 1px solid rgba(43,92,184,.5);
+      border-radius: 6px; padding: 8px 10px; margin-bottom: 12px;
+    }
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; background: #7A8BA8; flex-shrink: 0; }
+    .status-dot.running { background: #E8A825; animation: pulse 1.2s infinite; }
+    .status-dot.done { background: #6BA826; }
+    .status-dot.error { background: #D64545; }
+    @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+    #statusText { font-size: 11px; line-height: 1.4; }
+
+    label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .4px;
+      color: #9FB4D4; margin-bottom: 4px; font-weight: 700; }
+
+    textarea, input[type="number"], input[type="text"] {
+      width: 100%; background: #0A1530; color: #fff; font-family: inherit; font-size: 11px;
+      border: 1px solid #2B5CB8; border-radius: 5px; padding: 7px 8px;
+    }
+    textarea { resize: vertical; min-height: 66px; line-height: 1.45; }
+    textarea:focus, input:focus { outline: none; border-color: #6BA826; }
+
+    .campo { margin-bottom: 10px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+
+    .dica { font-size: 10px; color: #7A8BA8; margin-top: 3px; line-height: 1.4; }
+
+    details.avancado { margin-bottom: 10px; }
+    details.avancado summary {
+      cursor: pointer; font-size: 10px; text-transform: uppercase; letter-spacing: .4px;
+      color: #9FB4D4; font-weight: 700; padding: 4px 0;
+    }
+    details.avancado > div { padding-top: 8px; }
+
+    .check { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
+    .check input { margin-top: 2px; }
+    .check span { font-size: 10px; color: #9FB4D4; line-height: 1.4; }
+
+    button {
+      width: 100%; font-family: inherit; font-size: 12px; font-weight: 700;
+      border: none; border-radius: 5px; padding: 9px; cursor: pointer;
+      letter-spacing: .3px; margin-top: 6px;
+    }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-primario { background: #6BA826; color: #06210A; }
+    .btn-primario:hover:not(:disabled) { background: #7CBE2C; }
+    .btn-secundario { background: transparent; color: #9FB4D4; border: 1px solid #2B5CB8; }
+    .btn-secundario:hover:not(:disabled) { background: rgba(43,92,184,.2); color: #fff; }
+    .btn-perigo { background: transparent; color: #EE8888; border: 1px solid #D64545; }
+    .btn-perigo:hover:not(:disabled) { background: rgba(214,69,69,.15); }
+
+    .progresso { display: none; margin: 10px 0; }
+    .progresso.visivel { display: block; }
+    .barra { height: 5px; background: #0A1530; border-radius: 3px; overflow: hidden; }
+    .barra-fill { height: 100%; width: 0; background: #6BA826; transition: width .3s; }
+    .progresso-rotulo { font-size: 10px; color: #9FB4D4; margin-top: 4px; }
+
+    .metricas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
+    .metrica { background: #0A1530; border: 1px solid #1E3A6B; border-radius: 5px; padding: 7px 6px; text-align: center; }
+    .metrica b { display: block; font-size: 16px; color: #6BA826; line-height: 1.1; }
+    .metrica span { font-size: 9px; color: #7A8BA8; text-transform: uppercase; letter-spacing: .3px; }
+
+    .log {
+      display: none; background: #060E22; border: 1px solid #1E3A6B; border-radius: 5px;
+      padding: 7px 8px; max-height: 130px; overflow-y: auto;
+      font-family: Consolas, "Courier New", monospace; font-size: 10px; line-height: 1.5;
+      color: #9FB4D4; white-space: pre-wrap; word-break: break-word; margin-top: 8px;
+    }
+    .log.visivel { display: block; }
+
+    .aviso {
+      background: rgba(232,168,37,.12); border: 1px solid rgba(232,168,37,.5);
+      border-radius: 5px; padding: 7px 9px; font-size: 10px; line-height: 1.45;
+      color: #F0C674; margin-top: 8px;
+    }
+    hr { border: none; border-top: 1px solid #1E3A6B; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-logo">EC</div>
+    <div class="header-text">
+      <h1>Extrator LinkedIn</h1>
+      <p>EC Projetos · SIMUL8</p>
+    </div>
+  </div>
+
+  <div class="body">
+    <div class="status-bar">
+      <div class="status-dot" id="statusDot"></div>
+      <div id="statusText">Pronto.</div>
+    </div>
+
+    <div class="campo">
+      <label for="empresas">Empresas (uma URL por linha)</label>
+      <textarea id="empresas" placeholder="https://www.linkedin.com/company/vale/&#10;https://www.linkedin.com/company/gerdau/"></textarea>
+      <div class="dica">Cole o link da empresa. A aba <b>/people/</b> é montada automaticamente e a querystring é descartada.</div>
+    </div>
+
+    <div class="campo">
+      <label for="keyword">Filtrar por cargo (opcional)</label>
+      <input type="text" id="keyword" placeholder="ex.: gerente, diretor, manutenção" />
+      <div class="dica">Filtra no próprio LinkedIn — muito mais rápido que baixar a empresa inteira. Vazio = todos os funcionários.</div>
+    </div>
+
+    <details class="avancado">
+      <summary>Ritmo e limites</summary>
+      <div>
+        <div class="grid-3">
+          <div>
+            <label for="esperaRolagem">Rolagem (ms)</label>
+            <input type="number" id="esperaRolagem" min="100" max="10000" step="100" />
+          </div>
+          <div>
+            <label for="esperaClique">Clique (ms)</label>
+            <input type="number" id="esperaClique" min="100" max="10000" step="100" />
+          </div>
+          <div>
+            <label for="maxCliques">Máx. cliques</label>
+            <input type="number" id="maxCliques" min="1" max="1000" step="10" />
+          </div>
+        </div>
+        <div class="grid" style="margin-top:8px">
+          <div>
+            <label for="pausaEntreEmpresas">Pausa entre empresas (ms)</label>
+            <input type="number" id="pausaEntreEmpresas" min="0" max="600000" step="1000" />
+          </div>
+          <div>
+            <label for="esperaKeyword">Espera do filtro (ms)</label>
+            <input type="number" id="esperaKeyword" min="500" max="20000" step="500" />
+          </div>
+        </div>
+        <div class="check">
+          <input type="checkbox" id="abaAtiva" />
+          <span>Manter a aba em primeiro plano. <b>Recomendado:</b> aba em segundo plano sofre throttling de timers do Chrome e coleta menos perfis sem avisar.</span>
+        </div>
+      </div>
+    </details>
+
+    <button class="btn-primario" id="btnIniciar">▶ Iniciar coleta</button>
+    <button class="btn-perigo" id="btnParar" style="display:none">■ Parar</button>
+
+    <div class="progresso" id="progresso">
+      <div class="barra"><div class="barra-fill" id="barraFill"></div></div>
+      <div class="progresso-rotulo" id="progressoRotulo"></div>
+    </div>
+
+    <div class="metricas">
+      <div class="metrica"><b id="mLeads">0</b><span>Leads</span></div>
+      <div class="metrica"><b id="mEmpresas">0/0</b><span>Empresas</span></div>
+      <div class="metrica"><b id="mDescartes">0</b><span>Descartes</span></div>
+    </div>
+
+    <div id="avisos"></div>
+    <div class="log" id="log"></div>
+
+    <hr />
+    <button class="btn-secundario" id="btnCsv">⤓ Baixar CSV de leads</button>
+    <button class="btn-secundario" id="btnCsvDescartes">⤓ Baixar CSV de descartes</button>
+    <button class="btn-secundario" id="btnLimpar">Limpar resultados</button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

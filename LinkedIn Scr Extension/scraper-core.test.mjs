@@ -1,0 +1,468 @@
+// ---------------------------------------------------------------------------
+// Testes do núcleo do extrator (scraper-core.js) — sem rede, sem DOM real.
+//
+// scraper-core.js é script clássico (carregado por manifest/importScripts), sem
+// import/export. Como o package.json do projeto declara "type": "module", um
+// require() de .js falharia — então avaliamos o arquivo num contexto de vm,
+// exatamente o mesmo padrão de "LinkedIn Profile Extension/linkedin-utils.test.mjs".
+// Isso exercita literalmente o arquivo que a extensão carrega.
+// ---------------------------------------------------------------------------
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const fonte = readFileSync(path.join(__dirname, "scraper-core.js"), "utf8");
+const core = vm.createContext({ console, URL, Set, Map, Date, module: { exports: {} } });
+vm.runInContext(fonte, core, { filename: "scraper-core.js" });
+
+const {
+  scrCanonizarUrlPerfil,
+  scrSlugOpaco,
+  scrRemoverGrauConexao,
+  scrEscolherCargo,
+  scrPareceLocalizacao,
+  scrEncontrarCartao,
+  scrAvaliarPerfil,
+  scrExtrairPerfis,
+  scrDedupePorSlug,
+  scrUrlPessoasDaEmpresa,
+  scrNomeEmpresaDaUrl,
+  scrValidarPagina,
+  scrGerarCsvLeads,
+  scrGerarCsvDescartes,
+} = core;
+
+// ---------------------------------------------------------------------------
+// DOM falso mínimo: só o que scrEncontrarCartao/scrExtrairPerfis usam
+// (parentElement, querySelectorAll('a[href*="/in/"]'), innerText, getAttribute).
+// ---------------------------------------------------------------------------
+function no({ href = null, texto = "", filhos = [] } = {}) {
+  const elemento = {
+    href,
+    _texto: texto,
+    filhos,
+    parentElement: null,
+    getAttribute: (nome) => (nome === "href" ? href : null),
+    get innerText() {
+      if (this.filhos.length) {
+        return this.filhos
+          .map((f) => f.innerText)
+          .filter(Boolean)
+          .join("\n");
+      }
+      return this._texto;
+    },
+    querySelectorAll: (seletor) => {
+      const saida = [];
+      const visitar = (n) => {
+        if (n !== elemento && seletor.includes("/in/") && n.href && n.href.includes("/in/")) {
+          saida.push(n);
+        }
+        n.filhos.forEach(visitar);
+      };
+      visitar(elemento);
+      if (seletor.includes("/in/") && elemento.href && elemento.href.includes("/in/")) {
+        saida.unshift(elemento);
+      }
+      return saida;
+    },
+  };
+  filhos.forEach((f) => {
+    f.parentElement = elemento;
+  });
+  return elemento;
+}
+
+/** Card típico da aba Pessoas: link do perfil + cargo + grau de conexão. */
+function cartaoPessoa(nome, cargo, slug, extras = []) {
+  return no({
+    filhos: [
+      no({ href: `https://www.linkedin.com/in/${slug}`, texto: nome }),
+      no({ texto: "· 2º" }),
+      no({ texto: cargo }),
+      ...extras.map((t) => no({ texto: t })),
+    ],
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Canonização de URL — corrige a identidade instável das versões antigas
+// ---------------------------------------------------------------------------
+
+test("canoniza URL de perfil removendo querystring, barra final e subdomínio", () => {
+  const casos = [
+    "https://www.linkedin.com/in/joao-silva",
+    "https://www.linkedin.com/in/joao-silva/",
+    "https://br.linkedin.com/in/joao-silva?trk=abc&originalSubdomain=br",
+    "https://www.linkedin.com/in/joao-silva/#foo",
+    "/in/joao-silva",
+  ];
+  for (const c of casos) {
+    const r = scrCanonizarUrlPerfil(c);
+    assert.equal(r?.url, "https://www.linkedin.com/in/joao-silva", `falhou para ${c}`);
+    assert.equal(r?.slug, "joao-silva");
+  }
+});
+
+test("as 4 variações que as versões antigas tratavam como 4 pessoas dão o MESMO slug", () => {
+  const slugs = new Set(
+    [
+      "https://www.linkedin.com/in/joao-silva",
+      "https://www.linkedin.com/in/joao-silva/",
+      "https://br.linkedin.com/in/joao-silva?trk=x",
+      "https://www.linkedin.com/in/JOAO-SILVA",
+    ].map((u) => scrCanonizarUrlPerfil(u).slug),
+  );
+  assert.equal(slugs.size, 1);
+});
+
+test("rejeita o que não é perfil de pessoa", () => {
+  for (const u of [
+    "https://www.linkedin.com/company/vale/",
+    "https://www.linkedin.com/feed/",
+    "https://www.linkedin.com/in/undefined",
+    "https://exemplo.com/in/joao",
+    "",
+    null,
+  ]) {
+    assert.equal(scrCanonizarUrlPerfil(u), null, `deveria rejeitar ${u}`);
+  }
+});
+
+test("decodifica slug com acento percent-encoded", () => {
+  const r = scrCanonizarUrlPerfil("https://www.linkedin.com/in/adilson-j%C3%BAnior-5941b2231");
+  assert.equal(r.slug, "adilson-júnior-5941b2231");
+});
+
+test("detecta URN opaco (identidade instável) e não confunde com nome longo real", () => {
+  assert.equal(scrSlugOpaco("ACwAAAB1c2VyaWQxMjM"), true);
+  assert.equal(scrSlugOpaco("acoaaabcdefghijklmno"), true);
+  assert.equal(scrSlugOpaco("maria-da-conceicao-albuquerque-98765"), false);
+  assert.equal(scrSlugOpaco("joao-silva"), false);
+});
+
+// ---------------------------------------------------------------------------
+// Limpeza de nome e escolha de cargo
+// ---------------------------------------------------------------------------
+
+test("remove grau de conexão colado no nome", () => {
+  assert.equal(scrRemoverGrauConexao("João Silva · 2º"), "João Silva");
+  assert.equal(scrRemoverGrauConexao("Ana Souza • 3rd"), "Ana Souza");
+  assert.equal(scrRemoverGrauConexao("Carlos Lima"), "Carlos Lima");
+});
+
+test("cargo ignora grau de conexão, botões e contadores", () => {
+  const linhas = [
+    "João Silva",
+    "· 2º",
+    "Conectar",
+    "12 conexões em comum",
+    "Gerente de Manutenção",
+  ];
+  assert.equal(scrEscolherCargo(linhas, "João Silva"), "Gerente de Manutenção");
+});
+
+test("cargo prefere o cargo real quando a localização vem antes", () => {
+  const linhas = [
+    "Ana Souza",
+    "· 2º",
+    "Belo Horizonte, Minas Gerais, Brasil",
+    "Diretora de Operações",
+  ];
+  assert.equal(scrEscolherCargo(linhas, "Ana Souza"), "Diretora de Operações");
+});
+
+test("heurística de localização não descarta cargo que contém vírgula", () => {
+  assert.equal(scrPareceLocalizacao("Belo Horizonte, Minas Gerais, Brasil"), true);
+  assert.equal(scrPareceLocalizacao("Gerente de Manutenção, Vale"), false);
+  assert.equal(scrPareceLocalizacao("Diretor de Operações"), false);
+});
+
+test("cargo é null quando só há lixo depois do nome", () => {
+  assert.equal(scrEscolherCargo(["João Silva", "· 2º", "Conectar"], "João Silva"), null);
+});
+
+// ---------------------------------------------------------------------------
+// Fronteira do card — a correção central de precisão
+// ---------------------------------------------------------------------------
+
+test("scrEncontrarCartao para ANTES de englobar um segundo perfil (não mistura vizinhos)", () => {
+  const a = no({ href: "https://www.linkedin.com/in/pessoa-a", texto: "Pessoa A" });
+  const cardA = no({ filhos: [a, no({ texto: "Gerente A" })] });
+  const cardB = no({
+    filhos: [
+      no({ href: "https://www.linkedin.com/in/pessoa-b", texto: "Pessoa B" }),
+      no({ texto: "Gerente B" }),
+    ],
+  });
+  const lista = no({ filhos: [cardA, cardB] });
+  void lista;
+
+  const cartao = scrEncontrarCartao(a);
+  const texto = cartao.innerText;
+  assert.ok(texto.includes("Gerente A"), "deveria conter o cargo da própria pessoa");
+  assert.ok(!texto.includes("Pessoa B"), "NUNCA deveria englobar o card vizinho");
+  assert.ok(!texto.includes("Gerente B"));
+});
+
+test("scrEncontrarCartao sobe além de 4 níveis quando o card é mais profundo (número fixo antigo falhava)", () => {
+  const a = no({ href: "https://www.linkedin.com/in/fundo", texto: "Pessoa Funda" });
+  let atual = a;
+  for (let i = 0; i < 6; i++) atual = no({ filhos: [atual] });
+  const cardProfundo = no({ filhos: [atual, no({ texto: "Gerente de Confiabilidade" })] });
+  void cardProfundo;
+
+  const cartao = scrEncontrarCartao(a);
+  assert.ok(
+    cartao.innerText.includes("Gerente de Confiabilidade"),
+    "com 4 níveis fixos o cargo ficaria fora do card",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Avaliação e rejeição de lixo
+// ---------------------------------------------------------------------------
+
+test("rejeita a linha placeholder que a v2 empurrava para todo link não casado", () => {
+  const r = scrAvaliarPerfil({ nome: "—", cargo: "—", link: "https://www.linkedin.com/in/x-y" });
+  assert.equal(r.ok, false);
+  assert.equal(r.motivo, "NOME_PLACEHOLDER");
+});
+
+test("rejeita texto de interface capturado como nome", () => {
+  for (const t of [
+    "Pessoas que você talvez conheça",
+    "Seguir",
+    "Conectar",
+    "Sign in",
+    "LinkedIn",
+  ]) {
+    const r = scrAvaliarPerfil({ nome: t, link: "https://www.linkedin.com/in/a-b" });
+    assert.equal(r.ok, false, `"${t}" deveria ser rejeitado`);
+    assert.equal(r.motivo, "NOME_NAO_PESSOA");
+  }
+});
+
+test("rejeita 'LinkedIn Member' (perfil fora da rede)", () => {
+  const r = scrAvaliarPerfil({ nome: "LinkedIn Member", link: "https://www.linkedin.com/in/a-b" });
+  assert.equal(r.motivo, "NOME_PLACEHOLDER");
+});
+
+test("aceita perfil válido e canoniza a URL no resultado", () => {
+  const r = scrAvaliarPerfil({
+    nome: "João Silva · 2º",
+    cargo: "Gerente de Manutenção",
+    link: "https://br.linkedin.com/in/joao-silva/?trk=x",
+    empresa: "Vale",
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.perfil.nome, "João Silva");
+  assert.equal(r.perfil.link, "https://www.linkedin.com/in/joao-silva");
+  assert.equal(r.perfil.slug, "joao-silva");
+  assert.equal(r.perfil.empresa, "Vale");
+});
+
+test("cargo placeholder não invalida a pessoa, só zera o cargo", () => {
+  const r = scrAvaliarPerfil({
+    nome: "Rita Nunes",
+    cargo: "—",
+    link: "https://www.linkedin.com/in/rita",
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.perfil.cargo, null);
+});
+
+// ---------------------------------------------------------------------------
+// Extração da página inteira
+// ---------------------------------------------------------------------------
+
+test("extrai vários cards sem misturar nome de um com cargo de outro", () => {
+  const raiz = no({
+    filhos: [
+      cartaoPessoa("João Silva", "Gerente de Manutenção", "joao-silva"),
+      cartaoPessoa("Ana Souza", "Diretora de Operações", "ana-souza"),
+      cartaoPessoa("Carlos Lima", "Coordenador de Logística", "carlos-lima"),
+    ],
+  });
+  const { aceitos } = scrExtrairPerfis(raiz, { empresa: "Vale" });
+  assert.equal(aceitos.length, 3);
+  const porSlug = Object.fromEntries(aceitos.map((p) => [p.slug, p]));
+  assert.equal(porSlug["joao-silva"].cargo, "Gerente de Manutenção");
+  assert.equal(porSlug["ana-souza"].cargo, "Diretora de Operações");
+  assert.equal(porSlug["carlos-lima"].cargo, "Coordenador de Logística");
+  assert.ok(aceitos.every((p) => p.empresa === "Vale"));
+});
+
+test("extração separa aceitos de rejeitados e não repete o mesmo perfil", () => {
+  const raiz = no({
+    filhos: [
+      cartaoPessoa("João Silva", "Gerente", "joao-silva"),
+      cartaoPessoa("João Silva", "Gerente", "joao-silva"), // duplicado na página
+      cartaoPessoa("Seguir", "Conectar", "lixo-ui"),
+    ],
+  });
+  const { aceitos, rejeitados } = scrExtrairPerfis(raiz, {});
+  assert.equal(aceitos.length, 1);
+  assert.equal(rejeitados.length, 1);
+  assert.equal(rejeitados[0].motivo, "NOME_NAO_PESSOA");
+});
+
+test("extração devolve vazio sem lançar quando não há nada", () => {
+  // Compara por tamanho, não deepEqual: os arrays vêm de dentro do contexto de
+  // vm e têm outro Array.prototype, o que faz deepEqual estrito falhar mesmo
+  // com conteúdo idêntico.
+  const { aceitos, rejeitados } = scrExtrairPerfis(no({}), {});
+  assert.equal(aceitos.length, 0);
+  assert.equal(rejeitados.length, 0);
+  const vazio = scrExtrairPerfis(null, {});
+  assert.equal(vazio.aceitos.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Deduplicação entre empresas/execuções
+// ---------------------------------------------------------------------------
+
+test("dedupe por slug entre execuções, com duplicados auditáveis", () => {
+  const existentes = [{ slug: "joao-silva" }];
+  const { unicos, duplicados } = scrDedupePorSlug(existentes, [
+    { slug: "joao-silva" },
+    { slug: "ana-souza" },
+    { slug: "ana-souza" },
+  ]);
+  // Spread para trazer o array ao realm do teste (ver nota sobre vm acima).
+  assert.deepEqual([...unicos.map((p) => p.slug)], ["ana-souza"]);
+  assert.equal(duplicados.length, 2);
+});
+
+// ---------------------------------------------------------------------------
+// URL de empresa → aba Pessoas (bug de querystring da v3)
+// ---------------------------------------------------------------------------
+
+test("monta a URL /people/ e descarta querystring (a v3 gerava URL inválida)", () => {
+  assert.equal(
+    scrUrlPessoasDaEmpresa("https://www.linkedin.com/company/vale/?trk=abc"),
+    "https://www.linkedin.com/company/vale/people/",
+  );
+  assert.equal(
+    scrUrlPessoasDaEmpresa("linkedin.com/company/gerdau"),
+    "https://www.linkedin.com/company/gerdau/people/",
+  );
+  assert.equal(
+    scrUrlPessoasDaEmpresa("https://www.linkedin.com/company/vale/people/"),
+    "https://www.linkedin.com/company/vale/people/",
+  );
+});
+
+test("aceita school/showcase e rejeita o que não é empresa", () => {
+  assert.ok(scrUrlPessoasDaEmpresa("https://www.linkedin.com/school/usp/"));
+  assert.ok(scrUrlPessoasDaEmpresa("https://www.linkedin.com/showcase/algo/"));
+  assert.equal(scrUrlPessoasDaEmpresa("https://www.linkedin.com/in/joao-silva"), null);
+  assert.equal(scrUrlPessoasDaEmpresa("texto qualquer"), null);
+  assert.equal(scrUrlPessoasDaEmpresa(""), null);
+});
+
+test("nome legível da empresa a partir do slug", () => {
+  assert.equal(
+    scrNomeEmpresaDaUrl("https://www.linkedin.com/company/brasil-port/people/"),
+    "brasil port",
+  );
+  assert.equal(scrNomeEmpresaDaUrl("https://www.linkedin.com/in/joao"), null);
+});
+
+// ---------------------------------------------------------------------------
+// Validação de página
+// ---------------------------------------------------------------------------
+
+test("detecta login, authwall, página vazia e página inválida", () => {
+  const corpo = "x".repeat(2000);
+  assert.equal(
+    scrValidarPagina({ url: "https://www.linkedin.com/login", texto: corpo }).motivo,
+    "LOGIN",
+  );
+  assert.equal(
+    scrValidarPagina({ url: "https://www.linkedin.com/authwall", texto: corpo }).motivo,
+    "AUTHWALL",
+  );
+  assert.equal(
+    scrValidarPagina({ url: "https://www.linkedin.com/company/x/people/", texto: "curto" }).motivo,
+    "PAGINA_VAZIA",
+  );
+  assert.equal(
+    scrValidarPagina({
+      url: "https://www.linkedin.com/company/x/people/",
+      texto: "Página não encontrada " + corpo,
+    }).motivo,
+    "PAGINA_INVALIDA",
+  );
+});
+
+test("página válida passa", () => {
+  const r = scrValidarPagina({
+    url: "https://www.linkedin.com/company/vale/people/",
+    texto: "Pessoas na Vale " + "x".repeat(2000),
+  });
+  assert.equal(r.ok, true);
+});
+
+// ---------------------------------------------------------------------------
+// CSV
+// ---------------------------------------------------------------------------
+
+test("CSV de leads é UMA tabela só, com BOM e cabeçalho fixo", () => {
+  const csv = scrGerarCsvLeads([
+    {
+      empresa: "Vale",
+      empresaUrl: "u",
+      nome: "João",
+      cargo: "Gerente",
+      link: "l",
+      slug: "s",
+      coletadoEm: "d",
+    },
+  ]);
+  assert.ok(csv.startsWith("﻿"), "precisa de BOM para abrir certo no Excel pt-BR");
+  const linhas = csv.trim().split("\r\n");
+  assert.equal(linhas.length, 2);
+  assert.ok(linhas[0].includes("Empresa,URL Empresa,Nome,Cargo,LinkedIn,Slug,Coletado em"));
+  // A v3 gravava DUAS tabelas no mesmo arquivo com separadores "=== ... ===".
+  assert.ok(!csv.includes("==="), "nunca misturar duas tabelas no mesmo CSV");
+});
+
+test("CSV escapa vírgula, aspas e quebra de linha (RFC 4180)", () => {
+  const csv = scrGerarCsvLeads([
+    {
+      empresa: 'Acme, "A"',
+      nome: "Linha1\nLinha2",
+      cargo: "Gerente",
+      link: "l",
+      slug: "s",
+      coletadoEm: "d",
+    },
+  ]);
+  assert.ok(csv.includes('"Acme, ""A"""'));
+  assert.ok(csv.includes('"Linha1\nLinha2"'));
+});
+
+test("CSV de leads vazio ainda traz o cabeçalho", () => {
+  const csv = scrGerarCsvLeads([]);
+  assert.ok(csv.includes("Empresa,URL Empresa,Nome"));
+});
+
+test("CSV de descartes registra motivo e detalhe", () => {
+  const csv = scrGerarCsvDescartes([
+    { tipo: "empresa", referencia: "u", motivo: "TIMEOUT_PASSO", detalhe: "estourou", quando: "d" },
+  ]);
+  assert.ok(csv.includes("TIMEOUT_PASSO"));
+  assert.ok(csv.includes("Tipo,Empresa/URL,Motivo,Detalhe,Quando"));
+});
+
+test("campos nulos/ausentes não viram 'null'/'undefined' no CSV", () => {
+  const csv = scrGerarCsvLeads([{ nome: "João", cargo: null, slug: "s" }]);
+  assert.ok(!csv.includes("null"));
+  assert.ok(!csv.includes("undefined"));
+});

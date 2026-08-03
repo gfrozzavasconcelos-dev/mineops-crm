@@ -57,6 +57,58 @@ export default tseslint.config(
     },
   },
   {
+    // Extensão de scraping (MV3): também script clássico sem bundler.
+    extends: [js.configs.recommended],
+    files: ["LinkedIn Scr Extension/**/*.js"],
+    languageOptions: {
+      ecmaVersion: 2021,
+      sourceType: "script",
+      globals: {
+        ...globals.browser,
+        ...globals.webextensions,
+        ...globals.serviceworker,
+        // scraper-core.js exporta via module.exports quando `module` existe,
+        // só para os testes em node — não é bundler.
+        module: "readonly",
+      },
+    },
+    rules: { "no-unused-vars": ["warn", { args: "none" }] },
+  },
+  {
+    // scraper-core.js DEFINE os globais `scr*` consumidos por content.js e
+    // background.js — por definição nada aqui tem uso "local". Os nomes NÃO
+    // podem ser declarados como globals para este arquivo, senão cada definição
+    // vira `no-redeclare` (mesma divisão usada para linkedin-utils.js).
+    files: ["LinkedIn Scr Extension/scraper-core.js"],
+    rules: { "no-unused-vars": "off" },
+  },
+  {
+    // Consumidores dos globais definidos em scraper-core.js (carregado antes
+    // deles via manifest/importScripts) — declarados aqui só para o ESLint não
+    // acusar no-undef; nenhum deles é importado/exportado.
+    files: ["LinkedIn Scr Extension/content.js", "LinkedIn Scr Extension/background.js"],
+    languageOptions: {
+      globals: {
+        scrNormalizar: "readonly",
+        scrLimpar: "readonly",
+        scrRemoverGrauConexao: "readonly",
+        scrCanonizarUrlPerfil: "readonly",
+        scrSlugOpaco: "readonly",
+        scrEscolherCargo: "readonly",
+        scrEncontrarCartao: "readonly",
+        scrLinhasDoCartao: "readonly",
+        scrAvaliarPerfil: "readonly",
+        scrExtrairPerfis: "readonly",
+        scrDedupePorSlug: "readonly",
+        scrUrlPessoasDaEmpresa: "readonly",
+        scrNomeEmpresaDaUrl: "readonly",
+        scrValidarPagina: "readonly",
+        scrGerarCsvLeads: "readonly",
+        scrGerarCsvDescartes: "readonly",
+      },
+    },
+  },
+  {
     // linkedin-utils.js só declara globais consumidos por background.js/content.js
     // (ver bloco acima) — nunca vai ter uso "local" nesse arquivo por definição.
     files: ["LinkedIn Profile Extension/linkedin-utils.js"],

@@ -1,0 +1,488 @@
+// ---------------------------------------------------------------------------
+// background.js — service worker (MV3). Orquestra a fila de empresas.
+//
+// TODO o estado da fila vive em chrome.storage.local, nunca em variável de
+// módulo. Isso é obrigatório no MV3: o service worker é encerrado quando fica
+// inativo, e as versões antigas guardavam `filaTabId`/`timeoutHandle`/
+// `aguardandoColeta` em memória — quando o worker morria esperando uma aba
+// carregar, a fila parava em SILÊNCIO com a UI dizendo "em andamento".
+//
+// Dois bugs de concorrência das versões antigas, corrigidos aqui:
+//
+//  1. RACE CONDITION da v3: `TIMEOUT_EMPRESA = 90s` era MENOR que o tempo real
+//     de extração (com 200 cliques a ~1,6s cada, passa de 5 min). O timeout
+//     avançava o índice e, depois, a extração ainda em curso avançava de novo →
+//     empresa pulada, falha falsa e duas empresas processadas na mesma aba.
+//     Correção: cada passo tem um `passoId` único; avançar só é permitido se o
+//     `passoId` do estado ainda for o vigente (avanço idempotente). E o prazo
+//     agora é DERIVADO da configuração de ritmo, não uma constante fixa.
+//
+//  2. DEADLOCK da eexxx: `registrarFalha()` chamava `avancar()` antes de zerar
+//     a flag `aguardandoColeta`, e o guard no topo de `processarAtual()` fazia a
+//     chamada retornar de imediato — a fila travava na primeira falha, com
+//     `isRunning` preso em true. Correção: não existe flag de "aguardando" em
+//     memória; o avanço é uma transição de estado explícita em storage.
+// ---------------------------------------------------------------------------
+importScripts("scraper-core.js");
+
+const CHAVE_ESTADO = "scr_estado_fila";
+const CHAVE_CONFIG = "scr_config";
+const ALARME_HEARTBEAT = "scr_heartbeat";
+
+const CONFIG_PADRAO = {
+  // Ritmo agressivo por decisão explícita do usuário (priorizar volume).
+  // Configurável de propósito: nas versões antigas estes valores eram
+  // hardcoded no content script, o que é dívida técnica, não decisão.
+  esperaRolagem: 600,
+  esperaClique: 800,
+  maxCliques: 200,
+  esperaKeyword: 2500,
+  pausaEntreEmpresas: 0,
+  keyword: "",
+  // Aba em segundo plano sofre throttling de timers no Chrome (setTimeout
+  // mínimo ~1s), o que faz a rolagem de renderização render menos e a coleta
+  // vir incompleta. `true` mantém a aba ativa — mais intrusivo, mas com dado
+  // correto. A v3 usava active:false e sub-coletava em silêncio.
+  abaAtiva: true,
+};
+
+const ESTADO_VAZIO = {
+  rodando: false,
+  execucaoId: 0,
+  passoId: 0,
+  empresas: [],
+  indice: 0,
+  tabId: null,
+  leads: [],
+  descartes: [],
+  falhas: [],
+  log: [],
+  iniciadoEm: null,
+  finalizadoEm: null,
+  empresaAtual: null,
+  fase: null,
+  prazoPassoEm: null,
+};
+
+async function lerEstado() {
+  const guardado = await chrome.storage.local.get(CHAVE_ESTADO);
+  return { ...ESTADO_VAZIO, ...(guardado[CHAVE_ESTADO] || {}) };
+}
+
+async function salvarEstado(estado) {
+  await chrome.storage.local.set({ [CHAVE_ESTADO]: estado });
+}
+
+async function lerConfig() {
+  const guardado = await chrome.storage.local.get(CHAVE_CONFIG);
+  return { ...CONFIG_PADRAO, ...(guardado[CHAVE_CONFIG] || {}) };
+}
+
+function registrarLog(estado, mensagem) {
+  const linha = `${new Date().toISOString().slice(11, 19)} ${mensagem}`;
+  estado.log = [...(estado.log || []), linha].slice(-200);
+}
+
+function notificarUI(evento) {
+  // Best-effort: o popup pode estar fechado. A fila nunca depende disso.
+  chrome.runtime.sendMessage({ type: "SCR_FILA_EVENTO", ...evento }).catch(() => {});
+}
+
+/**
+ * Prazo máximo de um passo, DERIVADO do ritmo configurado — nunca uma constante
+ * fixa (causa raiz do bug 1 do cabeçalho). Pior caso teórico da coleta, mais
+ * folga para carregamento de aba e renderização.
+ */
+function calcularPrazoPassoMs(config) {
+  const porClique = (config.esperaRolagem || 0) + (config.esperaClique || 0) + 200;
+  const coleta = (config.maxCliques || 0) * porClique;
+  const fixo = 60000 + (config.esperaKeyword || 0) + 30 * 90 + 5000;
+  const total = fixo + coleta * 1.5;
+  return Math.min(Math.max(total, 120000), 45 * 60 * 1000);
+}
+
+async function garantirAlarme() {
+  await chrome.alarms.create(ALARME_HEARTBEAT, { periodInMinutes: 0.5 });
+}
+
+async function limparAlarme() {
+  await chrome.alarms.clear(ALARME_HEARTBEAT);
+}
+
+// ---------------------------------------------------------------------------
+// Ciclo de vida da fila
+// ---------------------------------------------------------------------------
+
+async function iniciarFila(msg) {
+  const config = { ...(await lerConfig()), ...(msg.config || {}) };
+  await chrome.storage.local.set({ [CHAVE_CONFIG]: config });
+
+  const urls = [];
+  const invalidas = [];
+  for (const bruta of msg.empresas || []) {
+    const normalizada = scrUrlPessoasDaEmpresa(bruta);
+    if (normalizada) urls.push(normalizada);
+    else if (scrLimpar(bruta)) invalidas.push(scrLimpar(bruta));
+  }
+  // Deduplica a lista de entrada: colar a mesma empresa duas vezes é comum e
+  // antes gerava trabalho duplicado.
+  const unicas = [...new Set(urls)];
+
+  if (!unicas.length) {
+    return {
+      ok: false,
+      code: "SEM_EMPRESAS_VALIDAS",
+      message: "Nenhuma URL de empresa válida. Use links como linkedin.com/company/<empresa>.",
+      invalidas,
+    };
+  }
+
+  const anterior = await lerEstado();
+  const estado = {
+    ...ESTADO_VAZIO,
+    rodando: true,
+    execucaoId: (anterior.execucaoId || 0) + 1,
+    passoId: 0,
+    empresas: unicas,
+    indice: 0,
+    iniciadoEm: new Date().toISOString(),
+    // Permite continuar somando ao que já foi coletado antes.
+    leads: msg.acumular ? anterior.leads || [] : [],
+    descartes: msg.acumular ? anterior.descartes || [] : [],
+    falhas: msg.acumular ? anterior.falhas || [] : [],
+    log: [],
+  };
+  registrarLog(estado, `fila iniciada: ${unicas.length} empresa(s)`);
+  for (const i of invalidas) registrarLog(estado, `URL ignorada (inválida): ${i}`);
+  await salvarEstado(estado);
+  await garantirAlarme();
+
+  processarPasso().catch((err) => console.error("[SCR] processarPasso", err));
+  return { ok: true, total: unicas.length, invalidas };
+}
+
+async function pararFila() {
+  const estado = await lerEstado();
+  estado.rodando = false;
+  estado.finalizadoEm = new Date().toISOString();
+  estado.fase = "interrompido";
+  registrarLog(estado, "interrompido pelo usuário");
+  await salvarEstado(estado);
+  await limparAlarme();
+  // Kill switch real — a eexxx só marcava isRunning=false e a coleta seguia.
+  if (estado.tabId != null) {
+    chrome.tabs.sendMessage(estado.tabId, { type: "SCR_PARAR" }).catch(() => {});
+  }
+  notificarUI({ evento: "parado" });
+  return { ok: true };
+}
+
+/** Injeta scraper-core.js + content.js se ainda não estiverem na aba. */
+async function garantirContentScript(tabId) {
+  try {
+    const resp = await chrome.tabs.sendMessage(tabId, { type: "SCR_PING" });
+    if (resp && resp.ok) return { ok: true };
+  } catch {
+    /* não injetado ainda — segue para injeção programática */
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["scraper-core.js", "content.js"],
+    });
+    return { ok: true, injetado: true };
+  } catch (err) {
+    return { ok: false, message: String((err && err.message) || err) };
+  }
+}
+
+/** Espera a aba terminar de carregar, com timeout próprio. */
+function aguardarAbaCarregada(tabId, timeoutMs) {
+  return new Promise((resolve) => {
+    let resolvido = false;
+    const finalizar = (valor) => {
+      if (resolvido) return;
+      resolvido = true;
+      chrome.tabs.onUpdated.removeListener(ouvinte);
+      clearTimeout(temporizador);
+      resolve(valor);
+    };
+    const ouvinte = (id, info) => {
+      if (id === tabId && info.status === "complete") finalizar({ ok: true });
+    };
+    const temporizador = setTimeout(
+      () => finalizar({ ok: false, motivo: "TIMEOUT_CARREGAMENTO" }),
+      timeoutMs,
+    );
+    chrome.tabs.onUpdated.addListener(ouvinte);
+    // A aba pode já estar pronta antes de o listener entrar.
+    chrome.tabs.get(tabId).then(
+      (t) => {
+        if (t && t.status === "complete") finalizar({ ok: true });
+      },
+      () => finalizar({ ok: false, motivo: "ABA_INDISPONIVEL" }),
+    );
+  });
+}
+
+/**
+ * Avanço IDEMPOTENTE. Só avança se o `passoId` recebido ainda for o vigente —
+ * é isso que impede o timeout e a conclusão tardia de avançarem os dois
+ * (bug 1 do cabeçalho).
+ */
+async function concluirPasso(passoIdEsperado, aplicar) {
+  const estado = await lerEstado();
+  if (!estado.rodando) return { ignorado: true, motivo: "fila parada" };
+  if (estado.passoId !== passoIdEsperado) {
+    return { ignorado: true, motivo: `passo obsoleto (${passoIdEsperado} != ${estado.passoId})` };
+  }
+  aplicar(estado);
+  estado.indice += 1;
+  estado.passoId += 1;
+  estado.prazoPassoEm = null;
+  await salvarEstado(estado);
+  return { ignorado: false, estado };
+}
+
+async function processarPasso() {
+  const config = await lerConfig();
+  const estado = await lerEstado();
+  if (!estado.rodando) return;
+
+  if (estado.indice >= estado.empresas.length) {
+    estado.rodando = false;
+    estado.finalizadoEm = new Date().toISOString();
+    estado.fase = "concluido";
+    estado.empresaAtual = null;
+    registrarLog(estado, `fila concluída: ${(estado.leads || []).length} lead(s) únicos`);
+    await salvarEstado(estado);
+    await limparAlarme();
+    if (estado.tabId != null) chrome.tabs.remove(estado.tabId).catch(() => {});
+    notificarUI({ evento: "concluido" });
+    return;
+  }
+
+  const passoId = estado.passoId;
+  const url = estado.empresas[estado.indice];
+  const empresaNome = scrNomeEmpresaDaUrl(url) || url;
+  const prazo = calcularPrazoPassoMs(config);
+
+  estado.empresaAtual = empresaNome;
+  estado.fase = "abrindo";
+  estado.prazoPassoEm = Date.now() + prazo;
+  registrarLog(estado, `[${estado.indice + 1}/${estado.empresas.length}] ${empresaNome}`);
+  await salvarEstado(estado);
+  notificarUI({ evento: "passo", indice: estado.indice, empresa: empresaNome });
+
+  const falhar = async (motivo, detalhe) => {
+    const r = await concluirPasso(passoId, (e) => {
+      e.falhas = [
+        ...(e.falhas || []),
+        { empresa: empresaNome, url, motivo, detalhe, quando: new Date().toISOString() },
+      ];
+      registrarLog(e, `  falhou (${motivo}): ${detalhe}`);
+    });
+    if (!r.ignorado) await continuarDepoisDePausa(config);
+  };
+
+  try {
+    // Reaproveita a aba da execução; cria se não existir.
+    let tabId = estado.tabId;
+    if (tabId != null) {
+      try {
+        await chrome.tabs.update(tabId, { url, active: config.abaAtiva });
+      } catch {
+        tabId = null;
+      }
+    }
+    if (tabId == null) {
+      const aba = await chrome.tabs.create({ url, active: config.abaAtiva });
+      tabId = aba.id;
+      const e2 = await lerEstado();
+      if (e2.passoId === passoId) {
+        e2.tabId = tabId;
+        await salvarEstado(e2);
+      }
+    }
+
+    const carregou = await aguardarAbaCarregada(tabId, Math.min(prazo, 90000));
+    if (!carregou.ok) {
+      await falhar(carregou.motivo, "A aba não terminou de carregar.");
+      return;
+    }
+
+    const injecao = await garantirContentScript(tabId);
+    if (!injecao.ok) {
+      await falhar("INJECAO_FALHOU", injecao.message || "Não foi possível injetar o coletor.");
+      return;
+    }
+
+    const atual = await lerEstado();
+    if (atual.passoId !== passoId || !atual.rodando) return;
+    atual.fase = "coletando";
+    await salvarEstado(atual);
+
+    const resultado = await Promise.race([
+      chrome.tabs.sendMessage(tabId, {
+        type: "SCR_COLETAR",
+        config: { ...config, empresa: empresaNome, empresaUrl: url },
+      }),
+      new Promise((r) =>
+        setTimeout(
+          () =>
+            r({
+              ok: false,
+              code: "TIMEOUT_PASSO",
+              message: `Passo excedeu ${Math.round(prazo / 1000)}s.`,
+            }),
+          prazo,
+        ),
+      ),
+    ]);
+
+    if (!resultado || !resultado.ok) {
+      await falhar(
+        (resultado && resultado.code) || "ERRO_DESCONHECIDO",
+        (resultado && resultado.message) || "Coleta não retornou resultado.",
+      );
+      return;
+    }
+
+    const r = await concluirPasso(passoId, (e) => {
+      const agora = new Date().toISOString();
+      const novos = (resultado.perfis || []).map((p) => ({ ...p, coletadoEm: agora }));
+      const { unicos, duplicados } = scrDedupePorSlug(e.leads || [], novos);
+      e.leads = [...(e.leads || []), ...unicos];
+      e.descartes = [
+        ...(e.descartes || []),
+        ...(resultado.rejeitados || []).map((x) => ({
+          tipo: "perfil",
+          referencia: empresaNome,
+          motivo: x.motivo,
+          detalhe: x.detalhe,
+          quando: agora,
+        })),
+      ];
+      const meta = resultado.meta || {};
+      let resumo = `  +${unicos.length} novo(s)`;
+      if (duplicados.length) resumo += `, ${duplicados.length} já coletado(s)`;
+      if ((resultado.rejeitados || []).length) {
+        resumo += `, ${resultado.rejeitados.length} descartado(s)`;
+      }
+      // Nunca esconder um limite atingido: silenciar isto faria o usuário achar
+      // que a empresa foi coberta inteira.
+      if (meta.tetoAtingido) resumo += " [teto de cliques atingido — pode haver mais]";
+      if (meta.filtroKeyword && !meta.filtroAplicado) {
+        resumo += ` [ATENÇÃO: filtro "${meta.filtroKeyword}" NÃO aplicado: ${meta.filtroMotivo}]`;
+      }
+      registrarLog(e, resumo);
+    });
+    if (r.ignorado) return;
+    notificarUI({ evento: "passo-concluido" });
+    await continuarDepoisDePausa(config);
+  } catch (err) {
+    await falhar("EXCECAO", String((err && err.message) || err));
+  }
+}
+
+async function continuarDepoisDePausa(config) {
+  const pausa = Number(config.pausaEntreEmpresas) || 0;
+  if (pausa > 0) await new Promise((r) => setTimeout(r, pausa));
+  const estado = await lerEstado();
+  if (!estado.rodando) return;
+  processarPasso().catch((err) => console.error("[SCR] processarPasso", err));
+}
+
+/**
+ * Heartbeat: se o service worker foi encerrado no meio de um passo, o prazo
+ * vence e a fila é retomada. É o que impede a fila de morrer em silêncio — o
+ * modo de falha mais comum das versões antigas.
+ */
+chrome.alarms.onAlarm.addListener(async (alarme) => {
+  if (alarme.name !== ALARME_HEARTBEAT) return;
+  const estado = await lerEstado();
+  if (!estado.rodando) {
+    await limparAlarme();
+    return;
+  }
+  if (estado.prazoPassoEm && Date.now() > estado.prazoPassoEm) {
+    const passoId = estado.passoId;
+    registrarLog(estado, "  passo expirou (worker reiniciado ou coleta travada) — retomando");
+    await salvarEstado(estado);
+    const r = await concluirPasso(passoId, (e) => {
+      e.falhas = [
+        ...(e.falhas || []),
+        {
+          empresa: e.empresaAtual || "?",
+          url: e.empresas[e.indice] || "",
+          motivo: "PRAZO_EXPIRADO",
+          detalhe: "Passo não concluiu no prazo derivado do ritmo configurado.",
+          quando: new Date().toISOString(),
+        },
+      ];
+    });
+    if (!r.ignorado) processarPasso().catch(() => {});
+  }
+});
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (!msg || typeof msg.type !== "string") return false;
+
+  // Progresso vindo do content script — só repassa para o popup.
+  if (msg.type === "SCR_PROGRESSO") {
+    notificarUI({ evento: "progresso", fase: msg.fase, dados: msg });
+    return false;
+  }
+
+  const rotas = {
+    SCR_INICIAR: () => iniciarFila(msg),
+    SCR_PARAR_FILA: () => pararFila(),
+    SCR_ESTADO: async () => ({ ok: true, estado: await lerEstado(), config: await lerConfig() }),
+    SCR_SALVAR_CONFIG: async () => {
+      const config = { ...(await lerConfig()), ...(msg.config || {}) };
+      await chrome.storage.local.set({ [CHAVE_CONFIG]: config });
+      return { ok: true, config };
+    },
+    SCR_LIMPAR: async () => {
+      await salvarEstado({ ...ESTADO_VAZIO });
+      await limparAlarme();
+      return { ok: true };
+    },
+    SCR_CSV: async () => {
+      const estado = await lerEstado();
+      return {
+        ok: true,
+        leads: scrGerarCsvLeads(estado.leads || []),
+        descartes: scrGerarCsvDescartes([
+          ...(estado.descartes || []),
+          ...(estado.falhas || []).map((f) => ({
+            tipo: "empresa",
+            referencia: f.url || f.empresa,
+            motivo: f.motivo,
+            detalhe: f.detalhe,
+            quando: f.quando,
+          })),
+        ]),
+        totalLeads: (estado.leads || []).length,
+      };
+    },
+  };
+
+  const rota = rotas[msg.type];
+  if (!rota) return false;
+  rota()
+    .then(sendResponse)
+    .catch((err) =>
+      sendResponse({ ok: false, code: "ERRO", message: String((err && err.message) || err) }),
+    );
+  return true;
+});
+
+// Retoma a fila se o navegador reiniciar com uma execução pendente.
+chrome.runtime.onStartup.addListener(async () => {
+  const estado = await lerEstado();
+  if (estado.rodando) {
+    await garantirAlarme();
+    processarPasso().catch(() => {});
+  }
+});

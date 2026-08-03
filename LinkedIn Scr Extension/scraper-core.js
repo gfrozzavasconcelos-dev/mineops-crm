@@ -1,0 +1,495 @@
+// ---------------------------------------------------------------------------
+// scraper-core.js — regras puras do extrator (sem chrome.*, sem rede).
+//
+// Carregado ANTES de content.js pelo manifest e importado por background.js via
+// importScripts. Também é carregado direto pelos testes (node --test) — por isso
+// nada aqui pode depender de `chrome`, e as funções que precisam de DOM recebem
+// o nó/documento por parâmetro em vez de alcançar `document` global.
+//
+// Script clássico (sem import/export), mesma convenção de
+// "LinkedIn Profile Extension/linkedin-utils.js".
+// ---------------------------------------------------------------------------
+
+/** Marcadores de que a página não é uma lista de pessoas utilizável. */
+const SCR_TEXTOS_PAGINA_INVALIDA = [
+  "page not found",
+  "this page doesn't exist",
+  "página não encontrada",
+  "pagina nao encontrada",
+  "no results found",
+  "nenhum resultado encontrado",
+  "hmm, this page",
+];
+
+/**
+ * Placeholders que a v2/v3 gravavam quando não conseguiam ler o card. Nunca
+ * podem virar lead: "—" era empurrado DE PROPÓSITO para todo link não casado
+ * (Etapa 4 da v2), o que enchia o CSV de linhas inúteis.
+ */
+const SCR_NOMES_PLACEHOLDER = new Set([
+  "—",
+  "-",
+  "--",
+  "?",
+  "n/a",
+  "na",
+  "sem nome",
+  "linkedin member",
+  "usuario do linkedin",
+  "membro do linkedin",
+]);
+
+/**
+ * Texto de interface que a heurística antiga capturava como se fosse nome,
+ * porque subia um número FIXO de níveis no DOM e caía num bloco de UI.
+ * Comparado sobre o nome inteiro normalizado — nunca `includes`, para não
+ * descartar uma pessoa chamada "Vitória" por causa de outra palavra.
+ */
+const SCR_NOMES_NAO_PESSOA = new Set([
+  "pessoas que voce talvez conheca",
+  "pessoas que voce talvez conheca:",
+  "people also viewed",
+  "mais perfis para voce",
+  "outras pessoas visualizaram",
+  "seguir",
+  "follow",
+  "conectar",
+  "connect",
+  "mensagem",
+  "message",
+  "ver perfil completo",
+  "cadastre-se",
+  "entrar",
+  "sign in",
+  "join now",
+  "linkedin",
+  "mostrar mais resultados",
+  "carregar mais",
+]);
+
+/** Linhas do card que nunca são cargo (grau de conexão, contadores, botões). */
+const SCR_PREFIXOS_LIXO_CARGO = [
+  "conexao de",
+  "conexão de",
+  "conectar",
+  "connect",
+  "seguir",
+  "follow",
+  "mensagem",
+  "message",
+  "enviar",
+  "pendente",
+  "pending",
+  "ver perfil",
+];
+const SCR_CONTEM_LIXO_CARGO = [
+  "conexao em comum",
+  "conexão em comum",
+  "conexoes em comum",
+  "conexões em comum",
+  "mutual connection",
+  "seguidores",
+  "followers",
+  "fornece servicos",
+  "fornece serviços",
+  "provides services",
+  "esta buscando emprego",
+  "está buscando emprego",
+  "open to work",
+];
+
+function scrNormalizar(texto) {
+  return String(texto == null ? "" : texto)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function scrLimpar(texto) {
+  return String(texto == null ? "" : texto)
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Remove o "· 2º"/"• 3rd" que o LinkedIn cola no nome dentro do card. */
+function scrRemoverGrauConexao(nome) {
+  return scrLimpar(
+    String(nome == null ? "" : nome)
+      .replace(/[·•]\s*(1|2|3)\s*(º|°|o|st|nd|rd|th)?\b.*$/i, "")
+      .replace(/\b(1|2|3)\s*(º|°)\s*grau\b.*$/i, ""),
+  );
+}
+
+/**
+ * Canoniza uma URL de perfil para `https://www.linkedin.com/in/<slug>`.
+ * Devolve `{ url, slug }` ou `null` quando não é perfil de pessoa.
+ *
+ * Corrige de saída dois bugs das versões antigas: elas comparavam `a.href` cru,
+ * então `/in/joao` e `/in/joao/` eram duas pessoas diferentes, e qualquer
+ * querystring (`?trk=...`) virava parte da identidade.
+ */
+function scrCanonizarUrlPerfil(bruta) {
+  const texto = scrLimpar(bruta);
+  if (!texto) return null;
+  let u;
+  try {
+    u = new URL(texto, "https://www.linkedin.com");
+  } catch {
+    return null;
+  }
+  if (!/(^|\.)linkedin\.com$/i.test(u.hostname)) return null;
+  const m = u.pathname.match(/\/in\/([^/]+)\/?/i);
+  if (!m) return null;
+  let slug = m[1];
+  try {
+    slug = decodeURIComponent(slug);
+  } catch {
+    /* mantém o slug cru se o percent-encoding estiver corrompido */
+  }
+  slug = slug.trim().toLowerCase();
+  if (!slug || slug === "undefined" || slug === "null") return null;
+  return { url: `https://www.linkedin.com/in/${slug}`, slug };
+}
+
+/**
+ * Perfil servido com URN interno do LinkedIn (`/in/ACwAAA...`) em vez de vanity
+ * URL. É uma pessoa real, mas a identidade é INSTÁVEL — o mesmo perfil aparece
+ * como URN numa página e como slug legível em outra, então usá-la como chave
+ * geraria duplicata garantida a jusante.
+ */
+function scrSlugOpaco(slug) {
+  if (!slug) return false;
+  if (/^ac[a-z0-9_-]{10,}$/i.test(slug)) return true;
+  return slug.length >= 26 && !slug.includes("-");
+}
+
+/** Uma linha de texto do card pode ser cargo? */
+function scrLinhaPodeSerCargo(linha, nomeNormalizado) {
+  const bruto = scrLimpar(linha);
+  if (bruto.length < 3) return false;
+  const n = scrNormalizar(bruto);
+  if (!n || n === nomeNormalizado) return false;
+  // Grau de conexão ("· 2º", "• 3rd", "2º grau"). Sem `\b` no fim de propósito:
+  // "º" não é caractere de palavra, então `\b` NUNCA casaria depois dele e a
+  // linha "· 2º" passava como cargo (bug pego por este próprio teste).
+  if (/^[·•\s]*[123]\s*(º|°|o|a|st|nd|rd|th)?\s*(grau|degree)?[·•\s]*$/i.test(bruto)) return false;
+  if (/^[·•]?\s*[123]\s*(º|°|st|nd|rd|th)/i.test(bruto)) return false;
+  if (/^\d[\d.,\s]*$/.test(bruto)) return false; // contadores puros
+  if (SCR_PREFIXOS_LIXO_CARGO.some((p) => n.startsWith(p))) return false;
+  if (SCR_CONTEM_LIXO_CARGO.some((p) => n.includes(p))) return false;
+  return true;
+}
+
+/**
+ * Escolhe o cargo entre as linhas do card.
+ *
+ * Melhoria de precisão sobre as versões antigas: elas pegavam "a primeira linha
+ * com mais de 3 caracteres que não fosse lixo" (v2/v3) ou "a mais longa"
+ * — ambas erram quando o card traz localização antes do cargo. Aqui a primeira
+ * linha VÁLIDA depois do nome ganha, e a localização é descartada por heurística
+ * própria (padrão "Cidade, UF" / "Cidade, País" sem indício de cargo).
+ */
+function scrEscolherCargo(linhas, nome) {
+  const nomeN = scrNormalizar(nome);
+  const candidatas = (linhas || []).filter((l) => scrLinhaPodeSerCargo(l, nomeN));
+  if (!candidatas.length) return null;
+  const naoLocalizacao = candidatas.filter((l) => !scrPareceLocalizacao(l));
+  const escolhida = (naoLocalizacao.length ? naoLocalizacao : candidatas)[0];
+  return scrLimpar(escolhida) || null;
+}
+
+/** "Belo Horizonte, Minas Gerais, Brasil" — 2+ segmentos curtos, sem verbo/cargo. */
+function scrPareceLocalizacao(linha) {
+  const bruto = scrLimpar(linha);
+  if (!bruto.includes(",")) return false;
+  const partes = bruto
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (partes.length < 2 || partes.length > 4) return false;
+  if (partes.some((p) => p.length > 28)) return false;
+  const n = scrNormalizar(bruto);
+  const indiciosDeCargo = [
+    "gerente",
+    "diretor",
+    "coordenador",
+    "analista",
+    "engenheir",
+    "supervisor",
+    "especialista",
+    "manager",
+    "director",
+    "head",
+    "superintendente",
+    "tecnic",
+    "consultor",
+    "supply",
+    "manutenc",
+    "operac",
+    "planejamento",
+    "de ",
+    " na ",
+    " at ",
+  ];
+  return !indiciosDeCargo.some((i) => n.includes(i));
+}
+
+/**
+ * Encontra o elemento que delimita UM card de perfil, subindo do link.
+ *
+ * ESTA É A CORREÇÃO CENTRAL DE PRECISÃO. As três versões antigas subiam um
+ * número FIXO de 4 `parentElement` e liam `innerText` — número mágico que
+ * quebra a qualquer mudança de wrapper do LinkedIn e que, quando sobe demais,
+ * engole o card vizinho (misturando nome de um com cargo de outro).
+ *
+ * Aqui o limite é auto-calibrado: sobe enquanto o ancestral contiver APENAS
+ * este perfil e para antes de passar a conter um segundo link `/in/`. Não
+ * depende de nenhuma classe CSS do LinkedIn nem de contagem de níveis.
+ */
+function scrEncontrarCartao(ancora, maxNiveis) {
+  if (!ancora) return null;
+  const teto = typeof maxNiveis === "number" ? maxNiveis : 8;
+  let atual = ancora;
+  let melhor = ancora;
+  for (let i = 0; i < teto; i++) {
+    const pai = atual.parentElement;
+    if (!pai) break;
+    const links = pai.querySelectorAll ? pai.querySelectorAll('a[href*="/in/"]') : [];
+    const slugs = new Set();
+    for (const l of links) {
+      const c = scrCanonizarUrlPerfil(l.getAttribute ? l.getAttribute("href") : l.href);
+      if (c) slugs.add(c.slug);
+    }
+    // Passou a conter outra pessoa: o card era o nível anterior.
+    if (slugs.size > 1) break;
+    melhor = pai;
+    atual = pai;
+  }
+  return melhor;
+}
+
+/** Quebra o texto de um card em linhas limpas e sem duplicatas consecutivas. */
+function scrLinhasDoCartao(cartao) {
+  const texto = cartao && typeof cartao.innerText === "string" ? cartao.innerText : "";
+  const linhas = texto
+    .split("\n")
+    .map((l) => scrLimpar(l))
+    .filter((l) => l.length > 0);
+  const saida = [];
+  for (const l of linhas) {
+    if (!saida.length || scrNormalizar(saida[saida.length - 1]) !== scrNormalizar(l)) saida.push(l);
+  }
+  return saida;
+}
+
+/** Motivos de rejeição — sempre explícitos, nunca descarte silencioso. */
+const SCR_MOTIVOS = {
+  URL_INVALIDA: "URL não é de perfil de pessoa",
+  SLUG_OPACO: "perfil sem URL legível (URN interno) — identidade instável",
+  SEM_NOME: "card sem nome legível",
+  NOME_PLACEHOLDER: "nome é placeholder do extrator, não uma pessoa",
+  NOME_NAO_PESSOA: "texto de interface capturado no lugar do nome",
+};
+
+/**
+ * Avalia um card já extraído. Retorna `{ ok:true, perfil }` ou
+ * `{ ok:false, motivo, detalhe }`.
+ */
+function scrAvaliarPerfil(bruto) {
+  const canon = scrCanonizarUrlPerfil(bruto && bruto.link);
+  if (!canon)
+    return { ok: false, motivo: "URL_INVALIDA", detalhe: SCR_MOTIVOS.URL_INVALIDA, bruto };
+  if (scrSlugOpaco(canon.slug)) {
+    return { ok: false, motivo: "SLUG_OPACO", detalhe: SCR_MOTIVOS.SLUG_OPACO, bruto };
+  }
+  const nome = scrRemoverGrauConexao(bruto && bruto.nome);
+  if (!nome) return { ok: false, motivo: "SEM_NOME", detalhe: SCR_MOTIVOS.SEM_NOME, bruto };
+  const nomeN = scrNormalizar(nome);
+  if (SCR_NOMES_PLACEHOLDER.has(nomeN)) {
+    return { ok: false, motivo: "NOME_PLACEHOLDER", detalhe: SCR_MOTIVOS.NOME_PLACEHOLDER, bruto };
+  }
+  if (SCR_NOMES_NAO_PESSOA.has(nomeN)) {
+    return { ok: false, motivo: "NOME_NAO_PESSOA", detalhe: SCR_MOTIVOS.NOME_NAO_PESSOA, bruto };
+  }
+  const cargoLimpo = scrLimpar(bruto && bruto.cargo);
+  const cargo =
+    cargoLimpo && !SCR_NOMES_PLACEHOLDER.has(scrNormalizar(cargoLimpo)) ? cargoLimpo : null;
+  return {
+    ok: true,
+    perfil: {
+      nome,
+      cargo,
+      link: canon.url,
+      slug: canon.slug,
+      empresa: scrLimpar(bruto && bruto.empresa) || null,
+      empresaUrl: scrLimpar(bruto && bruto.empresaUrl) || null,
+    },
+  };
+}
+
+/**
+ * Extrai todos os perfis de um documento/raiz. Recebe a raiz por parâmetro para
+ * ser testável sem DOM real.
+ */
+function scrExtrairPerfis(raiz, contexto) {
+  const ctx = contexto || {};
+  const ancoras = raiz && raiz.querySelectorAll ? raiz.querySelectorAll('a[href*="/in/"]') : [];
+  const aceitos = [];
+  const rejeitados = [];
+  const vistos = new Set();
+
+  for (const a of ancoras) {
+    const href = a.getAttribute ? a.getAttribute("href") : a.href;
+    const canon = scrCanonizarUrlPerfil(href);
+    if (!canon) continue;
+    if (vistos.has(canon.slug)) continue;
+
+    const cartao = scrEncontrarCartao(a);
+    const linhas = scrLinhasDoCartao(cartao);
+    // O nome é a primeira linha do card que não seja lixo de UI; o texto da
+    // própria âncora é a segunda fonte (mais confiável quando o card tem
+    // cabeçalho antes do nome).
+    const textoAncora = scrRemoverGrauConexao(a.innerText || a.textContent || "");
+    const primeiraLinha = scrRemoverGrauConexao(linhas[0] || "");
+    const nome =
+      textoAncora && !SCR_NOMES_NAO_PESSOA.has(scrNormalizar(textoAncora))
+        ? textoAncora
+        : primeiraLinha;
+    const cargo = scrEscolherCargo(linhas, nome);
+
+    const avaliado = scrAvaliarPerfil({
+      nome,
+      cargo,
+      link: canon.url,
+      empresa: ctx.empresa,
+      empresaUrl: ctx.empresaUrl,
+    });
+    vistos.add(canon.slug);
+    if (avaliado.ok) aceitos.push(avaliado.perfil);
+    else rejeitados.push(avaliado);
+  }
+  return { aceitos, rejeitados };
+}
+
+/** Deduplica por slug canônico entre execuções/empresas. */
+function scrDedupePorSlug(existentes, novos) {
+  const vistos = new Set((existentes || []).map((p) => p && p.slug).filter(Boolean));
+  const unicos = [];
+  const duplicados = [];
+  for (const p of novos || []) {
+    if (!p || !p.slug) continue;
+    if (vistos.has(p.slug)) {
+      duplicados.push(p);
+      continue;
+    }
+    vistos.add(p.slug);
+    unicos.push(p);
+  }
+  return { unicos, duplicados };
+}
+
+/** Normaliza URL de empresa para a aba "Pessoas", preservando o slug. */
+function scrUrlPessoasDaEmpresa(bruta) {
+  const texto = scrLimpar(bruta);
+  if (!texto) return null;
+  let u;
+  try {
+    u = new URL(texto, "https://www.linkedin.com");
+  } catch {
+    return null;
+  }
+  if (!/(^|\.)linkedin\.com$/i.test(u.hostname)) return null;
+  const m = u.pathname.match(/\/(company|school|showcase)\/([^/]+)/i);
+  if (!m) return null;
+  // Querystring/hash descartados de propósito: a v3 fazia
+  // `.../company/vale/?trk=x` + "/people/" e produzia URL inválida.
+  return `https://www.linkedin.com/${m[1].toLowerCase()}/${m[2]}/people/`;
+}
+
+/** Nome legível da empresa a partir do slug da URL. */
+function scrNomeEmpresaDaUrl(bruta) {
+  const texto = scrLimpar(bruta);
+  const m = texto.match(/\/(?:company|school|showcase)\/([^/?#]+)/i);
+  if (!m) return null;
+  return decodeURIComponent(m[1]).replace(/-/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** A página carregada é utilizável? Detecta login/authwall/404/corpo vazio. */
+function scrValidarPagina({ url, texto }) {
+  const u = scrLimpar(url);
+  if (/\/(login|uas\/login|checkpoint)/i.test(u)) {
+    return { ok: false, motivo: "LOGIN", detalhe: "Sessão do LinkedIn expirada — faça login." };
+  }
+  if (/authwall/i.test(u)) {
+    return { ok: false, motivo: "AUTHWALL", detalhe: "LinkedIn exigiu login (authwall)." };
+  }
+  const corpo = String(texto || "");
+  if (corpo.length < 500) {
+    return { ok: false, motivo: "PAGINA_VAZIA", detalhe: "Página não renderizou conteúdo." };
+  }
+  const n = scrNormalizar(corpo.slice(0, 4000));
+  const achado = SCR_TEXTOS_PAGINA_INVALIDA.find((t) => n.includes(scrNormalizar(t)));
+  if (achado) {
+    return { ok: false, motivo: "PAGINA_INVALIDA", detalhe: `Página indisponível ("${achado}").` };
+  }
+  return { ok: true };
+}
+
+/** Escapa um campo para CSV (RFC 4180). */
+function scrCampoCsv(valor) {
+  const texto = valor == null ? "" : String(valor);
+  return /[",\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+}
+
+/**
+ * CSV de leads — UMA tabela só, com BOM (abre correto no Excel pt-BR).
+ * A v3 gravava duas tabelas no mesmo arquivo separadas por linhas
+ * `=== LEADS ===` / `=== EMPRESAS COM ERRO ===`, o que impede importar o
+ * arquivo direto como tabela.
+ */
+function scrGerarCsvLeads(perfis) {
+  const cabecalho = ["Empresa", "URL Empresa", "Nome", "Cargo", "LinkedIn", "Slug", "Coletado em"];
+  const linhas = (perfis || []).map((p) =>
+    [p.empresa, p.empresaUrl, p.nome, p.cargo, p.link, p.slug, p.coletadoEm]
+      .map(scrCampoCsv)
+      .join(","),
+  );
+  return "﻿" + [cabecalho.join(","), ...linhas].join("\r\n") + "\r\n";
+}
+
+/** CSV separado de falhas/rejeições — auditoria, nunca descarte silencioso. */
+function scrGerarCsvDescartes(itens) {
+  const cabecalho = ["Tipo", "Empresa/URL", "Motivo", "Detalhe", "Quando"];
+  const linhas = (itens || []).map((i) =>
+    [i.tipo, i.referencia, i.motivo, i.detalhe, i.quando].map(scrCampoCsv).join(","),
+  );
+  return "﻿" + [cabecalho.join(","), ...linhas].join("\r\n") + "\r\n";
+}
+
+// Export para os testes (node) sem afetar o carregamento como script clássico
+// no content script/service worker.
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    scrNormalizar,
+    scrLimpar,
+    scrRemoverGrauConexao,
+    scrCanonizarUrlPerfil,
+    scrSlugOpaco,
+    scrLinhaPodeSerCargo,
+    scrEscolherCargo,
+    scrPareceLocalizacao,
+    scrEncontrarCartao,
+    scrLinhasDoCartao,
+    scrAvaliarPerfil,
+    scrExtrairPerfis,
+    scrDedupePorSlug,
+    scrUrlPessoasDaEmpresa,
+    scrNomeEmpresaDaUrl,
+    scrValidarPagina,
+    scrGerarCsvLeads,
+    scrGerarCsvDescartes,
+    SCR_MOTIVOS,
+  };
+}

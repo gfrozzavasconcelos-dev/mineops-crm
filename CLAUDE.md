@@ -115,12 +115,15 @@ No fechamento de uma funcionalidade ou pacote maior:
 ```bash
 npm run test:crm
 npm run test:linkedin-extension
+npm run test:scr-extension
 npm run typecheck
 npm run build
 ```
 
-`test:linkedin-extension` deve rodar quando a mudança impactar a extensão, ou
-no fechamento de um pacote maior. `npm run lint` global não é padrão; lint
+`test:linkedin-extension` (conector CRM) e `test:scr-extension` (extrator de
+páginas de empresa) devem rodar quando a mudança impactar a extensão
+correspondente, ou no fechamento de um pacote maior. **São duas extensões
+separadas por decisão explícita** — ver `docs/claude/extensao-linkedin.md`. `npm run lint` global não é padrão; lint
 focado nos arquivos alterados é permitido, sem despejar a saída inteira na
 conversa. Detalhes adicionais e convenções por camada: `docs/claude/testes.md`.
 

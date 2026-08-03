@@ -1,0 +1,242 @@
+// ---------------------------------------------------------------------------
+// popup.js — painel de controle da fila.
+//
+// O popup é DESCARTÁVEL: fechar a janela não pode afetar a coleta. Toda a
+// verdade vive no service worker/storage; aqui só há leitura de estado e envio
+// de comandos. Nas versões antigas o resultado ficava em `lastResult`, uma
+// variável do popup — fechar a janela durante a extração perdia tudo, e o
+// `EC_DONE` era entregue por sendMessage que ninguém recebia.
+// ---------------------------------------------------------------------------
+
+const el = (id) => document.getElementById(id);
+
+const campos = {
+  empresas: el("empresas"),
+  keyword: el("keyword"),
+  esperaRolagem: el("esperaRolagem"),
+  esperaClique: el("esperaClique"),
+  maxCliques: el("maxCliques"),
+  pausaEntreEmpresas: el("pausaEntreEmpresas"),
+  esperaKeyword: el("esperaKeyword"),
+  abaAtiva: el("abaAtiva"),
+};
+
+const CHAVE_RASCUNHO = "scr_rascunho_empresas";
+
+function enviar(msg) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(msg, (resp) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, code: "SEM_BACKGROUND", message: chrome.runtime.lastError.message });
+        return;
+      }
+      resolve(resp || { ok: false, code: "SEM_RESPOSTA", message: "Sem resposta do background." });
+    });
+  });
+}
+
+function definirStatus(estado, texto) {
+  el("statusDot").className = `status-dot ${estado}`;
+  el("statusText").textContent = texto;
+}
+
+function escaparHtml(texto) {
+  return String(texto == null ? "" : texto).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+}
+
+/** Renderiza a UI inteira a partir do estado autoritativo do background. */
+function pintar(estado, config) {
+  if (config) {
+    campos.keyword.value = config.keyword ?? "";
+    campos.esperaRolagem.value = config.esperaRolagem;
+    campos.esperaClique.value = config.esperaClique;
+    campos.maxCliques.value = config.maxCliques;
+    campos.pausaEntreEmpresas.value = config.pausaEntreEmpresas;
+    campos.esperaKeyword.value = config.esperaKeyword;
+    campos.abaAtiva.checked = Boolean(config.abaAtiva);
+  }
+
+  const total = (estado.empresas || []).length;
+  const feitas = Math.min(estado.indice || 0, total);
+  el("mLeads").textContent = String((estado.leads || []).length);
+  el("mEmpresas").textContent = `${feitas}/${total}`;
+  el("mDescartes").textContent = String(
+    (estado.descartes || []).length + (estado.falhas || []).length,
+  );
+
+  const rodando = Boolean(estado.rodando);
+  el("btnIniciar").style.display = rodando ? "none" : "block";
+  el("btnParar").style.display = rodando ? "block" : "none";
+  Object.values(campos).forEach((c) => {
+    c.disabled = rodando;
+  });
+
+  const progresso = el("progresso");
+  if (rodando && total) {
+    progresso.classList.add("visivel");
+    el("barraFill").style.width = `${Math.round((feitas / total) * 100)}%`;
+    const fase =
+      { abrindo: "abrindo empresa", coletando: "coletando perfis" }[estado.fase] ||
+      estado.fase ||
+      "";
+    el("progressoRotulo").textContent =
+      `${feitas}/${total} · ${estado.empresaAtual || ""} ${fase ? "· " + fase : ""}`;
+  } else {
+    progresso.classList.remove("visivel");
+  }
+
+  if (rodando) {
+    definirStatus("running", `Coletando… ${estado.empresaAtual || ""}`);
+  } else if (estado.fase === "concluido") {
+    definirStatus("done", `Concluído — ${(estado.leads || []).length} lead(s) únicos.`);
+  } else if (estado.fase === "interrompido") {
+    definirStatus("error", "Interrompido.");
+  } else {
+    definirStatus("idle", "Pronto.");
+  }
+
+  const log = el("log");
+  if ((estado.log || []).length) {
+    log.classList.add("visivel");
+    log.textContent = estado.log.join("\n");
+    log.scrollTop = log.scrollHeight;
+  } else {
+    log.classList.remove("visivel");
+  }
+
+  // Avisos que NUNCA podem ficar escondidos no log: cobertura incompleta e
+  // filtro que não pegou fariam o usuário achar que a coleta foi completa.
+  const avisos = [];
+  const linhasLog = (estado.log || []).join("\n");
+  if (linhasLog.includes("teto de cliques atingido")) {
+    avisos.push(
+      "Alguma empresa atingiu o teto de cliques — pode haver mais perfis não coletados. Aumente <b>Máx. cliques</b> ou use um filtro de cargo.",
+    );
+  }
+  if (linhasLog.includes("NÃO aplicado")) {
+    avisos.push(
+      "O filtro de cargo não pôde ser aplicado em alguma empresa (campo de busca não encontrado). Esses resultados vieram <b>sem filtro</b>.",
+    );
+  }
+  if ((estado.falhas || []).length) {
+    avisos.push(`${estado.falhas.length} empresa(s) falharam — veja o CSV de descartes.`);
+  }
+  el("avisos").innerHTML = avisos.map((a) => `<div class="aviso">${a}</div>`).join("");
+}
+
+async function atualizar() {
+  const resp = await enviar({ type: "SCR_ESTADO" });
+  if (!resp.ok) {
+    definirStatus("error", resp.message || "Não foi possível falar com o background.");
+    return;
+  }
+  pintar(resp.estado, resp.config);
+}
+
+function baixar(nome, conteudo) {
+  const blob = new Blob([conteudo], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nome;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function dataArquivo() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function lerConfigDaUI() {
+  const num = (campo, padrao) => {
+    const v = parseInt(campo.value, 10);
+    return Number.isFinite(v) && v >= 0 ? v : padrao;
+  };
+  return {
+    keyword: campos.keyword.value.trim(),
+    esperaRolagem: num(campos.esperaRolagem, 600),
+    esperaClique: num(campos.esperaClique, 800),
+    maxCliques: Math.max(1, num(campos.maxCliques, 200)),
+    pausaEntreEmpresas: num(campos.pausaEntreEmpresas, 0),
+    esperaKeyword: num(campos.esperaKeyword, 2500),
+    abaAtiva: campos.abaAtiva.checked,
+  };
+}
+
+el("btnIniciar").addEventListener("click", async () => {
+  const linhas = campos.empresas.value
+    .split(/[\n,;]+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!linhas.length) {
+    definirStatus("error", "Cole pelo menos uma URL de empresa.");
+    return;
+  }
+  await chrome.storage.local.set({ [CHAVE_RASCUNHO]: campos.empresas.value });
+  definirStatus("running", "Iniciando…");
+  const resp = await enviar({ type: "SCR_INICIAR", empresas: linhas, config: lerConfigDaUI() });
+  if (!resp.ok) {
+    definirStatus("error", resp.message || "Não foi possível iniciar.");
+    return;
+  }
+  if ((resp.invalidas || []).length) {
+    el("avisos").innerHTML =
+      `<div class="aviso">${resp.invalidas.length} linha(s) ignorada(s) por não serem URL de empresa: ` +
+      `${escaparHtml(resp.invalidas.slice(0, 3).join(", "))}${resp.invalidas.length > 3 ? "…" : ""}</div>`;
+  }
+  atualizar();
+});
+
+el("btnParar").addEventListener("click", async () => {
+  definirStatus("error", "Parando…");
+  await enviar({ type: "SCR_PARAR_FILA" });
+  atualizar();
+});
+
+el("btnCsv").addEventListener("click", async () => {
+  const resp = await enviar({ type: "SCR_CSV" });
+  if (!resp.ok) return definirStatus("error", resp.message || "Falha ao gerar CSV.");
+  if (!resp.totalLeads) return definirStatus("error", "Nenhum lead para exportar.");
+  baixar(`ec_leads_${dataArquivo()}.csv`, resp.leads);
+});
+
+el("btnCsvDescartes").addEventListener("click", async () => {
+  const resp = await enviar({ type: "SCR_CSV" });
+  if (!resp.ok) return definirStatus("error", resp.message || "Falha ao gerar CSV.");
+  baixar(`ec_descartes_${dataArquivo()}.csv`, resp.descartes);
+});
+
+el("btnLimpar").addEventListener("click", async () => {
+  await enviar({ type: "SCR_LIMPAR" });
+  el("avisos").innerHTML = "";
+  atualizar();
+});
+
+// Persiste config ao editar, para o próximo uso já vir pronto.
+Object.entries(campos).forEach(([nome, campo]) => {
+  if (nome === "empresas") return;
+  campo.addEventListener("change", () => {
+    enviar({ type: "SCR_SALVAR_CONFIG", config: lerConfigDaUI() });
+  });
+});
+
+// Eventos do background enquanto o popup está aberto.
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "SCR_FILA_EVENTO") atualizar();
+});
+
+// Enquanto aberto, atualiza periodicamente — o popup pode ter sido reaberto no
+// meio de uma coleta, e eventos perdidos durante o fechamento não voltam.
+const timer = setInterval(atualizar, 1500);
+window.addEventListener("unload", () => clearInterval(timer));
+
+(async () => {
+  const guardado = await chrome.storage.local.get(CHAVE_RASCUNHO);
+  if (guardado[CHAVE_RASCUNHO]) campos.empresas.value = guardado[CHAVE_RASCUNHO];
+  atualizar();
+})();
