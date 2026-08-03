@@ -163,10 +163,19 @@
       'input[placeholder*="funcionários"]',
       'input[placeholder*="employees"]',
     ];
+    // ESPERA o campo aparecer, em vez de desistir na primeira tentativa.
+    // Como a coleta agora começa sem esperar a página montar, o campo de busca
+    // pode não existir ainda no primeiro instante — desistir aqui faria a coleta
+    // rodar SEM filtro e o usuário receber a empresa inteira achando que filtrou.
     let campo = null;
-    for (const s of seletores) {
-      campo = document.querySelector(s);
-      if (campo) break;
+    const limiteCampo = Date.now() + 12000;
+    while (!campo && Date.now() < limiteCampo) {
+      if (ESTADO.parar) return { aplicado: false, motivo: "INTERROMPIDO" };
+      for (const s of seletores) {
+        campo = document.querySelector(s);
+        if (campo) break;
+      }
+      if (!campo) await dormir(200);
     }
     if (!campo) {
       // NUNCA seguir em silêncio: a eexxx só fazia console.warn e coletava a
@@ -229,6 +238,11 @@
     // Quantos cliques seguidos sem NENHUM perfil novo para considerar esgotado
     // (protege contra botão que continua existindo mas não traz mais ninguém).
     const CLIQUES_SEM_CRESCER = 3;
+    // Prazo para a lista APARECER. Como comecamos sem esperar a pagina montar,
+    // e normal nao haver perfil nos primeiros instantes. Passado este prazo sem
+    // nenhum perfil, e a empresa que nao tem lista utilizavel — reportado como
+    // NENHUM_PERFIL, nunca como "lista esgotada".
+    const limiteAparecer = Date.now() + 45000;
 
     while (cliques < teto) {
       if (ESTADO.parar) return { cliques, interrompido: true };
@@ -262,15 +276,37 @@
           return { cliques, interrompido: false, tetoAtingido: false, motivoFim: "SEM_CRESCER" };
         }
       } else {
+        const perfisAgora = contarPerfisNaPagina();
+
+        // TRAVA CRÍTICA: "sem botão" só significa fim de lista se JÁ existe
+        // perfil na página. Como a coleta começa sem esperar a página montar, o
+        // botão naturalmente não existe nos primeiros instantes — sem esta
+        // trava, 4 checagens seguidas nesse intervalo declarariam "lista
+        // esgotada" e a empresa sairia com ZERO contatos, sem erro nenhum.
+        if (perfisAgora === 0) {
+          if (Date.now() > limiteAparecer) {
+            return {
+              cliques,
+              interrompido: false,
+              tetoAtingido: false,
+              motivoFim: "NENHUM_PERFIL",
+            };
+          }
+          progresso("aguardando-lista", { cliques });
+          await dormir(300);
+          continue;
+        }
+
         semBotao++;
         progresso("verificando-fim", {
           cliques,
-          perfis: contarPerfisNaPagina(),
+          perfis: perfisAgora,
           tentativa: semBotao,
           confirmacoes: CONFIRMACOES_FIM,
         });
         if (semBotao >= CONFIRMACOES_FIM) {
-          // Fim comprovado: sem botão em N checagens seguidas.
+          // Fim comprovado: sem botão em N checagens seguidas, COM perfis na
+          // página.
           return { cliques, interrompido: false, tetoAtingido: false, motivoFim: "SEM_BOTAO" };
         }
         await dormir(1200);
@@ -392,7 +428,7 @@
       maxCliques: num(config?.maxCliques, 1500),
       esperaKeyword: num(config?.esperaKeyword, 1200),
       // Espera fixa depois de a página abrir, antes de começar a rolar/clicar.
-      esperaInicial: num(config?.esperaInicial, 5000),
+      esperaInicial: num(config?.esperaInicial, 0),
       empresa: config?.empresa || null,
       empresaUrl: config?.empresaUrl || null,
     };
@@ -406,16 +442,21 @@
       });
       if (!validacao.ok) return { ok: false, code: validacao.motivo, message: validacao.detalhe };
 
-      // ESPERA FIXA e depois COMEÇA. Decisão explícita do usuário: ao entrar na
-      // página de Pessoas, aguardar ~5s e ir direto para rolagem/cliques, sem
-      // ficar sondando o DOM antes de agir. A espera adaptativa que existia aqui
-      // atrasava o início perceptivelmente.
+      // COMEÇA JÁ. `esperaInicial` é 0 por padrão, por decisão explícita do
+      // usuário: ao carregar, não esperar elemento nenhum — rolar para baixo e
+      // forçar "Exibir mais resultados" de imediato.
       //
-      // A garantia contra dado perdido NÃO vem daqui: vem da espera por card
-      // pronto (aguardarCartoesProntos), que roda depois do carregamento e
-      // imediatamente antes de extrair.
-      progresso("aguardando-pagina", { ms: cfg.esperaInicial });
-      await dormir(cfg.esperaInicial);
+      // Isso é seguro por duas travas em `carregarTodosOsCards`:
+      //  - "lista esgotada" NUNCA é aceita antes de ter visto ≥1 perfil (sem
+      //    isso, começar antes de a lista existir daria "acabou" com zero);
+      //  - o filtro de keyword espera o campo de busca aparecer, em vez de
+      //    desistir na primeira tentativa e coletar sem filtro.
+      // E a integridade do dado extraído vem de `aguardarCartoesProntos`, que
+      // roda no fim, imediatamente antes da extração.
+      if (cfg.esperaInicial > 0) {
+        progresso("aguardando-pagina", { ms: cfg.esperaInicial });
+        await dormir(cfg.esperaInicial);
+      }
       if (ESTADO.parar) {
         return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
       }

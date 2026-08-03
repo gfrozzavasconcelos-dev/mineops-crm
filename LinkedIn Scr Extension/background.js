@@ -41,9 +41,12 @@ const CONFIG_PADRAO = {
   // grande — quando é atingido, a UI avisa que a coleta ficou incompleta.
   maxCliques: 1500,
   esperaKeyword: 1200,
-  // Espera FIXA depois de a pagina abrir, antes de comecar a rolar/clicar.
-  // Decisao explicita do usuario: aguardar ~5s e ir direto para a acao.
-  esperaInicial: 5000,
+  // Espera antes de comecar a rolar/clicar. ZERO por decisao explicita do
+  // usuario: ao carregar, nao esperar elemento nenhum — rolar e forcar "Exibir
+  // mais resultados" de imediato. Seguro por duas travas no coletor: "lista
+  // esgotada" nunca e aceita antes de ver >=1 perfil, e o filtro de keyword
+  // espera o campo de busca aparecer. Configuravel se algum dia precisar.
+  esperaInicial: 0,
   pausaEntreEmpresas: 0,
   // Texto livre, múltiplas keywords separadas por vírgula/;/linha. Vazio =
   // raspa todos os funcionários.
@@ -329,52 +332,39 @@ async function pararFila() {
   return { ok: true };
 }
 
-/** Injeta scraper-core.js + content.js se ainda não estiverem na aba. */
-async function garantirContentScript(tabId) {
-  try {
-    const resp = await chrome.tabs.sendMessage(tabId, { type: "SCR_PING" });
-    if (resp && resp.ok) return { ok: true };
-  } catch {
-    /* não injetado ainda — segue para injeção programática */
+/**
+ * Espera só o suficiente para o coletor RESPONDER, não a página inteira.
+ *
+ * Substitui a espera por `status === "complete"`. Numa SPA pesada como o
+ * LinkedIn, "complete" chega muito depois de o DOM já estar utilizável — e eram
+ * DUAS esperas dessas por passo (uma antes da recarga, outra depois), o que
+ * dominava o atraso do início. Aqui a condição é a única que realmente importa:
+ * o content script está vivo e atende? Se sim, pode começar a rolar.
+ *
+ * Injeta em paralelo às tentativas: se o script declarativo ainda não entrou,
+ * a injeção programática resolve, e o PING seguinte já passa.
+ */
+async function aguardarColetorPronto(tabId, timeoutMs = 60000) {
+  const limite = Date.now() + timeoutMs;
+  let ultimoErro = null;
+  while (Date.now() < limite) {
+    try {
+      const resp = await chrome.tabs.sendMessage(tabId, { type: "SCR_PING" });
+      if (resp && resp.ok) return { ok: true };
+    } catch (err) {
+      ultimoErro = String((err && err.message) || err);
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: ["scraper-core.js", "content.js"],
+        });
+      } catch {
+        /* documento ainda não aceita injeção — tenta de novo no próximo ciclo */
+      }
+    }
+    await new Promise((r) => setTimeout(r, 150));
   }
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["scraper-core.js", "content.js"],
-    });
-    return { ok: true, injetado: true };
-  } catch (err) {
-    return { ok: false, message: String((err && err.message) || err) };
-  }
-}
-
-/** Espera a aba terminar de carregar, com timeout próprio. */
-function aguardarAbaCarregada(tabId, timeoutMs) {
-  return new Promise((resolve) => {
-    let resolvido = false;
-    const finalizar = (valor) => {
-      if (resolvido) return;
-      resolvido = true;
-      chrome.tabs.onUpdated.removeListener(ouvinte);
-      clearTimeout(temporizador);
-      resolve(valor);
-    };
-    const ouvinte = (id, info) => {
-      if (id === tabId && info.status === "complete") finalizar({ ok: true });
-    };
-    const temporizador = setTimeout(
-      () => finalizar({ ok: false, motivo: "TIMEOUT_CARREGAMENTO" }),
-      timeoutMs,
-    );
-    chrome.tabs.onUpdated.addListener(ouvinte);
-    // A aba pode já estar pronta antes de o listener entrar.
-    chrome.tabs.get(tabId).then(
-      (t) => {
-        if (t && t.status === "complete") finalizar({ ok: true });
-      },
-      () => finalizar({ ok: false, motivo: "ABA_INDISPONIVEL" }),
-    );
-  });
+  return { ok: false, motivo: "COLETOR_NAO_RESPONDEU", detalhe: ultimoErro };
 }
 
 /**
@@ -508,42 +498,31 @@ async function processarPasso() {
       }
     }
 
-    // Carregar a página tem prazo próprio e curto (é I/O de rede, não coleta):
-    // se a aba não fica "complete" em 90s, é falha de verdade.
-    const carregou = await aguardarAbaCarregada(tabId, 90000);
-    if (!carregou.ok) {
-      await falhar(carregou.motivo, "A aba não terminou de carregar.");
-      return;
-    }
-
-    // RECARGA EXPLÍCITA antes de coletar.
+    // RECARGA IMEDIATA — sem esperar a primeira carga terminar.
     //
-    // Vem de observação do usuário em uso real: recarregar a página à mão fazia
-    // a extensão funcionar. Faz sentido — a página de empresa é uma SPA, e
-    // navegar para ela pode deixar estado de rota anterior, lista da navegação
-    // passada ou o content script preso a um documento que já mudou. Uma recarga
-    // de verdade garante documento limpo e content script recém-anexado.
+    // Antes havia DUAS esperas por `status === "complete"` aqui (uma antes da
+    // recarga, outra depois), e elas dominavam o atraso do início: numa SPA
+    // pesada como o LinkedIn, "complete" chega muito depois de o DOM já estar
+    // utilizável. Recarregar em cima da carga inicial é justamente o que se quer
+    // — a primeira carga é descartável, serve só para a aba existir na URL.
     //
-    // Custo: UMA carga extra por empresa (não por keyword — o loop de keywords
-    // roda na mesma página). É barato para o ganho de determinismo, e pode ser
-    // desligado em `recarregarAntes` se algum dia atrapalhar.
+    // A recarga em si continua obrigatória: é o que garante documento limpo e,
+    // sobretudo, o campo de busca SEM o filtro da keyword anterior (o LinkedIn
+    // acumula o filtro).
     if (config.recarregarAntes !== false) {
       try {
         await chrome.tabs.reload(tabId);
-        const recarregou = await aguardarAbaCarregada(tabId, 90000);
-        if (!recarregou.ok) {
-          await falhar(recarregou.motivo, "A aba não terminou de recarregar.");
-          return;
-        }
       } catch (err) {
         await falhar("RECARGA_FALHOU", String((err && err.message) || err));
         return;
       }
     }
 
-    const injecao = await garantirContentScript(tabId);
-    if (!injecao.ok) {
-      await falhar("INJECAO_FALHOU", injecao.message || "Não foi possível injetar o coletor.");
+    // Espera só o coletor responder — NÃO a página inteira carregar. É a única
+    // condição que importa para poder começar a rolar.
+    const pronto = await aguardarColetorPronto(tabId, 60000);
+    if (!pronto.ok) {
+      await falhar(pronto.motivo, pronto.detalhe || "O coletor não respondeu na aba.");
       return;
     }
 
@@ -620,7 +599,9 @@ async function processarPasso() {
         else if (k.motivoFim === "SEM_CRESCER") linha += " — parou de trazer novos";
         // Nunca esconder cobertura incompleta: silenciar isto faria o usuário
         // achar que a keyword foi coberta inteira.
-        else if (k.motivoFim === "TETO_SEGURANCA") {
+        else if (k.motivoFim === "NENHUM_PERFIL") {
+          linha += " — [NENHUM PERFIL apareceu na pagina: lista vazia ou nao carregou]";
+        } else if (k.motivoFim === "TETO_SEGURANCA") {
           linha += " — [INCOMPLETO: limite de segurança de cliques atingido]";
         }
         if (k.keyword && !k.filtroAplicado) {
