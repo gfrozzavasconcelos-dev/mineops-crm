@@ -553,8 +553,47 @@
       return false;
     }
     if (msg.type === "SCR_COLETAR") {
-      coletar(msg.config).then(sendResponse);
-      return true; // resposta assíncrona
+      // NÃO responde nesta mensagem.
+      //
+      // CAUSA RAIZ de "message channel closed before a response was received":
+      // uma coleta dura minutos, e manter a resposta pendente nesse tempo é
+      // frágil — se o documento for substituído (navegação, redirect para login,
+      // troca de rota da SPA), o content script morre, o canal fecha e a coleta
+      // some sem resultado. Era o que fazia TODO passo falhar com EXCECAO.
+      //
+      // Padrão correto no MV3 para operação longa: confirma o recebimento na
+      // hora e entrega o resultado depois, numa mensagem própria
+      // (SCR_RESULTADO_COLETA), que o background escuta.
+      const tokenColeta = msg.token || null;
+      coletar(msg.config)
+        .then((resultado) => {
+          try {
+            chrome.runtime.sendMessage({
+              type: "SCR_RESULTADO_COLETA",
+              token: tokenColeta,
+              resultado,
+            });
+          } catch {
+            /* worker fora do ar — o heartbeat da fila resolve */
+          }
+        })
+        .catch((err) => {
+          try {
+            chrome.runtime.sendMessage({
+              type: "SCR_RESULTADO_COLETA",
+              token: tokenColeta,
+              resultado: {
+                ok: false,
+                code: "ERRO_COLETA",
+                message: String((err && err.message) || err),
+              },
+            });
+          } catch {
+            /* idem */
+          }
+        });
+      sendResponse({ ok: true, iniciado: true, token: tokenColeta });
+      return false; // resposta já enviada, síncrona
     }
     return false;
   });

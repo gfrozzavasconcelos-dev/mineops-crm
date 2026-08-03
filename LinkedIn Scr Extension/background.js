@@ -122,6 +122,39 @@ async function lerConfig() {
   return { ...CONFIG_PADRAO, ...(guardado[CHAVE_CONFIG] || {}) };
 }
 
+/**
+ * Espera o RESULTADO da coleta como mensagem própria, não como resposta da
+ * mensagem que a iniciou.
+ *
+ * CAUSA RAIZ de "message channel closed before a response was received", que
+ * fazia TODO passo falhar com EXCECAO: uma coleta dura minutos, e manter a
+ * resposta de `SCR_COLETAR` pendente esse tempo é frágil — se o documento for
+ * substituído (navegação, redirect para login, troca de rota da SPA), o content
+ * script morre, o canal fecha e a coleta some sem resultado.
+ *
+ * Agora `SCR_COLETAR` responde na hora ("iniciado") e o coletor manda
+ * `SCR_RESULTADO_COLETA` quando termina. Este mapa liga o token do passo à
+ * promessa que o fluxo do passo está aguardando.
+ *
+ * Se o service worker morrer no meio, o mapa se perde — e é exatamente para
+ * isso que existe o heartbeat: o prazo vence e o passo é retomado.
+ */
+const aguardandoResultado = new Map();
+
+function esperarResultadoColeta(token) {
+  return new Promise((resolve) => {
+    aguardandoResultado.set(token, resolve);
+  });
+}
+
+function entregarResultadoColeta(token, resultado) {
+  const resolver = aguardandoResultado.get(token);
+  if (!resolver) return false;
+  aguardandoResultado.delete(token);
+  resolver(resultado);
+  return true;
+}
+
 /** Prazo do passo — chave própria, nunca dentro do estado (ver CHAVE_PRAZO). */
 async function escreverPrazo(quandoMs) {
   await chrome.storage.local.set({ [CHAVE_PRAZO]: quandoMs });
@@ -574,11 +607,17 @@ async function processarPasso() {
     // ausência de PROGRESSO — não duração total. Antes havia um
     // `Promise.race` com prazo fixo, que cortaria uma coleta legítima e longa
     // (era o mesmo erro conceitual do TIMEOUT_EMPRESA=90s da v3).
-    const resultado = await chrome.tabs.sendMessage(tabId, {
+    // Token deste passo: liga o "iniciado" ao resultado que chega depois numa
+    // mensagem própria. Ver esperarResultadoColeta.
+    const token = `p${passoId}-${Date.now()}`;
+    const promessaResultado = esperarResultadoColeta(token);
+
+    const inicio = await chrome.tabs.sendMessage(tabId, {
       type: "SCR_COLETAR",
-      // UMA keyword por passo: a página acabou de ser recarregada, então o campo
-      // de busca está limpo e esta keyword é aplicada ISOLADA. Mandar todas de
-      // uma vez fazia o LinkedIn acumular os filtros.
+      token,
+      // UMA keyword por passo — a URL já veio filtrada por ela, então o filtro é
+      // isolado por construção. Mandar todas de uma vez fazia o LinkedIn
+      // acumular os filtros.
       config: {
         ...config,
         keywords: [keywordAtual],
@@ -589,6 +628,16 @@ async function processarPasso() {
         empresaUrl: url,
       },
     });
+    if (!inicio || !inicio.ok) {
+      aguardandoResultado.delete(token);
+      await falhar("COLETA_NAO_INICIOU", "O coletor não confirmou o início da coleta.");
+      return;
+    }
+
+    // Espera o resultado chegar por SCR_RESULTADO_COLETA. Sem corrida com
+    // relógio: quem cuida de aba morta é o heartbeat, que olha ausência de
+    // PROGRESSO, não duração.
+    const resultado = await promessaResultado;
 
     if (!resultado || !resultado.ok) {
       await falhar(
@@ -720,6 +769,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "SCR_PROGRESSO") {
     notificarUI({ evento: "progresso", fase: msg.fase, dados: msg });
     renovarMarcaDeVida().catch(() => {});
+    return false;
+  }
+
+  // Resultado da coleta, entregue em mensagem própria (ver
+  // esperarResultadoColeta). Chegando fora de hora — token desconhecido, por
+  // exemplo depois de o worker reiniciar — é ignorado sem erro: o heartbeat já
+  // retomou o passo, e aceitar um resultado órfão duplicaria dado.
+  if (msg.type === "SCR_RESULTADO_COLETA") {
+    const aceito = entregarResultadoColeta(msg.token, msg.resultado);
+    if (!aceito) {
+      console.warn("[SCR] resultado de coleta sem dono (token obsoleto):", msg.token);
+    }
     return false;
   }
 
