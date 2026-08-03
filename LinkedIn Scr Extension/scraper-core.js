@@ -703,27 +703,36 @@ function scrCampoCsv(valor) {
 }
 
 /**
- * Cabeçalho do CSV — os 5 primeiros nomes são EXATAMENTE os que o importador do
- * CRM reconhece (`COL_CANDIDATES` em `scripts/import-contatos.ts`):
- * "Nome", "Cargo", "Empresa", "LinkedIn", "Status abordagem". Não renomear sem
- * conferir lá; um nome fora da lista é ignorado em silêncio na importação.
+ * Cabeçalho do CSV — ORDEM E NOMES EXATOS exigidos pelo CRM.
  *
- * "Página da empresa" evita de propósito os nomes "URL" e "Link", que o
- * importador trataria como a coluna de LinkedIn do CONTATO.
- * "Keyword"/"Coletado em" são rastreabilidade da coleta; o importador ignora
- * colunas que não conhece, então não atrapalham.
+ * Especificação do usuário, literal: não renomear, não reordenar, não incluir
+ * "Observações". Qualquer alteração aqui quebra a importação.
+ *
+ * As colunas de auditoria do filtro (resultado, termos, motivo) NÃO entram aqui
+ * de propósito — elas não fazem parte do formato do CRM. Ficam no CSV de
+ * descartes e no texto de copiar/colar, onde servem para conferência.
  */
 const SCR_CSV_CABECALHO = [
+  "index",
   "Nome",
-  "Cargo",
   "Empresa",
+  "Cargo",
+  "Área",
+  "Senioridade",
   "LinkedIn",
+  "Email",
+  "Telefone",
   "Status abordagem",
-  "Página da empresa",
-  "Keyword",
-  "Identidade instável",
-  "Coletado em",
+  "Prioridade",
+  "Canal",
+  "Canais de conversa",
+  "Fonte",
+  "Serviço/Produto",
 ];
+
+/** Valores fixos exigidos pela especificação. */
+const SCR_PRIORIDADE_PADRAO = "Média";
+const SCR_SERVICO_PRODUTO_PADRAO = "SIMUL8";
 
 /** Status inicial oficial do CRM para contato novo — nunca inventar outro. */
 const SCR_STATUS_INICIAL = "Não abordado";
@@ -735,21 +744,34 @@ const SCR_STATUS_INICIAL = "Não abordado";
  * importar o arquivo direto como tabela.
  */
 function scrGerarCsvLeads(perfis) {
-  const linhas = (perfis || []).map((p) =>
+  const linhas = (perfis || []).map((p, i) =>
     [
+      // index sequencial, começando em 1
+      i + 1,
       p.nome,
-      p.cargo,
       p.empresa,
+      // Cargo ORIGINAL, nunca o normalizado.
+      p.cargo,
+      // Área e Senioridade ficam VAZIAS: a extensão não as deduz, e a
+      // especificação manda preservar vazio o que não tem informação. O CRM
+      // preenche as duas na importação, pela régua oficial (classify.ts).
+      "",
+      "",
+      // URL já canonizada (sem querystring, sem barra final, minúscula).
       p.link,
+      "", // Email — não coletado desta página
+      "", // Telefone — não coletado desta página
       SCR_STATUS_INICIAL,
-      p.empresaUrl,
-      p.keyword,
-      p.identidadeInstavel ? "sim" : "",
-      p.coletadoEm,
+      SCR_PRIORIDADE_PADRAO,
+      "", // Canal
+      "", // Canais de conversa
+      "", // Fonte
+      SCR_SERVICO_PRODUTO_PADRAO,
     ]
       .map(scrCampoCsv)
       .join(","),
   );
+  // BOM para o Excel pt-BR abrir o UTF-8 corretamente.
   return "﻿" + [SCR_CSV_CABECALHO.join(","), ...linhas].join("\r\n") + "\r\n";
 }
 
@@ -760,7 +782,15 @@ function scrGerarCsvLeads(perfis) {
  */
 function scrGerarTextoParaCopiar(perfis) {
   const linhas = (perfis || []).map((p) =>
-    [p.nome, p.cargo, p.empresa, p.link, SCR_STATUS_INICIAL, p.keyword]
+    [
+      p.nome,
+      p.cargo,
+      p.empresa,
+      p.link,
+      SCR_STATUS_INICIAL,
+      (p.filtro && p.filtro.resultado) || "",
+      p.keyword,
+    ]
       .map((v) =>
         String(v == null ? "" : v)
           .replace(/[\t\r\n]+/g, " ")
@@ -835,6 +865,8 @@ if (typeof module !== "undefined" && module.exports) {
     scrMesmaEmpresa,
     scrValidarPagina,
     scrGerarCsvLeads,
+    SCR_PRIORIDADE_PADRAO,
+    SCR_SERVICO_PRODUTO_PADRAO,
     scrGerarCsvDescartes,
     scrGerarTextoParaCopiar,
     scrParsearKeywords,

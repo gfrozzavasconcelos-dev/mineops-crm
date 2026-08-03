@@ -79,7 +79,10 @@ export default tseslint.config(
     // background.js — por definição nada aqui tem uso "local". Os nomes NÃO
     // podem ser declarados como globals para este arquivo, senão cada definição
     // vira `no-redeclare` (mesma divisão usada para linkedin-utils.js).
-    files: ["LinkedIn Scr Extension/scraper-core.js"],
+    files: [
+      "LinkedIn Scr Extension/scraper-core.js",
+      "LinkedIn Scr Extension/simul8-filtro.js",
+    ],
     rules: { "no-unused-vars": "off" },
   },
   {
@@ -117,6 +120,20 @@ export default tseslint.config(
         scrGerarCsvDescartes: "readonly",
         scrGerarTextoParaCopiar: "readonly",
         scrParsearKeywords: "readonly",
+        // simul8-filtro.js (carregado antes de content.js/background.js)
+        SIMUL8_TERMOS_PADRAO: "readonly",
+        SIMUL8_VEREDITOS: "readonly",
+        SIMUL8_MODOS_EXPORTACAO: "readonly",
+        simul8Normalizar: "readonly",
+        simul8AchatarTermos: "readonly",
+        simul8ContemTermo: "readonly",
+        simul8TermosEncontrados: "readonly",
+        simul8CargoIndeterminado: "readonly",
+        simul8ClassificarCargo: "readonly",
+        simul8ClassificarLote: "readonly",
+        simul8OrdenarPorVeredito: "readonly",
+        simul8FiltrarParaExportacao: "readonly",
+        simul8ExpressaoCombinada: "readonly",
       },
     },
   },

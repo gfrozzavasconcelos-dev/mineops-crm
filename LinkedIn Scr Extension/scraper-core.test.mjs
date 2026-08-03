@@ -432,26 +432,6 @@ test("página válida passa", () => {
 // CSV
 // ---------------------------------------------------------------------------
 
-test("CSV de leads é UMA tabela só, com BOM e cabeçalho fixo", () => {
-  const csv = scrGerarCsvLeads([
-    {
-      empresa: "Vale",
-      empresaUrl: "u",
-      nome: "João",
-      cargo: "Gerente",
-      link: "l",
-      slug: "s",
-      coletadoEm: "d",
-    },
-  ]);
-  assert.ok(csv.startsWith("﻿"), "precisa de BOM para abrir certo no Excel pt-BR");
-  const linhas = csv.trim().split("\r\n");
-  assert.equal(linhas.length, 2);
-  assert.ok(linhas[0].startsWith("Nome,Cargo,Empresa,LinkedIn,Status abordagem"));
-  // A v3 gravava DUAS tabelas no mesmo arquivo com separadores "=== ... ===".
-  assert.ok(!csv.includes("==="), "nunca misturar duas tabelas no mesmo CSV");
-});
-
 test("CSV escapa vírgula, aspas e quebra de linha (RFC 4180)", () => {
   const csv = scrGerarCsvLeads([
     {
@@ -465,11 +445,6 @@ test("CSV escapa vírgula, aspas e quebra de linha (RFC 4180)", () => {
   ]);
   assert.ok(csv.includes('"Acme, ""A"""'));
   assert.ok(csv.includes('"Linha1\nLinha2"'));
-});
-
-test("CSV de leads vazio ainda traz o cabeçalho", () => {
-  const csv = scrGerarCsvLeads([]);
-  assert.ok(csv.includes("Nome,Cargo,Empresa,LinkedIn"));
 });
 
 test("CSV de descartes registra motivo e detalhe", () => {
@@ -509,56 +484,14 @@ test("scrParsearKeywords vazio vira uma passada sem filtro (nunca zero passadas)
   assert.deepEqual([...scrParsearKeywords(null)], [""]);
 });
 
-test("CSV usa EXATAMENTE os nomes de coluna que o importador do CRM reconhece", () => {
-  // Espelha COL_CANDIDATES de scripts/import-contatos.ts. Se algum destes
-  // mudar lá, a importação ignora a coluna em silêncio.
-  const csv = scrGerarCsvLeads([]);
-  const cabecalho = csv.replace("\ufeff", "").split("\r\n")[0].split(",");
-  assert.equal(cabecalho[0], "Nome");
-  assert.equal(cabecalho[1], "Cargo");
-  assert.equal(cabecalho[2], "Empresa");
-  assert.equal(cabecalho[3], "LinkedIn");
-  assert.equal(cabecalho[4], "Status abordagem");
-});
-
-test("CSV nunca usa 'URL' ou 'Link' como nome de coluna (o importador os leria como o LinkedIn do contato)", () => {
-  const cabecalho = scrGerarCsvLeads([]).replace("\ufeff", "").split("\r\n")[0].split(",");
-  assert.ok(!cabecalho.includes("URL"));
-  assert.ok(!cabecalho.includes("Link"));
-  assert.ok(!cabecalho.includes("URL Empresa"));
-});
-
-test("CSV preenche o status inicial oficial do CRM em toda linha", () => {
-  const csv = scrGerarCsvLeads([
-    { nome: "João", cargo: "Gerente", empresa: "Vale", link: "l", slug: "s", keyword: "gerente" },
-  ]);
-  const linha = csv.trim().split("\r\n")[1].split(",");
-  assert.equal(linha[4], "Não abordado");
-});
-
-test("CSV registra a keyword que encontrou cada contato (rastreabilidade)", () => {
-  const csv = scrGerarCsvLeads([
-    { nome: "A", cargo: "Gerente", empresa: "X", link: "l", slug: "s", keyword: "gerente" },
-    {
-      nome: "B",
-      cargo: "Coordenador",
-      empresa: "X",
-      link: "l2",
-      slug: "s2",
-      keyword: "coordenador",
-    },
-  ]);
-  assert.ok(csv.includes("gerente"));
-  assert.ok(csv.includes("coordenador"));
-});
-
 test("texto para copiar é separado por TAB (cola em colunas no Excel/Sheets)", () => {
   const texto = scrGerarTextoParaCopiar([
     { nome: "João", cargo: "Gerente", empresa: "Vale", link: "l", keyword: "gerente" },
   ]);
   const linhas = texto.split("\n");
   assert.equal(linhas[0].split("\t")[0], "Nome");
-  assert.equal(linhas[1].split("\t").length, 6);
+  // 7 colunas: Nome, Cargo, Empresa, LinkedIn, Status, resultado_filtro, Keyword
+  assert.equal(linhas[1].split("	").length, 7);
   assert.equal(linhas[1].split("\t")[4], "Não abordado");
 });
 
@@ -568,7 +501,7 @@ test("texto para copiar neutraliza TAB/quebra dentro de um campo (nunca desalinh
   ]);
   const linhas = texto.split("\n");
   assert.equal(linhas.length, 2, "campo com \n não pode virar linha nova");
-  assert.equal(linhas[1].split("\t").length, 6, "campo com TAB não pode virar coluna nova");
+  assert.equal(linhas[1].split("	").length, 7, "campo com TAB não pode virar coluna nova");
 });
 
 test("texto para copiar de lote vazio traz só o cabeçalho", () => {
@@ -800,33 +733,6 @@ test("scrSlugOpaco reconhece os URNs reais observados e não pega nome comum", (
   }
 });
 
-test("CSV traz a coluna 'Identidade instável' preenchida só para URN", () => {
-  const csv = scrGerarCsvLeads([
-    {
-      nome: "A",
-      cargo: "Gerente",
-      empresa: "X",
-      link: "l",
-      slug: "a-b",
-      keyword: "",
-      identidadeInstavel: false,
-    },
-    {
-      nome: "B",
-      cargo: "Gerente",
-      empresa: "X",
-      link: "l2",
-      slug: "acoaab",
-      keyword: "",
-      identidadeInstavel: true,
-    },
-  ]);
-  const linhas = csv.trim().split("\r\n");
-  assert.ok(linhas[0].includes("Identidade instável"));
-  assert.ok(!linhas[1].split(",").includes("sim"), "perfil normal não deve ser marcado");
-  assert.ok(linhas[2].split(",").includes("sim"), "perfil com URN deve ser marcado");
-});
-
 // ---------------------------------------------------------------------------
 // Nome e cargo por FONTE DEDICADA.
 // Medido na página real da GRAF: 35/35 cards têm
@@ -967,4 +873,91 @@ test("scrUrlTemKeyword: sem keyword não há o que conferir; URL sem filtro repr
   assert.equal(scrUrlTemKeyword("https://www.linkedin.com/company/x/people/", ""), true);
   assert.equal(scrUrlTemKeyword("https://www.linkedin.com/company/x/people/", "gerente"), false);
   assert.equal(scrUrlTemKeyword("lixo", "gerente"), false);
+});
+
+// ---------------------------------------------------------------------------
+// CSV no formato EXATO exigido pelo CRM (especificação do usuário).
+// Ordem e nomes das colunas não podem mudar sem quebrar a importação.
+// ---------------------------------------------------------------------------
+
+const CABECALHO_CRM =
+  "index,Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone," +
+  "Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Serviço/Produto";
+
+const semBom = (csv) => csv.replace(/^\ufeff/, "");
+
+test("cabeçalho do CSV é EXATAMENTE o especificado, na ordem especificada", () => {
+  assert.equal(semBom(scrGerarCsvLeads([])).split("\r\n")[0], CABECALHO_CRM);
+});
+
+test("CSV é UTF-8 com BOM e não contém a coluna Observações", () => {
+  const csv = scrGerarCsvLeads([]);
+  assert.equal(csv.charCodeAt(0), 0xfeff);
+  assert.ok(!csv.includes("Observa"));
+});
+
+test("uma linha por contato, com index sequencial começando em 1", () => {
+  const csv = semBom(
+    scrGerarCsvLeads([
+      { nome: "A", empresa: "X", cargo: "Gerente", link: "l1" },
+      { nome: "B", empresa: "X", cargo: "Diretor", link: "l2" },
+      { nome: "C", empresa: "X", cargo: "Coordenador", link: "l3" },
+    ]),
+  );
+  const linhas = csv.trim().split("\r\n");
+  assert.equal(linhas.length, 4); // cabeçalho + 3
+  assert.equal(linhas[1].split(",")[0], "1");
+  assert.equal(linhas[3].split(",")[0], "3");
+});
+
+test("Prioridade sempre 'Média' e Serviço/Produto sempre 'SIMUL8'", () => {
+  const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
+    .split("\r\n")[1]
+    .split(",");
+  assert.equal(linha[10], "Média");
+  assert.equal(linha[14], "SIMUL8");
+});
+
+test("Status abordagem vem preenchido com o valor oficial do CRM", () => {
+  const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
+    .split("\r\n")[1]
+    .split(",");
+  assert.equal(linha[9], "Não abordado");
+});
+
+test("campos sem informação ficam VAZIOS (Área, Senioridade, Email, Telefone, Canal, Fonte)", () => {
+  const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
+    .split("\r\n")[1]
+    .split(",");
+  for (const i of [4, 5, 7, 8, 11, 12, 13]) {
+    assert.equal(linha[i], "", `coluna ${i} deveria ficar vazia`);
+  }
+});
+
+test("coluna LinkedIn traz a URL normalizada do perfil", () => {
+  const p = scrAvaliarPerfil({
+    nome: "João",
+    cargo: "Gerente",
+    link: "https://br.linkedin.com/in/joao-silva/?trk=x",
+  }).perfil;
+  const linha = semBom(scrGerarCsvLeads([p]))
+    .split("\r\n")[1]
+    .split(",");
+  assert.equal(linha[6], "https://www.linkedin.com/in/joao-silva");
+});
+
+test("vírgula e aspas no conteúdo são escapadas sem deslocar colunas", () => {
+  const csv = semBom(
+    scrGerarCsvLeads([{ nome: "Ana, Souza", empresa: "X", cargo: 'Coord "PMO"', link: "l" }]),
+  );
+  const linha = csv.split("\r\n")[1];
+  assert.ok(linha.includes('"Ana, Souza"'));
+  assert.ok(linha.includes('"Coord ""PMO"""'));
+});
+
+test("as colunas de auditoria do filtro NÃO entram no CSV do CRM", () => {
+  const cab = semBom(scrGerarCsvLeads([])).split("\r\n")[0];
+  for (const proibida of ["resultado_filtro", "termos_inclusao", "motivo", "cargo_normalizado"]) {
+    assert.ok(!cab.includes(proibida), `${proibida} não pertence ao formato do CRM`);
+  }
 });

@@ -23,7 +23,7 @@
 //     `isRunning` preso em true. Correção: não existe flag de "aguardando" em
 //     memória; o avanço é uma transição de estado explícita em storage.
 // ---------------------------------------------------------------------------
-importScripts("scraper-core.js");
+importScripts("scraper-core.js", "simul8-filtro.js");
 
 const CHAVE_ESTADO = "scr_estado_fila";
 const CHAVE_CONFIG = "scr_config";
@@ -76,6 +76,13 @@ const CONFIG_PADRAO = {
   // diferente, então já é navegação real e sem filtro herdado — e ligada ela
   // custa uma carga de página inteira por keyword, que era parte do atraso.
   recarregarAntes: false,
+  // Filtro SIMUL8. `null` = usa as listas padrão de simul8-filtro.js; o painel
+  // pode sobrepor. Centralizado aqui para manutenção sem tocar na lógica.
+  termosInclusao: null,
+  termosExclusao: null,
+  // Quem entra no CSV. Padrão inclui "Revisar" de propósito: cargo mal escrito
+  // não pode virar lead perdido em silêncio.
+  modoExportacao: "incluidos-e-revisar",
 };
 
 const ESTADO_VAZIO = {
@@ -238,9 +245,37 @@ async function renovarMarcaDeVida() {
  */
 async function fecharEmpresa(empresaNome, url) {
   const est = await lerEstado();
+  const config = await lerConfig();
   const acc = est.empresaEmAndamento;
-  const leads = acc && acc.url === url ? acc.leads : [];
+  const brutos = acc && acc.url === url ? acc.leads : [];
   const quando = new Date().toISOString();
+
+  // FILTRO SIMUL8 — aplicado AQUI, depois de TODAS as keywords da empresa
+  // estarem compiladas e deduplicadas, e ANTES de emitir o CSV. É a ordem
+  // especificada: raspa keyword 1, guarda; keyword 2, guarda; ...; compila;
+  // filtra; só então emite.
+  //
+  // Classifica TODOS e anexa o veredito a cada perfil — nada é descartado do
+  // acumulado. O que o modo de exportação escolhe é apenas QUEM entra no
+  // arquivo, então um cargo mal escrito nunca vira lead perdido em silêncio:
+  // ele cai em "Revisar" e continua acessível.
+  const { perfis: classificados, resumo } = simul8ClassificarLote(brutos, {
+    inclusao: config.termosInclusao,
+    exclusao: config.termosExclusao,
+  });
+  const ordenados = simul8OrdenarPorVeredito(classificados);
+  const modo = config.modoExportacao || SIMUL8_MODOS_EXPORTACAO.INCLUIDOS_E_REVISAR;
+  const leads = simul8FiltrarParaExportacao(ordenados, modo);
+
+  if (brutos.length) {
+    registrarLog(
+      est,
+      `  filtro SIMUL8: ${resumo.total} coletado(s) -> ${resumo.incluidos} incluído(s), ` +
+        `${resumo.revisar} revisar, ${resumo.excluidos} excluído(s)` +
+        (resumo.erros ? `, ${resumo.erros} erro(s) de análise` : ""),
+    );
+    registrarLog(est, `  exportando modo "${modo}": ${leads.length} linha(s) no CSV`);
+  }
 
   if (leads.length) {
     est.porEmpresa = [
@@ -250,8 +285,13 @@ async function fecharEmpresa(empresaNome, url) {
         url,
         quando,
         total: leads.length,
+        totalColetado: resumo.total,
+        resumoFiltro: resumo,
         keywords: (acc && acc.keywords) || [],
-        leads,
+        // Guarda TODOS os classificados: o painel pode reexportar em outro modo
+        // sem precisar raspar de novo.
+        leads: ordenados,
+        leadsExportados: leads.length,
       },
     ];
     const dl = await baixarCsvDaEmpresa(empresaNome, leads, quando);
@@ -262,7 +302,12 @@ async function fecharEmpresa(empresaNome, url) {
         : `  "${empresaNome}" concluída, mas o CSV NÃO baixou (${dl.motivo}) — use o botão no painel`,
     );
   } else {
-    registrarLog(est, `  "${empresaNome}" concluída sem nenhum contato — nenhum CSV gerado`);
+    registrarLog(
+      est,
+      brutos.length
+        ? `  "${empresaNome}": ${brutos.length} coletado(s), mas nenhum passou o filtro no modo "${modo}" — nenhum CSV gerado`
+        : `  "${empresaNome}" concluída sem nenhum contato — nenhum CSV gerado`,
+    );
   }
   est.empresaEmAndamento = null;
   await salvarEstado(est);
@@ -419,7 +464,7 @@ async function aguardarColetorPronto(tabId, timeoutMs = 60000) {
       try {
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["scraper-core.js", "content.js"],
+          files: ["scraper-core.js", "simul8-filtro.js", "content.js"],
         });
       } catch {
         /* documento ainda não aceita injeção — tenta de novo no próximo ciclo */

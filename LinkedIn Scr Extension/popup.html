@@ -45,6 +45,11 @@
     label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .4px;
       color: #9FB4D4; margin-bottom: 4px; font-weight: 700; }
 
+    select {
+      width: 100%; background: #0A1530; color: #fff; font-family: inherit; font-size: 11px;
+      border: 1px solid #2B5CB8; border-radius: 5px; padding: 7px 8px;
+    }
+    select:focus { outline: none; border-color: #6BA826; }
     textarea, input[type="number"], input[type="text"] {
       width: 100%; background: #0A1530; color: #fff; font-family: inherit; font-size: 11px;
       border: 1px solid #2B5CB8; border-radius: 5px; padding: 7px 8px;
@@ -209,6 +214,43 @@
       </div>
     </details>
 
+
+    <details class="avancado" id="secaoSimul8">
+      <summary>Filtros de cargos para SIMUL8</summary>
+      <div>
+        <div class="dica">
+          Aplicado <b>depois</b> de todas as keywords da empresa, sobre o conjunto
+          já compilado e deduplicado, e <b>antes</b> de gerar o CSV. Nada é
+          apagado: cargo ambíguo cai em <b>Revisar</b>, nunca em descarte
+          silencioso.
+        </div>
+
+        <div class="campo" style="margin-top:8px">
+          <label for="modoExportacao">O que vai para o CSV</label>
+          <select id="modoExportacao">
+            <option value="incluidos-e-revisar">Incluídos + Revisar (recomendado)</option>
+            <option value="incluidos">Somente Incluídos</option>
+            <option value="completa">Lista completa</option>
+            <option value="excluidos">Somente Excluídos</option>
+          </select>
+        </div>
+
+        <div class="campo">
+          <label for="termosInclusao">Palavras-chave de inclusão</label>
+          <textarea id="termosInclusao" rows="4" placeholder="uma por linha ou separadas por vírgula"></textarea>
+          <div class="dica">Vazio = usa a lista padrão do SIMUL8.</div>
+        </div>
+
+        <div class="campo">
+          <label for="termosExclusao">Palavras-chave de exclusão</label>
+          <textarea id="termosExclusao" rows="4" placeholder="uma por linha ou separadas por vírgula"></textarea>
+          <div class="dica">Vazio = usa a lista padrão.</div>
+        </div>
+
+        <button class="btn-secundario" id="btnRestaurarTermos">Restaurar listas padrão</button>
+      </div>
+    </details>
+
     <button class="btn-primario" id="btnIniciar">▶ Iniciar coleta</button>
     <button class="btn-perigo" id="btnParar" style="display:none">■ Parar</button>
 
@@ -218,9 +260,14 @@
     </div>
 
     <div class="metricas">
-      <div class="metrica"><b id="mLeads">0</b><span>Leads</span></div>
+      <div class="metrica"><b id="mLeads">0</b><span>Coletados</span></div>
       <div class="metrica"><b id="mEmpresas">0/0</b><span>Empresas</span></div>
       <div class="metrica"><b id="mDescartes">0</b><span>Descartes</span></div>
+    </div>
+    <div class="metricas" id="metricasFiltro">
+      <div class="metrica"><b id="mIncluidos">0</b><span>Incluídos</span></div>
+      <div class="metrica"><b id="mRevisar">0</b><span>Revisar</span></div>
+      <div class="metrica"><b id="mExcluidos">0</b><span>Excluídos</span></div>
     </div>
 
     <div id="avisos"></div>
