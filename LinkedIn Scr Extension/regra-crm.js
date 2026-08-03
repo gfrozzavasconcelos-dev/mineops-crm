@@ -576,6 +576,11 @@ function crmEnriquecerLote(perfis) {
   return (perfis || []).map((p) => {
     try {
       const copia = { ...p };
+      // Sem cargo não há o que deduzir. Preencher "Outro" seria afirmar uma
+      // conclusão sem base — melhor deixar vazio, que é o que a especificação do
+      // CSV manda para campo sem informação. Estes perfis caem em "Revisar" no
+      // filtro SIMUL8, então continuam visíveis.
+      if (!copia.cargo || !String(copia.cargo).trim()) return copia;
       const r = crmClassificarCargoCompleto(copia.cargo);
       copia.area = r.area;
       copia.senioridade = r.senioridade;

@@ -42,6 +42,9 @@ const ext = ctx.module.exports as {
     senioridade: string;
     prioridade: string;
   };
+  crmEnriquecerLote: (
+    perfis: unknown[],
+  ) => { nome?: string; area?: string; senioridade?: string; prioridadeCrm?: string }[];
 };
 
 /**
@@ -185,6 +188,35 @@ test("crmClassificarCargoCompleto devolve os três campos coerentes com o CRM", 
   assert.equal(r.area, classificarAreaContato({ cargo: "Gerente de Manutenção" }));
   assert.equal(r.senioridade, classificarSenioridadeContato({ cargo: "Gerente de Manutenção" }));
   assert.equal(r.prioridade, classificarContato("Gerente de Manutenção"));
+});
+
+test("perfil SEM cargo não recebe classificação inventada", () => {
+  const [semCargo, comCargo] = ext.crmEnriquecerLote([
+    { nome: "X", cargo: null },
+    { nome: "Y", cargo: "Gerente de Operações" },
+  ]);
+  assert.equal(semCargo.area, undefined, 'sem cargo não pode virar área "Outro"');
+  assert.equal(semCargo.senioridade, undefined);
+  assert.equal(comCargo.area, classificarAreaContato({ cargo: "Gerente de Operações" }));
+  assert.equal(
+    comCargo.senioridade,
+    classificarSenioridadeContato({ cargo: "Gerente de Operações" }),
+  );
+});
+
+test("crmEnriquecerLote não derruba o lote por causa de um perfil problemático", () => {
+  // Regressão: um getter que estourava dentro de simul8ClassificarLote derrubava
+  // a empresa inteira. Aqui a cópia é feita DENTRO do try, e o perfil original
+  // nunca é relido depois da falha.
+  const explosivo = {
+    nome: "Z",
+    get cargo(): string {
+      throw new Error("campo problemático");
+    },
+  };
+  const r = ext.crmEnriquecerLote([{ nome: "A", cargo: "Gerente" }, explosivo]);
+  assert.equal(r.length, 2);
+  assert.equal(r[0].senioridade, "Gerente");
 });
 
 test("casos que já geraram bug continuam alinhados nos dois lados", () => {
