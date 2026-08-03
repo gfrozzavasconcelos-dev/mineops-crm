@@ -161,8 +161,14 @@ function scrCanonizarUrlPerfil(bruta) {
  */
 function scrSlugOpaco(slug) {
   if (!slug) return false;
-  if (/^ac[a-z0-9_-]{10,}$/i.test(slug)) return true;
-  return slug.length >= 26 && !slug.includes("-");
+  // SÓ o padrão real de URN do LinkedIn ("ACoAAB...", "ACwAAA...").
+  //
+  // A heurística anterior ("26+ caracteres e sem hífen") foi REMOVIDA por
+  // falso positivo comprovado na página real: o slug
+  // `leonardobertanfinancialanalyst` é vanity URL legítima de Leonardo
+  // Rodriguez Bertan, tem 30 caracteres e nenhum hífen — era classificado como
+  // opaco e a pessoa saía da coleta.
+  return /^ac[o-z0-9][a-z0-9_-]{12,}$/i.test(slug);
 }
 
 /** Uma linha de texto do card pode ser cargo? */
@@ -355,6 +361,97 @@ function scrLinhasDoCartao(cartao) {
   return saida;
 }
 
+/**
+ * Textos que NUNCA são nome de pessoa, comparados por prefixo (o conteúdo
+ * depois varia). "Fornece serviços - Suporte administrativo, Suporte técnico"
+ * foi capturado como NOME em 3 cards na página real, num instante em que o selo
+ * de serviços já havia renderizado e o nome ainda não.
+ */
+const SCR_PREFIXOS_NAO_NOME = [
+  "fornece servicos",
+  "fornece serviços",
+  "provides services",
+  "assinou para receber",
+  "esta buscando emprego",
+  "está buscando emprego",
+  "open to work",
+];
+
+function scrPareceNaoSerNome(texto) {
+  const n = scrNormalizar(texto);
+  if (!n) return true;
+  return SCR_PREFIXOS_NAO_NOME.some((p) => n.startsWith(scrNormalizar(p)));
+}
+
+/**
+ * Nome da pessoa no card, por estratégias em ordem de confiabilidade.
+ *
+ * A estratégia 1 vem de medição na página real: 35/35 cards têm
+ * `.artdeco-entity-lockup__title` com o nome, e ZERO divergência em relação à
+ * primeira linha do card. É uma fonte dedicada — muito melhor que adivinhar
+ * pela ordem das linhas, que falha enquanto o card ainda está montando.
+ * As estratégias 2 e 3 existem para o dia em que o LinkedIn renomear a classe.
+ */
+function scrNomeDoCartao(cartao, ancora, linhas) {
+  const tentativas = [];
+  if (cartao && cartao.querySelector) {
+    const t = cartao.querySelector(".artdeco-entity-lockup__title");
+    if (t) tentativas.push(t.innerText);
+  }
+  if (ancora) tentativas.push(ancora.innerText || ancora.textContent || "");
+  for (const l of linhas || []) tentativas.push(l);
+
+  for (const bruto of tentativas) {
+    const nome = scrRemoverGrauConexao(bruto);
+    if (!nome) continue;
+    if (scrPareceNaoSerNome(nome)) continue;
+    if (SCR_NOMES_NAO_PESSOA.has(scrNormalizar(nome))) continue;
+    return nome;
+  }
+  return "";
+}
+
+/**
+ * Cargo/headline no card. Mesma lógica: fonte dedicada primeiro
+ * (`.artdeco-entity-lockup__subtitle`, presente em 35/35 na medição real),
+ * heurística de linhas como reserva.
+ */
+function scrCargoDoCartao(cartao, linhas, nome) {
+  if (cartao && cartao.querySelector) {
+    const s = cartao.querySelector(".artdeco-entity-lockup__subtitle");
+    const texto = s ? scrLimpar(s.innerText) : "";
+    if (texto && !scrPareceNaoSerNome(texto)) return texto;
+  }
+  return scrEscolherCargo(linhas, nome);
+}
+
+/**
+ * Quantos cards da lista já têm nome resolvível.
+ *
+ * É o sinal CORRETO de "pronto para extrair". Contar só links de perfil não
+ * basta: medido na página real, o card existe com a âncora antes de o nome
+ * renderizar, e extrair nessa janela produzia perdas por SEM_NOME que variavam
+ * de 3 a 6 entre execuções — dado sumindo em silêncio, sem nenhum bug de
+ * lógica. Enquanto `prontos < total`, ainda há card montando.
+ */
+function scrContarCartoesProntos(raiz) {
+  const escopo = scrAcharListaDePessoas(raiz);
+  const ancoras =
+    escopo && escopo.querySelectorAll ? escopo.querySelectorAll('a[href*="/in/"]') : [];
+  const vistos = new Set();
+  let total = 0;
+  let prontos = 0;
+  for (const a of ancoras) {
+    const c = scrCanonizarUrlPerfil(a.getAttribute ? a.getAttribute("href") : a.href);
+    if (!c || vistos.has(c.slug)) continue;
+    vistos.add(c.slug);
+    total++;
+    const cartao = scrEncontrarCartao(a);
+    if (scrNomeDoCartao(cartao, a, scrLinhasDoCartao(cartao))) prontos++;
+  }
+  return { total, prontos };
+}
+
 /** Motivos de rejeição — sempre explícitos, nunca descarte silencioso. */
 const SCR_MOTIVOS = {
   URL_INVALIDA: "URL não é de perfil de pessoa",
@@ -373,9 +470,15 @@ function scrAvaliarPerfil(bruto) {
   const canon = scrCanonizarUrlPerfil(bruto && bruto.link);
   if (!canon)
     return { ok: false, motivo: "URL_INVALIDA", detalhe: SCR_MOTIVOS.URL_INVALIDA, bruto };
-  if (scrSlugOpaco(canon.slug)) {
-    return { ok: false, motivo: "SLUG_OPACO", detalhe: SCR_MOTIVOS.SLUG_OPACO, bruto };
-  }
+  // Perfil com URN interno NÃO é descartado — é MARCADO.
+  //
+  // Antes isto rejeitava a pessoa. Medido na página real da GRAF: 4 de 35
+  // perfis (11%) caíam aqui, TODOS pessoas reais com nome e cargo (ex.: "João
+  // Victor Bertoli Barbosa", "Daniela Rosas Gola"). Perder lead é pior do que
+  // arriscar uma duplicata — e a importação do CRM ainda passa pelo resolvedor
+  // de 4 níveis. A URL do URN funciona como link normalmente.
+  const identidadeInstavel = scrSlugOpaco(canon.slug);
+
   const nome = scrRemoverGrauConexao(bruto && bruto.nome);
   if (!nome) return { ok: false, motivo: "SEM_NOME", detalhe: SCR_MOTIVOS.SEM_NOME, bruto };
   const nomeN = scrNormalizar(nome);
@@ -397,6 +500,9 @@ function scrAvaliarPerfil(bruto) {
       slug: canon.slug,
       empresa: scrLimpar(bruto && bruto.empresa) || null,
       empresaUrl: scrLimpar(bruto && bruto.empresaUrl) || null,
+      // Perfil sem vanity URL: a pessoa entra normalmente, mas a coluna avisa
+      // que a identidade pode duplicar numa coleta futura.
+      identidadeInstavel,
     },
   };
 }
@@ -438,16 +544,8 @@ function scrExtrairPerfis(raiz, contexto) {
 
     const cartao = scrEncontrarCartao(a);
     const linhas = scrLinhasDoCartao(cartao);
-    // O nome é a primeira linha do card que não seja lixo de UI; o texto da
-    // própria âncora é a segunda fonte (mais confiável quando o card tem
-    // cabeçalho antes do nome).
-    const textoAncora = scrRemoverGrauConexao(a.innerText || a.textContent || "");
-    const primeiraLinha = scrRemoverGrauConexao(linhas[0] || "");
-    const nome =
-      textoAncora && !SCR_NOMES_NAO_PESSOA.has(scrNormalizar(textoAncora))
-        ? textoAncora
-        : primeiraLinha;
-    const cargo = scrEscolherCargo(linhas, nome);
+    const nome = scrNomeDoCartao(cartao, a, linhas);
+    const cargo = scrCargoDoCartao(cartao, linhas, nome);
 
     const avaliado = scrAvaliarPerfil({
       nome,
@@ -578,6 +676,7 @@ const SCR_CSV_CABECALHO = [
   "Status abordagem",
   "Página da empresa",
   "Keyword",
+  "Identidade instável",
   "Coletado em",
 ];
 
@@ -592,7 +691,17 @@ const SCR_STATUS_INICIAL = "Não abordado";
  */
 function scrGerarCsvLeads(perfis) {
   const linhas = (perfis || []).map((p) =>
-    [p.nome, p.cargo, p.empresa, p.link, SCR_STATUS_INICIAL, p.empresaUrl, p.keyword, p.coletadoEm]
+    [
+      p.nome,
+      p.cargo,
+      p.empresa,
+      p.link,
+      SCR_STATUS_INICIAL,
+      p.empresaUrl,
+      p.keyword,
+      p.identidadeInstavel ? "sim" : "",
+      p.coletadoEm,
+    ]
       .map(scrCampoCsv)
       .join(","),
   );
@@ -663,6 +772,10 @@ if (typeof module !== "undefined" && module.exports) {
     scrEscolherCargo,
     scrPareceLocalizacao,
     scrEncontrarCartao,
+    scrNomeDoCartao,
+    scrCargoDoCartao,
+    scrPareceNaoSerNome,
+    scrContarCartoesProntos,
     scrAcharListaDePessoas,
     scrContarPerfisEm,
     scrLinhasDoCartao,

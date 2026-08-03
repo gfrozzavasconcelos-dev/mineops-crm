@@ -110,6 +110,34 @@
   }
 
   /**
+   * Espera todo card da lista ter nome resolvível antes de extrair.
+   *
+   * Sai assim que `prontos === total`, ou quando o número de prontos para de
+   * subir (card que nunca vai renderizar não pode travar a coleta inteira).
+   * Devolve o que conseguiu, para o chamador poder registrar cobertura parcial.
+   */
+  async function aguardarCartoesProntos({ timeoutMs = 12000, intervaloMs = 250 } = {}) {
+    const limite = Date.now() + timeoutMs;
+    let melhorProntos = -1;
+    let semMelhora = 0;
+    let ultimo = { total: 0, prontos: 0 };
+    while (Date.now() < limite) {
+      if (ESTADO.parar) return ultimo;
+      ultimo = scrContarCartoesProntos(document);
+      if (ultimo.total > 0 && ultimo.prontos >= ultimo.total) return ultimo;
+      if (ultimo.prontos > melhorProntos) {
+        melhorProntos = ultimo.prontos;
+        semMelhora = 0;
+      } else if (++semMelhora >= 6) {
+        // ~1,5s sem nenhum card novo ficar pronto: o que falta não vai vir.
+        return ultimo;
+      }
+      await dormir(intervaloMs);
+    }
+    return ultimo;
+  }
+
+  /**
    * Aplica filtro por palavra-chave no campo de busca de funcionários da
    * empresa, delegando o filtro ao próprio LinkedIn — muito mais eficiente que
    * baixar a empresa inteira e filtrar depois.
@@ -293,6 +321,12 @@
     await aguardarConteudo({ timeoutMs: 8000, exigirEstabilidade: true });
     if (ESTADO.parar) return { interrompido: true };
 
+    // E espera TODO card ter nome resolvível. Contagem de links estável não
+    // garante isso: medido na página real, o card aparece com a âncora antes do
+    // nome renderizar, e a perda por SEM_NOME variava de 3 a 6 entre execuções.
+    const prontidao = await aguardarCartoesProntos({ timeoutMs: 12000 });
+    if (ESTADO.parar) return { interrompido: true };
+
     // TRAVA DE INTEGRIDADE, checada imediatamente antes de ler o DOM: a SPA do
     // LinkedIn navega por conta própria (observado ao vivo saindo de
     // graf-infra-consulting para outra empresa). Extrair aqui gravaria pessoas
@@ -322,6 +356,11 @@
         motivoFim: carga.motivoFim || null,
         filtroAplicado: filtro.aplicado,
         filtroMotivo: filtro.aplicado ? null : filtro.motivo,
+        // Cobertura: quantos cards estavam prontos quando extraímos. Se
+        // `prontos < total`, houve card que nunca renderizou o nome — reportado
+        // em vez de virar perda silenciosa.
+        cartoesTotal: prontidao.total,
+        cartoesProntos: prontidao.prontos,
       },
     };
   }

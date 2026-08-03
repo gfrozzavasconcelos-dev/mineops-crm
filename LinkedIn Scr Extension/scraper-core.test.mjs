@@ -27,6 +27,11 @@ const {
   scrEscolherCargo,
   scrPareceLocalizacao,
   scrEncontrarCartao,
+  scrNomeDoCartao,
+  scrCargoDoCartao,
+  scrPareceNaoSerNome,
+  scrContarCartoesProntos,
+  scrLinhasDoCartao,
   scrAcharListaDePessoas,
   scrMesmaEmpresa,
   scrSlugEmpresaDaUrl,
@@ -314,7 +319,14 @@ test("extração separa aceitos de rejeitados e não repete o mesmo perfil", () 
   const { aceitos, rejeitados } = scrExtrairPerfis(raiz, {});
   assert.equal(aceitos.length, 1);
   assert.equal(rejeitados.length, 1);
-  assert.equal(rejeitados[0].motivo, "NOME_NAO_PESSOA");
+  // O card só tem texto de interface ("Seguir"/"Conectar"): o resolvedor de nome
+  // PULA cada fonte inválida em vez de aceitar a primeira e rejeitar depois, e
+  // termina sem nome nenhum. Rejeitado de qualquer forma — o que importa é não
+  // virar contato.
+  assert.ok(
+    ["SEM_NOME", "NOME_NAO_PESSOA"].includes(rejeitados[0].motivo),
+    `motivo inesperado: ${rejeitados[0].motivo}`,
+  );
 });
 
 test("extração devolve vazio sem lançar quando não há nada", () => {
@@ -733,4 +745,173 @@ test("scrSlugEmpresaDaUrl aceita company/school/showcase e ignora querystring", 
   assert.equal(scrSlugEmpresaDaUrl("https://www.linkedin.com/company/Vale/?trk=x"), "vale");
   assert.equal(scrSlugEmpresaDaUrl("https://www.linkedin.com/school/usp/people/"), "usp");
   assert.equal(scrSlugEmpresaDaUrl("https://www.linkedin.com/in/joao"), null);
+});
+
+// ---------------------------------------------------------------------------
+// Perfil sem vanity URL: MARCA, nunca descarta.
+// Medido na página real da GRAF: 4 de 35 perfis (11%) eram descartados por
+// "slug opaco", todos pessoas reais com nome e cargo. Perder lead é pior do que
+// arriscar duplicata — e a importação do CRM ainda passa pelo resolvedor de 4
+// níveis.
+// ---------------------------------------------------------------------------
+
+test("perfil com URN interno é ACEITO e marcado, nunca descartado", () => {
+  const r = scrAvaliarPerfil({
+    nome: "João Victor Bertoli Barbosa",
+    cargo: "Engenheiro",
+    link: "https://www.linkedin.com/in/ACoAAEdaTGABntsw04czvRXe9tbAObp2rcRn5x4",
+  });
+  assert.equal(r.ok, true, "pessoa real não pode ser descartada por causa da URL");
+  assert.equal(r.perfil.identidadeInstavel, true);
+  assert.equal(r.perfil.nome, "João Victor Bertoli Barbosa");
+});
+
+test("vanity URL longa sem hífen NÃO é confundida com URN (falso positivo real corrigido)", () => {
+  // Caso real: Leonardo Rodriguez Bertan, slug de 30 chars e nenhum hífen, era
+  // classificado como opaco e saía da coleta.
+  assert.equal(scrSlugOpaco("leonardobertanfinancialanalyst"), false);
+  const r = scrAvaliarPerfil({
+    nome: "Leonardo Rodriguez Bertan",
+    cargo: "Consultoria Técnica",
+    link: "https://www.linkedin.com/in/leonardobertanfinancialanalyst",
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.perfil.identidadeInstavel, false);
+});
+
+test("scrSlugOpaco reconhece os URNs reais observados e não pega nome comum", () => {
+  for (const s of [
+    "acoaaedatgabntsw04czvrxe9tbaobp2rcrn5x4",
+    "acoaacqvwp0bf4143yosnipbqxynya2w3iypv6u",
+    "acoaabyujeub0bdgs3gihsvdemtpchamoobnqw4",
+  ]) {
+    assert.equal(scrSlugOpaco(s), true, `${s} deveria ser URN`);
+  }
+  for (const s of [
+    "joao-silva",
+    "leonardobertanfinancialanalyst",
+    "maria-da-conceicao-albuquerque-98765",
+    "acordi-carla",
+    "nelmaga",
+  ]) {
+    assert.equal(scrSlugOpaco(s), false, `${s} NÃO deveria ser URN`);
+  }
+});
+
+test("CSV traz a coluna 'Identidade instável' preenchida só para URN", () => {
+  const csv = scrGerarCsvLeads([
+    {
+      nome: "A",
+      cargo: "Gerente",
+      empresa: "X",
+      link: "l",
+      slug: "a-b",
+      keyword: "",
+      identidadeInstavel: false,
+    },
+    {
+      nome: "B",
+      cargo: "Gerente",
+      empresa: "X",
+      link: "l2",
+      slug: "acoaab",
+      keyword: "",
+      identidadeInstavel: true,
+    },
+  ]);
+  const linhas = csv.trim().split("\r\n");
+  assert.ok(linhas[0].includes("Identidade instável"));
+  assert.ok(!linhas[1].split(",").includes("sim"), "perfil normal não deve ser marcado");
+  assert.ok(linhas[2].split(",").includes("sim"), "perfil com URN deve ser marcado");
+});
+
+// ---------------------------------------------------------------------------
+// Nome e cargo por FONTE DEDICADA.
+// Medido na página real da GRAF: 35/35 cards têm
+// `.artdeco-entity-lockup__title` (nome) e `.artdeco-entity-lockup__subtitle`
+// (cargo), com zero divergência. Adivinhar pela ordem das linhas falhava
+// enquanto o card ainda montava — 3 cards vieram com o selo "Fornece serviços"
+// no lugar do nome.
+// ---------------------------------------------------------------------------
+
+function cartaoComLockup(nome, cargo) {
+  const titulo = noEstruturado({ classe: "artdeco-entity-lockup__title", texto: nome });
+  const subtitulo = noEstruturado({ classe: "artdeco-entity-lockup__subtitle", texto: cargo });
+  return noEstruturado({
+    tag: "li",
+    filhos: [
+      noEstruturado({ tag: "a", href: "https://www.linkedin.com/in/pessoa-x", texto: "" }),
+      titulo,
+      subtitulo,
+    ],
+  });
+}
+
+test("nome e cargo saem dos elementos dedicados do card", () => {
+  const li = cartaoComLockup("Thais Cosso", "Gerente de Projeto");
+  const a = li.querySelectorAll('a[href*="/in/"]')[0];
+  const linhas = scrLinhasDoCartao(li);
+  assert.equal(scrNomeDoCartao(li, a, linhas), "Thais Cosso");
+  assert.equal(scrCargoDoCartao(li, linhas, "Thais Cosso"), "Gerente de Projeto");
+});
+
+test("selo 'Fornece serviços' NUNCA vira nome (caso real observado)", () => {
+  assert.equal(
+    scrPareceNaoSerNome("Fornece serviços - Suporte administrativo, Suporte técnico"),
+    true,
+  );
+  assert.equal(scrPareceNaoSerNome("Provides services - Design"), true);
+  assert.equal(scrPareceNaoSerNome("Assinou para receber notificações da página"), true);
+  assert.equal(scrPareceNaoSerNome("Thais Cosso"), false);
+});
+
+test("sem os elementos dedicados, cai na heurística de linhas (LinkedIn renomear classe não quebra)", () => {
+  const li = itemDePessoa("Ana Souza", "Diretora de Operações", "ana-souza");
+  const a = li.querySelectorAll('a[href*="/in/"]')[0];
+  const linhas = scrLinhasDoCartao(li);
+  assert.equal(scrNomeDoCartao(li, a, linhas), "Ana Souza");
+  assert.equal(scrCargoDoCartao(li, linhas, "Ana Souza"), "Diretora de Operações");
+});
+
+test("card cujo nome ainda não renderizou não vira contato com nome de selo", () => {
+  const li = noEstruturado({
+    tag: "li",
+    filhos: [
+      noEstruturado({ tag: "a", href: "https://www.linkedin.com/in/quem-sabe", texto: "" }),
+      noEstruturado({ texto: "Fornece serviços - Gestão de projetos, Arquitetura" }),
+    ],
+  });
+  const a = li.querySelectorAll('a[href*="/in/"]')[0];
+  assert.equal(scrNomeDoCartao(li, a, scrLinhasDoCartao(li)), "");
+});
+
+test("scrContarCartoesProntos distingue card montado de card sem nome ainda", () => {
+  const pronto = cartaoComLockup("Ana Souza", "Diretora");
+  const naoPronto = noEstruturado({
+    tag: "li",
+    filhos: [noEstruturado({ tag: "a", href: "https://www.linkedin.com/in/ainda-nao", texto: "" })],
+  });
+  const lista = noEstruturado({
+    tag: "div",
+    classe: "scaffold-finite-scroll__content",
+    filhos: [noEstruturado({ tag: "ul", filhos: [pronto, naoPronto] })],
+  });
+  const r = scrContarCartoesProntos(lista);
+  assert.equal(r.total, 2);
+  assert.equal(r.prontos, 1, "card sem nome não pode contar como pronto");
+});
+
+test("scrContarCartoesProntos: lista toda montada tem prontos === total", () => {
+  const lista = noEstruturado({
+    tag: "div",
+    classe: "scaffold-finite-scroll__content",
+    filhos: [
+      noEstruturado({
+        tag: "ul",
+        filhos: [cartaoComLockup("A A", "Gerente"), cartaoComLockup("B B", "Diretor")],
+      }),
+    ],
+  });
+  const r = scrContarCartoesProntos(lista);
+  assert.equal(r.total, r.prontos);
 });
