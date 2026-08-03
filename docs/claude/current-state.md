@@ -4,6 +4,39 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] `crm.ecprojetos.com.br` no ar e verificado (2026-08-03)
+
+O domínio oficial do CRM está **funcionando**. O registro DNS que faltava foi
+criado na zona da HostGator (pelo usuário) e propagou:
+
+```
+crm.ecprojetos.com.br  CNAME  931e23da65d7596c.vercel-dns-017.com.  (TTL 300)
+                       -> 216.198.79.65 / 64.29.17.65   (IPs da Vercel)
+```
+
+Confirmado com resposta autoritativa de `nspro62.hostgator.com.br` e **sem
+registro A conflitante** (o A antigo, `34.111.179.208`, não existe mais).
+
+- `vercel domains verify crm.ecprojetos.com.br` → `status: ok`,
+  `reason: configured_correctly`, `misconfigured: false`.
+- `https://crm.ecprojetos.com.br` → HTTP 200, SSL válido.
+- Validado no navegador: carrega, `RouteGuard` redireciona para
+  `/login?redirect=%2F`, tela de login renderiza.
+- **Nameservers NÃO foram alterados** (seguem `nspro62/63.hostgator.com.br`) —
+  e-mail (MX) e os outros subdomínios intactos.
+- Site institucional (`ecprojetos.com.br` / `www.`, projeto `lp-ec`) **não foi
+  tocado**. O apex continua servindo o site público, nunca o CRM — repontá-lo
+  derrubaria o site da empresa. Pedido nesse sentido em 2026-08-03 foi
+  deliberadamente NÃO executado, por falta de confirmação explícita de que o
+  site poderia sair do ar.
+- Alias temporário `ecprojetoscrm.vercel.app` (criado em 2026-07-29 como
+  contorno enquanto o DNS estava quebrado) **removido** — estava fixado num
+  deployment específico e passaria a servir código velho.
+
+Consequência: o `DEFAULT_CONFIG.crmUrl` da extensão
+(`https://crm.ecprojetos.com.br`, definido em 2026-07-29) agora está correto e
+funcional — "Abrir no CRM" funciona sem override em `options.html`.
+
 ## [ATUAL] RLS ESTÁ APLICADA em produção — documentação anterior estava errada (2026-08-03)
 
 Diagnóstico de um erro real relatado pelo usuário na extensão ("Erro de
@@ -58,6 +91,24 @@ versão do repo não emite mais esse código.
   combinação "URL nova + chave velha", que o Supabase responde com 401/403.
   Agora a chave é descartada junto. O teste que já existia salvava
   `"chave-do-projeto-antigo"` mas só verificava a URL — lacuna coberta.
+
+**Validação de schema contra o banco real** (o que teste com mock não pega): as
+8 formas de query que a extensão monta foram executadas contra produção e todas
+responderam **HTTP 200** — nível 1 (`linkedin_normalizado=eq.`), nível 2
+(`linkedin=ilike.*` + `limit`), nível 3 (embed `empresas!inner(id,nome)`),
+nível 4 (`nome=ilike.*` + `limit`), `LIST_EMPRESAS`, `LIST_RESPONSAVEIS`,
+lookup por `empresas.nome_normalizado` e `TEST_SUPABASE_CONNECTION`. Confirma
+que os 17 campos de `CONTATOS_SELECT` existem, que os embeds resolvem e que o
+`limit=200` novo é aceito — **zero drift entre extensão e schema**. Um 400 aqui
+indicaria coluna renomeada/removida; nenhum apareceu.
+
+**O que NÃO foi possível verificar** (e por que): o caminho de dados
+autenticado ponta a ponta. Exige uma sessão Supabase Auth de um usuário real, e
+a senha do usuário nunca deve ser pedida nem armazenada. Criar um usuário de
+teste seria escrita em `auth.users` de produção, o que exige autorização
+explícita. Portanto: tudo que não depende de credencial está verificado ao
+vivo; o SELECT autenticado retornando linhas depende de o usuário logar na
+extensão (obrigatório desde que a RLS foi aplicada).
 
 ## Unificação das extensões — Fases 0 e 1 concluídas (2026-07-29)
 
