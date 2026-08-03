@@ -41,6 +41,9 @@ const CONFIG_PADRAO = {
   // grande — quando é atingido, a UI avisa que a coleta ficou incompleta.
   maxCliques: 1500,
   esperaKeyword: 1200,
+  // Espera FIXA depois de a pagina abrir, antes de comecar a rolar/clicar.
+  // Decisao explicita do usuario: aguardar ~5s e ir direto para a acao.
+  esperaInicial: 5000,
   pausaEntreEmpresas: 0,
   // Texto livre, múltiplas keywords separadas por vírgula/;/linha. Vazio =
   // raspa todos os funcionários.
@@ -67,6 +70,10 @@ const ESTADO_VAZIO = {
   tabId: null,
   janelaId: null,
   leads: [],
+  // Resultado FECHADO de cada empresa, na ordem em que terminaram. Guarda só os
+  // leads; o CSV e o texto são gerados on-demand para não duplicar o conteúdo
+  // em storage (o que deixaria o painel pesado com 40 empresas).
+  porEmpresa: [],
   descartes: [],
   falhas: [],
   log: [],
@@ -147,6 +154,44 @@ async function renovarMarcaDeVida() {
   const config = await lerConfig();
   estado.prazoPassoEm = agora + calcularLimiteStallMs(config);
   await salvarEstado(estado);
+}
+
+/** Nome de arquivo seguro para o CSV de uma empresa. */
+function nomeArquivoEmpresa(empresa, quando) {
+  const slug =
+    scrNormalizar(empresa || "empresa")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "empresa";
+  const data = String(quando || "").slice(0, 10) || "sem-data";
+  return `ec_leads_${slug}_${data}.csv`;
+}
+
+/**
+ * Baixa o CSV de UMA empresa assim que ela termina, sem depender do popup.
+ *
+ * É isto que permite deixar 40 empresas rodando e voltar depois: o download
+ * acontece no service worker, então fechar o painel (ou clicar fora dele) não
+ * perde nada. O popup continua podendo rebaixar qualquer empresa da lista.
+ *
+ * Usa data URL em vez de Blob/URL.createObjectURL de propósito: `URL` de blob
+ * não existe no service worker do MV3.
+ */
+async function baixarCsvDaEmpresa(empresa, leads, quando) {
+  if (!leads || !leads.length) return { ok: false, motivo: "SEM_LEADS" };
+  try {
+    const csv = scrGerarCsvLeads(leads);
+    const url = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
+    const id = await chrome.downloads.download({
+      url,
+      filename: nomeArquivoEmpresa(empresa, quando),
+      saveAs: false,
+      conflictAction: "uniquify",
+    });
+    return { ok: true, downloadId: id };
+  } catch (err) {
+    return { ok: false, motivo: String((err && err.message) || err) };
+  }
 }
 
 async function garantirAlarme() {
@@ -446,11 +491,31 @@ async function processarPasso() {
       return;
     }
 
+    let leadsDestaEmpresa = [];
+    let quandoDestaEmpresa = null;
     const r = await concluirPasso(passoId, (e) => {
       const agora = new Date().toISOString();
       const novos = (resultado.perfis || []).map((p) => ({ ...p, coletadoEm: agora }));
       const { unicos, duplicados } = scrDedupePorSlug(e.leads || [], novos);
       e.leads = [...(e.leads || []), ...unicos];
+
+      // Fecha o resultado DESTA empresa: entra na lista de entregas assim que
+      // ela termina, sem esperar o fim da fila. O CSV inclui todos os perfis
+      // encontrados nela (não só os que eram novos no acumulado global), para o
+      // arquivo da empresa ser completo por si.
+      leadsDestaEmpresa = novos;
+      quandoDestaEmpresa = agora;
+      e.porEmpresa = [
+        ...(e.porEmpresa || []),
+        {
+          empresa: empresaNome,
+          url,
+          quando: agora,
+          total: novos.length,
+          novosNoAcumulado: unicos.length,
+          leads: novos,
+        },
+      ];
       e.descartes = [
         ...(e.descartes || []),
         ...(resultado.rejeitados || []).map((x) => ({
@@ -487,6 +552,22 @@ async function processarPasso() {
       }
     });
     if (r.ignorado) return;
+
+    // ENTREGA IMEDIATA desta empresa: baixa o CSV dela agora, sem esperar o fim
+    // da fila e sem depender do popup estar aberto. A fila segue para a próxima
+    // logo abaixo — o download não bloqueia a automação.
+    if (leadsDestaEmpresa.length) {
+      const dl = await baixarCsvDaEmpresa(empresaNome, leadsDestaEmpresa, quandoDestaEmpresa);
+      const est = await lerEstado();
+      registrarLog(
+        est,
+        dl.ok
+          ? `  CSV de "${empresaNome}" baixado (${leadsDestaEmpresa.length} contatos)`
+          : `  CSV de "${empresaNome}" NÃO baixou automaticamente (${dl.motivo}) — use o botão no painel`,
+      );
+      await salvarEstado(est);
+    }
+
     notificarUI({ evento: "passo-concluido" });
     await continuarDepoisDePausa(config);
   } catch (err) {
@@ -550,7 +631,40 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const rotas = {
     SCR_INICIAR: () => iniciarFila(msg),
     SCR_PARAR_FILA: () => pararFila(),
-    SCR_ESTADO: async () => ({ ok: true, estado: await lerEstado(), config: await lerConfig() }),
+    // Estado SEM os leads: com 40 empresas o payload completo deixaria o painel
+    // pesado a cada atualização. A lista por empresa vem só com contagens; o
+    // conteúdo é pedido por empresa quando o usuário clica.
+    SCR_ESTADO: async () => {
+      const estado = await lerEstado();
+      const enxuto = {
+        ...estado,
+        leads: undefined,
+        totalLeads: (estado.leads || []).length,
+        porEmpresa: (estado.porEmpresa || []).map((e) => ({
+          empresa: e.empresa,
+          url: e.url,
+          quando: e.quando,
+          total: e.total,
+          novosNoAcumulado: e.novosNoAcumulado,
+        })),
+      };
+      return { ok: true, estado: enxuto, config: await lerConfig() };
+    },
+
+    /** CSV + texto de UMA empresa já concluída (por índice na lista de entregas). */
+    SCR_RESULTADO_EMPRESA: async () => {
+      const estado = await lerEstado();
+      const item = (estado.porEmpresa || [])[msg.indice];
+      if (!item) return { ok: false, code: "NAO_ENCONTRADO", message: "Empresa não encontrada." };
+      return {
+        ok: true,
+        empresa: item.empresa,
+        total: item.total,
+        nomeArquivo: nomeArquivoEmpresa(item.empresa, item.quando),
+        csv: scrGerarCsvLeads(item.leads || []),
+        texto: scrGerarTextoParaCopiar(item.leads || []),
+      };
+    },
     SCR_SALVAR_CONFIG: async () => {
       const config = { ...(await lerConfig()), ...(msg.config || {}) };
       await chrome.storage.local.set({ [CHAVE_CONFIG]: config });

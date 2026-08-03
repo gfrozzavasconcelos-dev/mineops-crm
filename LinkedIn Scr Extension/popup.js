@@ -98,7 +98,7 @@ function pintar(estado, config) {
   const total = (estado.empresas || []).length;
   const feitas = Math.min(estado.indice || 0, total);
   const qtdKeywords = (estado.keywords || [""]).length;
-  el("mLeads").textContent = String((estado.leads || []).length);
+  el("mLeads").textContent = String(estado.totalLeads ?? (estado.leads || []).length);
   el("mEmpresas").textContent = `${feitas}/${total}`;
   el("mDescartes").textContent = String(
     (estado.descartes || []).length + (estado.falhas || []).length,
@@ -130,7 +130,7 @@ function pintar(estado, config) {
   if (rodando) {
     definirStatus("running", `Coletando… ${estado.empresaAtual || ""}`);
   } else if (estado.fase === "concluido") {
-    definirStatus("done", `Concluído — ${(estado.leads || []).length} lead(s) únicos.`);
+    definirStatus("done", `Concluído — ${estado.totalLeads ?? 0} contato(s) únicos.`);
   } else if (estado.fase === "interrompido") {
     definirStatus("error", "Interrompido.");
   } else {
@@ -165,8 +165,69 @@ function pintar(estado, config) {
   }
   el("avisos").innerHTML = avisos.map((a) => `<div class="aviso">${a}</div>`).join("");
 
+  atualizarEntregas(estado);
   atualizarResultado(estado);
 }
+
+/**
+ * Lista de entregas POR EMPRESA. Cada empresa concluída aparece aqui na hora,
+ * sem esperar o fim da fila — o CSV dela já foi baixado automaticamente pelo
+ * service worker, e daqui é possível rebaixar ou copiar o texto.
+ *
+ * Renderiza só nome/contagem: o conteúdo é buscado sob demanda, para o painel
+ * não ficar pesado com 40 empresas.
+ */
+function atualizarEntregas(estado) {
+  const painel = el("entregas");
+  const itens = estado.porEmpresa || [];
+  if (!itens.length) {
+    painel.classList.remove("visivel");
+    return;
+  }
+  painel.classList.add("visivel");
+  const totalContatos = itens.reduce((s, i) => s + (i.total || 0), 0);
+  el("entregasTitulo").textContent =
+    `${itens.length} empresa(s) concluída(s) · ${totalContatos} contato(s) — CSV por empresa`;
+
+  el("listaEntregas").innerHTML = itens
+    .map(
+      (i, idx) => `
+      <div class="entrega">
+        <span class="entrega-nome" title="${escaparHtml(i.empresa)}">${escaparHtml(i.empresa)}</span>
+        <span class="entrega-qtd">${i.total}</span>
+        <button type="button" data-acao="csv-empresa" data-indice="${idx}">⤓ CSV</button>
+        <button type="button" data-acao="texto-empresa" data-indice="${idx}">⎘ Texto</button>
+      </div>`,
+    )
+    .join("");
+}
+
+// Delegação: um listener só, independente de quantas empresas houver.
+el("listaEntregas").addEventListener("click", async (ev) => {
+  const botao = ev.target.closest("button[data-acao]");
+  if (!botao) return;
+  const indice = Number(botao.getAttribute("data-indice"));
+  const resp = await enviar({ type: "SCR_RESULTADO_EMPRESA", indice });
+  if (!resp.ok) return definirStatus("error", resp.message || "Falha ao ler a empresa.");
+
+  if (botao.getAttribute("data-acao") === "csv-empresa") {
+    baixar(resp.nomeArquivo, resp.csv);
+    return;
+  }
+  // Texto: joga na caixa de cópia e já copia.
+  el("saidaTexto").value = resp.texto || "";
+  el("resultado").classList.add("visivel");
+  el("resultadoTitulo").textContent = `${resp.empresa} — ${resp.total} contato(s)`;
+  try {
+    await navigator.clipboard.writeText(resp.texto || "");
+    botao.textContent = "✔";
+    setTimeout(() => {
+      botao.textContent = "⎘ Texto";
+    }, 1500);
+  } catch {
+    el("saidaTexto").select();
+  }
+});
 
 /**
  * Resultado COMPILADO. Só aparece como "pronto" quando a fila termina — é o que
@@ -176,7 +237,7 @@ function pintar(estado, config) {
  */
 async function atualizarResultado(estado) {
   const painel = el("resultado");
-  const leads = (estado.leads || []).length;
+  const leads = estado.totalLeads ?? (estado.leads || []).length;
   if (!leads) {
     painel.classList.remove("visivel");
     return;

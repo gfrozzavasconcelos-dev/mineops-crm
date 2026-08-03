@@ -391,6 +391,8 @@
       // cliques para esgotar a keyword.
       maxCliques: num(config?.maxCliques, 1500),
       esperaKeyword: num(config?.esperaKeyword, 1200),
+      // Espera fixa depois de a página abrir, antes de começar a rolar/clicar.
+      esperaInicial: num(config?.esperaInicial, 5000),
       empresa: config?.empresa || null,
       empresaUrl: config?.empresaUrl || null,
     };
@@ -404,16 +406,18 @@
       });
       if (!validacao.ok) return { ok: false, code: validacao.motivo, message: validacao.detalhe };
 
-      progresso("aguardando-conteudo", {});
-      const pronto = await aguardarConteudo({});
-      if (!pronto.ok) {
-        return pronto.motivo === "INTERROMPIDO"
-          ? { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." }
-          : {
-              ok: false,
-              code: pronto.motivo,
-              message: "Nenhum perfil apareceu na página no tempo esperado.",
-            };
+      // ESPERA FIXA e depois COMEÇA. Decisão explícita do usuário: ao entrar na
+      // página de Pessoas, aguardar ~5s e ir direto para rolagem/cliques, sem
+      // ficar sondando o DOM antes de agir. A espera adaptativa que existia aqui
+      // atrasava o início perceptivelmente.
+      //
+      // A garantia contra dado perdido NÃO vem daqui: vem da espera por card
+      // pronto (aguardarCartoesProntos), que roda depois do carregamento e
+      // imediatamente antes de extrair.
+      progresso("aguardando-pagina", { ms: cfg.esperaInicial });
+      await dormir(cfg.esperaInicial);
+      if (ESTADO.parar) {
+        return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
       }
 
       const perfis = [];
