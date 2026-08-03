@@ -48,7 +48,29 @@
       "plant",
       "beneficiamento",
       "processing",
-      "coo"
+      "coo",
+      "manutenção",
+      "manutencao",
+      "confiabilidade",
+      "logística",
+      "logistica",
+      "suprimentos",
+      "cadeia de suprimentos",
+      "serviços técnicos",
+      "servicos tecnicos",
+      "mantenimiento",
+      "confiabilidad",
+      "logística de",
+      "abastecimiento",
+      "cadena de suministro",
+      "servicios técnicos",
+      "servicios tecnicos",
+      "maintenance",
+      "reliability",
+      "logistics",
+      "supply chain",
+      "procurement",
+      "technical services"
     ],
     "Planejamento": [
       "planejamento estratégico",
@@ -246,7 +268,10 @@
       "qualidade",
       "quality",
       "processos",
-      "procesos"
+      "procesos",
+      "performance operacional",
+      "performance operativa",
+      "operational performance"
     ]
   }
 }

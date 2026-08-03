@@ -75,6 +75,24 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     "operações", "operacoes", "operação", "operacao", "operations", "operaciones",
     "produção", "producao", "producción", "produccion", "production", "mina", "minas",
     "mine", "mining", "planta", "plant", "beneficiamento", "processing", "coo",
+    // MANUTENÇÃO / CONFIABILIDADE / LOGÍSTICA / SERVIÇOS TÉCNICOS — lacuna real
+    // corrigida em 2026-08-03. `docs/claude/crm-negocio.md` lista estes temas
+    // explicitamente como ALTA prioridade ("manutenção, [...] serviços
+    // técnicos, [...] confiabilidade, [...] logística, supply chain"), mas
+    // nenhum deles existia no dicionário: "Gerente de Manutenção" caía em
+    // fallback -> área "Outro" -> prioridade "Média", rebaixando justamente um
+    // perfil-alvo central de SIMUL8. Não existe área oficial própria para
+    // manutenção/logística (ver AREAS em constants.ts), então o destino
+    // correto na taxonomia vigente é Operações.
+    // PT
+    "manutenção", "manutencao", "confiabilidade", "logística", "logistica",
+    "suprimentos", "cadeia de suprimentos", "serviços técnicos", "servicos tecnicos",
+    // ES
+    "mantenimiento", "confiabilidad", "logística de", "abastecimiento",
+    "cadena de suministro", "servicios técnicos", "servicios tecnicos",
+    // EN
+    "maintenance", "reliability", "logistics", "supply chain", "procurement",
+    "technical services",
   ],
   Planejamento: [
     // PT
@@ -135,6 +153,11 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     "otimização", "otimizacao", "optimización", "optimizacion", "optimization",
     "eficiência operacional", "eficiencia operacional", "efficiency", "qualidade", "quality",
     "processos", "procesos",
+    // "performance operacional" é listada como ALTA prioridade em
+    // crm-negocio.md e não existia em nenhum dicionário (caía em "Outro").
+    // Vai para Melhoria Contínua, não Operações, pela mesma regra explícita que
+    // manda "Operational Excellence" sempre cair aqui (ver nota no topo).
+    "performance operacional", "performance operativa", "operational performance",
   ],
   // "Outro" nunca é encontrado por termo — é o resultado quando nenhuma área
   // acima bateu com segurança (ver inferirAreaPorCargo). Precisa constar aqui

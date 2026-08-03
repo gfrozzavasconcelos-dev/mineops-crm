@@ -151,7 +151,6 @@ export function classificarContato(cargo: string, area?: string | null): Priorid
   const texto = `${c} ${a}`;
 
   if (DESCARTAR.some((k) => texto.includes(k))) return "Descartar";
-  if (TECNICO.some((k) => c.includes(k))) return "Baixa";
 
   const senioridade = classificarSenioridadeContato({ cargo, areaOriginal: area ?? null });
   // "Especialista" (sem qualificador) fica de fora de propósito — só "Especialista
@@ -169,6 +168,14 @@ export function classificarContato(cargo: string, area?: string | null): Priorid
   // CLAUDE.md seção 8) — classificarSenioridadeContato não distingue os dois, então
   // o texto do cargo ainda precisa ser checado aqui para essa nuance específica.
   const isEspecialistaSenior = senioridade === "Especialista" && /s[eê]nior/.test(c);
+
+  // "Técnico"/"operador" rebaixa para Baixa — MAS só sem cargo de liderança.
+  // A régua em crm-negocio.md diz "técnico SEM PODER DE DECISÃO", qualificado;
+  // o teste antigo rodava antes da senioridade e sem essa ressalva, então
+  // "Diretor Técnico" e "Gerente de Serviços Técnicos" caíam em Baixa só por
+  // conterem "técnic" — liderança de área operacional classificada como
+  // descartável (lacuna real corrigida em 2026-08-03).
+  if (!isLideranca && !isEspecialistaSenior && TECNICO.some((k) => c.includes(k))) return "Baixa";
 
   if (isLideranca && isAreaRelevante) return "Alta";
   if (isEspecialistaSenior && isAreaRelevante) return "Alta";

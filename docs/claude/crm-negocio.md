@@ -54,6 +54,46 @@ puro, administrativo genérico, assistente, técnico sem poder de decisão,
 operador, estagiário, trainee, analista sem senioridade clara e sem relação
 operacional.
 
+### [ATUAL] Lacunas da implementação corrigidas em 2026-08-03
+
+A implementação **não cumpria** a régua acima em 5 pontos. Descoberto ao
+construir a triagem da prospecção em massa (`triagemProspeccao.ts`), medindo
+cargo por cargo contra o texto desta seção:
+
+| Cargo | Antes | Depois | Causa |
+|---|---|---|---|
+| `Gerente de Manutenção` | Média | **Alta** | "manutenção" não existia em nenhum dicionário de área |
+| `Gerente de Confiabilidade` | Média | **Alta** | idem "confiabilidade" |
+| `Gerente de Logística` / `Supply Chain` / `Suprimentos` | Média | **Alta** | idem "logística"/"supply chain" |
+| `Gerente de Serviços Técnicos` | **Baixa** | **Alta** | dupla: área ausente + rebaixamento por "técnic" |
+| `Gerente de Performance Operacional` | Média | **Alta** | "performance operacional" não existia |
+
+Todos esses temas estão listados **explicitamente** como Alta prioridade no
+texto acima, mas caíam em `fallback` → área `"Outro"` → prioridade `"Média"`.
+Como não existe área oficial própria para manutenção/logística (ver `AREAS` em
+`constants.ts`), o destino correto na taxonomia vigente é **Operações**;
+"performance operacional" foi para **Melhoria Contínua**, pela mesma regra
+explícita que manda "Operational Excellence" sempre cair lá.
+
+**Segundo defeito, em `classificarContato`**: o rebaixamento por
+`TECNICO = ["operador","técnico","tecnico"]` rodava **antes** da senioridade e
+sem ressalva, então qualquer cargo contendo "técnic" virava `Baixa` — inclusive
+`Diretor Técnico` e `Gerente de Serviços Técnicos`. A régua acima diz "técnico
+**sem poder de decisão**", qualificado. Agora o rebaixamento só se aplica quando
+o cargo **não** é de liderança nem especialista sênior.
+
+Guardas confirmadas intactas: `Técnico de Manutenção` → Baixa,
+`Operador de Máquinas` → Baixa, `Analista de RH` → Descartar,
+`Estagiário de Engenharia` → Descartar, `Operational Excellence Manager` →
+Melhoria Contínua. Caso residual aceito: `Diretor Técnico` → Média (não é mais
+Baixa; "Técnico" sozinho não indica área, e Média é resposta honesta em vez de
+chute).
+
+Impacto: afeta a sugestão de prioridade no CRM, a importação de CSV e a triagem
+da prospecção em massa. Nenhum dado existente foi reescrito — a classificação é
+calculada no momento do uso. O bloco espelhado na extensão foi ressincronizado
+(`npm run sync:extension-area`).
+
 Implementação vigente da régua: `src/lib/crm/classify.ts`
 (`classificarContato`) e `src/lib/crm/areaClassifier.ts`
 (`inferirAreaContato`/`inferirAreaPorCargo`). A réplica desta régua para
