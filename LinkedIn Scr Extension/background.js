@@ -35,9 +35,15 @@ const CONFIG_PADRAO = {
   // hardcoded no content script, o que é dívida técnica, não decisão.
   esperaRolagem: 600,
   esperaClique: 800,
-  maxCliques: 200,
-  esperaKeyword: 2500,
+  // Limite de SEGURANÇA (anti-loop), não condição normal de parada: a coleta
+  // termina quando prova que a lista acabou (sem botão "Exibir mais" em várias
+  // checagens + contagem parada). Alto de propósito para não cortar empresa
+  // grande — quando é atingido, a UI avisa que a coleta ficou incompleta.
+  maxCliques: 1500,
+  esperaKeyword: 1200,
   pausaEntreEmpresas: 0,
+  // Texto livre, múltiplas keywords separadas por vírgula/;/linha. Vazio =
+  // raspa todos os funcionários.
   keyword: "",
   // Aba em segundo plano sofre throttling de timers no Chrome (setTimeout
   // mínimo ~1s), o que faz a rolagem de renderização render menos e a coleta
@@ -51,8 +57,10 @@ const ESTADO_VAZIO = {
   execucaoId: 0,
   passoId: 0,
   empresas: [],
+  keywords: [""],
   indice: 0,
   tabId: null,
+  janelaId: null,
   leads: [],
   descartes: [],
   falhas: [],
@@ -93,12 +101,47 @@ function notificarUI(evento) {
  * fixa (causa raiz do bug 1 do cabeçalho). Pior caso teórico da coleta, mais
  * folga para carregamento de aba e renderização.
  */
-function calcularPrazoPassoMs(config) {
-  const porClique = (config.esperaRolagem || 0) + (config.esperaClique || 0) + 200;
-  const coleta = (config.maxCliques || 0) * porClique;
-  const fixo = 60000 + (config.esperaKeyword || 0) + 30 * 90 + 5000;
-  const total = fixo + coleta * 1.5;
-  return Math.min(Math.max(total, 120000), 45 * 60 * 1000);
+/**
+ * Limite de TRAVAMENTO (não de duração). A coleta pode levar o tempo que
+ * precisar — ela termina por PROVA de fim de lista (sem botão "Exibir mais" em
+ * várias checagens seguidas + contagem parada), nunca por relógio.
+ *
+ * Este valor só responde a "faz quanto tempo que não chega NENHUM sinal de
+ * progresso?". Enquanto o coletor estiver clicando/rolando, ele manda progresso
+ * e o prazo é renovado, então nunca vence numa coleta viva. Ele existe para o
+ * caso de aba travada, worker reiniciado ou página que morreu — sem isso a fila
+ * ficaria parada para sempre.
+ *
+ * Derivado do ritmo configurado, com piso generoso: uma checagem de fim de lista
+ * dorme 1200ms e a rolagem de renderização leva ~30×90ms, então o intervalo
+ * natural entre dois sinais é de poucos segundos.
+ */
+function calcularLimiteStallMs(config) {
+  const porCiclo =
+    (config.esperaRolagem || 0) + (config.esperaClique || 0) + (config.esperaKeyword || 0) + 200;
+  // 10 ciclos sem um único sinal já é travamento, não lentidão.
+  return Math.min(Math.max(porCiclo * 10, 120000), 15 * 60 * 1000);
+}
+
+/**
+ * Renova o prazo do passo atual (marca de vida). Chamado a cada sinal de
+ * progresso do coletor.
+ *
+ * Escrita ESTRANGULADA: o coletor manda progresso a cada clique, e gravar em
+ * chrome.storage a cada um seria I/O demais numa coleta de centenas de cliques.
+ * Um registro em memória basta para o estrangulamento — se o worker morrer, o
+ * prazo já gravado continua valendo e o heartbeat resolve.
+ */
+let ultimaRenovacaoEm = 0;
+async function renovarMarcaDeVida() {
+  const agora = Date.now();
+  if (agora - ultimaRenovacaoEm < 5000) return;
+  ultimaRenovacaoEm = agora;
+  const estado = await lerEstado();
+  if (!estado.rodando) return;
+  const config = await lerConfig();
+  estado.prazoPassoEm = agora + calcularLimiteStallMs(config);
+  await salvarEstado(estado);
 }
 
 async function garantirAlarme() {
@@ -137,6 +180,10 @@ async function iniciarFila(msg) {
     };
   }
 
+  // Keywords: texto livre, múltiplas, na ORDEM digitada. Lista vazia vira [""]
+  // = uma passada sem filtro (todos os funcionários).
+  const keywords = scrParsearKeywords(config.keyword);
+
   const anterior = await lerEstado();
   const estado = {
     ...ESTADO_VAZIO,
@@ -144,6 +191,7 @@ async function iniciarFila(msg) {
     execucaoId: (anterior.execucaoId || 0) + 1,
     passoId: 0,
     empresas: unicas,
+    keywords,
     indice: 0,
     iniciadoEm: new Date().toISOString(),
     // Permite continuar somando ao que já foi coletado antes.
@@ -152,7 +200,14 @@ async function iniciarFila(msg) {
     falhas: msg.acumular ? anterior.falhas || [] : [],
     log: [],
   };
-  registrarLog(estado, `fila iniciada: ${unicas.length} empresa(s)`);
+  const rotuloKeywords = keywords.filter(Boolean).length
+    ? keywords.filter(Boolean).join(" → ")
+    : "sem filtro (todos os funcionários)";
+  registrarLog(
+    estado,
+    `fila iniciada: ${unicas.length} empresa(s) × ${keywords.length} keyword(s) = ${unicas.length * keywords.length} raspagem(ns)`,
+  );
+  registrarLog(estado, `keywords: ${rotuloKeywords}`);
   for (const i of invalidas) registrarLog(estado, `URL ignorada (inválida): ${i}`);
   await salvarEstado(estado);
   await garantirAlarme();
@@ -257,7 +312,8 @@ async function processarPasso() {
     registrarLog(estado, `fila concluída: ${(estado.leads || []).length} lead(s) únicos`);
     await salvarEstado(estado);
     await limparAlarme();
-    if (estado.tabId != null) chrome.tabs.remove(estado.tabId).catch(() => {});
+    if (estado.janelaId != null) chrome.windows.remove(estado.janelaId).catch(() => {});
+    else if (estado.tabId != null) chrome.tabs.remove(estado.tabId).catch(() => {});
     notificarUI({ evento: "concluido" });
     return;
   }
@@ -265,11 +321,13 @@ async function processarPasso() {
   const passoId = estado.passoId;
   const url = estado.empresas[estado.indice];
   const empresaNome = scrNomeEmpresaDaUrl(url) || url;
-  const prazo = calcularPrazoPassoMs(config);
+  const keywords = (estado.keywords || [""]).length ? estado.keywords : [""];
+  const limiteStall = calcularLimiteStallMs(config);
 
   estado.empresaAtual = empresaNome;
   estado.fase = "abrindo";
-  estado.prazoPassoEm = Date.now() + prazo;
+  // Marca de vida do passo: renovada a cada sinal de progresso do coletor.
+  estado.prazoPassoEm = Date.now() + limiteStall;
   registrarLog(estado, `[${estado.indice + 1}/${estado.empresas.length}] ${empresaNome}`);
   await salvarEstado(estado);
   notificarUI({ evento: "passo", indice: estado.indice, empresa: empresaNome });
@@ -286,26 +344,44 @@ async function processarPasso() {
   };
 
   try {
-    // Reaproveita a aba da execução; cria se não existir.
+    // JANELA DEDICADA, nunca uma aba do usuário. Antes a fila reaproveitava uma
+    // aba comum e a navegava para a empresa seguinte — era isso que fazia "a
+    // extensão sair da página da empresa e ir para outra" e podia levar embora
+    // a aba em que o usuário estava. Agora a coleta acontece numa janela
+    // própria, criada uma vez por execução e fechada no fim; as abas do usuário
+    // nunca são tocadas.
     let tabId = estado.tabId;
     if (tabId != null) {
       try {
-        await chrome.tabs.update(tabId, { url, active: config.abaAtiva });
+        await chrome.tabs.update(tabId, { url });
       } catch {
         tabId = null;
       }
     }
     if (tabId == null) {
-      const aba = await chrome.tabs.create({ url, active: config.abaAtiva });
-      tabId = aba.id;
+      const janela = await chrome.windows.create({
+        url,
+        // Focada de propósito: aba em segundo plano sofre throttling de timers
+        // do Chrome e sub-coleta em silêncio. É o preço de dado correto.
+        focused: Boolean(config.abaAtiva),
+        state: config.abaAtiva ? "normal" : "minimized",
+      });
+      tabId = janela.tabs && janela.tabs[0] ? janela.tabs[0].id : null;
+      if (tabId == null) {
+        await falhar("JANELA_FALHOU", "Não foi possível abrir a janela de coleta.");
+        return;
+      }
       const e2 = await lerEstado();
       if (e2.passoId === passoId) {
         e2.tabId = tabId;
+        e2.janelaId = janela.id;
         await salvarEstado(e2);
       }
     }
 
-    const carregou = await aguardarAbaCarregada(tabId, Math.min(prazo, 90000));
+    // Carregar a página tem prazo próprio e curto (é I/O de rede, não coleta):
+    // se a aba não fica "complete" em 90s, é falha de verdade.
+    const carregou = await aguardarAbaCarregada(tabId, 90000);
     if (!carregou.ok) {
       await falhar(carregou.motivo, "A aba não terminou de carregar.");
       return;
@@ -322,23 +398,15 @@ async function processarPasso() {
     atual.fase = "coletando";
     await salvarEstado(atual);
 
-    const resultado = await Promise.race([
-      chrome.tabs.sendMessage(tabId, {
-        type: "SCR_COLETAR",
-        config: { ...config, empresa: empresaNome, empresaUrl: url },
-      }),
-      new Promise((r) =>
-        setTimeout(
-          () =>
-            r({
-              ok: false,
-              code: "TIMEOUT_PASSO",
-              message: `Passo excedeu ${Math.round(prazo / 1000)}s.`,
-            }),
-          prazo,
-        ),
-      ),
-    ]);
+    // SEM corrida com relógio: a coleta leva o tempo que precisar até provar o
+    // fim da lista. Aba travada/morta é tratada pelo heartbeat, que checa
+    // ausência de PROGRESSO — não duração total. Antes havia um
+    // `Promise.race` com prazo fixo, que cortaria uma coleta legítima e longa
+    // (era o mesmo erro conceitual do TIMEOUT_EMPRESA=90s da v3).
+    const resultado = await chrome.tabs.sendMessage(tabId, {
+      type: "SCR_COLETAR",
+      config: { ...config, keywords, empresa: empresaNome, empresaUrl: url },
+    });
 
     if (!resultado || !resultado.ok) {
       await falhar(
@@ -369,13 +437,24 @@ async function processarPasso() {
       if ((resultado.rejeitados || []).length) {
         resumo += `, ${resultado.rejeitados.length} descartado(s)`;
       }
-      // Nunca esconder um limite atingido: silenciar isto faria o usuário achar
-      // que a empresa foi coberta inteira.
-      if (meta.tetoAtingido) resumo += " [teto de cliques atingido — pode haver mais]";
-      if (meta.filtroKeyword && !meta.filtroAplicado) {
-        resumo += ` [ATENÇÃO: filtro "${meta.filtroKeyword}" NÃO aplicado: ${meta.filtroMotivo}]`;
-      }
       registrarLog(e, resumo);
+
+      // Uma linha por keyword: mostra se cada uma esgotou de fato a lista.
+      for (const k of meta.keywords || []) {
+        const rotulo = k.keyword ? `"${k.keyword}"` : "sem filtro";
+        let linha = `    ${rotulo}: ${k.encontrados} encontrado(s), ${k.novos} novo(s), ${k.cliques} clique(s)`;
+        if (k.motivoFim === "SEM_BOTAO") linha += " — lista esgotada";
+        else if (k.motivoFim === "SEM_CRESCER") linha += " — parou de trazer novos";
+        // Nunca esconder cobertura incompleta: silenciar isto faria o usuário
+        // achar que a keyword foi coberta inteira.
+        else if (k.motivoFim === "TETO_SEGURANCA") {
+          linha += " — [INCOMPLETO: limite de segurança de cliques atingido]";
+        }
+        if (k.keyword && !k.filtroAplicado) {
+          linha += ` — [ATENÇÃO: filtro NÃO aplicado (${k.filtroMotivo}); resultado veio SEM filtro]`;
+        }
+        registrarLog(e, linha);
+      }
     });
     if (r.ignorado) return;
     notificarUI({ evento: "passo-concluido" });
@@ -415,8 +494,9 @@ chrome.alarms.onAlarm.addListener(async (alarme) => {
         {
           empresa: e.empresaAtual || "?",
           url: e.empresas[e.indice] || "",
-          motivo: "PRAZO_EXPIRADO",
-          detalhe: "Passo não concluiu no prazo derivado do ritmo configurado.",
+          motivo: "TRAVOU",
+          detalhe:
+            "Nenhum sinal de progresso do coletor pelo limite de travamento (aba morta, página travada ou worker reiniciado). Não é limite de duração — coleta viva renova o prazo.",
           quando: new Date().toISOString(),
         },
       ];
@@ -428,9 +508,12 @@ chrome.alarms.onAlarm.addListener(async (alarme) => {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || typeof msg.type !== "string") return false;
 
-  // Progresso vindo do content script — só repassa para o popup.
+  // Progresso vindo do content script: repassa ao popup E renova a marca de
+  // vida do passo. É o que garante que uma coleta longa mas VIVA nunca seja
+  // interrompida pelo watchdog — só travamento real vence o prazo.
   if (msg.type === "SCR_PROGRESSO") {
     notificarUI({ evento: "progresso", fase: msg.fase, dados: msg });
+    renovarMarcaDeVida().catch(() => {});
     return false;
   }
 
@@ -447,6 +530,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       await salvarEstado({ ...ESTADO_VAZIO });
       await limparAlarme();
       return { ok: true };
+    },
+    // Resultado COMPILADO: só faz sentido depois de todas as empresas × todas
+    // as keywords. Devolve o CSV pronto para o importador do CRM e o mesmo
+    // conteúdo em TAB, que cola direto em colunas no Excel/Sheets.
+    SCR_RESULTADO: async () => {
+      const estado = await lerEstado();
+      const leads = estado.leads || [];
+      return {
+        ok: true,
+        concluido: estado.fase === "concluido",
+        rodando: Boolean(estado.rodando),
+        total: leads.length,
+        csv: scrGerarCsvLeads(leads),
+        texto: scrGerarTextoParaCopiar(leads),
+      };
     },
     SCR_CSV: async () => {
       const estado = await lerEstado();

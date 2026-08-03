@@ -107,6 +107,18 @@
       color: #F0C674; margin-top: 8px;
     }
     hr { border: none; border-top: 1px solid #1E3A6B; margin: 12px 0; }
+
+    .resultado { display: none; }
+    .resultado.visivel { display: block; }
+    .resultado-titulo {
+      font-size: 11px; font-weight: 700; color: #6BA826;
+      margin-bottom: 8px; line-height: 1.4;
+    }
+    .resultado.parcial .resultado-titulo { color: #F0C674; }
+    #saidaTexto {
+      font-family: Consolas, "Courier New", monospace; font-size: 10px;
+      line-height: 1.45; min-height: 90px;
+    }
   </style>
 </head>
 <body>
@@ -131,9 +143,14 @@
     </div>
 
     <div class="campo">
-      <label for="keyword">Filtrar por cargo (opcional)</label>
-      <input type="text" id="keyword" placeholder="ex.: gerente, diretor, manutenção" />
-      <div class="dica">Filtra no próprio LinkedIn — muito mais rápido que baixar a empresa inteira. Vazio = todos os funcionários.</div>
+      <label for="keyword">Keywords de cargo (separe por vírgula)</label>
+      <input type="text" id="keyword" placeholder="ex.: gerente, coordenador, engenheiro" />
+      <div class="dica">
+        Cada keyword é raspada <b>até esgotar a lista</b>, uma após a outra, em
+        <b>todas</b> as empresas. Quem aparecer em mais de uma entra só uma vez.
+        Vazio = todos os funcionários.
+      </div>
+      <div class="dica" id="dicaPlano"></div>
     </div>
 
     <details class="avancado">
@@ -149,8 +166,8 @@
             <input type="number" id="esperaClique" min="100" max="10000" step="100" />
           </div>
           <div>
-            <label for="maxCliques">Máx. cliques</label>
-            <input type="number" id="maxCliques" min="1" max="1000" step="10" />
+            <label for="maxCliques">Limite de segurança</label>
+            <input type="number" id="maxCliques" min="1" max="20000" step="100" />
           </div>
         </div>
         <div class="grid" style="margin-top:8px">
@@ -163,9 +180,15 @@
             <input type="number" id="esperaKeyword" min="500" max="20000" step="500" />
           </div>
         </div>
+        <div class="dica" style="margin-top:6px">
+          A coleta <b>não</b> para por tempo nem por número de cliques: ela clica
+          em "Exibir mais resultados" até o botão não existir mais e a contagem
+          parar de crescer. O limite acima só evita loop infinito — se ele for
+          atingido, a coleta é marcada como <b>incompleta</b>.
+        </div>
         <div class="check">
           <input type="checkbox" id="abaAtiva" />
-          <span>Manter a aba em primeiro plano. <b>Recomendado:</b> aba em segundo plano sofre throttling de timers do Chrome e coleta menos perfis sem avisar.</span>
+          <span>Janela de coleta em primeiro plano. <b>Recomendado:</b> em segundo plano o Chrome estrangula os timers e a coleta traz menos perfis sem avisar. A coleta roda numa <b>janela própria</b> — suas abas nunca são usadas.</span>
         </div>
       </div>
     </details>
@@ -188,7 +211,16 @@
     <div class="log" id="log"></div>
 
     <hr />
-    <button class="btn-secundario" id="btnCsv">⤓ Baixar CSV de leads</button>
+
+    <div id="resultado" class="resultado">
+      <div class="resultado-titulo" id="resultadoTitulo"></div>
+      <button class="btn-primario" id="btnCsv">⤓ Baixar CSV para o CRM</button>
+      <label for="saidaTexto" style="margin-top:10px">Copiar e colar em outro lugar</label>
+      <textarea id="saidaTexto" readonly rows="6" spellcheck="false"></textarea>
+      <div class="dica">Separado por TAB — cola direto em colunas no Excel/Google Sheets.</div>
+      <button class="btn-secundario" id="btnCopiar">⎘ Copiar tudo</button>
+    </div>
+
     <button class="btn-secundario" id="btnCsvDescartes">⤓ Baixar CSV de descartes</button>
     <button class="btn-secundario" id="btnLimpar">Limpar resultados</button>
   </div>

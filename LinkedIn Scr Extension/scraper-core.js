@@ -444,19 +444,85 @@ function scrCampoCsv(valor) {
 }
 
 /**
- * CSV de leads — UMA tabela só, com BOM (abre correto no Excel pt-BR).
- * A v3 gravava duas tabelas no mesmo arquivo separadas por linhas
- * `=== LEADS ===` / `=== EMPRESAS COM ERRO ===`, o que impede importar o
- * arquivo direto como tabela.
+ * Cabeçalho do CSV — os 5 primeiros nomes são EXATAMENTE os que o importador do
+ * CRM reconhece (`COL_CANDIDATES` em `scripts/import-contatos.ts`):
+ * "Nome", "Cargo", "Empresa", "LinkedIn", "Status abordagem". Não renomear sem
+ * conferir lá; um nome fora da lista é ignorado em silêncio na importação.
+ *
+ * "Página da empresa" evita de propósito os nomes "URL" e "Link", que o
+ * importador trataria como a coluna de LinkedIn do CONTATO.
+ * "Keyword"/"Coletado em" são rastreabilidade da coleta; o importador ignora
+ * colunas que não conhece, então não atrapalham.
+ */
+const SCR_CSV_CABECALHO = [
+  "Nome",
+  "Cargo",
+  "Empresa",
+  "LinkedIn",
+  "Status abordagem",
+  "Página da empresa",
+  "Keyword",
+  "Coletado em",
+];
+
+/** Status inicial oficial do CRM para contato novo — nunca inventar outro. */
+const SCR_STATUS_INICIAL = "Não abordado";
+
+/**
+ * CSV de leads pronto para a importação do CRM — UMA tabela só, com BOM (abre
+ * correto no Excel pt-BR). A v3 gravava duas tabelas no mesmo arquivo separadas
+ * por linhas `=== LEADS ===` / `=== EMPRESAS COM ERRO ===`, o que impede
+ * importar o arquivo direto como tabela.
  */
 function scrGerarCsvLeads(perfis) {
-  const cabecalho = ["Empresa", "URL Empresa", "Nome", "Cargo", "LinkedIn", "Slug", "Coletado em"];
   const linhas = (perfis || []).map((p) =>
-    [p.empresa, p.empresaUrl, p.nome, p.cargo, p.link, p.slug, p.coletadoEm]
+    [p.nome, p.cargo, p.empresa, p.link, SCR_STATUS_INICIAL, p.empresaUrl, p.keyword, p.coletadoEm]
       .map(scrCampoCsv)
       .join(","),
   );
-  return "﻿" + [cabecalho.join(","), ...linhas].join("\r\n") + "\r\n";
+  return "﻿" + [SCR_CSV_CABECALHO.join(","), ...linhas].join("\r\n") + "\r\n";
+}
+
+/**
+ * Mesmo conteúdo do CSV, mas separado por TAB — é o formato que cola direto em
+ * colunas no Excel/Google Sheets a partir da área de transferência (CSV colado
+ * como texto cai todo numa coluna só).
+ */
+function scrGerarTextoParaCopiar(perfis) {
+  const linhas = (perfis || []).map((p) =>
+    [p.nome, p.cargo, p.empresa, p.link, SCR_STATUS_INICIAL, p.keyword]
+      .map((v) =>
+        String(v == null ? "" : v)
+          .replace(/[\t\r\n]+/g, " ")
+          .trim(),
+      )
+      .join("\t"),
+  );
+  const cab = ["Nome", "Cargo", "Empresa", "LinkedIn", "Status abordagem", "Keyword"].join("\t");
+  return [cab, ...linhas].join("\n");
+}
+
+/**
+ * Interpreta o campo de keywords: aceita vírgula, ponto e vírgula ou linha nova,
+ * remove duplicatas (ignorando acento/caixa) e preserva a ordem digitada — a
+ * ordem importa porque é a ordem em que as raspagens acontecem.
+ * Lista vazia significa "sem filtro" (raspa todos os funcionários), e é
+ * representada como [""] para que a fila tenha exatamente uma passada.
+ */
+function scrParsearKeywords(texto) {
+  const brutas = String(texto == null ? "" : texto)
+    .split(/[,;\n]+/)
+    .map((k) => scrLimpar(k))
+    .filter(Boolean);
+  const vistas = new Set();
+  const saida = [];
+  for (const k of brutas) {
+    const chave = scrNormalizar(k);
+    if (vistas.has(chave)) continue;
+    vistas.add(chave);
+    saida.push(k);
+  }
+  return saida.length ? saida : [""];
 }
 
 /** CSV separado de falhas/rejeições — auditoria, nunca descarte silencioso. */
@@ -490,6 +556,10 @@ if (typeof module !== "undefined" && module.exports) {
     scrValidarPagina,
     scrGerarCsvLeads,
     scrGerarCsvDescartes,
+    scrGerarTextoParaCopiar,
+    scrParsearKeywords,
     SCR_MOTIVOS,
+    SCR_CSV_CABECALHO,
+    SCR_STATUS_INICIAL,
   };
 }

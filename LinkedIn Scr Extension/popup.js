@@ -23,6 +23,42 @@ const campos = {
 
 const CHAVE_RASCUNHO = "scr_rascunho_empresas";
 
+/** Última linha de progresso vinda do coletor — só para exibição. */
+let ultimoProgresso = "";
+
+/** Divide o campo de keywords do mesmo jeito que scrParsearKeywords no core. */
+function keywordsDaUI() {
+  const vistas = new Set();
+  const saida = [];
+  for (const k of campos.keyword.value.split(/[,;\n]+/)) {
+    const limpa = k.trim();
+    if (!limpa) continue;
+    const chave = limpa.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    if (vistas.has(chave)) continue;
+    vistas.add(chave);
+    saida.push(limpa);
+  }
+  return saida;
+}
+
+/** Mostra o plano antes de rodar: quantas raspagens e em que ordem. */
+function atualizarPlano() {
+  const empresas = campos.empresas.value.split(/[\n,;]+/).filter((l) => l.trim()).length;
+  const kws = keywordsDaUI();
+  if (!empresas) {
+    el("dicaPlano").textContent = "";
+    return;
+  }
+  if (!kws.length) {
+    el("dicaPlano").textContent =
+      `Plano: ${empresas} empresa(s), sem filtro de cargo (todos os funcionários).`;
+    return;
+  }
+  el("dicaPlano").textContent =
+    `Plano: ${empresas} empresa(s) × ${kws.length} keyword(s) = ${empresas * kws.length} raspagem(ns). ` +
+    `Ordem por empresa: ${kws.join(" → ")}.`;
+}
+
 function enviar(msg) {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(msg, (resp) => {
@@ -61,6 +97,7 @@ function pintar(estado, config) {
 
   const total = (estado.empresas || []).length;
   const feitas = Math.min(estado.indice || 0, total);
+  const qtdKeywords = (estado.keywords || [""]).length;
   el("mLeads").textContent = String((estado.leads || []).length);
   el("mEmpresas").textContent = `${feitas}/${total}`;
   el("mDescartes").textContent = String(
@@ -82,8 +119,10 @@ function pintar(estado, config) {
       { abrindo: "abrindo empresa", coletando: "coletando perfis" }[estado.fase] ||
       estado.fase ||
       "";
+    const sufixoKw = qtdKeywords > 1 ? ` (${qtdKeywords} keywords)` : "";
     el("progressoRotulo").textContent =
-      `${feitas}/${total} · ${estado.empresaAtual || ""} ${fase ? "· " + fase : ""}`;
+      `${feitas}/${total} empresa(s)${sufixoKw} · ${estado.empresaAtual || ""}` +
+      `${fase ? " · " + fase : ""}${ultimoProgresso ? " · " + ultimoProgresso : ""}`;
   } else {
     progresso.classList.remove("visivel");
   }
@@ -111,9 +150,9 @@ function pintar(estado, config) {
   // filtro que não pegou fariam o usuário achar que a coleta foi completa.
   const avisos = [];
   const linhasLog = (estado.log || []).join("\n");
-  if (linhasLog.includes("teto de cliques atingido")) {
+  if (linhasLog.includes("INCOMPLETO")) {
     avisos.push(
-      "Alguma empresa atingiu o teto de cliques — pode haver mais perfis não coletados. Aumente <b>Máx. cliques</b> ou use um filtro de cargo.",
+      "Alguma keyword atingiu o <b>limite de segurança</b> de cliques antes de esgotar a lista — pode haver perfis não coletados. Aumente o limite em <b>Ritmo e limites</b>.",
     );
   }
   if (linhasLog.includes("NÃO aplicado")) {
@@ -125,6 +164,32 @@ function pintar(estado, config) {
     avisos.push(`${estado.falhas.length} empresa(s) falharam — veja o CSV de descartes.`);
   }
   el("avisos").innerHTML = avisos.map((a) => `<div class="aviso">${a}</div>`).join("");
+
+  atualizarResultado(estado);
+}
+
+/**
+ * Resultado COMPILADO. Só aparece como "pronto" quando a fila termina — é o que
+ * o fluxo pede: nada de entregar parcial por keyword. Se houver leads mas a
+ * coleta ainda estiver rodando, mostra como PARCIAL em vez de esconder (dado
+ * coletado nunca fica inacessível por causa de uma falha no meio).
+ */
+async function atualizarResultado(estado) {
+  const painel = el("resultado");
+  const leads = (estado.leads || []).length;
+  if (!leads) {
+    painel.classList.remove("visivel");
+    return;
+  }
+  const concluido = estado.fase === "concluido" && !estado.rodando;
+  painel.classList.add("visivel");
+  painel.classList.toggle("parcial", !concluido);
+  el("resultadoTitulo").textContent = concluido
+    ? `Resultado compilado — ${leads} contato(s) únicos, prontos para o CRM.`
+    : `Parcial — ${leads} contato(s) até agora. A coleta ainda não terminou.`;
+
+  const resp = await enviar({ type: "SCR_RESULTADO" });
+  if (resp.ok) el("saidaTexto").value = resp.texto || "";
 }
 
 async function atualizar() {
@@ -199,10 +264,28 @@ el("btnParar").addEventListener("click", async () => {
 });
 
 el("btnCsv").addEventListener("click", async () => {
-  const resp = await enviar({ type: "SCR_CSV" });
+  const resp = await enviar({ type: "SCR_RESULTADO" });
   if (!resp.ok) return definirStatus("error", resp.message || "Falha ao gerar CSV.");
-  if (!resp.totalLeads) return definirStatus("error", "Nenhum lead para exportar.");
-  baixar(`ec_leads_${dataArquivo()}.csv`, resp.leads);
+  if (!resp.total) return definirStatus("error", "Nenhum contato para exportar.");
+  const sufixo = resp.concluido ? "" : "_parcial";
+  baixar(`ec_leads_${dataArquivo()}${sufixo}.csv`, resp.csv);
+});
+
+el("btnCopiar").addEventListener("click", async () => {
+  const texto = el("saidaTexto").value;
+  if (!texto) return;
+  try {
+    await navigator.clipboard.writeText(texto);
+  } catch {
+    // Fallback para quando a Clipboard API é negada no contexto do popup.
+    el("saidaTexto").select();
+    document.execCommand("copy");
+  }
+  const b = el("btnCopiar");
+  b.textContent = "✔ Copiado!";
+  setTimeout(() => {
+    b.textContent = "⎘ Copiar tudo";
+  }, 2000);
 });
 
 el("btnCsvDescartes").addEventListener("click", async () => {
@@ -225,9 +308,30 @@ Object.entries(campos).forEach(([nome, campo]) => {
   });
 });
 
+// O plano é recalculado ao digitar, para não haver surpresa no volume.
+campos.empresas.addEventListener("input", atualizarPlano);
+campos.keyword.addEventListener("input", atualizarPlano);
+
 // Eventos do background enquanto o popup está aberto.
 chrome.runtime.onMessage.addListener((msg) => {
-  if (msg && msg.type === "SCR_FILA_EVENTO") atualizar();
+  if (!msg || msg.type !== "SCR_FILA_EVENTO") return;
+  if (msg.evento === "progresso") {
+    const d = msg.dados || {};
+    const kw = d.keyword ? `"${d.keyword}"` : "";
+    if (msg.fase === "carregando") {
+      ultimoProgresso = `${kw} ${d.cliques} clique(s), ${d.perfis ?? "?"} perfis`.trim();
+    } else if (msg.fase === "verificando-fim") {
+      ultimoProgresso = `confirmando fim da lista (${d.tentativa}/${d.confirmacoes})`;
+    } else if (msg.fase === "keyword") {
+      ultimoProgresso = `keyword ${d.indice}/${d.total} ${kw}`.trim();
+    } else if (msg.fase === "filtrando") {
+      ultimoProgresso = `aplicando filtro ${kw}`.trim();
+    } else if (msg.fase === "extraindo") {
+      ultimoProgresso = "extraindo perfis";
+    }
+    return;
+  }
+  atualizar();
 });
 
 // Enquanto aberto, atualiza periodicamente — o popup pode ter sido reaberto no
@@ -238,5 +342,6 @@ window.addEventListener("unload", () => clearInterval(timer));
 (async () => {
   const guardado = await chrome.storage.local.get(CHAVE_RASCUNHO);
   if (guardado[CHAVE_RASCUNHO]) campos.empresas.value = guardado[CHAVE_RASCUNHO];
-  atualizar();
+  await atualizar();
+  atualizarPlano();
 })();

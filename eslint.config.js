@@ -105,6 +105,8 @@ export default tseslint.config(
         scrValidarPagina: "readonly",
         scrGerarCsvLeads: "readonly",
         scrGerarCsvDescartes: "readonly",
+        scrGerarTextoParaCopiar: "readonly",
+        scrParsearKeywords: "readonly",
       },
     },
   },

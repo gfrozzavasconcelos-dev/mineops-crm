@@ -79,7 +79,11 @@
    * estabiliza — evita extrair no meio da montagem, com metade dos cards ainda
    * ausentes (causa de coleta silenciosamente incompleta nas versões antigas).
    */
-  async function aguardarConteudo({ timeoutMs = 30000, intervaloMs = 400 } = {}) {
+  async function aguardarConteudo({
+    timeoutMs = 30000,
+    intervaloMs = 150,
+    exigirEstabilidade = false,
+  } = {}) {
     const limite = Date.now() + timeoutMs;
     let ultima = -1;
     let estavel = 0;
@@ -87,6 +91,11 @@
       if (ESTADO.parar) return { ok: false, motivo: "INTERROMPIDO" };
       const n = contarPerfisNaPagina();
       if (n > 0) {
+        // Para COMEÇAR basta existir perfil: rolar/clicar já pode acontecer
+        // enquanto o resto monta. Exigir estabilidade aqui custava, no mínimo,
+        // 2 amostras de espera antes do primeiro clique — era a causa do
+        // "demora um tempinho para começar" relatado.
+        if (!exigirEstabilidade) return { ok: true, perfis: n };
         if (n === ultima) {
           estavel++;
           if (estavel >= 2) return { ok: true, perfis: n };
@@ -157,15 +166,41 @@
       );
     }
 
-    await dormir(typeof esperaMs === "number" ? esperaMs : 2500);
+    // O filtro troca a lista inteira. Em vez de dormir um tempo fixo generoso,
+    // espera a lista voltar a ter conteúdo E estabilizar — assim o resultado é
+    // o da keyword, não o da lista antiga ainda na tela, e não se paga espera
+    // desnecessária quando o LinkedIn responde rápido.
+    const espera = typeof esperaMs === "number" && esperaMs > 0 ? esperaMs : 1200;
+    await dormir(Math.min(espera, 600)); // deixa o React reagir ao Enter
+    await aguardarConteudo({ timeoutMs: espera + 8000, exigirEstabilidade: true });
     return { aplicado: true };
   }
 
-  /** Carrega todos os cards: rola, clica em "Exibir mais", respeita o teto. */
+  /**
+   * Carrega TODOS os funcionários daquela keyword.
+   *
+   * O critério de parada é PROVA DE FIM, nunca tempo nem número de cliques:
+   *   (a) o botão "Exibir mais resultados" não existe mais, confirmado em
+   *       várias checagens seguidas (o LinkedIn às vezes o remove e recoloca
+   *       enquanto carrega um bloco), E
+   *   (b) a contagem de perfis parou de crescer.
+   *
+   * `maxCliques` deixou de ser condição normal de parada e passou a ser um
+   * limite de SEGURANÇA contra loop infinito. Quando ele é atingido, isso é
+   * reportado alto (`tetoAtingido`) — coleta incompleta nunca pode passar por
+   * completa.
+   */
   async function carregarTodosOsCards(cfg) {
     let cliques = 0;
     let semBotao = 0;
+    let semCrescer = 0;
+    let ultimaContagem = contarPerfisNaPagina();
     const teto = Math.max(1, cfg.maxCliques);
+    // Quantas checagens seguidas sem botão para considerar fim de lista.
+    const CONFIRMACOES_FIM = 4;
+    // Quantos cliques seguidos sem NENHUM perfil novo para considerar esgotado
+    // (protege contra botão que continua existindo mas não traz mais ninguém).
+    const CLIQUES_SEM_CRESCER = 3;
 
     while (cliques < teto) {
       if (ESTADO.parar) return { cliques, interrompido: true };
@@ -185,16 +220,35 @@
         if (ESTADO.parar) return { cliques, interrompido: true };
         botao.click();
         cliques++;
-        progresso("carregando", { cliques, maxCliques: teto, perfis: contarPerfisNaPagina() });
         await dormir(cfg.esperaClique);
+
+        const agora = contarPerfisNaPagina();
+        if (agora > ultimaContagem) {
+          semCrescer = 0;
+          ultimaContagem = agora;
+        } else {
+          semCrescer++;
+        }
+        progresso("carregando", { cliques, perfis: agora, keyword: cfg.keywordAtual || "" });
+        if (semCrescer >= CLIQUES_SEM_CRESCER) {
+          return { cliques, interrompido: false, tetoAtingido: false, motivoFim: "SEM_CRESCER" };
+        }
       } else {
         semBotao++;
-        progresso("verificando-fim", { cliques, maxCliques: teto, tentativa: semBotao });
-        if (semBotao >= 3) break;
-        await dormir(1500);
+        progresso("verificando-fim", {
+          cliques,
+          perfis: contarPerfisNaPagina(),
+          tentativa: semBotao,
+          confirmacoes: CONFIRMACOES_FIM,
+        });
+        if (semBotao >= CONFIRMACOES_FIM) {
+          // Fim comprovado: sem botão em N checagens seguidas.
+          return { cliques, interrompido: false, tetoAtingido: false, motivoFim: "SEM_BOTAO" };
+        }
+        await dormir(1200);
       }
     }
-    return { cliques, interrompido: false, tetoAtingido: cliques >= teto };
+    return { cliques, interrompido: false, tetoAtingido: true, motivoFim: "TETO_SEGURANCA" };
   }
 
   /**
@@ -216,7 +270,63 @@
     await dormir(500);
   }
 
-  /** Coleta completa da página atual. Nunca lança — sempre devolve um veredito. */
+  /** Uma passada: aplica a keyword (se houver), carrega tudo e extrai. */
+  async function passadaDeUmaKeyword(cfg, keyword) {
+    let filtro = { aplicado: false, motivo: "SEM_KEYWORD" };
+    if (keyword) {
+      progresso("filtrando", { keyword });
+      // aplicarFiltroKeyword já espera a lista filtrada estabilizar — não
+      // repetir a espera aqui (com 3 keywords × 40 empresas seriam 120 esperas
+      // redundantes).
+      filtro = await aplicarFiltroKeyword(keyword, cfg.esperaKeyword);
+    }
+    if (ESTADO.parar) return { interrompido: true };
+
+    const carga = await carregarTodosOsCards({ ...cfg, keywordAtual: keyword });
+    if (ESTADO.parar) return { interrompido: true };
+
+    await renderizarTodos();
+    if (ESTADO.parar) return { interrompido: true };
+
+    // Aqui SIM exige estabilidade: extrair no meio da montagem produziria
+    // cards sem texto, que virariam descartes "SEM_NOME" — perda silenciosa.
+    await aguardarConteudo({ timeoutMs: 8000, exigirEstabilidade: true });
+    if (ESTADO.parar) return { interrompido: true };
+
+    progresso("extraindo", { keyword });
+    const { aceitos, rejeitados } = scrExtrairPerfis(document, {
+      empresa: cfg.empresa,
+      empresaUrl: cfg.empresaUrl,
+    });
+
+    return {
+      interrompido: false,
+      // Marca de qual keyword veio cada perfil — rastreabilidade no CSV.
+      perfis: aceitos.map((p) => ({ ...p, keyword: keyword || "" })),
+      rejeitados,
+      meta: {
+        keyword: keyword || null,
+        cliques: carga.cliques,
+        tetoAtingido: Boolean(carga.tetoAtingido),
+        // Como a lista terminou: SEM_BOTAO (fim comprovado), SEM_CRESCER
+        // (botão existia mas não trazia mais ninguém) ou TETO_SEGURANCA
+        // (limite anti-loop atingido — coleta possivelmente incompleta).
+        motivoFim: carga.motivoFim || null,
+        filtroAplicado: filtro.aplicado,
+        filtroMotivo: filtro.aplicado ? null : filtro.motivo,
+      },
+    };
+  }
+
+  /**
+   * Coleta desta empresa para TODAS as keywords, sem recarregar a página entre
+   * elas — só o campo de busca muda. É por isso que o loop de keywords vive
+   * aqui e não na fila do background: recarregar a página de cada empresa uma
+   * vez por keyword triplicaria o tempo de uma lista de 3 keywords.
+   *
+   * Deduplica entre keywords: quem aparece em "gerente" e em "coordenador"
+   * entra UMA vez, com a keyword que o encontrou primeiro.
+   */
   async function coletar(config) {
     if (ESTADO.rodando) {
       return { ok: false, code: "JA_RODANDO", message: "Coleta já em andamento nesta aba." };
@@ -228,12 +338,17 @@
     const cfg = {
       esperaRolagem: num(config?.esperaRolagem, 600),
       esperaClique: num(config?.esperaClique, 800),
-      maxCliques: num(config?.maxCliques, 200),
-      esperaKeyword: num(config?.esperaKeyword, 2500),
-      keyword: config?.keyword || "",
+      // Limite de SEGURANÇA (anti-loop), não condição normal de parada — a
+      // coleta termina por prova de fim de lista. Alto de propósito: uma
+      // empresa grande com ~25 perfis por clique precisa de centenas de
+      // cliques para esgotar a keyword.
+      maxCliques: num(config?.maxCliques, 1500),
+      esperaKeyword: num(config?.esperaKeyword, 1200),
       empresa: config?.empresa || null,
       empresaUrl: config?.empresaUrl || null,
     };
+    const keywords =
+      Array.isArray(config?.keywords) && config.keywords.length ? config.keywords : [""];
 
     try {
       const validacao = scrValidarPagina({
@@ -254,39 +369,29 @@
             };
       }
 
-      let filtro = { aplicado: false, motivo: "SEM_KEYWORD" };
-      if (cfg.keyword) {
-        progresso("filtrando", { keyword: cfg.keyword });
-        filtro = await aplicarFiltroKeyword(cfg.keyword, cfg.esperaKeyword);
-        if (filtro.aplicado) await aguardarConteudo({ timeoutMs: 15000 });
+      const perfis = [];
+      const rejeitados = [];
+      const porKeyword = [];
+      for (let i = 0; i < keywords.length; i++) {
+        if (ESTADO.parar) {
+          return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
+        }
+        progresso("keyword", { keyword: keywords[i], indice: i + 1, total: keywords.length });
+        const r = await passadaDeUmaKeyword(cfg, keywords[i]);
+        if (r.interrompido) {
+          return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
+        }
+        const { unicos } = scrDedupePorSlug(perfis, r.perfis);
+        perfis.push(...unicos);
+        rejeitados.push(...r.rejeitados);
+        porKeyword.push({ ...r.meta, encontrados: r.perfis.length, novos: unicos.length });
       }
-
-      const carga = await carregarTodosOsCards(cfg);
-      if (ESTADO.parar)
-        return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
-
-      await renderizarTodos();
-      if (ESTADO.parar)
-        return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
-
-      progresso("extraindo", {});
-      const { aceitos, rejeitados } = scrExtrairPerfis(document, {
-        empresa: cfg.empresa,
-        empresaUrl: cfg.empresaUrl,
-      });
 
       return {
         ok: true,
-        perfis: aceitos,
+        perfis,
         rejeitados: rejeitados.map((r) => ({ motivo: r.motivo, detalhe: r.detalhe })),
-        meta: {
-          cliques: carga.cliques,
-          tetoAtingido: Boolean(carga.tetoAtingido),
-          filtroKeyword: cfg.keyword || null,
-          filtroAplicado: filtro.aplicado,
-          filtroMotivo: filtro.aplicado ? null : filtro.motivo,
-          url: location.href,
-        },
+        meta: { url: location.href, keywords: porKeyword },
       };
     } catch (err) {
       return { ok: false, code: "ERRO_COLETA", message: String((err && err.message) || err) };
