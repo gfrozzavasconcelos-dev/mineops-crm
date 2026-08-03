@@ -49,6 +49,10 @@ const {
   scrParsearKeywords,
 } = core;
 
+// `const` de topo NÃO vai para o global do vm (só `function` vai) — constantes
+// só chegam aqui pelo module.exports do próprio arquivo.
+const { SCR_COPIAR_CABECALHO } = core.module.exports;
+
 // ---------------------------------------------------------------------------
 // DOM falso mínimo: só o que scrEncontrarCartao/scrExtrairPerfis usam
 // (parentElement, querySelectorAll('a[href*="/in/"]'), innerText, getAttribute).
@@ -490,9 +494,40 @@ test("texto para copiar é separado por TAB (cola em colunas no Excel/Sheets)", 
   ]);
   const linhas = texto.split("\n");
   assert.equal(linhas[0].split("\t")[0], "Nome");
-  // 7 colunas: Nome, Cargo, Empresa, LinkedIn, Status, resultado_filtro, Keyword
-  assert.equal(linhas[1].split("	").length, 7);
-  assert.equal(linhas[1].split("\t")[4], "Não abordado");
+  assert.equal(linhas[1].split("	").length, SCR_COPIAR_CABECALHO.length);
+  assert.equal(
+    linhas[1].split("\t")[SCR_COPIAR_CABECALHO.indexOf("Status abordagem")],
+    "Não abordado",
+  );
+});
+
+test("texto para copiar traz a auditoria do filtro: normalizado, termos e motivo", () => {
+  const texto = scrGerarTextoParaCopiar([
+    {
+      nome: "João",
+      cargo: "Gerente de Operações",
+      area: "Operações",
+      senioridade: "Gerente",
+      empresa: "Vale",
+      link: "l",
+      keyword: "gerente",
+      filtro: {
+        resultado: "Incluído",
+        cargoNormalizado: "gerente de operacoes",
+        inclusao: ["gerente de operacoes"],
+        exclusao: [],
+        motivo: "termo de inclusão encontrado — gerente de operacoes",
+      },
+    },
+  ]);
+  const col = texto.split("\n")[1].split("\t");
+  const em = (nome) => col[SCR_COPIAR_CABECALHO.indexOf(nome)];
+  assert.equal(em("Cargo normalizado"), "gerente de operacoes");
+  assert.equal(em("Área"), "Operações");
+  assert.equal(em("Senioridade"), "Gerente");
+  assert.equal(em("Filtro SIMUL8"), "Incluído");
+  assert.equal(em("Termos"), "gerente de operacoes");
+  assert.match(em("Motivo"), /termo de inclusão/);
 });
 
 test("texto para copiar neutraliza TAB/quebra dentro de um campo (nunca desalinha colunas)", () => {
@@ -501,7 +536,11 @@ test("texto para copiar neutraliza TAB/quebra dentro de um campo (nunca desalinh
   ]);
   const linhas = texto.split("\n");
   assert.equal(linhas.length, 2, "campo com \n não pode virar linha nova");
-  assert.equal(linhas[1].split("	").length, 7, "campo com TAB não pode virar coluna nova");
+  assert.equal(
+    linhas[1].split("	").length,
+    SCR_COPIAR_CABECALHO.length,
+    "campo com TAB não pode virar coluna nova",
+  );
 });
 
 test("texto para copiar de lote vazio traz só o cabeçalho", () => {
@@ -925,13 +964,40 @@ test("Status abordagem vem preenchido com o valor oficial do CRM", () => {
   assert.equal(linha[9], "Não abordado");
 });
 
-test("campos sem informação ficam VAZIOS (Área, Senioridade, Email, Telefone, Canal, Fonte)", () => {
+test("campos sem informação ficam VAZIOS (Email, Telefone, Canal, Canais, Fonte)", () => {
   const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
     .split("\r\n")[1]
     .split(",");
-  for (const i of [4, 5, 7, 8, 11, 12, 13]) {
+  for (const i of [7, 8, 11, 12, 13]) {
     assert.equal(linha[i], "", `coluna ${i} deveria ficar vazia`);
   }
+});
+
+test("Área e Senioridade saem preenchidas quando o perfil foi classificado", () => {
+  const linha = semBom(
+    scrGerarCsvLeads([
+      {
+        nome: "A",
+        empresa: "X",
+        cargo: "Gerente de Manutenção",
+        link: "l",
+        area: "Operações",
+        senioridade: "Gerente",
+      },
+    ]),
+  )
+    .split("\r\n")[1]
+    .split(",");
+  assert.equal(linha[4], "Operações");
+  assert.equal(linha[5], "Gerente");
+});
+
+test("Área e Senioridade ficam vazias em perfil não classificado (o CRM deduz)", () => {
+  const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
+    .split("\r\n")[1]
+    .split(",");
+  assert.equal(linha[4], "");
+  assert.equal(linha[5], "");
 });
 
 test("coluna LinkedIn traz a URL normalizada do perfil", () => {

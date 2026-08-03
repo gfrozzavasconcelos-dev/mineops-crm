@@ -109,6 +109,33 @@ test("a restauração do rascunho não sobrescreve o que o usuário já digitou"
   );
 });
 
+test("a tabela de conferência é renderizada só sob demanda, nunca no repaint", () => {
+  // Desenhar 40 empresas × dezenas de linhas a cada 1,5s travaria o painel.
+  const corpoEntregas = corpoDaFuncao("atualizarEntregas");
+  assert.ok(
+    !/desenharTabela\(/.test(corpoEntregas),
+    "atualizarEntregas roda no ciclo de repaint — não pode desenhar a tabela",
+  );
+  assert.match(codigo, /data-acao="ver-empresa"/, "falta o botão que pede a tabela");
+  assert.match(codigo, /acao === "ver-empresa"[\s\S]{0,80}desenharTabela\(/);
+});
+
+test("a tabela escapa TODO conteúdo vindo do LinkedIn", () => {
+  // Nome/cargo vêm de página de terceiro: interpolar cru seria injeção de HTML
+  // dentro do próprio painel.
+  const corpo = corpoDaFuncao("desenharTabela");
+  const interpolacoes = corpo.match(/\$\{[^}]*\}/g) || [];
+  const brutas = interpolacoes.filter(
+    (i) =>
+      /\bl\.[a-z]/i.test(i) &&
+      !i.includes("escaparHtml") &&
+      // classeVeredito devolve nome de classe de uma lista fechada, nunca texto
+      // do LinkedIn — é sanitização por construção.
+      !i.includes("classeVeredito"),
+  );
+  assert.deepEqual(brutas, [], "todo campo do lead precisa passar por escaparHtml");
+});
+
 test("a lista de entregas usa UM listener por delegação, não um por empresa", () => {
   // Com 40 empresas, um listener por item seria recriado a cada repaint.
   assert.match(codigo, /listaEntregas["']\)\.addEventListener/);

@@ -23,7 +23,11 @@
 //     `isRunning` preso em true. Correção: não existe flag de "aguardando" em
 //     memória; o avanço é uma transição de estado explícita em storage.
 // ---------------------------------------------------------------------------
-importScripts("scraper-core.js", "simul8-filtro.js");
+// regra-crm.js é o ESPELHO GERADO da régua de classificação do CRM
+// (área/senioridade/prioridade). Não editar à mão: rodar
+// `npm run sync:extension-simul8`. A equivalência com o CRM é provada em
+// src/lib/crm/simul8ScrSync.test.ts.
+importScripts("scraper-core.js", "simul8-filtro.js", "regra-crm.js");
 
 const CHAVE_ESTADO = "scr_estado_fila";
 const CHAVE_CONFIG = "scr_config";
@@ -263,7 +267,11 @@ async function fecharEmpresa(empresaNome, url) {
     inclusao: config.termosInclusao,
     exclusao: config.termosExclusao,
   });
-  const ordenados = simul8OrdenarPorVeredito(classificados);
+  // CLASSIFICAÇÃO CRM (área/senioridade) pela régua espelhada de classify.ts —
+  // é o que faz o CSV sair pronto, com as mesmas conclusões que o CRM tiraria na
+  // importação. Roda depois do filtro SIMUL8 e antes de gravar/exportar, para
+  // que tanto o CSV quanto o estado guardado já carreguem os campos.
+  const ordenados = simul8OrdenarPorVeredito(crmEnriquecerLote(classificados));
   const modo = config.modoExportacao || SIMUL8_MODOS_EXPORTACAO.INCLUIDOS_E_REVISAR;
   const leads = simul8FiltrarParaExportacao(ordenados, modo);
 
@@ -464,7 +472,7 @@ async function aguardarColetorPronto(tabId, timeoutMs = 60000) {
       try {
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["scraper-core.js", "simul8-filtro.js", "content.js"],
+          files: ["scraper-core.js", "simul8-filtro.js", "regra-crm.js", "content.js"],
         });
       } catch {
         /* documento ainda não aceita injeção — tenta de novo no próximo ciclo */
@@ -856,15 +864,36 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     /** CSV + texto de UMA empresa já concluída (por índice na lista de entregas). */
     SCR_RESULTADO_EMPRESA: async () => {
       const estado = await lerEstado();
+      const config = await lerConfig();
       const item = (estado.porEmpresa || [])[msg.indice];
       if (!item) return { ok: false, code: "NAO_ENCONTRADO", message: "Empresa não encontrada." };
+      // `item.leads` guarda TODOS os classificados de propósito (permite trocar o
+      // modo de exportação sem raspar de novo). Por isso o modo tem de ser
+      // aplicado AQUI também: sem isto, baixar de novo pelo painel dava um
+      // arquivo diferente do que baixou sozinho quando a empresa terminou.
+      const todos = item.leads || [];
+      const modo = config.modoExportacao || SIMUL8_MODOS_EXPORTACAO.INCLUIDOS_E_REVISAR;
+      const paraExportar = simul8FiltrarParaExportacao(todos, modo);
       return {
         ok: true,
         empresa: item.empresa,
-        total: item.total,
+        total: paraExportar.length,
+        totalClassificados: todos.length,
+        modo,
         nomeArquivo: nomeArquivoEmpresa(item.empresa, item.quando),
-        csv: scrGerarCsvLeads(item.leads || []),
-        texto: scrGerarTextoParaCopiar(item.leads || []),
+        csv: scrGerarCsvLeads(paraExportar),
+        // Texto de conferência traz TODOS, inclusive os excluídos: é o lugar de
+        // auditar o filtro, e nada pode virar descarte invisível.
+        texto: scrGerarTextoParaCopiar(todos),
+        linhas: todos.map((p) => ({
+          nome: p.nome,
+          cargo: p.cargo,
+          area: p.area || "",
+          senioridade: p.senioridade || "",
+          link: p.link,
+          resultado: (p.filtro && p.filtro.resultado) || "",
+          motivo: (p.filtro && p.filtro.motivo) || "",
+        })),
       };
     },
     SCR_SALVAR_CONFIG: async () => {

@@ -206,6 +206,9 @@ function atualizarEntregas(estado) {
   const itens = estado.porEmpresa || [];
   if (!itens.length) {
     painel.classList.remove("visivel");
+    // A tabela pertence a uma empresa da lista; sem lista, ela não pode ficar
+    // pendurada na tela (era o que acontecia depois de "Limpar resultados").
+    el("tabelaResultados").innerHTML = "";
     return;
   }
   painel.classList.add("visivel");
@@ -219,11 +222,60 @@ function atualizarEntregas(estado) {
       <div class="entrega">
         <span class="entrega-nome" title="${escaparHtml(i.empresa)}">${escaparHtml(i.empresa)}</span>
         <span class="entrega-qtd">${i.total}</span>
+        <button type="button" data-acao="ver-empresa" data-indice="${idx}">👁 Ver</button>
         <button type="button" data-acao="csv-empresa" data-indice="${idx}">⤓ CSV</button>
         <button type="button" data-acao="texto-empresa" data-indice="${idx}">⎘ Texto</button>
       </div>`,
     )
     .join("");
+}
+
+/** Classe de cor pelo veredito, sem depender do acento na comparação. */
+function classeVeredito(resultado) {
+  const v = String(resultado || "").toLowerCase();
+  if (v.startsWith("inclu")) return "v-incluido";
+  if (v.startsWith("revis")) return "v-revisar";
+  if (v.startsWith("exclu")) return "v-excluido";
+  return "";
+}
+
+/**
+ * Tabela de conferência de UMA empresa: mostra o que o filtro decidiu para cada
+ * pessoa, com o motivo no tooltip. Aparece só quando pedida ("Ver") — é o que
+ * mantém o painel leve com 40 empresas na fila.
+ *
+ * Mostra TODOS os classificados, inclusive os Excluídos, porque a garantia é
+ * "nada de descarte silencioso": se o filtro errou, dá para ver e trocar o modo
+ * de exportação.
+ */
+function desenharTabela(resp) {
+  const alvo = el("tabelaResultados");
+  const linhas = resp.linhas || [];
+  if (!linhas.length) {
+    alvo.innerHTML = "";
+    return;
+  }
+  const corpo = linhas
+    .map(
+      (l) => `
+      <tr>
+        <td title="${escaparHtml(l.nome)}">${escaparHtml(l.nome)}</td>
+        <td title="${escaparHtml(l.cargo)}">${escaparHtml(l.cargo)}</td>
+        <td title="${escaparHtml(l.area)}">${escaparHtml(l.area)}</td>
+        <td title="${escaparHtml(l.senioridade)}">${escaparHtml(l.senioridade)}</td>
+        <td class="${classeVeredito(l.resultado)}" title="${escaparHtml(l.motivo)}">${escaparHtml(l.resultado)}</td>
+      </tr>`,
+    )
+    .join("");
+  alvo.innerHTML = `
+    <div class="tabela-titulo">
+      ${escaparHtml(resp.empresa)} — ${linhas.length} analisado(s), ${resp.total} no CSV
+      (modo "${escaparHtml(resp.modo || "")}"). Passe o mouse no veredito para ver o motivo.
+    </div>
+    <table class="resultados">
+      <thead><tr><th>Nome</th><th>Cargo</th><th>Área</th><th>Senioridade</th><th>Filtro</th></tr></thead>
+      <tbody>${corpo}</tbody>
+    </table>`;
 }
 
 // Delegação: um listener só, independente de quantas empresas houver.
@@ -234,8 +286,13 @@ el("listaEntregas").addEventListener("click", async (ev) => {
   const resp = await enviar({ type: "SCR_RESULTADO_EMPRESA", indice });
   if (!resp.ok) return definirStatus("error", resp.message || "Falha ao ler a empresa.");
 
-  if (botao.getAttribute("data-acao") === "csv-empresa") {
+  const acao = botao.getAttribute("data-acao");
+  if (acao === "csv-empresa") {
     baixar(resp.nomeArquivo, resp.csv);
+    return;
+  }
+  if (acao === "ver-empresa") {
+    desenharTabela(resp);
     return;
   }
   // Texto: joga na caixa de cópia e já copia.

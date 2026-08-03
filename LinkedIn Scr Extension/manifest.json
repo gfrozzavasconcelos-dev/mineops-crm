@@ -28,6 +28,7 @@
       "js": [
         "scraper-core.js",
         "simul8-filtro.js",
+        "regra-crm.js",
         "content.js"
       ],
       "run_at": "document_idle"

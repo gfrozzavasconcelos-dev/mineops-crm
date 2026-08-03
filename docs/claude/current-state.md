@@ -4,6 +4,29 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] CRM e extensão com a MESMA régua de área/senioridade (2026-08-03)
+
+O CRM já deduzia área e senioridade pelo cargo na importação de CSV
+(`prepararContatoImportacao.ts` → `classificarAreaContatoDetalhado` +
+`classificarSenioridadeContato`; valor vindo do CSV vence a inferência, e
+`importar.tsx` reporta quantos foram inferidos). O que faltava era a extensão de
+scraping usar a **mesma** régua, em vez de uma parecida.
+
+- Fonte única exportada: `lerFonteDeClassificacao()` em `src/lib/crm/classify.ts`.
+- Gerador: `npm run sync:extension-simul8` → bloco marcado em
+  `LinkedIn Scr Extension/regra-crm.js` (formata com prettier ao gravar).
+- Prova: `src/lib/crm/simul8ScrSync.test.ts` roda ~60 cargos pelos dois lados e
+  exige área/senioridade/prioridade **idênticas**. Mudar a régua no CRM sem
+  rodar o sync quebra o teste — a divergência não passa em silêncio.
+- Efeito prático: o CSV por empresa sai com `Área` e `Senioridade`
+  preenchidas. Como o CRM deriva área só do cargo, esses valores não podem
+  corromper a importação: no pior caso ele reconfirma o mesmo resultado.
+
+Correção que veio junto: baixar de novo o CSV de uma empresa pelo painel
+ignorava o modo de exportação e gerava um arquivo **diferente** do que a
+extensão havia baixado sozinha ao concluir a empresa (exportava `item.leads`,
+que guarda até os Excluídos, de propósito, para permitir trocar de modo).
+
 ## [ATUAL] `crm.ecprojetos.com.br` no ar e verificado (2026-08-03)
 
 O domínio oficial do CRM está **funcionando**. O registro DNS que faltava foi

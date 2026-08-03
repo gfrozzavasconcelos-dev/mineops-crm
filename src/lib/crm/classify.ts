@@ -100,6 +100,57 @@ const SENIORIDADE_ANALISTA = ["analista","analyst"];
 const SENIORIDADE_SUPERVISOR = ["supervisor","supervisora"];
 const SENIORIDADE_TECNICO = ["técnico","tecnico","técnica","tecnica","technician"];
 
+/**
+ * Senioridades que contam como liderança na régua de prioridade.
+ * "Especialista" fica de fora de propósito — só "Especialista sênior" conta,
+ * e isso é checado pelo texto do cargo em classificarContato.
+ */
+const SENIORIDADES_LIDERANCA: SenioridadeOficial[] = [
+  "C-Level",
+  "VP",
+  "Diretor",
+  "Head",
+  "Superintendente",
+  "Gerente",
+  "Coordenador",
+  "Supervisor",
+];
+
+/**
+ * Fonte de dados da régua de senioridade/prioridade, exposta para o gerador
+ * `scripts/sync-extension-simul8.ts` espelhar na extensão de scraping (script
+ * clássico, sem import de TS).
+ *
+ * NUNCA redigitar estes valores em outro lugar. A ORDEM de
+ * `senioridadePorPrecedencia` É a ordem oficial de checagem (a primeira que
+ * bater vence) e o espelho depende dela — trocar a ordem aqui muda o resultado
+ * nos dois lados, que é exatamente o que se quer.
+ */
+export function lerFonteDeClassificacao() {
+  return {
+    descartar: [...DESCARTAR],
+    tecnico: [...TECNICO],
+    lideranca: [...SENIORIDADES_LIDERANCA],
+    // Termos que fazem C-Level por serem "presidente", tratados fora da lista
+    // porque "Vice President" contém "president" e precisa virar VP, não C-Level.
+    presidente: ["presidente", "president"],
+    vicePresidenteRegex: VICE_PRESIDENTE_REGEX.source,
+    senioridadePorPrecedencia: [
+      { senioridade: "C-Level", termos: [...SENIORIDADE_C_LEVEL] },
+      { senioridade: "VP", termos: [...SENIORIDADE_VP] },
+      { senioridade: "Diretor", termos: [...SENIORIDADE_DIRETOR] },
+      { senioridade: "Head", termos: [...SENIORIDADE_HEAD] },
+      { senioridade: "Superintendente", termos: [...SENIORIDADE_SUPERINTENDENTE] },
+      { senioridade: "Gerente", termos: [...SENIORIDADE_GERENTE] },
+      { senioridade: "Coordenador", termos: [...SENIORIDADE_COORDENADOR] },
+      { senioridade: "Especialista", termos: [...SENIORIDADE_ESPECIALISTA] },
+      { senioridade: "Analista", termos: [...SENIORIDADE_ANALISTA] },
+      { senioridade: "Supervisor", termos: [...SENIORIDADE_SUPERVISOR] },
+      { senioridade: "Técnico", termos: [...SENIORIDADE_TECNICO] },
+    ],
+  };
+}
+
 function classificarSenioridadePorTexto(texto: string): SenioridadeOficial {
   if (containsAny(texto, SENIORIDADE_C_LEVEL) || isPresidenteChefeExecutivo(texto)) return "C-Level";
   if (containsAny(texto, SENIORIDADE_VP)) return "VP";
@@ -155,9 +206,7 @@ export function classificarContato(cargo: string, area?: string | null): Priorid
   const senioridade = classificarSenioridadeContato({ cargo, areaOriginal: area ?? null });
   // "Especialista" (sem qualificador) fica de fora de propósito — só "Especialista
   // sênior" conta como liderança (ver isEspecialistaSenior abaixo), conforme CLAUDE.md.
-  const isLideranca = (
-    ["C-Level", "VP", "Diretor", "Head", "Superintendente", "Gerente", "Coordenador", "Supervisor"] as SenioridadeOficial[]
-  ).includes(senioridade);
+  const isLideranca = SENIORIDADES_LIDERANCA.includes(senioridade);
   // classificarAreaContato sempre retorna uma área válida, mesmo sem nenhum indício no
   // texto (fallback "Operações") — "fallback: true" é o único jeito de distinguir uma
   // área operacional de fato confirmada de um "chute" genérico antes de dar prioridade alta/média.

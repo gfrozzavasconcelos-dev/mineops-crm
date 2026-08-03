@@ -88,3 +88,10 @@ dedicados (`sync:extension-status`, `sync:extension-area`, escrevendo em
 (`src/lib/crm/situacao.ts`/`constants.ts`/`areaClassifier.ts`). Ao alterar a
 fonte, sempre rodar o sync correspondente antes de considerar a tarefa
 concluída.
+
+A régua de **classificação de cargo** (área + senioridade + prioridade) segue o
+mesmo padrão para a extensão de scraping: `sync:extension-simul8` escreve em
+`LinkedIn Scr Extension/regra-crm.js`, e o teste é de **equivalência**, não de
+formato — `src/lib/crm/simul8ScrSync.test.ts` roda os mesmos cargos pelo
+TypeScript e pelo espelho e exige resultado idêntico. É a garantia mais forte
+das três: não checa "as listas batem", checa "as duas concluem a mesma coisa".

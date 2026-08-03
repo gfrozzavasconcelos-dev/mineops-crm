@@ -129,6 +129,21 @@
     }
     .entrega button:hover { background: rgba(43,92,184,.25); color: #fff; }
 
+    /* Tabela de conferência por empresa — sob demanda (botão "Ver"), nunca
+       renderizada junto com a lista, para o painel não pesar com 40 empresas. */
+    .tabela-wrap { margin-top: 8px; max-height: 240px; overflow: auto; }
+    .tabela-wrap:empty { display: none; }
+    .tabela-titulo { font-size: 10px; color: #9FB4D4; margin-bottom: 4px; }
+    table.resultados { width: 100%; border-collapse: collapse; font-size: 10px; }
+    table.resultados th, table.resultados td {
+      text-align: left; padding: 3px 5px; border-bottom: 1px solid #1E3A6B;
+      max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    table.resultados th { color: #7A8BA8; font-weight: 600; position: sticky; top: 0; background: #0A1530; }
+    td.v-incluido { color: #6BA826; font-weight: 700; }
+    td.v-revisar { color: #E0A32E; font-weight: 700; }
+    td.v-excluido { color: #7A8BA8; }
+
     .resultado { display: none; }
     .resultado.visivel { display: block; }
     .resultado-titulo {
@@ -283,6 +298,7 @@
         texto de copiar e colar ou baixar de novo.
       </div>
       <div id="listaEntregas" class="lista-entregas"></div>
+      <div id="tabelaResultados" class="tabela-wrap"></div>
     </div>
 
     <div id="resultado" class="resultado">

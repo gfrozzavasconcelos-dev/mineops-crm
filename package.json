@@ -26,7 +26,8 @@
     "backfill:perdidos": "tsx scripts/backfill-perdidos-contatos.ts",
     "dryrun:prazo-oportunidades": "tsx scripts/dry-run-prazo-oportunidades.ts",
     "sync:extension-status": "tsx scripts/sync-extension-status.ts",
-    "sync:extension-area": "tsx scripts/sync-extension-area.ts"
+    "sync:extension-area": "tsx scripts/sync-extension-area.ts",
+    "sync:extension-simul8": "tsx scripts/sync-extension-simul8.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

@@ -29,10 +29,20 @@ A pasta continha a variante mais fraca das três arquivadas (v2.0.0: sem fila,
 resultado só em memória do popup, `content.js` inerte). Reescrita absorvendo o
 que prestava da `extension-v3` e da `eexxx`, com os bugs conhecidos corrigidos.
 
-**Arquitetura** (4 arquivos, script clássico sem bundler):
+**Arquitetura** (script clássico sem bundler):
 - `scraper-core.js` — regras PURAS (sem `chrome.*`, sem DOM global): canonização
   de URL, rejeição de lixo, fronteira de card, escolha de cargo, dedupe,
   validação de página, CSV. Testável em node (`npm run test:scr-extension`).
+- `simul8-filtro.js` — filtro de cargo-alvo SIMUL8 (Incluído/Revisar/Excluído),
+  listas de inclusão/exclusão configuráveis, modos de exportação.
+- `regra-crm.js` — **[ATUAL, 2026-08-03]** mesma inteligência do CRM para
+  deduzir **área e senioridade** pelo cargo. Bloco de dados GERADO da fonte
+  única TypeScript por `npm run sync:extension-simul8` (marcadores
+  `CRM_REGRA:GENERATED:START/END`, nunca editar dentro); funções espelham
+  `classify.ts`/`areaClassifier.ts`. A equivalência é **provada** em
+  `src/lib/crm/simul8ScrSync.test.ts`, que roda dezenas de cargos pelos dois
+  lados e exige área/senioridade/prioridade idênticas. O gerador formata a saída
+  com prettier, então o lint fica limpo logo depois do sync.
 - `content.js` — driver de DOM: rolagem, "Exibir mais", filtro por keyword,
   watchdog, kill switch. Antes era **inerte**.
 - `background.js` — service worker: fila persistida em `chrome.storage.local`.
@@ -94,7 +104,23 @@ que prestava da `extension-v3` e da `eexxx`, com os bugs conhecidos corrigidos.
 aplicado aparecem como aviso destacado na UI, não só no log — do contrário o
 usuário acha que a empresa foi coberta inteira.
 
-**Testes**: 31 (`npm run test:scr-extension`). Verificado em Chrome real:
+**CSV por empresa** — ordem e nomes de coluna EXATOS exigidos pelo CRM:
+`index, Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone,
+Status abordagem, Prioridade, Canal, Canais de conversa, Fonte, Serviço/Produto`.
+Sem `Observações`; `Prioridade` = `Média`; `Serviço/Produto` = `SIMUL8`;
+`Status abordagem` = `Não abordado`; UTF-8 com BOM. `Área` e `Senioridade` saem
+**preenchidas** por `regra-crm.js`; se vierem vazias (perfil de estado antigo), o
+CRM deduz na importação e chega ao mesmo resultado. As colunas de auditoria do
+filtro NÃO entram no CSV do CRM — ficam no texto de conferência (TAB, com cargo
+normalizado, termos e motivo) e na tabela do painel ("👁 Ver").
+
+**Três pontos de carregamento** de script clássico (manifest `content_scripts`,
+`importScripts` do service worker, lista de `chrome.scripting.executeScript`)
+precisam da MESMA lista, na mesma ordem. Esquecer um só faz a função "não
+existir" naquele contexto, sem erro visível — travado em
+`carregamento.test.mjs`.
+
+**Testes**: 112 (`npm run test:scr-extension`). Verificado em Chrome real:
 extensão carrega, avanço idempotente comprovado, kill switch limpa o alarme,
 injeção + PING funcionam, e o validador detectou o **authwall/login real** e
 recusou coletar — em vez de raspar a tela de login e gerar lixo.

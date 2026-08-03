@@ -752,11 +752,14 @@ function scrGerarCsvLeads(perfis) {
       p.empresa,
       // Cargo ORIGINAL, nunca o normalizado.
       p.cargo,
-      // Área e Senioridade ficam VAZIAS: a extensão não as deduz, e a
-      // especificação manda preservar vazio o que não tem informação. O CRM
-      // preenche as duas na importação, pela régua oficial (classify.ts).
-      "",
-      "",
+      // Área e Senioridade vêm de crmEnriquecerLote (regra-crm.js), que é o
+      // espelho gerado da régua oficial do CRM — a equivalência é provada em
+      // src/lib/crm/simul8ScrSync.test.ts. Ficam vazias quando o perfil não foi
+      // enriquecido (ex.: CSV remontado de um estado antigo), respeitando a
+      // regra de preservar vazio o que não tem informação; nesse caso o CRM
+      // deduz sozinho na importação e chega ao mesmo resultado.
+      p.area || "",
+      p.senioridade || "",
       // URL já canonizada (sem querystring, sem barra final, minúscula).
       p.link,
       "", // Email — não coletado desta página
@@ -776,19 +779,45 @@ function scrGerarCsvLeads(perfis) {
 }
 
 /**
- * Mesmo conteúdo do CSV, mas separado por TAB — é o formato que cola direto em
+ * Versão de CONFERÊNCIA, separada por TAB — é o formato que cola direto em
  * colunas no Excel/Google Sheets a partir da área de transferência (CSV colado
  * como texto cai todo numa coluna só).
+ *
+ * Vai além do CSV de propósito: traz o cargo normalizado, o veredito do filtro,
+ * os termos que bateram e o motivo. É aqui que se audita "por que este lead
+ * entrou/ficou de fora" sem poluir o arquivo de importação do CRM.
  */
+const SCR_COPIAR_CABECALHO = [
+  "Nome",
+  "Cargo",
+  "Cargo normalizado",
+  "Área",
+  "Senioridade",
+  "Empresa",
+  "LinkedIn",
+  "Status abordagem",
+  "Filtro SIMUL8",
+  "Termos",
+  "Motivo",
+  "Keyword",
+];
+
 function scrGerarTextoParaCopiar(perfis) {
-  const linhas = (perfis || []).map((p) =>
-    [
+  const linhas = (perfis || []).map((p) => {
+    const f = p.filtro || {};
+    const termos = [...(f.inclusao || []), ...(f.exclusao || [])].join("; ");
+    return [
       p.nome,
       p.cargo,
+      f.cargoNormalizado,
+      p.area,
+      p.senioridade,
       p.empresa,
       p.link,
       SCR_STATUS_INICIAL,
-      (p.filtro && p.filtro.resultado) || "",
+      f.resultado,
+      termos,
+      f.motivo,
       p.keyword,
     ]
       .map((v) =>
@@ -796,10 +825,9 @@ function scrGerarTextoParaCopiar(perfis) {
           .replace(/[\t\r\n]+/g, " ")
           .trim(),
       )
-      .join("\t"),
-  );
-  const cab = ["Nome", "Cargo", "Empresa", "LinkedIn", "Status abordagem", "Keyword"].join("\t");
-  return [cab, ...linhas].join("\n");
+      .join("\t");
+  });
+  return [SCR_COPIAR_CABECALHO.join("\t"), ...linhas].join("\n");
 }
 
 /**
@@ -869,6 +897,7 @@ if (typeof module !== "undefined" && module.exports) {
     SCR_SERVICO_PRODUTO_PADRAO,
     scrGerarCsvDescartes,
     scrGerarTextoParaCopiar,
+    SCR_COPIAR_CABECALHO,
     scrParsearKeywords,
     SCR_MOTIVOS,
     SCR_CSV_CABECALHO,
