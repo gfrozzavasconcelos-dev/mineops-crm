@@ -33,8 +33,10 @@ const CONFIG_PADRAO = {
   // Ritmo agressivo por decisão explícita do usuário (priorizar volume).
   // Configurável de propósito: nas versões antigas estes valores eram
   // hardcoded no content script, o que é dívida técnica, não decisão.
-  esperaRolagem: 600,
-  esperaClique: 800,
+  // Cadencia de rolagem/clique. Reduzida a pedido: o gargalo percebido era a
+  // espera entre rolar e clicar. Continua configuravel no painel.
+  esperaRolagem: 350,
+  esperaClique: 500,
   // Limite de SEGURANÇA (anti-loop), não condição normal de parada: a coleta
   // termina quando prova que a lista acabou (sem botão "Exibir mais" em várias
   // checagens + contagem parada). Alto de propósito para não cortar empresa
@@ -56,11 +58,11 @@ const CONFIG_PADRAO = {
   // vir incompleta. `true` mantém a aba ativa — mais intrusivo, mas com dado
   // correto. A v3 usava active:false e sub-coletava em silêncio.
   abaAtiva: true,
-  // Recarrega a página antes de coletar. Ligado por padrão: em uso real,
-  // recarregar à mão era o que fazia a coleta funcionar (SPA com estado de rota
-  // anterior / content script preso a documento antigo). Uma carga extra por
-  // empresa em troca de determinismo.
-  recarregarAntes: true,
+  // Recarga extra antes de coletar. DESLIGADA: virou desnecessária quando a
+  // keyword passou a ir na URL (`?keywords=`). Cada passo navega para uma URL
+  // diferente, então já é navegação real e sem filtro herdado — e ligada ela
+  // custa uma carga de página inteira por keyword, que era parte do atraso.
+  recarregarAntes: false,
 };
 
 const ESTADO_VAZIO = {
@@ -469,17 +471,25 @@ async function processarPasso() {
     // a aba em que o usuário estava. Agora a coleta acontece numa janela
     // própria, criada uma vez por execução e fechada no fim; as abas do usuário
     // nunca são tocadas.
+    // URL JÁ FILTRADA pela keyword deste passo (`?keywords=<termo>`).
+    //
+    // Substitui digitar no campo de busca da página. Medido na página real: o
+    // filtro sai correto, o isolamento entre keywords é perfeito (zero vazamento
+    // da anterior) e a lista já vem menor. Elimina: esperar o campo aparecer
+    // (até 12s), o setter nativo + Enter, e a espera pela lista trocar.
+    const urlDoPasso = scrUrlPessoasComKeyword(url, keywordAtual) || url;
+
     let tabId = estado.tabId;
     if (tabId != null) {
       try {
-        await chrome.tabs.update(tabId, { url });
+        await chrome.tabs.update(tabId, { url: urlDoPasso });
       } catch {
         tabId = null;
       }
     }
     if (tabId == null) {
       const janela = await chrome.windows.create({
-        url,
+        url: urlDoPasso,
         // Focada de propósito: aba em segundo plano sofre throttling de timers
         // do Chrome e sub-coleta em silêncio. É o preço de dado correto.
         focused: Boolean(config.abaAtiva),
@@ -498,18 +508,17 @@ async function processarPasso() {
       }
     }
 
-    // RECARGA IMEDIATA — sem esperar a primeira carga terminar.
+    // A recarga deixou de ser necessária e por isso está DESLIGADA por padrão.
     //
-    // Antes havia DUAS esperas por `status === "complete"` aqui (uma antes da
-    // recarga, outra depois), e elas dominavam o atraso do início: numa SPA
-    // pesada como o LinkedIn, "complete" chega muito depois de o DOM já estar
-    // utilizável. Recarregar em cima da carga inicial é justamente o que se quer
-    // — a primeira carga é descartável, serve só para a aba existir na URL.
-    //
-    // A recarga em si continua obrigatória: é o que garante documento limpo e,
-    // sobretudo, o campo de busca SEM o filtro da keyword anterior (o LinkedIn
-    // acumula o filtro).
-    if (config.recarregarAntes !== false) {
+    // Ela existia para dois problemas que a URL filtrada resolve melhor:
+    //  - estado de rota da SPA: agora cada passo navega para uma URL diferente
+    //    (`?keywords=` muda), então é navegação real, não roteamento interno;
+    //  - filtro acumulado: não digitamos mais no campo, então não há filtro
+    //    anterior para limpar.
+    // Mantida como opção (`recarregarAntes`) para o caso de o LinkedIn mudar de
+    // comportamento — mas ligada ela custa uma carga de página inteira por
+    // keyword, que era parte do atraso relatado.
+    if (config.recarregarAntes === true) {
       try {
         await chrome.tabs.reload(tabId);
       } catch (err) {
@@ -541,7 +550,15 @@ async function processarPasso() {
       // UMA keyword por passo: a página acabou de ser recarregada, então o campo
       // de busca está limpo e esta keyword é aplicada ISOLADA. Mandar todas de
       // uma vez fazia o LinkedIn acumular os filtros.
-      config: { ...config, keywords: [keywordAtual], empresa: empresaNome, empresaUrl: url },
+      config: {
+        ...config,
+        keywords: [keywordAtual],
+        // O filtro ja veio na URL: o coletor confirma por location.search em vez
+        // de digitar no campo de busca.
+        filtroViaUrl: true,
+        empresa: empresaNome,
+        empresaUrl: url,
+      },
     });
 
     if (!resultado || !resultado.ok) {

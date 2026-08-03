@@ -101,6 +101,8 @@ export default tseslint.config(
         scrExtrairPerfis: "readonly",
         scrDedupePorSlug: "readonly",
         scrUrlPessoasDaEmpresa: "readonly",
+        scrUrlPessoasComKeyword: "readonly",
+        scrUrlTemKeyword: "readonly",
         scrNomeEmpresaDaUrl: "readonly",
         scrSlugEmpresaDaUrl: "readonly",
         scrMesmaEmpresa: "readonly",

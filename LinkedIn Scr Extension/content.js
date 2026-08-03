@@ -258,7 +258,7 @@
         } catch {
           /* elemento pode ter saído do DOM entre achar e rolar */
         }
-        await dormir(200);
+        await dormir(120);
         if (ESTADO.parar) return { cliques, interrompido: true };
         botao.click();
         cliques++;
@@ -309,7 +309,7 @@
           // página.
           return { cliques, interrompido: false, tetoAtingido: false, motivoFim: "SEM_BOTAO" };
         }
-        await dormir(1200);
+        await dormir(700);
       }
     }
     return { cliques, interrompido: false, tetoAtingido: true, motivoFim: "TETO_SEGURANCA" };
@@ -337,7 +337,17 @@
   /** Uma passada: aplica a keyword (se houver), carrega tudo e extrai. */
   async function passadaDeUmaKeyword(cfg, keyword) {
     let filtro = { aplicado: false, motivo: "SEM_KEYWORD" };
-    if (keyword) {
+
+    // CAMINHO RÁPIDO: a keyword já veio na URL (`?keywords=`), então não há nada
+    // a digitar — começa a rolar IMEDIATAMENTE.
+    //
+    // Isto elimina o maior atraso que restava por keyword: esperar o campo de
+    // busca aparecer (era até 12s), digitar com setter nativo, disparar Enter e
+    // esperar a lista trocar. Confere por `location.search` em vez de assumir:
+    // se a URL não carrega a keyword esperada, cai no caminho antigo de digitar.
+    if (keyword && cfg.filtroViaUrl && scrUrlTemKeyword(location.href, keyword)) {
+      filtro = { aplicado: true, via: "url" };
+    } else if (keyword) {
       progresso("filtrando", { keyword });
       // aplicarFiltroKeyword já espera a lista filtrada estabilizar — não
       // repetir a espera aqui (com 3 keywords × 40 empresas seriam 120 esperas
@@ -419,8 +429,8 @@
 
     const num = (v, padrao) => (Number(v) > 0 ? Number(v) : padrao);
     const cfg = {
-      esperaRolagem: num(config?.esperaRolagem, 600),
-      esperaClique: num(config?.esperaClique, 800),
+      esperaRolagem: num(config?.esperaRolagem, 350),
+      esperaClique: num(config?.esperaClique, 500),
       // Limite de SEGURANÇA (anti-loop), não condição normal de parada — a
       // coleta termina por prova de fim de lista. Alto de propósito: uma
       // empresa grande com ~25 perfis por clique precisa de centenas de
@@ -429,6 +439,10 @@
       esperaKeyword: num(config?.esperaKeyword, 1200),
       // Espera fixa depois de a página abrir, antes de começar a rolar/clicar.
       esperaInicial: num(config?.esperaInicial, 0),
+      // Quando true, a keyword já veio na URL (`?keywords=`) e não há nada a
+      // digitar — o coletor confirma por location.search e começa a rolar na
+      // hora. Ver o caminho rápido em passadaDeUmaKeyword.
+      filtroViaUrl: Boolean(config?.filtroViaUrl),
       empresa: config?.empresa || null,
       empresaUrl: config?.empresaUrl || null,
     };
@@ -436,10 +450,26 @@
       Array.isArray(config?.keywords) && config.keywords.length ? config.keywords : [""];
 
     try {
-      const validacao = scrValidarPagina({
+      // Validação TOLERANTE no início. Como a coleta começa sem esperar a página
+      // montar, o `body` pode estar curto no primeiro instante — reprovar aqui
+      // faria a empresa falhar com "página não renderizou" só por chegarmos
+      // cedo. Login/authwall/404 continuam sendo falha IMEDIATA (esses não
+      // melhoram com o tempo); só PAGINA_VAZIA ganha algumas tentativas.
+      let validacao = scrValidarPagina({
         url: location.href,
         texto: (document.body && document.body.innerText) || "",
       });
+      const limiteValidacao = Date.now() + 15000;
+      while (!validacao.ok && validacao.motivo === "PAGINA_VAZIA" && Date.now() < limiteValidacao) {
+        if (ESTADO.parar) {
+          return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
+        }
+        await dormir(200);
+        validacao = scrValidarPagina({
+          url: location.href,
+          texto: (document.body && document.body.innerText) || "",
+        });
+      }
       if (!validacao.ok) return { ok: false, code: validacao.motivo, message: validacao.detalhe };
 
       // COMEÇA JÁ. `esperaInicial` é 0 por padrão, por decisão explícita do

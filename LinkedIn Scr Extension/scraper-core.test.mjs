@@ -39,6 +39,8 @@ const {
   scrExtrairPerfis,
   scrDedupePorSlug,
   scrUrlPessoasDaEmpresa,
+  scrUrlPessoasComKeyword,
+  scrUrlTemKeyword,
   scrNomeEmpresaDaUrl,
   scrValidarPagina,
   scrGerarCsvLeads,
@@ -914,4 +916,55 @@ test("scrContarCartoesProntos: lista toda montada tem prontos === total", () => 
   });
   const r = scrContarCartoesProntos(lista);
   assert.equal(r.total, r.prontos);
+});
+
+// ---------------------------------------------------------------------------
+// Filtro via URL (?keywords=). Medido na página real da GRAF, logado:
+//   sem filtro -> 35 perfis | ?keywords=engenheiro -> 9 | ?keywords=gerente -> 9
+//   e ZERO engenheiros vazando ao trocar de keyword (isolamento por construção).
+// Substitui digitar no campo de busca, o que eliminou: esperar o campo aparecer
+// (até 12s), setter nativo + Enter, espera pela lista trocar, e a recarga entre
+// keywords.
+// ---------------------------------------------------------------------------
+
+test("monta a URL de Pessoas já filtrada pela keyword", () => {
+  assert.equal(
+    scrUrlPessoasComKeyword("https://www.linkedin.com/company/vale/", "gerente"),
+    "https://www.linkedin.com/company/vale/people/?keywords=gerente",
+  );
+  // A querystring da entrada é descartada; só a keyword entra.
+  assert.equal(
+    scrUrlPessoasComKeyword("https://www.linkedin.com/company/vale/?trk=x", "coordenador"),
+    "https://www.linkedin.com/company/vale/people/?keywords=coordenador",
+  );
+});
+
+test("keyword com acento e espaço é codificada corretamente na URL", () => {
+  const u = scrUrlPessoasComKeyword("linkedin.com/company/x", "gerente de manutenção");
+  assert.equal(
+    u,
+    "https://www.linkedin.com/company/x/people/?keywords=gerente%20de%20manuten%C3%A7%C3%A3o",
+  );
+});
+
+test("sem keyword, a URL fica sem querystring (raspa todos os funcionários)", () => {
+  assert.equal(
+    scrUrlPessoasComKeyword("linkedin.com/company/x", ""),
+    "https://www.linkedin.com/company/x/people/",
+  );
+  assert.equal(scrUrlPessoasComKeyword("nao-e-empresa", "gerente"), null);
+});
+
+test("scrUrlTemKeyword confirma o filtro pela URL, ignorando acento e caixa", () => {
+  const u = "https://www.linkedin.com/company/x/people/?keywords=Gerente";
+  assert.equal(scrUrlTemKeyword(u, "gerente"), true);
+  assert.equal(scrUrlTemKeyword(u, "coordenador"), false);
+  const acento = "https://www.linkedin.com/company/x/people/?keywords=manuten%C3%A7%C3%A3o";
+  assert.equal(scrUrlTemKeyword(acento, "manutencao"), true);
+});
+
+test("scrUrlTemKeyword: sem keyword não há o que conferir; URL sem filtro reprova", () => {
+  assert.equal(scrUrlTemKeyword("https://www.linkedin.com/company/x/people/", ""), true);
+  assert.equal(scrUrlTemKeyword("https://www.linkedin.com/company/x/people/", "gerente"), false);
+  assert.equal(scrUrlTemKeyword("lixo", "gerente"), false);
 });

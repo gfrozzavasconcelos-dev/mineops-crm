@@ -622,6 +622,51 @@ function scrMesmaEmpresa(urlEsperada, urlAtual) {
   return Boolean(atual) && atual === esperado;
 }
 
+/**
+ * Monta a URL da aba "Pessoas" JÁ FILTRADA pela keyword.
+ *
+ * `?keywords=<termo>` é o parâmetro que a própria página de Pessoas usa. Medido
+ * na página real da GRAF, com sessão logada:
+ *   - sem filtro           -> 35 perfis
+ *   - ?keywords=engenheiro ->  9 perfis, 7 com "Engenheir*" no cargo
+ *   - ?keywords=gerente    ->  9 perfis, ZERO engenheiros vazando da anterior
+ *
+ * Isso substitui digitar no campo de busca, e o ganho é grande:
+ *   1. não espera o campo de busca aparecer (eram até 12s);
+ *   2. não usa setter nativo + eventos de Enter (frágil, dependia do React);
+ *   3. não espera a lista trocar depois de digitar;
+ *   4. dispensa a recarga entre keywords — cada keyword é uma URL diferente,
+ *      então o isolamento é por construção, não por limpar estado;
+ *   5. a página já abre com menos cards, então há menos cliques em "Exibir
+ *      mais resultados".
+ *
+ * O LinkedIn casa a keyword além do headline (cargos anteriores, competências),
+ * então o resultado é MAIS abrangente que filtrar por cargo visível — bom para
+ * não perder lead.
+ */
+function scrUrlPessoasComKeyword(urlEmpresa, keyword) {
+  const base = scrUrlPessoasDaEmpresa(urlEmpresa);
+  if (!base) return null;
+  const termo = scrLimpar(keyword);
+  if (!termo) return base;
+  return `${base}?keywords=${encodeURIComponent(termo)}`;
+}
+
+/**
+ * A URL atual carrega esta keyword? É como o coletor confirma que o filtro foi
+ * aplicado sem ter digitado nada — nunca assume, sempre verifica.
+ */
+function scrUrlTemKeyword(urlAtual, keyword) {
+  const termo = scrLimpar(keyword);
+  if (!termo) return true; // sem keyword não há o que conferir
+  try {
+    const u = new URL(scrLimpar(urlAtual), "https://www.linkedin.com");
+    return scrNormalizar(u.searchParams.get("keywords") || "") === scrNormalizar(termo);
+  } catch {
+    return false;
+  }
+}
+
 /** Nome legível da empresa a partir do slug da URL. */
 function scrNomeEmpresaDaUrl(bruta) {
   const texto = scrLimpar(bruta);
@@ -783,6 +828,8 @@ if (typeof module !== "undefined" && module.exports) {
     scrExtrairPerfis,
     scrDedupePorSlug,
     scrUrlPessoasDaEmpresa,
+    scrUrlPessoasComKeyword,
+    scrUrlTemKeyword,
     scrNomeEmpresaDaUrl,
     scrSlugEmpresaDaUrl,
     scrMesmaEmpresa,
