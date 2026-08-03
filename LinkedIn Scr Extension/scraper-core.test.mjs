@@ -42,6 +42,8 @@ const {
   scrUrlPessoasComKeyword,
   scrUrlTemKeyword,
   scrNomeEmpresaDaUrl,
+  scrNomeEmpresaDoTitulo,
+  scrNomeEmpresaDaPagina,
   scrValidarPagina,
   scrGerarCsvLeads,
   scrGerarCsvDescartes,
@@ -486,6 +488,59 @@ test("scrParsearKeywords vazio vira uma passada sem filtro (nunca zero passadas)
   assert.deepEqual([...scrParsearKeywords("")], [""]);
   assert.deepEqual([...scrParsearKeywords("  ,  ; ")], [""]);
   assert.deepEqual([...scrParsearKeywords(null)], [""]);
+});
+
+test("nome da empresa vem do título com acento e caixa corretos", () => {
+  // O nome derivado do slug sai "norac foods"; se a empresa ainda não existe, o
+  // CRM a criaria assim, em caixa baixa e sem acento.
+  assert.equal(scrNomeEmpresaDoTitulo("(3) NORAC FOODS: pessoas | LinkedIn"), "NORAC FOODS");
+  assert.equal(
+    scrNomeEmpresaDoTitulo("MINAX Construções e Mineração: pessoas | LinkedIn"),
+    "MINAX Construções e Mineração",
+  );
+  assert.equal(scrNomeEmpresaDoTitulo("ACME: people | LinkedIn"), "ACME");
+});
+
+test("nome da empresa preserva ':' que faz parte do nome (corta no último)", () => {
+  assert.equal(
+    scrNomeEmpresaDoTitulo("Grupo X: Divisão Y: pessoas | LinkedIn"),
+    "Grupo X: Divisão Y",
+  );
+});
+
+test("título inútil devolve null (o chamador fica com o nome do slug)", () => {
+  for (const t of ["", "   ", "LinkedIn", "(1) LinkedIn", null, undefined]) {
+    assert.equal(scrNomeEmpresaDoTitulo(t), null, `título ${JSON.stringify(t)}`);
+  }
+  assert.equal(scrNomeEmpresaDoTitulo("X".repeat(120) + ": pessoas | LinkedIn"), null);
+});
+
+test("nome da empresa vem do DOM, não do título (o título ainda é 'LinkedIn' na extração)", () => {
+  // Medido ao vivo: quando extraímos, document.title ainda é "LinkedIn"; o
+  // cabeçalho da empresa já está montado. Se a ordem invertesse, a empresa
+  // voltaria a sair com o nome do slug, em caixa baixa.
+  const doc = {
+    querySelector: (s) =>
+      s === ".org-top-card-summary__title" ? { innerText: "GRAF INFRA CONSULTING" } : null,
+  };
+  assert.equal(scrNomeEmpresaDaPagina(doc, "LinkedIn"), "GRAF INFRA CONSULTING");
+});
+
+test("sem cabeçalho no DOM, cai para o título; sem os dois, devolve null", () => {
+  const vazio = { querySelector: () => null };
+  assert.equal(scrNomeEmpresaDaPagina(vazio, "(2) NORAC FOODS: pessoas | LinkedIn"), "NORAC FOODS");
+  assert.equal(scrNomeEmpresaDaPagina(vazio, "LinkedIn"), null);
+  assert.equal(scrNomeEmpresaDaPagina(null, "LinkedIn"), null);
+});
+
+test("querySelector que estoura não derruba a coleta", () => {
+  const ruim = {
+    querySelector: (s) => {
+      if (s === ".org-top-card-summary__title") throw new Error("seletor inválido");
+      return { innerText: "ACME S.A." };
+    },
+  };
+  assert.equal(scrNomeEmpresaDaPagina(ruim, "LinkedIn"), "ACME S.A.");
 });
 
 test("texto para copiar é separado por TAB (cola em colunas no Excel/Sheets)", () => {

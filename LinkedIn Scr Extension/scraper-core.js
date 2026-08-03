@@ -697,6 +697,57 @@ function scrValidarPagina({ url, texto }) {
 }
 
 /** Escapa um campo para CSV (RFC 4180). */
+/**
+ * Nome REAL da empresa, lido do título da página.
+ *
+ * O nome derivado do slug da URL sai em minúsculas e sem acento
+ * ("norac foods", "minax construcoes e mineracao"). Isso não atrapalha o
+ * casamento na importação (o CRM compara por chave normalizada), mas quando a
+ * empresa ainda NÃO existe o CRM a cria com o nome como veio no CSV — e ficaria
+ * cadastrada em caixa baixa e sem acento.
+ *
+ * Formato do título: "(3) NORAC FOODS: pessoas | LinkedIn". Devolve null quando
+ * não dá para ter certeza — aí o chamador fica com o nome do slug.
+ */
+function scrNomeEmpresaDoTitulo(titulo) {
+  let t = String(titulo == null ? "" : titulo).trim();
+  if (!t) return null;
+  t = t.replace(/^\(\d+\)\s*/, ""); // contador de notificações
+  t = t.replace(/\s*\|\s*LinkedIn\s*$/i, "");
+  // Sufixo da aba ("pessoas", "people", "personas"): sempre depois do ÚLTIMO
+  // ":", então cortar ali preserva nome de empresa que contenha ":".
+  const corte = t.lastIndexOf(":");
+  if (corte > 0) t = t.slice(0, corte);
+  t = scrLimpar(t);
+  if (!t || t.length > 100) return null;
+  if (/^linkedin$/i.test(t)) return null;
+  return t;
+}
+
+/**
+ * Nome REAL da empresa: DOM primeiro, título como reserva.
+ *
+ * Medido na página real: quando a extração acontece, `document.title` ainda é
+ * só "LinkedIn" (a SPA atualiza o título depois), enquanto o cabeçalho já está
+ * montado. Por isso a ordem é DOM → título, e não o contrário.
+ */
+const SCR_SELETORES_NOME_EMPRESA = [".org-top-card-summary__title", "main h1", "h1"];
+
+function scrNomeEmpresaDaPagina(raiz, titulo) {
+  for (const seletor of SCR_SELETORES_NOME_EMPRESA) {
+    let el = null;
+    try {
+      el = raiz && raiz.querySelector ? raiz.querySelector(seletor) : null;
+    } catch {
+      el = null;
+    }
+    if (!el) continue;
+    const texto = scrLimpar(el.innerText || el.textContent || "");
+    if (texto && texto.length <= 100) return texto;
+  }
+  return scrNomeEmpresaDoTitulo(titulo);
+}
+
 function scrCampoCsv(valor) {
   const texto = valor == null ? "" : String(valor);
   return /[",\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
@@ -889,6 +940,8 @@ if (typeof module !== "undefined" && module.exports) {
     scrUrlPessoasComKeyword,
     scrUrlTemKeyword,
     scrNomeEmpresaDaUrl,
+    scrNomeEmpresaDoTitulo,
+    scrNomeEmpresaDaPagina,
     scrSlugEmpresaDaUrl,
     scrMesmaEmpresa,
     scrValidarPagina,

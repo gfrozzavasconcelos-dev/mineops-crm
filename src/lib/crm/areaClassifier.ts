@@ -87,6 +87,10 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     // PT
     "manutenção", "manutencao", "confiabilidade", "logística", "logistica",
     "suprimentos", "cadeia de suprimentos", "serviços técnicos", "servicos tecnicos",
+    // "supply" e "compras" isolados aparecem muito em cargo real brasileiro
+    // ("Coordenador de Supply", "Coordenador de Compras") e caíam em "Outro",
+    // mesmo com "suprimentos"/"supply chain"/"procurement" já na lista.
+    "compras", "supply",
     // ES
     "mantenimiento", "confiabilidad", "logística de", "abastecimiento",
     "cadena de suministro", "servicios técnicos", "servicios tecnicos",

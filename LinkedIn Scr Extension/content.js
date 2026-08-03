@@ -382,8 +382,12 @@
     }
 
     progresso("extraindo", { keyword });
+    // Nome REAL da empresa (com acento e caixa corretos), lido do título. O nome
+    // que vem do background é derivado do slug da URL, tudo em minúsculas —
+    // aceitável para casar com empresa já cadastrada, ruim para CRIAR uma nova.
+    const nomeEmpresa = scrNomeEmpresaDaPagina(document, document.title) || cfg.empresa;
     const { aceitos, rejeitados } = scrExtrairPerfis(document, {
-      empresa: cfg.empresa,
+      empresa: nomeEmpresa,
       empresaUrl: cfg.empresaUrl,
     });
 
@@ -394,6 +398,7 @@
       rejeitados,
       meta: {
         keyword: keyword || null,
+        empresaPagina: nomeEmpresa,
         cliques: carga.cliques,
         tetoAtingido: Boolean(carga.tetoAtingido),
         // Como a lista terminou: SEM_BOTAO (fim comprovado), SEM_CRESCER
@@ -531,7 +536,14 @@
         ok: true,
         perfis,
         rejeitados: rejeitados.map((r) => ({ motivo: r.motivo, detalhe: r.detalhe })),
-        meta: { url: location.href, keywords: porKeyword },
+        meta: {
+          url: location.href,
+          keywords: porKeyword,
+          // Sobe para o meta EXTERNO: o background lê daqui para nomear a
+          // empresa na entrega. Ficar só dentro de `keywords[]` fazia o painel
+          // voltar a exibir o nome derivado do slug, em caixa baixa.
+          empresaPagina: (porKeyword.find((k) => k && k.empresaPagina) || {}).empresaPagina || null,
+        },
       };
     } catch (err) {
       return { ok: false, code: "ERRO_COLETA", message: String((err && err.message) || err) };

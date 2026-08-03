@@ -89,6 +89,39 @@ test("baixar de novo pelo painel respeita o modo de exportação configurado", (
   );
 });
 
+test("o PING só é aceito se vier do documento CERTO (empresa + keyword do passo)", () => {
+  // Reproduzido ao vivo: chrome.tabs.update() e assincrono, e ate a navegacao
+  // commitar quem responde o PING e o documento ANTIGO. Aceitar essa resposta
+  // mandava SCR_COLETAR para a pagina velha -> travava o passo, e na empresa
+  // seguinte dava PAGINA_MUDOU.
+  const i = codigoBackground.indexOf("async function aguardarColetorPronto");
+  assert.ok(i >= 0, "aguardarColetorPronto não encontrada");
+  const corpo = codigoBackground.slice(i, i + 1800);
+  assert.match(corpo, /scrMesmaEmpresa\(/, "precisa conferir a empresa da URL respondida");
+  assert.match(corpo, /scrUrlTemKeyword\(/, "precisa conferir a keyword da URL respondida");
+  assert.ok(
+    !/if\s*\(resp\s*&&\s*resp\.ok\)\s*return\s*\{\s*ok:\s*true\s*\}/.test(corpo),
+    "não aceitar qualquer resposta: o documento antigo também responde ok",
+  );
+  assert.match(
+    codigoBackground,
+    /aguardarColetorPronto\(\s*tabId,\s*urlDoPasso,\s*keywordAtual/,
+    "a chamada precisa passar a URL e a keyword esperadas do passo",
+  );
+});
+
+test("o heartbeat fecha a empresa ao retomar (senão o CSV dela nunca sai)", () => {
+  const i = codigoBackground.indexOf("chrome.alarms.onAlarm.addListener");
+  assert.ok(i >= 0, "listener do heartbeat não encontrado");
+  const corpo = codigoBackground.slice(i);
+  assert.match(
+    corpo,
+    /r\.empresaFechou[\s\S]{0,120}fecharEmpresa\(/,
+    "ao expirar a última keyword da empresa, o CSV do que já foi coletado precisa sair",
+  );
+  assert.match(corpo, /SCR_PARAR/, "o coletor do passo expirado precisa ser mandado parar");
+});
+
 test("regra-crm.js mantém os marcadores do gerador (não virou arquivo editado à mão)", () => {
   assert.match(regraCrm, /\/\/ CRM_REGRA:GENERATED:START/);
   assert.match(regraCrm, /\/\/ CRM_REGRA:GENERATED:END/);

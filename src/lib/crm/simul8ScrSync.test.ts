@@ -106,6 +106,10 @@ const CARGOS = [
   "Analista Financeiro",
   "Especialista em Marketing Digital",
   "Chef de Cozinha",
+  // Supply/compras — vistos em coleta real (Norac Foods), caíam em "Outro"
+  "Coordenador de Supply da empresa Norac Foods",
+  "Coordenador De Compras",
+  "Supply Chain Manager",
   // Planejamento / TI / Projetos
   "Coordenador de PCP",
   "Analista de Planejamento de Produção",

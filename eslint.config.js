@@ -108,6 +108,8 @@ export default tseslint.config(
         scrUrlPessoasComKeyword: "readonly",
         scrUrlTemKeyword: "readonly",
         scrNomeEmpresaDaUrl: "readonly",
+        scrNomeEmpresaDoTitulo: "readonly",
+        scrNomeEmpresaDaPagina: "readonly",
         scrSlugEmpresaDaUrl: "readonly",
         scrMesmaEmpresa: "readonly",
         scrAcharListaDePessoas: "readonly",

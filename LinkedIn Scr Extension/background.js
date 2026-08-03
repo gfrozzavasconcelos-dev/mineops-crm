@@ -247,12 +247,16 @@ async function renovarMarcaDeVida() {
  * entregar o que as keywords anteriores coletaram; sem isso o trabalho já feito
  * ficaria preso no acumulador e nenhum CSV sairia.
  */
-async function fecharEmpresa(empresaNome, url) {
+async function fecharEmpresa(empresaNomeSlug, url) {
   const est = await lerEstado();
   const config = await lerConfig();
   const acc = est.empresaEmAndamento;
   const brutos = acc && acc.url === url ? acc.leads : [];
   const quando = new Date().toISOString();
+  // Nome de exibição vem do acumulador (lido da página, com acento e caixa
+  // corretos); o do slug é só o fallback. O NOME DO ARQUIVO continua saindo do
+  // slug, que é estável e seguro para sistema de arquivos.
+  const empresaNome = (acc && acc.url === url && acc.empresa) || empresaNomeSlug;
 
   // FILTRO SIMUL8 — aplicado AQUI, depois de TODAS as keywords da empresa
   // estarem compiladas e deduplicadas, e ANTES de emitir o CSV. É a ordem
@@ -460,13 +464,31 @@ async function pararFila() {
  * Injeta em paralelo às tentativas: se o script declarativo ainda não entrou,
  * a injeção programática resolve, e o PING seguinte já passa.
  */
-async function aguardarColetorPronto(tabId, timeoutMs = 60000) {
+async function aguardarColetorPronto(tabId, urlEsperada, keywordEsperada, timeoutMs = 60000) {
   const limite = Date.now() + timeoutMs;
   let ultimoErro = null;
+  let ultimaUrlVista = null;
   while (Date.now() < limite) {
     try {
       const resp = await chrome.tabs.sendMessage(tabId, { type: "SCR_PING" });
-      if (resp && resp.ok) return { ok: true };
+      if (resp && resp.ok) {
+        // NÃO basta "alguém respondeu". `chrome.tabs.update()` é assíncrono: até a
+        // navegação commitar, quem atende o PING é o documento ANTIGO, que está
+        // condenado. Aceitar essa resposta era a CAUSA RAIZ de três sintomas:
+        //   - SCR_COLETAR ia para a página velha, que morria no meio -> o
+        //     resultado nunca chegava e o passo travava até o prazo vencer;
+        //   - na empresa seguinte, o coletor da página anterior recusava com
+        //     PAGINA_MUDOU (e nada era atribuído à empresa errada, ao menos);
+        //   - a empresa em andamento nunca fechava, então o CSV dela não saía.
+        // A resposta só serve se vier do documento CERTO: mesma empresa e mesma
+        // keyword deste passo.
+        const href = resp.url || "";
+        ultimaUrlVista = href;
+        const mesmaEmpresa = scrMesmaEmpresa(urlEsperada, href);
+        const mesmaKeyword = scrUrlTemKeyword(href, keywordEsperada || "");
+        if (mesmaEmpresa && mesmaKeyword) return { ok: true };
+        // Documento antigo ainda no ar — segue esperando o novo commitar.
+      }
     } catch (err) {
       ultimoErro = String((err && err.message) || err);
       try {
@@ -479,6 +501,13 @@ async function aguardarColetorPronto(tabId, timeoutMs = 60000) {
       }
     }
     await new Promise((r) => setTimeout(r, 150));
+  }
+  if (ultimaUrlVista) {
+    return {
+      ok: false,
+      motivo: "PAGINA_NAO_NAVEGOU",
+      detalhe: `A aba não chegou na página esperada. Última vista: ${ultimaUrlVista}`,
+    };
   }
   return { ok: false, motivo: "COLETOR_NAO_RESPONDEU", detalhe: ultimoErro };
 }
@@ -644,7 +673,7 @@ async function processarPasso() {
 
     // Espera só o coletor responder — NÃO a página inteira carregar. É a única
     // condição que importa para poder começar a rolar.
-    const pronto = await aguardarColetorPronto(tabId, 60000);
+    const pronto = await aguardarColetorPronto(tabId, urlDoPasso, keywordAtual, 60000);
     if (!pronto.ok) {
       await falhar(pronto.motivo, pronto.detalhe || "O coletor não respondeu na aba.");
       return;
@@ -710,10 +739,15 @@ async function processarPasso() {
       // empresa × keyword, então uma empresa com 3 keywords passa por aqui 3
       // vezes; o CSV dela só pode fechar depois da última. Dedupe interno pelo
       // slug: quem aparece em "gerente" e em "coordenador" entra uma vez só.
+      // Nome de exibição: prefere o lido da PÁGINA (acento e caixa corretos) ao
+      // derivado do slug da URL. Importa porque o CRM cria a empresa nova com o
+      // nome exatamente como veio no CSV.
+      const nomeExibicao = (resultado.meta && resultado.meta.empresaPagina) || empresaNome;
       const acc =
         e.empresaEmAndamento && e.empresaEmAndamento.url === url
           ? e.empresaEmAndamento
-          : { empresa: empresaNome, url, inicio: agora, leads: [], keywords: [] };
+          : { empresa: nomeExibicao, url, inicio: agora, leads: [], keywords: [] };
+      acc.empresa = nomeExibicao;
       const dentro = scrDedupePorSlug(acc.leads, novos);
       acc.leads = [...acc.leads, ...dentro.unicos];
       acc.keywords = [
@@ -794,8 +828,16 @@ chrome.alarms.onAlarm.addListener(async (alarme) => {
   const prazo = await lerPrazo();
   if (prazo && Date.now() > prazo) {
     const passoId = estado.passoId;
+    const urlExpirada = estado.empresas[estado.indice] || "";
+    const empresaExpirada = estado.empresaAtual || scrNomeEmpresaDaUrl(urlExpirada) || urlExpirada;
     registrarLog(estado, "  passo expirou (worker reiniciado ou coleta travada) — retomando");
     await salvarEstado(estado);
+    // Manda o coletor da aba parar ANTES de seguir. Sem isso, um coletor
+    // esquecido continuaria rolando a página do passo velho e disputaria a aba
+    // com o passo seguinte.
+    if (estado.tabId != null) {
+      chrome.tabs.sendMessage(estado.tabId, { type: "SCR_PARAR" }).catch(() => {});
+    }
     const r = await concluirPasso(passoId, (e) => {
       e.falhas = [
         ...(e.falhas || []),
@@ -809,7 +851,13 @@ chrome.alarms.onAlarm.addListener(async (alarme) => {
         },
       ];
     });
-    if (!r.ignorado) processarPasso().catch(() => {});
+    if (r.ignorado) return;
+    // MESMA obrigação do caminho de falha: se a keyword que travou era a última
+    // da empresa, a empresa precisa entregar o que as keywords anteriores já
+    // coletaram. Faltava esta linha — e era ela que fazia uma empresa com leads
+    // coletados terminar SEM CSV nenhum quando um passo expirava.
+    if (r.empresaFechou) await fecharEmpresa(empresaExpirada, urlExpirada);
+    processarPasso().catch(() => {});
   }
 });
 

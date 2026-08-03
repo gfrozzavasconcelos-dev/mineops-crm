@@ -85,6 +85,8 @@ const CRM_AREA_TERMOS = {
     "cadeia de suprimentos",
     "serviços técnicos",
     "servicos tecnicos",
+    "compras",
+    "supply",
     "mantenimiento",
     "confiabilidad",
     "logística de",
