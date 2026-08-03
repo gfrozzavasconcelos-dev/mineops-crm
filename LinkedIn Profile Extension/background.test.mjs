@@ -601,6 +601,18 @@ test("getConfig() ignora URL salva do projeto antigo fhsjmfpivwlvamuiwqqd e cai 
   });
   const config = await sandbox.getConfig();
   assert.equal(config.url, "https://biwzcyeziuggvnsvyyks.supabase.co");
+  // A CHAVE salva ao lado da URL proibida também tem que ser descartada
+  // (correção 2026-08-03): URL e chave são gravadas em par, então uma chave
+  // salva junto de uma URL de projeto antigo é do MESMO projeto antigo.
+  // Mantê-la produzia "URL nova + chave velha", que o Supabase responde com
+  // 401/403 — o "erro de permissão" genérico que mandava investigar RLS
+  // quando a causa real era configuração obsoleta.
+  assert.equal(
+    config.key,
+    "sb_publishable_kRAQeHbHsaXM-qsHcdBUeQ_hgS0HESj",
+    "chave do projeto antigo nunca deve sobreviver ao descarte da URL antiga",
+  );
+  assert.notEqual(config.key, "chave-do-projeto-antigo");
 });
 
 test("getConfig() ignora URL salva do outro projeto antigo kiokoitfuruyzlmshkza", async () => {

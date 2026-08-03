@@ -51,7 +51,19 @@ const FEEDBACK = {
   followupConfirmado: "Follow-up reagendado e confirmado no CRM.",
   campoConfirmado: "Contato atualizado e confirmado no CRM.",
   observacoesSalvas: "Observações salvas e confirmadas no CRM.",
-  erroPermissao: "Erro de permissão no Supabase. Verifique RLS/chave.",
+  // 403 do Supabase. Desde que a RLS passou a exigir autenticação
+  // (20260724100000_rls_exige_autenticacao.sql, CONFIRMADA aplicada em
+  // produção em 2026-08-03), a causa de longe mais comum não é "a chave está
+  // errada" nem "a policy está errada" — é sessão ausente/expirada/de uma
+  // conta que não é do CRM. A mensagem antiga ("Verifique RLS/chave") mandava
+  // o usuário mexer justamente no que quase nunca é o problema.
+  erroPermissao:
+    "Acesso negado pelo Supabase (RLS). Faça login na extensão com a mesma conta do CRM — se já estiver logado, saia e entre de novo.",
+  // Config ausente é um problema DIFERENTE de acesso negado: antes as duas
+  // situações caíam na mesma frase sobre RLS, o que escondia o caso trivial
+  // de "a extensão nunca foi configurada".
+  naoConfigurado:
+    "Extensão sem URL/chave do Supabase configuradas. Abra as configurações e use 'Restaurar padrão'.",
   naoAutenticado:
     "Faça login na extensão para continuar (clique com o botão direito no ícone da extensão > Opções).",
   falhaConexao: "Falha de conexão. Tente novamente.",
@@ -222,6 +234,9 @@ function mensagemDeErro(resp) {
   // (ambos genéricos em erroPermissao) — mensagem certa evita o usuário
   // tentar mexer em URL/chave quando na verdade só precisa logar de novo.
   if (resp.code === "AUTH_REQUIRED") return FEEDBACK.naoAutenticado;
+  // Config ausente antes de "acesso negado": as duas coisas estão em
+  // CODES_PERMISSAO, mas exigem ações opostas (configurar vs. logar).
+  if (CODES_NAO_CONFIGURADO.has(resp.code)) return FEEDBACK.naoConfigurado;
   if (CODES_PERMISSAO.has(resp.code)) return FEEDBACK.erroPermissao;
   if (CODES_CONEXAO.has(resp.code)) return FEEDBACK.falhaConexao;
   return resp.message || FEEDBACK.falhaConexao;

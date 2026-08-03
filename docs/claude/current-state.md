@@ -4,6 +4,61 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] RLS ESTÁ APLICADA em produção — documentação anterior estava errada (2026-08-03)
+
+Diagnóstico de um erro real relatado pelo usuário na extensão ("Erro de
+permissão no Supabase. Verifique RLS/chave.").
+
+**Achado principal, confirmado ao vivo via REST** (a sessão desta data TEVE
+acesso de rede ao Supabase, diferente da limitação registrada em 2026-07-27):
+
+```
+GET /rest/v1/contatos?select=id&limit=1   (apenas chave publicável/anon)
+  -> HTTP 200, corpo []          # idem empresas, responsaveis
+```
+
+`contatos` tem ~2945 linhas. Com a RLS ainda aberta (`FOR ALL USING (true)`)
+essa chamada devolveria **uma linha**; devolveu `[]`. O status 200 (não 403)
+mostra que os GRANTs de `anon` seguem intactos — ou seja, é a **RLS filtrando
+linhas**. Conclusão: a migration `20260724100000_rls_exige_autenticacao.sql`
+**foi aplicada** ao banco de produção.
+
+**Consequências práticas:**
+- Todo trecho da documentação que diz "a camada de RLS no banco ainda não foi
+  fechada" / "RLS hoje está aberta" está **obsoleto**. O cabeçalho do próprio
+  arquivo da migration ainda diz "NAO APLICADA ainda" — é enganoso, não
+  confiar nele (arquivo não editado nesta tarefa por precaução).
+- A extensão agora **depende de login**: sem sessão Supabase Auth válida ela
+  não lê nada. `anon` não tem mais acesso a dado nenhum.
+- Comportamento observado por status: JWT inválido/expirado → **401**
+  (`PGRST301 "JWT cryptographic operation failed"`) → mapeado para
+  `AUTH_REQUIRED`; anon sem `Authorization` → **200 `[]`**. Nenhum dos dois
+  produz o 403 da mensagem relatada.
+
+**Ainda em aberto (não foi possível fechar sem acesso à máquina do usuário):**
+a causa exata do 403 relatado. Os 4 códigos que produzem aquela mensagem eram
+`SUPABASE_UNAUTHORIZED`, `SUPABASE_FORBIDDEN_RLS`, `SUPABASE_KEY_MISSING` e
+`SUPABASE_NOT_CONFIGURED` — todos com a MESMA frase, o que impedia distinguir
+"config ausente" de "acesso negado". Corrigido nesta tarefa (abaixo). O passo
+que falta é o usuário expandir "Detalhe técnico" no painel e informar o código.
+Suspeita registrada: a **cópia externa antiga** da extensão (Desktop, pré-auth)
+mapeia `401 -> SUPABASE_UNAUTHORIZED`, que cai exatamente nessa frase — a
+versão do repo não emite mais esse código.
+
+**Correções aplicadas nesta tarefa:**
+- `content.js`: mensagem de 403 reescrita para apontar a causa real e provável
+  ("faça login com a mesma conta do CRM") em vez de mandar investigar
+  RLS/chave. Nova mensagem dedicada `naoConfigurado` para
+  `SUPABASE_KEY_MISSING`/`SUPABASE_NOT_CONFIGURED`, checada ANTES de
+  `CODES_PERMISSAO` — antes as duas situações, com ações opostas (configurar
+  vs. logar), compartilhavam a mesma frase.
+- `background.js` (`getConfig`), **bug real**: a URL salva de um projeto
+  Supabase proibido era descartada, mas a **chave salva ao lado dela não** —
+  URL e chave são gravadas em par por `handleSaveConfig`, então sobrava a
+  combinação "URL nova + chave velha", que o Supabase responde com 401/403.
+  Agora a chave é descartada junto. O teste que já existia salvava
+  `"chave-do-projeto-antigo"` mas só verificava a URL — lacuna coberta.
+
 ## Unificação das extensões — Fases 0 e 1 concluídas (2026-07-29)
 
 Início do projeto de fundir a extensão conectora do CRM com o extrator

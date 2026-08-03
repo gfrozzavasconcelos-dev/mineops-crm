@@ -699,7 +699,18 @@ test("consultarContatoAtual: SUPABASE_NOT_CONFIGURED mostra a mensagem de erro d
   assert.equal(sandbox.state.phase, "error");
   // FEEDBACK é const de topo, invisível como sandbox.FEEDBACK (mesmo motivo de
   // widgetRoot) — texto literal, igual ao definido em content.js.
-  assert.equal(sandbox.state.message, "Erro de permissão no Supabase. Verifique RLS/chave.");
+  // "Config ausente" tem mensagem PRÓPRIA desde 2026-08-03: antes caía na frase
+  // genérica sobre RLS/chave, que mandava investigar a policy quando o caso era
+  // simplesmente "nunca foi configurado". Ação correta aqui é configurar, não
+  // logar nem mexer em RLS.
+  assert.equal(
+    sandbox.state.message,
+    "Extensão sem URL/chave do Supabase configuradas. Abra as configurações e use 'Restaurar padrão'.",
+  );
+  assert.ok(
+    !sandbox.state.message.includes("RLS"),
+    "config ausente nunca deve mandar o usuário investigar RLS",
+  );
   // O painel de erro sempre oferece "Tentar novamente"/"Abrir configurações" —
   // nunca fica sem nenhuma ação (ver renderErro()).
   const html = sandbox.renderErro();

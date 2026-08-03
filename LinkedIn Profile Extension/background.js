@@ -157,10 +157,19 @@ async function getConfig() {
   // Config salva apontando para um projeto Supabase antigo/proibido nunca é
   // usada — trata como se nada tivesse sido salvo (cai no default oficial).
   // Nunca usar projeto antigo é requisito de segurança desta auditoria.
-  const urlSalva = ehHostSupabaseProibido(urlBruta) ? "" : urlBruta;
+  const urlProibida = ehHostSupabaseProibido(urlBruta);
+  const urlSalva = urlProibida ? "" : urlBruta;
+  // URL e chave são salvas SEMPRE em par (handleSaveConfig grava as duas
+  // juntas). Se a URL salva foi rejeitada por ser de um projeto antigo, a
+  // chave salva ao lado dela é do MESMO projeto antigo e também não serve:
+  // mantê-la produzia a combinação "URL nova + chave velha", que o Supabase
+  // responde com 401/403 — exatamente o "erro de permissão" genérico que o
+  // painel mostrava, mandando investigar RLS quando a causa era config
+  // obsoleta. Descartar a chave junto faz o par inteiro cair no default.
+  const keySalva = urlProibida ? "" : keyBruta;
   return {
     url: (urlSalva || DEFAULT_CONFIG.supabaseUrl || "").trim(),
-    key: (keyBruta || DEFAULT_CONFIG.supabaseAnonKey || "").trim(),
+    key: (keySalva || DEFAULT_CONFIG.supabaseAnonKey || "").trim(),
     crmAppUrl: (crmAppUrlBruta || DEFAULT_CONFIG.crmUrl || "").trim(),
   };
 }
