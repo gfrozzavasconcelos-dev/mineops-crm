@@ -50,6 +50,11 @@ const CONFIG_PADRAO = {
   // vir incompleta. `true` mantém a aba ativa — mais intrusivo, mas com dado
   // correto. A v3 usava active:false e sub-coletava em silêncio.
   abaAtiva: true,
+  // Recarrega a página antes de coletar. Ligado por padrão: em uso real,
+  // recarregar à mão era o que fazia a coleta funcionar (SPA com estado de rota
+  // anterior / content script preso a documento antigo). Uma carga extra por
+  // empresa em troca de determinismo.
+  recarregarAntes: true,
 };
 
 const ESTADO_VAZIO = {
@@ -385,6 +390,31 @@ async function processarPasso() {
     if (!carregou.ok) {
       await falhar(carregou.motivo, "A aba não terminou de carregar.");
       return;
+    }
+
+    // RECARGA EXPLÍCITA antes de coletar.
+    //
+    // Vem de observação do usuário em uso real: recarregar a página à mão fazia
+    // a extensão funcionar. Faz sentido — a página de empresa é uma SPA, e
+    // navegar para ela pode deixar estado de rota anterior, lista da navegação
+    // passada ou o content script preso a um documento que já mudou. Uma recarga
+    // de verdade garante documento limpo e content script recém-anexado.
+    //
+    // Custo: UMA carga extra por empresa (não por keyword — o loop de keywords
+    // roda na mesma página). É barato para o ganho de determinismo, e pode ser
+    // desligado em `recarregarAntes` se algum dia atrapalhar.
+    if (config.recarregarAntes !== false) {
+      try {
+        await chrome.tabs.reload(tabId);
+        const recarregou = await aguardarAbaCarregada(tabId, 90000);
+        if (!recarregou.ok) {
+          await falhar(recarregou.motivo, "A aba não terminou de recarregar.");
+          return;
+        }
+      } catch (err) {
+        await falhar("RECARGA_FALHOU", String((err && err.message) || err));
+        return;
+      }
     }
 
     const injecao = await garantirContentScript(tabId);

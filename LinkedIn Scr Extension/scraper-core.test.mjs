@@ -27,6 +27,9 @@ const {
   scrEscolherCargo,
   scrPareceLocalizacao,
   scrEncontrarCartao,
+  scrAcharListaDePessoas,
+  scrMesmaEmpresa,
+  scrSlugEmpresaDaUrl,
   scrAvaliarPerfil,
   scrExtrairPerfis,
   scrDedupePorSlug,
@@ -556,4 +559,178 @@ test("texto para copiar neutraliza TAB/quebra dentro de um campo (nunca desalinh
 
 test("texto para copiar de lote vazio traz só o cabeçalho", () => {
   assert.equal(scrGerarTextoParaCopiar([]).split("\n").length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Escopo da lista de pessoas e trava de integridade de empresa.
+// Ambos vieram de bugs encontrados rodando na página REAL da GRAF INFRA
+// CONSULTING, com sessão logada.
+// ---------------------------------------------------------------------------
+
+/** Nó com suporte a closest()/querySelector, para exercitar o escopo por <li>. */
+function noEstruturado({ tag = "div", classe = "", href = null, texto = "", filhos = [] } = {}) {
+  const el = {
+    tagName: tag.toUpperCase(),
+    className: classe,
+    href,
+    _texto: texto,
+    filhos,
+    parentElement: null,
+    getAttribute: (n) => (n === "href" ? href : null),
+    get innerText() {
+      if (this.filhos.length) {
+        return this.filhos
+          .map((f) => f.innerText)
+          .filter(Boolean)
+          .join("\n");
+      }
+      return this._texto;
+    },
+    closest(sel) {
+      let x = this;
+      while (x) {
+        if (sel === "li" && x.tagName === "LI") return x;
+        if (sel.startsWith("div.") && x.tagName === "DIV" && x.className.includes(sel.slice(4)))
+          return x;
+        x = x.parentElement;
+      }
+      return null;
+    },
+    querySelector(sel) {
+      return el.querySelectorAll(sel)[0] || null;
+    },
+    querySelectorAll(sel) {
+      const out = [];
+      const bate = (n) => {
+        if (sel.includes("/in/")) return Boolean(n.href && n.href.includes("/in/"));
+        if (sel === "li") return n.tagName === "LI";
+        if (sel.startsWith("div."))
+          return n.tagName === "DIV" && n.className.includes(sel.slice(4));
+        if (sel === "main") return n.tagName === "MAIN";
+        return false;
+      };
+      const visitar = (n) => {
+        if (n !== el && bate(n)) out.push(n);
+        n.filhos.forEach(visitar);
+      };
+      visitar(el);
+      return out;
+    },
+  };
+  filhos.forEach((f) => {
+    f.parentElement = el;
+  });
+  return el;
+}
+
+function itemDePessoa(nome, cargo, slug) {
+  return noEstruturado({
+    tag: "li",
+    filhos: [
+      noEstruturado({ tag: "a", href: `https://www.linkedin.com/in/${slug}`, texto: "" }),
+      noEstruturado({ texto: nome }),
+      noEstruturado({ texto: "Conexão de 2º grau" }),
+      noEstruturado({ texto: "· 2º" }),
+      noEstruturado({ texto: cargo }),
+      noEstruturado({ texto: "Conectar" }),
+    ],
+  });
+}
+
+test("card de pessoa é delimitado pelo <li>, não por contagem de níveis", () => {
+  const li = itemDePessoa("Luiz Dalmolin", "Head de Dados", "luiz-dalmolin");
+  const ancora = li.querySelectorAll('a[href*="/in/"]')[0];
+  const cartao = scrEncontrarCartao(ancora);
+  assert.equal(cartao.tagName, "LI");
+});
+
+test("escopo ignora link de perfil no cabeçalho da empresa (bug real: 'X trabalha aqui')", () => {
+  // Reproduz o que a página real tem: um link de perfil no cabeçalho, FORA da
+  // lista, cujo card engolia o bloco inteiro da empresa.
+  const cabecalho = noEstruturado({
+    tag: "section",
+    classe: "org-top-card",
+    filhos: [
+      noEstruturado({
+        tag: "a",
+        href: "https://www.linkedin.com/in/marcelotardivo",
+        texto: "Marcelo trabalha aqui",
+      }),
+      noEstruturado({
+        texto: "Atividades de consultoria em gestão empresarial Rio de Janeiro, RJ",
+      }),
+      noEstruturado({ texto: "11-50 funcionários" }),
+    ],
+  });
+  const lista = noEstruturado({
+    tag: "div",
+    classe: "scaffold-finite-scroll__content",
+    filhos: [
+      noEstruturado({
+        tag: "ul",
+        filhos: [
+          itemDePessoa("Ana Souza", "Diretora de Operações", "ana-souza"),
+          itemDePessoa("Thais Cosso", "Gerente de Projeto", "thais-cosso"),
+        ],
+      }),
+    ],
+  });
+  const doc = noEstruturado({ tag: "main", filhos: [cabecalho, lista] });
+
+  const escopo = scrAcharListaDePessoas(doc);
+  assert.equal(escopo.className, "scaffold-finite-scroll__content");
+
+  const { aceitos } = scrExtrairPerfis(doc, { empresa: "graf" });
+  const slugs = [...aceitos.map((p) => p.slug)].sort();
+  assert.deepEqual(slugs, ["ana-souza", "thais-cosso"]);
+  assert.ok(
+    !aceitos.some((p) => (p.cargo || "").includes("funcionários")),
+    "cargo nunca pode vir do bloco da empresa",
+  );
+});
+
+test("nome vem da primeira linha do card quando a âncora não tem texto (caso real do LinkedIn atual)", () => {
+  const lista = noEstruturado({
+    tag: "div",
+    classe: "scaffold-finite-scroll__content",
+    filhos: [
+      noEstruturado({
+        tag: "ul",
+        filhos: [itemDePessoa("Rodrigo P.", "Diretor Executivo", "rodrigo-p")],
+      }),
+    ],
+  });
+  const { aceitos } = scrExtrairPerfis(lista, {});
+  assert.equal(aceitos.length, 1);
+  assert.equal(aceitos[0].nome, "Rodrigo P.");
+  assert.equal(aceitos[0].cargo, "Diretor Executivo");
+});
+
+test("scrMesmaEmpresa trava a coleta quando a SPA navega para outra empresa", () => {
+  const esperada = "https://www.linkedin.com/company/graf-infra-consulting/people/";
+  assert.equal(
+    scrMesmaEmpresa(esperada, "https://www.linkedin.com/company/graf-infra-consulting/people/"),
+    true,
+  );
+  assert.equal(
+    scrMesmaEmpresa(esperada, "https://www.linkedin.com/company/graf-infra-consulting/"),
+    true,
+  );
+  // O caso REAL observado ao vivo:
+  assert.equal(
+    scrMesmaEmpresa(esperada, "https://www.linkedin.com/company/globaltalentconsulting/"),
+    false,
+  );
+  assert.equal(scrMesmaEmpresa(esperada, "https://www.linkedin.com/feed/"), false);
+});
+
+test("scrMesmaEmpresa sem referência não bloqueia (nada a comparar)", () => {
+  assert.equal(scrMesmaEmpresa(null, "https://www.linkedin.com/company/x/"), true);
+  assert.equal(scrMesmaEmpresa("", "qualquer"), true);
+});
+
+test("scrSlugEmpresaDaUrl aceita company/school/showcase e ignora querystring", () => {
+  assert.equal(scrSlugEmpresaDaUrl("https://www.linkedin.com/company/Vale/?trk=x"), "vale");
+  assert.equal(scrSlugEmpresaDaUrl("https://www.linkedin.com/school/usp/people/"), "usp");
+  assert.equal(scrSlugEmpresaDaUrl("https://www.linkedin.com/in/joao"), null);
 });

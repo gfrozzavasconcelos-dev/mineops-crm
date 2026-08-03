@@ -248,8 +248,79 @@ function scrPareceLocalizacao(linha) {
  * este perfil e para antes de passar a conter um segundo link `/in/`. Não
  * depende de nenhuma classe CSS do LinkedIn nem de contagem de níveis.
  */
+function scrContarPerfisEm(elemento) {
+  const slugs = new Set();
+  const links =
+    elemento && elemento.querySelectorAll ? elemento.querySelectorAll('a[href*="/in/"]') : [];
+  for (const l of links) {
+    const c = scrCanonizarUrlPerfil(l.getAttribute ? l.getAttribute("href") : l.href);
+    if (c) slugs.add(c.slug);
+  }
+  return slugs.size;
+}
+
+/**
+ * Delimita a LISTA de pessoas dentro da página.
+ *
+ * Por que isto é obrigatório (bug real, encontrado rodando na página da GRAF
+ * INFRA CONSULTING logada): a página de empresa tem links de perfil FORA da
+ * lista — o "X trabalha aqui" do cabeçalho, por exemplo. Como aquele link fica
+ * isolado, a subida auto-calibrada não encontrava um segundo perfil e engolia o
+ * bloco inteiro da empresa, produzindo um "contato" cujo cargo era
+ * "Atividades de consultoria em gestão empresarial Rio de Janeiro, RJ...".
+ *
+ * Estratégias em ordem, da mais precisa à mais genérica — nunca depende só de
+ * uma classe do LinkedIn:
+ *   1. `div.scaffold-finite-scroll__content` (o container paginado; mesma
+ *      família da classe do botão "Exibir mais resultados").
+ *   2. O elemento que contém MAIS perfis que estão dentro de `<li>` — cada
+ *      pessoa é um item de lista, o cabeçalho não é. Estrutural, imune a
+ *      renomeação de classe e a idioma.
+ *   3. `<main>`, e por último o próprio documento.
+ */
+function scrAcharListaDePessoas(raiz) {
+  if (!raiz || !raiz.querySelector) return raiz;
+
+  const porClasse = raiz.querySelector("div.scaffold-finite-scroll__content");
+  if (porClasse && scrContarPerfisEm(porClasse) > 0) return porClasse;
+
+  // Ancestral comum dos perfis que estão em <li>: sobe do primeiro `li` até
+  // achar o elemento que contém o maior número de perfis-em-li.
+  const ancoras = raiz.querySelectorAll ? raiz.querySelectorAll('a[href*="/in/"]') : [];
+  let melhorEl = null;
+  let melhorQtd = 0;
+  for (const a of ancoras) {
+    if (!a.closest) continue;
+    const li = a.closest("li");
+    if (!li) continue;
+    let atual = li.parentElement;
+    for (let i = 0; i < 4 && atual; i++) {
+      const qtd = scrContarPerfisEm(atual);
+      if (qtd > melhorQtd) {
+        melhorQtd = qtd;
+        melhorEl = atual;
+      }
+      atual = atual.parentElement;
+    }
+  }
+  if (melhorEl) return melhorEl;
+
+  const main = raiz.querySelector("main");
+  if (main && scrContarPerfisEm(main) > 0) return main;
+  return raiz;
+}
+
 function scrEncontrarCartao(ancora, maxNiveis) {
   if (!ancora) return null;
+
+  // Cada pessoa é um <li> na lista — quando o `li` contém exatamente este
+  // perfil, ele É o card, sem precisar adivinhar níveis. Só cai na subida
+  // auto-calibrada quando não há `li` (layout diferente/futuro).
+  if (ancora.closest) {
+    const li = ancora.closest("li");
+    if (li && scrContarPerfisEm(li) === 1) return li;
+  }
+
   const teto = typeof maxNiveis === "number" ? maxNiveis : 8;
   let atual = ancora;
   let melhor = ancora;
@@ -291,6 +362,7 @@ const SCR_MOTIVOS = {
   SEM_NOME: "card sem nome legível",
   NOME_PLACEHOLDER: "nome é placeholder do extrator, não uma pessoa",
   NOME_NAO_PESSOA: "texto de interface capturado no lugar do nome",
+  FORA_DA_LISTA: "link de perfil fora da lista de pessoas (cabeçalho/navegação)",
 };
 
 /**
@@ -335,16 +407,34 @@ function scrAvaliarPerfil(bruto) {
  */
 function scrExtrairPerfis(raiz, contexto) {
   const ctx = contexto || {};
-  const ancoras = raiz && raiz.querySelectorAll ? raiz.querySelectorAll('a[href*="/in/"]') : [];
+  // Restringe à LISTA de pessoas: a página de empresa tem links de perfil fora
+  // dela (ex.: "X trabalha aqui" no cabeçalho) que produziriam contato com
+  // cargo lixo. Ver scrAcharListaDePessoas.
+  const escopo = scrAcharListaDePessoas(raiz);
+  const ancoras =
+    escopo && escopo.querySelectorAll ? escopo.querySelectorAll('a[href*="/in/"]') : [];
   const aceitos = [];
   const rejeitados = [];
   const vistos = new Set();
+  // Quando a lista foi identificada de fato (tem itens `li`), um perfil fora de
+  // `li` dentro dela é navegação, não pessoa.
+  const escopoTemItens = Boolean(escopo && escopo.querySelector && escopo.querySelector("li"));
 
   for (const a of ancoras) {
     const href = a.getAttribute ? a.getAttribute("href") : a.href;
     const canon = scrCanonizarUrlPerfil(href);
     if (!canon) continue;
     if (vistos.has(canon.slug)) continue;
+    if (escopoTemItens && a.closest && !a.closest("li")) {
+      vistos.add(canon.slug);
+      rejeitados.push({
+        ok: false,
+        motivo: "FORA_DA_LISTA",
+        detalhe: SCR_MOTIVOS.FORA_DA_LISTA,
+        bruto: { link: canon.url },
+      });
+      continue;
+    }
 
     const cartao = scrEncontrarCartao(a);
     const linhas = scrLinhasDoCartao(cartao);
@@ -406,6 +496,32 @@ function scrUrlPessoasDaEmpresa(bruta) {
   // Querystring/hash descartados de propósito: a v3 fazia
   // `.../company/vale/?trk=x` + "/people/" e produzia URL inválida.
   return `https://www.linkedin.com/${m[1].toLowerCase()}/${m[2]}/people/`;
+}
+
+/**
+ * Extrai o slug da empresa de uma URL (`/company/<slug>/...`) — usado para
+ * confirmar que a página ainda é a que pedimos.
+ */
+function scrSlugEmpresaDaUrl(bruta) {
+  const m = scrLimpar(bruta).match(/\/(?:company|school|showcase)\/([^/?#]+)/i);
+  return m ? decodeURIComponent(m[1]).toLowerCase() : null;
+}
+
+/**
+ * A página continua sendo a da empresa esperada?
+ *
+ * CRÍTICO para integridade: observado ao vivo que a SPA do LinkedIn navega por
+ * conta própria (durante um teste, a aba saiu de `graf-infra-consulting` para
+ * `globaltalentconsulting`). Sem esta checagem, perfis de OUTRA empresa seriam
+ * gravados com o nome da empresa que estávamos coletando — dado errado no CRM,
+ * em silêncio. Na dúvida, retorna false: é melhor falhar a empresa e registrar
+ * do que atribuir pessoas erradas.
+ */
+function scrMesmaEmpresa(urlEsperada, urlAtual) {
+  const esperado = scrSlugEmpresaDaUrl(urlEsperada);
+  const atual = scrSlugEmpresaDaUrl(urlAtual);
+  if (!esperado) return true; // sem referência não há o que comparar
+  return Boolean(atual) && atual === esperado;
 }
 
 /** Nome legível da empresa a partir do slug da URL. */
@@ -547,12 +663,16 @@ if (typeof module !== "undefined" && module.exports) {
     scrEscolherCargo,
     scrPareceLocalizacao,
     scrEncontrarCartao,
+    scrAcharListaDePessoas,
+    scrContarPerfisEm,
     scrLinhasDoCartao,
     scrAvaliarPerfil,
     scrExtrairPerfis,
     scrDedupePorSlug,
     scrUrlPessoasDaEmpresa,
     scrNomeEmpresaDaUrl,
+    scrSlugEmpresaDaUrl,
+    scrMesmaEmpresa,
     scrValidarPagina,
     scrGerarCsvLeads,
     scrGerarCsvDescartes,

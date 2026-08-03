@@ -293,6 +293,14 @@
     await aguardarConteudo({ timeoutMs: 8000, exigirEstabilidade: true });
     if (ESTADO.parar) return { interrompido: true };
 
+    // TRAVA DE INTEGRIDADE, checada imediatamente antes de ler o DOM: a SPA do
+    // LinkedIn navega por conta própria (observado ao vivo saindo de
+    // graf-infra-consulting para outra empresa). Extrair aqui gravaria pessoas
+    // de OUTRA empresa com o nome desta. Prefere falhar e registrar.
+    if (!scrMesmaEmpresa(cfg.empresaUrl, location.href)) {
+      return { paginaMudou: true, urlAtual: location.href };
+    }
+
     progresso("extraindo", { keyword });
     const { aceitos, rejeitados } = scrExtrairPerfis(document, {
       empresa: cfg.empresa,
@@ -377,9 +385,27 @@
           return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
         }
         progresso("keyword", { keyword: keywords[i], indice: i + 1, total: keywords.length });
+
+        // Confere ANTES de cada keyword também: entre uma passada e a próxima a
+        // SPA pode ter trocado de página.
+        if (!scrMesmaEmpresa(cfg.empresaUrl, location.href)) {
+          return {
+            ok: false,
+            code: "PAGINA_MUDOU",
+            message: `A página saiu da empresa esperada antes da keyword "${keywords[i]}" (agora: ${location.href}). Nada foi atribuído à empresa errada.`,
+          };
+        }
+
         const r = await passadaDeUmaKeyword(cfg, keywords[i]);
         if (r.interrompido) {
           return { ok: false, code: "INTERROMPIDO", message: "Interrompido pelo usuário." };
+        }
+        if (r.paginaMudou) {
+          return {
+            ok: false,
+            code: "PAGINA_MUDOU",
+            message: `A página saiu da empresa esperada durante a keyword "${keywords[i]}" (agora: ${r.urlAtual}). Nada foi atribuído à empresa errada.`,
+          };
         }
         const { unicos } = scrDedupePorSlug(perfis, r.perfis);
         perfis.push(...unicos);
