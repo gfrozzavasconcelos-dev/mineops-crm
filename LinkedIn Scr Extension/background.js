@@ -67,6 +67,13 @@ const ESTADO_VAZIO = {
   empresas: [],
   keywords: [""],
   indice: 0,
+  // Passo = empresa x keyword. `keywordIndice` anda dentro da empresa; quando
+  // fecha o ciclo, `indice` avanca para a proxima empresa.
+  keywordIndice: 0,
+  keywordAtual: null,
+  // Acumulador da empresa em andamento entre as keywords dela. O CSV so fecha
+  // quando a ultima keyword termina.
+  empresaEmAndamento: null,
   tabId: null,
   janelaId: null,
   leads: [],
@@ -154,6 +161,46 @@ async function renovarMarcaDeVida() {
   const config = await lerConfig();
   estado.prazoPassoEm = agora + calcularLimiteStallMs(config);
   await salvarEstado(estado);
+}
+
+/**
+ * Fecha a empresa: registra na lista de entregas e baixa o CSV dela.
+ *
+ * Chamado quando a ÚLTIMA keyword da empresa termina — tanto no caminho de
+ * sucesso quanto no de falha. Se a última keyword falhar, a empresa ainda tem de
+ * entregar o que as keywords anteriores coletaram; sem isso o trabalho já feito
+ * ficaria preso no acumulador e nenhum CSV sairia.
+ */
+async function fecharEmpresa(empresaNome, url) {
+  const est = await lerEstado();
+  const acc = est.empresaEmAndamento;
+  const leads = acc && acc.url === url ? acc.leads : [];
+  const quando = new Date().toISOString();
+
+  if (leads.length) {
+    est.porEmpresa = [
+      ...(est.porEmpresa || []),
+      {
+        empresa: empresaNome,
+        url,
+        quando,
+        total: leads.length,
+        keywords: (acc && acc.keywords) || [],
+        leads,
+      },
+    ];
+    const dl = await baixarCsvDaEmpresa(empresaNome, leads, quando);
+    registrarLog(
+      est,
+      dl.ok
+        ? `  ✔ "${empresaNome}" concluída — CSV baixado (${leads.length} contatos, todas as keywords)`
+        : `  "${empresaNome}" concluída, mas o CSV NÃO baixou (${dl.motivo}) — use o botão no painel`,
+    );
+  } else {
+    registrarLog(est, `  "${empresaNome}" concluída sem nenhum contato — nenhum CSV gerado`);
+  }
+  est.empresaEmAndamento = null;
+  await salvarEstado(est);
 }
 
 /** Nome de arquivo seguro para o CSV de uma empresa. */
@@ -342,11 +389,27 @@ async function concluirPasso(passoIdEsperado, aplicar) {
     return { ignorado: true, motivo: `passo obsoleto (${passoIdEsperado} != ${estado.passoId})` };
   }
   aplicar(estado);
-  estado.indice += 1;
+
+  // AVANÇO EM DOIS NÍVEIS: keyword dentro da empresa.
+  //
+  // Cada passo é UMA empresa × UMA keyword, com recarga da página entre eles.
+  // Isso existe porque o campo de busca de funcionários do LinkedIn ACUMULA o
+  // filtro: aplicar "coordenador" depois de "gerente" na mesma página pesquisava
+  // os dois juntos, e o resultado da 2ª keyword vinha contaminado pela 1ª. Só
+  // uma página limpa garante keyword isolada.
+  const keywords = (estado.keywords || [""]).length ? estado.keywords : [""];
+  estado.keywordIndice = (estado.keywordIndice || 0) + 1;
+  let empresaFechou = false;
+  if (estado.keywordIndice >= keywords.length) {
+    estado.keywordIndice = 0;
+    estado.indice += 1;
+    empresaFechou = true;
+  }
+
   estado.passoId += 1;
   estado.prazoPassoEm = null;
   await salvarEstado(estado);
-  return { ignorado: false, estado };
+  return { ignorado: false, estado, empresaFechou };
 }
 
 async function processarPasso() {
@@ -372,15 +435,27 @@ async function processarPasso() {
   const url = estado.empresas[estado.indice];
   const empresaNome = scrNomeEmpresaDaUrl(url) || url;
   const keywords = (estado.keywords || [""]).length ? estado.keywords : [""];
+  const kwIndice = estado.keywordIndice || 0;
+  const keywordAtual = keywords[kwIndice] ?? "";
   const limiteStall = calcularLimiteStallMs(config);
 
   estado.empresaAtual = empresaNome;
+  estado.keywordAtual = keywordAtual;
   estado.fase = "abrindo";
   // Marca de vida do passo: renovada a cada sinal de progresso do coletor.
   estado.prazoPassoEm = Date.now() + limiteStall;
-  registrarLog(estado, `[${estado.indice + 1}/${estado.empresas.length}] ${empresaNome}`);
+  const rotuloKw = keywordAtual ? `"${keywordAtual}"` : "sem filtro";
+  registrarLog(
+    estado,
+    `[${estado.indice + 1}/${estado.empresas.length}] ${empresaNome} — keyword ${kwIndice + 1}/${keywords.length}: ${rotuloKw}`,
+  );
   await salvarEstado(estado);
-  notificarUI({ evento: "passo", indice: estado.indice, empresa: empresaNome });
+  notificarUI({
+    evento: "passo",
+    indice: estado.indice,
+    empresa: empresaNome,
+    keyword: keywordAtual,
+  });
 
   const falhar = async (motivo, detalhe) => {
     const r = await concluirPasso(passoId, (e) => {
@@ -390,7 +465,11 @@ async function processarPasso() {
       ];
       registrarLog(e, `  falhou (${motivo}): ${detalhe}`);
     });
-    if (!r.ignorado) await continuarDepoisDePausa(config);
+    if (r.ignorado) return;
+    // Se a keyword que falhou era a última da empresa, a empresa ainda precisa
+    // entregar o que as anteriores coletaram.
+    if (r.empresaFechou) await fecharEmpresa(empresaNome, url);
+    await continuarDepoisDePausa(config);
   };
 
   try {
@@ -480,7 +559,10 @@ async function processarPasso() {
     // (era o mesmo erro conceitual do TIMEOUT_EMPRESA=90s da v3).
     const resultado = await chrome.tabs.sendMessage(tabId, {
       type: "SCR_COLETAR",
-      config: { ...config, keywords, empresa: empresaNome, empresaUrl: url },
+      // UMA keyword por passo: a página acabou de ser recarregada, então o campo
+      // de busca está limpo e esta keyword é aplicada ISOLADA. Mandar todas de
+      // uma vez fazia o LinkedIn acumular os filtros.
+      config: { ...config, keywords: [keywordAtual], empresa: empresaNome, empresaUrl: url },
     });
 
     if (!resultado || !resultado.ok) {
@@ -491,31 +573,27 @@ async function processarPasso() {
       return;
     }
 
-    let leadsDestaEmpresa = [];
-    let quandoDestaEmpresa = null;
     const r = await concluirPasso(passoId, (e) => {
       const agora = new Date().toISOString();
       const novos = (resultado.perfis || []).map((p) => ({ ...p, coletadoEm: agora }));
       const { unicos, duplicados } = scrDedupePorSlug(e.leads || [], novos);
       e.leads = [...(e.leads || []), ...unicos];
 
-      // Fecha o resultado DESTA empresa: entra na lista de entregas assim que
-      // ela termina, sem esperar o fim da fila. O CSV inclui todos os perfis
-      // encontrados nela (não só os que eram novos no acumulado global), para o
-      // arquivo da empresa ser completo por si.
-      leadsDestaEmpresa = novos;
-      quandoDestaEmpresa = agora;
-      e.porEmpresa = [
-        ...(e.porEmpresa || []),
-        {
-          empresa: empresaNome,
-          url,
-          quando: agora,
-          total: novos.length,
-          novosNoAcumulado: unicos.length,
-          leads: novos,
-        },
+      // ACUMULA a empresa em andamento entre as keywords. O passo é
+      // empresa × keyword, então uma empresa com 3 keywords passa por aqui 3
+      // vezes; o CSV dela só pode fechar depois da última. Dedupe interno pelo
+      // slug: quem aparece em "gerente" e em "coordenador" entra uma vez só.
+      const acc =
+        e.empresaEmAndamento && e.empresaEmAndamento.url === url
+          ? e.empresaEmAndamento
+          : { empresa: empresaNome, url, inicio: agora, leads: [], keywords: [] };
+      const dentro = scrDedupePorSlug(acc.leads, novos);
+      acc.leads = [...acc.leads, ...dentro.unicos];
+      acc.keywords = [
+        ...acc.keywords,
+        { keyword: keywordAtual, encontrados: novos.length, novos: dentro.unicos.length },
       ];
+      e.empresaEmAndamento = acc;
       e.descartes = [
         ...(e.descartes || []),
         ...(resultado.rejeitados || []).map((x) => ({
@@ -553,20 +631,9 @@ async function processarPasso() {
     });
     if (r.ignorado) return;
 
-    // ENTREGA IMEDIATA desta empresa: baixa o CSV dela agora, sem esperar o fim
-    // da fila e sem depender do popup estar aberto. A fila segue para a próxima
-    // logo abaixo — o download não bloqueia a automação.
-    if (leadsDestaEmpresa.length) {
-      const dl = await baixarCsvDaEmpresa(empresaNome, leadsDestaEmpresa, quandoDestaEmpresa);
-      const est = await lerEstado();
-      registrarLog(
-        est,
-        dl.ok
-          ? `  CSV de "${empresaNome}" baixado (${leadsDestaEmpresa.length} contatos)`
-          : `  CSV de "${empresaNome}" NÃO baixou automaticamente (${dl.motivo}) — use o botão no painel`,
-      );
-      await salvarEstado(est);
-    }
+    // ENTREGA só quando a empresa FECHA (todas as keywords dela concluídas).
+    // Antes isto rodava a cada passo, o que geraria um CSV por keyword.
+    if (r.empresaFechou) await fecharEmpresa(empresaNome, url);
 
     notificarUI({ evento: "passo-concluido" });
     await continuarDepoisDePausa(config);
@@ -640,6 +707,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         ...estado,
         leads: undefined,
         totalLeads: (estado.leads || []).length,
+        empresaEmAndamento: undefined,
         porEmpresa: (estado.porEmpresa || []).map((e) => ({
           empresa: e.empresa,
           url: e.url,
@@ -706,6 +774,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           })),
         ]),
         totalLeads: (estado.leads || []).length,
+        empresaEmAndamento: undefined,
       };
     },
   };

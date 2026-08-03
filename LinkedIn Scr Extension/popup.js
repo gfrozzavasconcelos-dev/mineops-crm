@@ -83,17 +83,41 @@ function escaparHtml(texto) {
   );
 }
 
+/**
+ * Preenche os campos de configuração UMA ÚNICA VEZ, ao abrir o painel.
+ *
+ * BUG REAL corrigido aqui: `pintar()` roda a cada 1,5s (o painel se atualiza em
+ * intervalo) e antes escrevia `campos.keyword.value = config.keyword` em TODA
+ * passada. Como a config só era gravada no evento `change` — que dispara ao SAIR
+ * do campo, não enquanto digita — cada ciclo sobrescrevia o texto em digitação
+ * com o valor antigo. Na prática: o que o usuário digitava era apagado a cada
+ * segundo e meio.
+ *
+ * Duas travas agora: hidrata só na primeira vez, e NUNCA escreve num campo que
+ * está com o foco (o usuário pode reabrir o painel e continuar digitando).
+ */
+let camposHidratados = false;
+function hidratarCampos(config) {
+  if (!config) return;
+  const pode = (campo) => campo !== document.activeElement;
+  const set = (campo, valor) => {
+    if (pode(campo)) campo.value = valor;
+  };
+  if (!camposHidratados) {
+    set(campos.keyword, config.keyword ?? "");
+    set(campos.esperaRolagem, config.esperaRolagem);
+    set(campos.esperaClique, config.esperaClique);
+    set(campos.maxCliques, config.maxCliques);
+    set(campos.pausaEntreEmpresas, config.pausaEntreEmpresas);
+    set(campos.esperaKeyword, config.esperaKeyword);
+    if (pode(campos.abaAtiva)) campos.abaAtiva.checked = Boolean(config.abaAtiva);
+    camposHidratados = true;
+  }
+}
+
 /** Renderiza a UI inteira a partir do estado autoritativo do background. */
 function pintar(estado, config) {
-  if (config) {
-    campos.keyword.value = config.keyword ?? "";
-    campos.esperaRolagem.value = config.esperaRolagem;
-    campos.esperaClique.value = config.esperaClique;
-    campos.maxCliques.value = config.maxCliques;
-    campos.pausaEntreEmpresas.value = config.pausaEntreEmpresas;
-    campos.esperaKeyword.value = config.esperaKeyword;
-    campos.abaAtiva.checked = Boolean(config.abaAtiva);
-  }
+  hidratarCampos(config);
 
   const total = (estado.empresas || []).length;
   const feitas = Math.min(estado.indice || 0, total);
@@ -361,12 +385,36 @@ el("btnLimpar").addEventListener("click", async () => {
   atualizar();
 });
 
-// Persiste config ao editar, para o próximo uso já vir pronto.
+// Persiste config ENQUANTO digita (com debounce), não só ao sair do campo.
+//
+// Salvar apenas no `change` era metade da causa do texto sumir: entre a digitação
+// e o blur, a config guardada continuava com o valor antigo, e qualquer releitura
+// trazia o valor velho de volta. Agora o que está na tela e o que está guardado
+// não divergem por mais de ~400ms.
+let timerSalvar = null;
+function agendarSalvarConfig() {
+  clearTimeout(timerSalvar);
+  timerSalvar = setTimeout(() => {
+    enviar({ type: "SCR_SALVAR_CONFIG", config: lerConfigDaUI() });
+  }, 400);
+}
+
 Object.entries(campos).forEach(([nome, campo]) => {
   if (nome === "empresas") return;
-  campo.addEventListener("change", () => {
-    enviar({ type: "SCR_SALVAR_CONFIG", config: lerConfigDaUI() });
-  });
+  campo.addEventListener("input", agendarSalvarConfig);
+  campo.addEventListener("change", agendarSalvarConfig);
+});
+
+// A lista de empresas também é preservada enquanto digita — antes só era salva
+// ao clicar em Iniciar, então fechar o painel no meio perdia a lista colada.
+// Timer PRÓPRIO: compartilhar `timerSalvar` faria digitar num campo cancelar o
+// salvamento pendente do outro.
+let timerRascunho = null;
+campos.empresas.addEventListener("input", () => {
+  clearTimeout(timerRascunho);
+  timerRascunho = setTimeout(() => {
+    chrome.storage.local.set({ [CHAVE_RASCUNHO]: campos.empresas.value });
+  }, 400);
 });
 
 // O plano é recalculado ao digitar, para não haver surpresa no volume.
@@ -402,7 +450,16 @@ window.addEventListener("unload", () => clearInterval(timer));
 
 (async () => {
   const guardado = await chrome.storage.local.get(CHAVE_RASCUNHO);
-  if (guardado[CHAVE_RASCUNHO]) campos.empresas.value = guardado[CHAVE_RASCUNHO];
+  // Só restaura se o campo ainda está vazio E sem foco: esta leitura é
+  // assíncrona e pode resolver depois de o usuário já ter começado a colar a
+  // lista — sobrescrever aqui apagaria o que ele acabou de digitar.
+  if (
+    guardado[CHAVE_RASCUNHO] &&
+    !campos.empresas.value &&
+    campos.empresas !== document.activeElement
+  ) {
+    campos.empresas.value = guardado[CHAVE_RASCUNHO];
+  }
   await atualizar();
   atualizarPlano();
 })();
