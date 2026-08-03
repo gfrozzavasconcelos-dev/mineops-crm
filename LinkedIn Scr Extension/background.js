@@ -27,6 +27,19 @@ importScripts("scraper-core.js");
 
 const CHAVE_ESTADO = "scr_estado_fila";
 const CHAVE_CONFIG = "scr_config";
+/**
+ * Prazo do passo em chave SEPARADA do estado da fila.
+ *
+ * CAUSA RAIZ de um bug real (empresa seguinte não raspava todas as keywords):
+ * `renovarMarcaDeVida()` dispara a cada ~5s DURANTE a coleta. Quando o prazo
+ * vivia dentro do estado, ela lia o estado inteiro, mudava o prazo e gravava o
+ * objeto inteiro de volta. Se essa leitura acontecesse antes de `concluirPasso()`
+ * gravar o avanço, a gravação seguinte REVERTIA `keywordIndice`, `indice` e até
+ * os leads já coletados — lost update clássico, e sem erro nenhum na tela.
+ *
+ * Com o prazo isolado, o único escritor do estado da fila é o fluxo do passo.
+ */
+const CHAVE_PRAZO = "scr_prazo_passo";
 const ALARME_HEARTBEAT = "scr_heartbeat";
 
 const CONFIG_PADRAO = {
@@ -93,7 +106,6 @@ const ESTADO_VAZIO = {
   finalizadoEm: null,
   empresaAtual: null,
   fase: null,
-  prazoPassoEm: null,
 };
 
 async function lerEstado() {
@@ -108,6 +120,21 @@ async function salvarEstado(estado) {
 async function lerConfig() {
   const guardado = await chrome.storage.local.get(CHAVE_CONFIG);
   return { ...CONFIG_PADRAO, ...(guardado[CHAVE_CONFIG] || {}) };
+}
+
+/** Prazo do passo — chave própria, nunca dentro do estado (ver CHAVE_PRAZO). */
+async function escreverPrazo(quandoMs) {
+  await chrome.storage.local.set({ [CHAVE_PRAZO]: quandoMs });
+}
+
+async function lerPrazo() {
+  const g = await chrome.storage.local.get(CHAVE_PRAZO);
+  const v = Number(g[CHAVE_PRAZO]);
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+async function limparPrazo() {
+  await chrome.storage.local.remove(CHAVE_PRAZO);
 }
 
 function registrarLog(estado, mensagem) {
@@ -164,8 +191,8 @@ async function renovarMarcaDeVida() {
   const estado = await lerEstado();
   if (!estado.rodando) return;
   const config = await lerConfig();
-  estado.prazoPassoEm = agora + calcularLimiteStallMs(config);
-  await salvarEstado(estado);
+  // Grava SÓ o prazo, em chave separada. Ver CHAVE_PRAZO.
+  await escreverPrazo(agora + calcularLimiteStallMs(config));
 }
 
 /**
@@ -326,6 +353,7 @@ async function pararFila() {
   registrarLog(estado, "interrompido pelo usuário");
   await salvarEstado(estado);
   await limparAlarme();
+  await limparPrazo();
   // Kill switch real — a eexxx só marcava isRunning=false e a coleta seguia.
   if (estado.tabId != null) {
     chrome.tabs.sendMessage(estado.tabId, { type: "SCR_PARAR" }).catch(() => {});
@@ -399,8 +427,8 @@ async function concluirPasso(passoIdEsperado, aplicar) {
   }
 
   estado.passoId += 1;
-  estado.prazoPassoEm = null;
   await salvarEstado(estado);
+  await limparPrazo();
   return { ignorado: false, estado, empresaFechou };
 }
 
@@ -417,6 +445,7 @@ async function processarPasso() {
     registrarLog(estado, `fila concluída: ${(estado.leads || []).length} lead(s) únicos`);
     await salvarEstado(estado);
     await limparAlarme();
+    await limparPrazo();
     if (estado.janelaId != null) chrome.windows.remove(estado.janelaId).catch(() => {});
     else if (estado.tabId != null) chrome.tabs.remove(estado.tabId).catch(() => {});
     notificarUI({ evento: "concluido" });
@@ -434,14 +463,14 @@ async function processarPasso() {
   estado.empresaAtual = empresaNome;
   estado.keywordAtual = keywordAtual;
   estado.fase = "abrindo";
-  // Marca de vida do passo: renovada a cada sinal de progresso do coletor.
-  estado.prazoPassoEm = Date.now() + limiteStall;
   const rotuloKw = keywordAtual ? `"${keywordAtual}"` : "sem filtro";
   registrarLog(
     estado,
     `[${estado.indice + 1}/${estado.empresas.length}] ${empresaNome} — keyword ${kwIndice + 1}/${keywords.length}: ${rotuloKw}`,
   );
   await salvarEstado(estado);
+  // Marca de vida do passo, em chave separada do estado (ver CHAVE_PRAZO).
+  await escreverPrazo(Date.now() + limiteStall);
   notificarUI({
     evento: "passo",
     indice: estado.indice,
@@ -660,7 +689,8 @@ chrome.alarms.onAlarm.addListener(async (alarme) => {
     await limparAlarme();
     return;
   }
-  if (estado.prazoPassoEm && Date.now() > estado.prazoPassoEm) {
+  const prazo = await lerPrazo();
+  if (prazo && Date.now() > prazo) {
     const passoId = estado.passoId;
     registrarLog(estado, "  passo expirou (worker reiniciado ou coleta travada) — retomando");
     await salvarEstado(estado);
@@ -739,6 +769,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     SCR_LIMPAR: async () => {
       await salvarEstado({ ...ESTADO_VAZIO });
       await limparAlarme();
+      await limparPrazo();
       return { ok: true };
     },
     // Resultado COMPILADO: só faz sentido depois de todas as empresas × todas
