@@ -28,6 +28,14 @@
     }
   }
 
+  /**
+   * Checagens LIMPAS seguidas exigidas para declarar fim de lista — usada tanto
+   * no laço de carga quanto na reconferência final. Cada checagem custa ~1s, e
+   * é o preço de não pular gente: era 4, subiu para 6 depois de a extensão ser
+   * flagrada avançando de keyword com a lista pela metade.
+   */
+  const CONFIRMACOES_FIM = 6;
+
   function rolarParaFim() {
     window.scrollTo(0, document.body.scrollHeight);
     if (document.documentElement) {
@@ -61,6 +69,42 @@
       if (t && rotulos.some((r) => t.includes(scrNormalizar(r)))) return b;
     }
     return null;
+  }
+
+  /**
+   * Rola para cima e volta ao fim. Um `scrollTo(fim)` quando já se está no fim
+   * não dispara evento algum — e é o evento de interseção do sentinela que faz
+   * o LinkedIn renderizar o botão "Exibir mais" e buscar o lote seguinte.
+   */
+  async function sacudirRolagem() {
+    const altura = document.documentElement ? document.documentElement.scrollHeight : 0;
+    window.scrollTo(0, Math.max(0, altura - Math.floor(window.innerHeight * 1.5)));
+    await dormir(150);
+    rolarParaFim();
+    await dormir(150);
+  }
+
+  /**
+   * Espera a contagem de perfis passar de `base`, até `minimoMs` (a espera
+   * configurada) e, se preciso, até um teto generoso. Devolve a contagem final.
+   *
+   * Existe porque dormir um tempo fixo depois do clique e concluir na hora
+   * transformava rede lenta em "lista esgotada".
+   */
+  async function esperarCrescer(base, minimoMs) {
+    const inicio = Date.now();
+    const minimo = Math.max(200, Number(minimoMs) || 0);
+    const teto = Math.max(minimo, 12000);
+    let atual = contarPerfisNaPagina();
+    while (Date.now() - inicio < teto) {
+      if (ESTADO.parar) return atual;
+      atual = contarPerfisNaPagina();
+      // Cresceu: só retorna depois de cumprir a espera mínima configurada, para
+      // não atropelar a renderização do lote recém-chegado.
+      if (atual > base && Date.now() - inicio >= minimo) return atual;
+      await dormir(150);
+    }
+    return atual;
   }
 
   function contarPerfisNaPagina() {
@@ -229,12 +273,12 @@
    */
   async function carregarTodosOsCards(cfg) {
     let cliques = 0;
-    let semBotao = 0;
     let semCrescer = 0;
     let ultimaContagem = contarPerfisNaPagina();
     const teto = Math.max(1, cfg.maxCliques);
-    // Quantas checagens seguidas sem botão para considerar fim de lista.
-    const CONFIRMACOES_FIM = 4;
+    // Prova de fim de lista: regra pura em scraper-core.js. Exige N checagens
+    // seguidas SEM botão, COM perfil na página e SEM a contagem crescer.
+    let prova = scrNovaProvaFimDeLista(CONFIRMACOES_FIM);
     // Quantos cliques seguidos sem NENHUM perfil novo para considerar esgotado
     // (protege contra botão que continua existindo mas não traz mais ninguém).
     const CLIQUES_SEM_CRESCER = 3;
@@ -252,7 +296,7 @@
 
       const botao = acharBotaoCarregarMais();
       if (botao) {
-        semBotao = 0;
+        prova = scrNovaProvaFimDeLista(CONFIRMACOES_FIM);
         try {
           botao.scrollIntoView({ block: "center" });
         } catch {
@@ -262,9 +306,14 @@
         if (ESTADO.parar) return { cliques, interrompido: true };
         botao.click();
         cliques++;
-        await dormir(cfg.esperaClique);
 
-        const agora = contarPerfisNaPagina();
+        // ESPERA O LOTE CHEGAR, em vez de dormir um tempo fixo e concluir.
+        // Com `esperaClique` de 500ms e rede lenta, o lote seguinte demorava
+        // mais que a espera: três cliques assim seguidos davam SEM_CRESCER e a
+        // coleta parava com a lista pela metade. Aqui a espera termina no
+        // instante em que a contagem cresce.
+        const agora = await esperarCrescer(ultimaContagem, cfg.esperaClique);
+        if (ESTADO.parar) return { cliques, interrompido: true };
         if (agora > ultimaContagem) {
           semCrescer = 0;
           ultimaContagem = agora;
@@ -281,7 +330,7 @@
         // TRAVA CRÍTICA: "sem botão" só significa fim de lista se JÁ existe
         // perfil na página. Como a coleta começa sem esperar a página montar, o
         // botão naturalmente não existe nos primeiros instantes — sem esta
-        // trava, 4 checagens seguidas nesse intervalo declarariam "lista
+        // trava, checagens seguidas nesse intervalo declarariam "lista
         // esgotada" e a empresa sairia com ZERO contatos, sem erro nenhum.
         if (perfisAgora === 0) {
           if (Date.now() > limiteAparecer) {
@@ -297,18 +346,23 @@
           continue;
         }
 
-        semBotao++;
+        prova = scrAvaliarProvaFimDeLista(prova, { temBotao: false, contagem: perfisAgora });
+        if (perfisAgora > ultimaContagem) ultimaContagem = perfisAgora;
         progresso("verificando-fim", {
           cliques,
           perfis: perfisAgora,
-          tentativa: semBotao,
+          tentativa: prova.confirmacoes,
           confirmacoes: CONFIRMACOES_FIM,
+          motivo: prova.motivo,
         });
-        if (semBotao >= CONFIRMACOES_FIM) {
-          // Fim comprovado: sem botão em N checagens seguidas, COM perfis na
-          // página.
+        if (prova.fim) {
           return { cliques, interrompido: false, tetoAtingido: false, motivoFim: "SEM_BOTAO" };
         }
+        // Sacode a rolagem entre as checagens. Rolar de novo para um fim onde já
+        // se está não gera evento nenhum, e é o evento de interseção que faz o
+        // LinkedIn renderizar o botão / puxar o lote seguinte. Sem a sacudida, a
+        // página podia ficar parada esperando um gatilho que nunca vinha.
+        await sacudirRolagem();
         await dormir(700);
       }
     }
@@ -334,6 +388,44 @@
     await dormir(500);
   }
 
+  /**
+   * VERIFICAÇÃO FINAL, rodada SEMPRE antes de extrair e de passar para a
+   * keyword/empresa seguinte.
+   *
+   * Por que não basta o laço de carga: `renderizarTodos()` roda DEPOIS dele e
+   * rola a página inteira de novo — e essa rolagem pode fazer o LinkedIn
+   * renderizar o botão outra vez ou puxar mais gente. Sem reconferir aqui, a
+   * coleta extraía o que tinha e seguia em frente.
+   *
+   * Só devolve `temMais: false` quando, em CONFIRMACOES_FIM checagens seguidas
+   * (com sacudida de rolagem entre elas), não há botão e a contagem não cresce.
+   */
+  async function confirmarFimDeLista(cfg) {
+    let prova = scrNovaProvaFimDeLista(CONFIRMACOES_FIM);
+    let contagem = contarPerfisNaPagina();
+    for (let i = 0; i < CONFIRMACOES_FIM * 3; i++) {
+      if (ESTADO.parar) return { temMais: false, interrompido: true, contagem };
+      await sacudirRolagem();
+      await dormir(Math.max(400, cfg.esperaRolagem || 0));
+      const temBotao = Boolean(acharBotaoCarregarMais());
+      contagem = contarPerfisNaPagina();
+      prova = scrAvaliarProvaFimDeLista(prova, { temBotao, contagem });
+      progresso("confirmando-fim", {
+        tentativa: prova.confirmacoes,
+        confirmacoes: CONFIRMACOES_FIM,
+        perfis: contagem,
+        motivo: prova.motivo,
+      });
+      // Botão de volta ou lista crescendo: NÃO acabou — volta a carregar.
+      if (temBotao) return { temMais: true, motivo: "BOTAO_REAPARECEU", contagem };
+      if (prova.motivo === "LISTA_CRESCENDO") continue;
+      if (prova.fim) return { temMais: false, motivo: "SEM_BOTAO", contagem };
+    }
+    // Esgotou as tentativas ainda vendo movimento: trata como "tem mais" para o
+    // chamador dar outra rodada de carga — nunca como fim.
+    return { temMais: true, motivo: "NAO_ESTABILIZOU", contagem };
+  }
+
   /** Uma passada: aplica a keyword (se houver), carrega tudo e extrai. */
   async function passadaDeUmaKeyword(cfg, keyword) {
     let filtro = { aplicado: false, motivo: "SEM_KEYWORD" };
@@ -356,11 +448,46 @@
     }
     if (ESTADO.parar) return { interrompido: true };
 
-    const carga = await carregarTodosOsCards({ ...cfg, keywordAtual: keyword });
+    // CARREGA → RENDERIZA → RECONFERE, repetindo enquanto a reconferência
+    // encontrar botão de volta ou lista ainda crescendo. Só sai deste laço com
+    // fim de lista PROVADO (ou com um limite de segurança batido, que é
+    // reportado alto, nunca silenciado).
+    const MAX_RODADAS = 6;
+    let carga = await carregarTodosOsCards({ ...cfg, keywordAtual: keyword });
     if (ESTADO.parar) return { interrompido: true };
+    let rodadas = 1;
+    let reconferencia = null;
 
-    await renderizarTodos();
-    if (ESTADO.parar) return { interrompido: true };
+    while (rodadas < MAX_RODADAS && !carga.interrompido && carga.motivoFim === "SEM_BOTAO") {
+      await renderizarTodos();
+      if (ESTADO.parar) return { interrompido: true };
+
+      reconferencia = await confirmarFimDeLista(cfg);
+      if (reconferencia.interrompido || ESTADO.parar) return { interrompido: true };
+      if (!reconferencia.temMais) break;
+
+      progresso("recarregando", {
+        keyword,
+        motivo: reconferencia.motivo,
+        perfis: reconferencia.contagem,
+      });
+      const extra = await carregarTodosOsCards({ ...cfg, keywordAtual: keyword });
+      carga = { ...extra, cliques: (carga.cliques || 0) + (extra.cliques || 0) };
+      if (carga.interrompido || ESTADO.parar) return { interrompido: true };
+      rodadas++;
+    }
+
+    // Caminhos que não passam pela prova (NENHUM_PERFIL, SEM_CRESCER,
+    // TETO_SEGURANCA) ainda precisam da rolagem de renderização antes de extrair.
+    if (carga.motivoFim !== "SEM_BOTAO" || !reconferencia) {
+      await renderizarTodos();
+      if (ESTADO.parar) return { interrompido: true };
+    }
+
+    const fimProvado = Boolean(reconferencia && !reconferencia.temMais);
+    // Nunca esconder cobertura incompleta: se saímos do laço sem prova, isso
+    // vira aviso no log da fila.
+    if (carga.motivoFim === "SEM_BOTAO" && !fimProvado) carga.motivoFim = "FIM_NAO_PROVADO";
 
     // Aqui SIM exige estabilidade: extrair no meio da montagem produziria
     // cards sem texto, que virariam descartes "SEM_NOME" — perda silenciosa.

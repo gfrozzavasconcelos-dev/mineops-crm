@@ -122,6 +122,42 @@ test("o heartbeat fecha a empresa ao retomar (senão o CSV dela nunca sai)", () 
   assert.match(corpo, /SCR_PARAR/, "o coletor do passo expirado precisa ser mandado parar");
 });
 
+test("a reconferência de fim de lista roda SEMPRE antes de extrair", () => {
+  // `renderizarTodos()` rola a página inteira DEPOIS do laço de carga, e essa
+  // rolagem pode fazer o LinkedIn renderizar o botão de novo ou puxar mais
+  // gente. Sem reconferir, a extensão extraía o que tinha e pulava de keyword.
+  const conteudo = ler("content.js")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const i = conteudo.indexOf("async function passadaDeUmaKeyword");
+  assert.ok(i >= 0, "passadaDeUmaKeyword não encontrada");
+  const corpo = conteudo.slice(i, conteudo.indexOf("\n  }", i));
+
+  const iCarga = corpo.indexOf("carregarTodosOsCards(");
+  const iRender = corpo.indexOf("renderizarTodos(");
+  const iConfirma = corpo.indexOf("confirmarFimDeLista(");
+  const iExtrai = corpo.indexOf("scrExtrairPerfis(");
+  assert.ok(iCarga >= 0 && iRender > iCarga, "renderização vem depois da carga");
+  assert.ok(iConfirma > iRender, "a reconferência vem DEPOIS da rolagem de renderização");
+  assert.ok(iExtrai > iConfirma, "a extração só acontece depois da reconferência");
+  assert.match(corpo, /temMais/, "o resultado da reconferência precisa ser usado");
+  assert.match(
+    corpo,
+    /FIM_NAO_PROVADO/,
+    "sair sem prova de fim tem de ser reportado, nunca virar 'lista esgotada'",
+  );
+});
+
+test("a prova de fim exige contagem estável, não só ausência de botão", () => {
+  const core = ler("scraper-core.js");
+  const i = core.indexOf("function scrAvaliarProvaFimDeLista");
+  assert.ok(i >= 0, "scrAvaliarProvaFimDeLista não encontrada");
+  const corpo = core.slice(i, i + 1200);
+  assert.match(corpo, /LISTA_CRESCENDO/, "crescimento tem de zerar a prova");
+  assert.match(corpo, /BOTAO_PRESENTE/, "botão presente tem de zerar a prova");
+  assert.match(corpo, /SEM_PERFIL/, "página vazia nunca é fim de lista");
+});
+
 test("regra-crm.js mantém os marcadores do gerador (não virou arquivo editado à mão)", () => {
   assert.match(regraCrm, /\/\/ CRM_REGRA:GENERATED:START/);
   assert.match(regraCrm, /\/\/ CRM_REGRA:GENERATED:END/);

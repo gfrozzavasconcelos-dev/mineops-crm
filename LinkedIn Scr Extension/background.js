@@ -777,8 +777,13 @@ async function processarPasso() {
       for (const k of meta.keywords || []) {
         const rotulo = k.keyword ? `"${k.keyword}"` : "sem filtro";
         let linha = `    ${rotulo}: ${k.encontrados} encontrado(s), ${k.novos} novo(s), ${k.cliques} clique(s)`;
-        if (k.motivoFim === "SEM_BOTAO") linha += " — lista esgotada";
+        if (k.motivoFim === "SEM_BOTAO") linha += " — lista esgotada (fim confirmado)";
         else if (k.motivoFim === "SEM_CRESCER") linha += " — parou de trazer novos";
+        // Saiu do laço carregar→renderizar→reconferir sem prova de fim. Não é
+        // "esgotada": pode ter ficado gente para trás, e isso tem de aparecer.
+        else if (k.motivoFim === "FIM_NAO_PROVADO") {
+          linha += " — [INCOMPLETO: fim da lista NÃO confirmado após várias rodadas]";
+        }
         // Nunca esconder cobertura incompleta: silenciar isto faria o usuário
         // achar que a keyword foi coberta inteira.
         else if (k.motivoFim === "NENHUM_PERFIL") {

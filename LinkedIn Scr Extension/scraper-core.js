@@ -724,6 +724,76 @@ function scrNomeEmpresaDoTitulo(titulo) {
   return t;
 }
 
+// ---------------------------------------------------------------------------
+// PROVA DE FIM DE LISTA
+//
+// Regra única de "já carregamos todos os funcionários", isolada aqui como
+// função PURA porque é a decisão mais cara de errar da extensão: errar para o
+// lado otimista faz a coleta pular para a próxima keyword com metade das
+// pessoas, sem erro nenhum aparecendo.
+//
+// Fim de lista SÓ é declarado quando, em N checagens SEGUIDAS:
+//   1. o botão "Exibir mais resultados" NÃO está presente;
+//   2. já existe perfil na página (senão a página só não montou ainda);
+//   3. a contagem de perfis NÃO cresceu desde a checagem anterior.
+//
+// A condição 3 é a que faltava. Sem ela, o intervalo em que o primeiro lote
+// ainda está chegando (já tem perfil, o botão ainda não renderizou) passava por
+// "lista esgotada". Qualquer crescimento ZERA o contador: enquanto a lista
+// cresce, ausência de botão não prova nada.
+// ---------------------------------------------------------------------------
+
+/** Estado inicial da prova. `alvo` = checagens limpas seguidas exigidas. */
+function scrNovaProvaFimDeLista(alvo) {
+  return {
+    alvo: Math.max(1, Number(alvo) || 1),
+    confirmacoes: 0,
+    maiorContagem: 0,
+    // A PRIMEIRA observação só estabelece a linha de base. Sem isto ela sempre
+    // contaria como "cresceu" (o pico começa em zero) e gastaria uma
+    // confirmação à toa a cada rodada.
+    primeira: true,
+    cresceu: false,
+    fim: false,
+    motivo: "INICIO",
+  };
+}
+
+/** Aplica uma observação (botão presente? quantos perfis?) e devolve o novo estado. */
+function scrAvaliarProvaFimDeLista(estado, observacao) {
+  const e = { ...estado };
+  const contagem = Number((observacao && observacao.contagem) || 0);
+  const temBotao = Boolean(observacao && observacao.temBotao);
+
+  e.cresceu = !e.primeira && contagem > e.maiorContagem;
+  if (contagem > e.maiorContagem) e.maiorContagem = contagem;
+  e.primeira = false;
+
+  if (temBotao) {
+    e.confirmacoes = 0;
+    e.fim = false;
+    e.motivo = "BOTAO_PRESENTE";
+    return e;
+  }
+  if (contagem <= 0) {
+    e.confirmacoes = 0;
+    e.fim = false;
+    e.motivo = "SEM_PERFIL";
+    return e;
+  }
+  if (e.cresceu) {
+    // Lista ainda chegando: "sem botão" agora não prova nada.
+    e.confirmacoes = 0;
+    e.fim = false;
+    e.motivo = "LISTA_CRESCENDO";
+    return e;
+  }
+  e.confirmacoes += 1;
+  e.fim = e.confirmacoes >= e.alvo;
+  e.motivo = e.fim ? "SEM_BOTAO" : "CONFIRMANDO";
+  return e;
+}
+
 /**
  * Nome REAL da empresa: DOM primeiro, título como reserva.
  *
@@ -942,6 +1012,8 @@ if (typeof module !== "undefined" && module.exports) {
     scrNomeEmpresaDaUrl,
     scrNomeEmpresaDoTitulo,
     scrNomeEmpresaDaPagina,
+    scrNovaProvaFimDeLista,
+    scrAvaliarProvaFimDeLista,
     scrSlugEmpresaDaUrl,
     scrMesmaEmpresa,
     scrValidarPagina,

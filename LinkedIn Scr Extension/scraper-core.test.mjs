@@ -44,6 +44,8 @@ const {
   scrNomeEmpresaDaUrl,
   scrNomeEmpresaDoTitulo,
   scrNomeEmpresaDaPagina,
+  scrNovaProvaFimDeLista,
+  scrAvaliarProvaFimDeLista,
   scrValidarPagina,
   scrGerarCsvLeads,
   scrGerarCsvDescartes,
@@ -513,6 +515,89 @@ test("título inútil devolve null (o chamador fica com o nome do slug)", () => 
     assert.equal(scrNomeEmpresaDoTitulo(t), null, `título ${JSON.stringify(t)}`);
   }
   assert.equal(scrNomeEmpresaDoTitulo("X".repeat(120) + ": pessoas | LinkedIn"), null);
+});
+
+// ---------------------------------------------------------------------------
+// Prova de fim de lista — a decisão mais cara de errar da extensão
+// ---------------------------------------------------------------------------
+
+/** Aplica uma sequência de observações e devolve o estado final. */
+function correrProva(alvo, observacoes) {
+  let e = scrNovaProvaFimDeLista(alvo);
+  for (const o of observacoes) e = scrAvaliarProvaFimDeLista(e, o);
+  return e;
+}
+
+test("fim só é declarado depois de N checagens limpas SEGUIDAS", () => {
+  const limpa = { temBotao: false, contagem: 30 };
+  assert.equal(correrProva(6, Array(5).fill(limpa)).fim, false, "5 de 6 não basta");
+  assert.equal(correrProva(6, Array(6).fill(limpa)).fim, true);
+});
+
+test("a contagem CRESCENDO zera a prova, mesmo sem botão (o bug relatado)", () => {
+  // O primeiro lote ainda estava chegando: já havia perfil e o botão ainda não
+  // tinha renderizado. A regra antiga declarava "lista esgotada" e pulava para
+  // a próxima keyword com a lista pela metade.
+  const e = correrProva(4, [
+    { temBotao: false, contagem: 10 },
+    { temBotao: false, contagem: 10 },
+    { temBotao: false, contagem: 10 },
+    { temBotao: false, contagem: 25 }, // cresceu: zera
+  ]);
+  assert.equal(e.fim, false);
+  assert.equal(e.confirmacoes, 0);
+  assert.equal(e.motivo, "LISTA_CRESCENDO");
+});
+
+test("o botão presente zera a prova", () => {
+  const e = correrProva(3, [
+    { temBotao: false, contagem: 40 },
+    { temBotao: false, contagem: 40 },
+    { temBotao: true, contagem: 40 },
+  ]);
+  assert.equal(e.fim, false);
+  assert.equal(e.confirmacoes, 0);
+  assert.equal(e.motivo, "BOTAO_PRESENTE");
+});
+
+test("página ainda vazia nunca conta como fim de lista", () => {
+  const e = correrProva(2, [
+    { temBotao: false, contagem: 0 },
+    { temBotao: false, contagem: 0 },
+    { temBotao: false, contagem: 0 },
+  ]);
+  assert.equal(e.fim, false);
+  assert.equal(e.motivo, "SEM_PERFIL");
+});
+
+test("depois de crescer, a prova recomeça do zero e ainda pode concluir", () => {
+  const e = correrProva(3, [
+    { temBotao: false, contagem: 10 },
+    { temBotao: false, contagem: 25 }, // zera
+    { temBotao: false, contagem: 25 },
+    { temBotao: false, contagem: 25 },
+    { temBotao: false, contagem: 25 },
+  ]);
+  assert.equal(e.fim, true);
+  assert.equal(e.maiorContagem, 25);
+});
+
+test("contagem que ENCOLHE (card reciclado) não zera a prova nem reduz o pico", () => {
+  // A lista virtualizada do LinkedIn às vezes remove nós fora da viewport. Isso
+  // não é sinal de lista crescendo, e não pode reiniciar a contagem.
+  const e = correrProva(3, [
+    { temBotao: false, contagem: 33 },
+    { temBotao: false, contagem: 28 },
+    { temBotao: false, contagem: 31 },
+  ]);
+  assert.equal(e.fim, true);
+  assert.equal(e.maiorContagem, 33);
+});
+
+test("estado inicial não é fim, e alvo inválido vira 1", () => {
+  assert.equal(scrNovaProvaFimDeLista(6).fim, false);
+  assert.equal(scrNovaProvaFimDeLista(0).alvo, 1);
+  assert.equal(scrNovaProvaFimDeLista(undefined).alvo, 1);
 });
 
 test("nome da empresa vem do DOM, não do título (o título ainda é 'LinkedIn' na extração)", () => {
