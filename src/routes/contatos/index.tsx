@@ -45,6 +45,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
+import { JornadaComercial } from "@/components/comercial/JornadaComercial";
+import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import {
   InlineText,
   InlineSelect,
@@ -620,6 +622,10 @@ function ContatosPage() {
     },
   });
 
+  // Modelo comercial derivado da PAGINA ATUAL — 1 consulta de interacoes para
+  // todos os ids da pagina, nunca uma por linha. Ver o limite documentado no
+  // hook: serve para EXIBIR, nunca para filtrar a base inteira.
+  const { modeloPorContato } = useModeloComercialPagina(contatosPage);
   const isLoading = rowsLoading || totalLoading;
   const isError = rowsError || totalError;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -1223,6 +1229,7 @@ function ContatosPage() {
                   )}
                 </FilterableColumnHeader>
               </TableHead>
+              <TableHead>Jornada comercial</TableHead>
               {isAtividadesView && <TableHead>Atividade</TableHead>}
               <TableHead>
                 <FilterableColumnHeader
@@ -1344,7 +1351,7 @@ function ContatosPage() {
                     />
                   </TableCell>
                   <TableCell>
-                    <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} observacoes={c.observacoes} />
+                    <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} observacoes={c.observacoes} fonte={c.fonte} />
                   </TableCell>
                   <TableCell className="text-sm">
                     {c.empresa_id && empresaMap[c.empresa_id] ? (
@@ -1448,6 +1455,19 @@ function ContatosPage() {
                         onSave={(v) => salvarCampo(c.id, "canais_conversa", { canais_conversa: v })}
                       />
                     </div>
+                  </TableCell>
+                  {/* JORNADA COMERCIAL — responde "em que estagio esta?" sem abrir
+                      o contato. Derivada em src/lib/crm (nenhuma regra aqui). */}
+                  <TableCell className="max-w-[260px]">
+                    {modeloPorContato[c.id] ? (
+                      <JornadaComercial
+                        modelo={modeloPorContato[c.id]}
+                        nomePorResponsavel={respMap}
+                        compacto
+                      />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
                   </TableCell>
                   {isAtividadesView && (
                     <TableCell className="text-sm max-w-[220px]">

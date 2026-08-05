@@ -222,7 +222,39 @@ export const CANAIS_CONVERSA = ["LinkedIn", "WhatsApp", "E-mail"] as const;
 export type CanalConversa = (typeof CANAIS_CONVERSA)[number];
 
 export const CANAIS = ["LinkedIn","E-mail","WhatsApp","Telefone","Indicação","Evento","Outro"] as const;
-export const FONTES = ["LinkedIn","Pesquisa manual","Base interna","Indicação","Evento","Site da empresa","Outro"] as const;
+/**
+ * ORIGEM do cadastro (`contatos.fonte`, coluna JÁ EXISTENTE — nenhuma migration
+ * necessária para distinguir origem de lead).
+ *
+ * "PRM Minitab" acrescentado em 2026-08-05: lead recebido pelo programa de
+ * parceiros da Minitab, em oposição à prospecção ativa da EC Projetos. A
+ * distinção é comercialmente relevante (conversão e responsabilidade são
+ * diferentes) e agora tem valor próprio em vez de cair em "Outro".
+ *
+ * Valores antigos continuam válidos: nada é reescrito.
+ */
+export const FONTES = [
+  "LinkedIn",
+  "Pesquisa manual",
+  "Base interna",
+  "Indicação",
+  "Evento",
+  "Site da empresa",
+  "PRM Minitab",
+  "Outro",
+] as const;
+export type FonteContato = (typeof FONTES)[number];
+
+/** Valor canônico da origem "lead recebido pelo PRM da Minitab". */
+export const FONTE_PRM_MINITAB = "PRM Minitab";
+
+/**
+ * Origens que representam PROSPECÇÃO ATIVA da EC Projetos — o oposto de lead
+ * recebido. Derivada, para os indicadores nunca precisarem repetir a lista.
+ */
+export const FONTES_PROSPECCAO_ATIVA = FONTES.filter(
+  (f) => f !== FONTE_PRM_MINITAB && f !== "Indicação" && f !== "Outro",
+);
 
 /**
  * EVENTOS DO MODELO COMERCIAL — vocabulário semântico de `interacoes.tipo`.
@@ -251,9 +283,17 @@ export const TIPOS_EVENTO_COMERCIAL = [
   "conexao_aceita",
   "apresentacao_enviada",
   "follow_up_apresentacao_enviado",
+  "resposta_recebida",
+  // PORTFÓLIO — quatro fatos INDEPENDENTES, nunca um status único. Pedir
+  // portfólio demonstra interesse comercial, mas NÃO é abordagem direta; e
+  // "solicitado" e "enviado" são coisas diferentes (solicitado sem envio é
+  // pendência, e é justamente o que a operação precisa ver).
+  "portfolio_solicitado",
+  "portfolio_enviado",
+  "follow_up_portfolio_enviado",
+  "retorno_portfolio_recebido",
   "abordagem_comercial_enviada",
   "follow_up_abordagem_enviado",
-  "resposta_recebida",
   "material_enviado",
   "email_enviado",
   "ligacao_realizada",
@@ -268,9 +308,13 @@ export const LABEL_EVENTO_COMERCIAL: Record<TipoEventoComercial, string> = {
   conexao_aceita: "Conexão aceita",
   apresentacao_enviada: "Mensagem de apresentação enviada",
   follow_up_apresentacao_enviado: "Follow-up da apresentação enviado",
+  resposta_recebida: "Resposta recebida",
+  portfolio_solicitado: "Portfólio solicitado",
+  portfolio_enviado: "Portfólio enviado",
+  follow_up_portfolio_enviado: "Follow-up do portfólio enviado",
+  retorno_portfolio_recebido: "Retorno do portfólio recebido",
   abordagem_comercial_enviada: "Abordagem comercial enviada",
   follow_up_abordagem_enviado: "Follow-up da abordagem enviado",
-  resposta_recebida: "Resposta recebida",
   material_enviado: "Material enviado",
   email_enviado: "E-mail enviado",
   ligacao_realizada: "Ligação realizada",

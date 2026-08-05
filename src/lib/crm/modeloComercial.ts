@@ -85,6 +85,17 @@ export type ModeloComercialContato = {
   };
   apresentacao: MarcoComercial;
   followUpApresentacao: MarcoComercial;
+  /** PORTFÓLIO — quatro fatos independentes, nunca um status único. */
+  portfolio: {
+    solicitado: MarcoComercial;
+    enviado: MarcoComercial;
+    followUp: MarcoComercial;
+    retorno: MarcoComercial;
+    /** Solicitado e ainda NÃO enviado — pendência que exige ação. */
+    pendente: boolean;
+    /** Enviado e ainda sem retorno — aguardando resposta ao portfólio. */
+    aguardandoRetorno: boolean;
+  };
   abordagem: MarcoComercial;
   followUpAbordagem: MarcoComercial;
   resposta: MarcoComercial;
@@ -154,6 +165,33 @@ const ALIASES_EVENTO: Record<TipoEventoComercial, string[]> = {
     "follow-up-abordagem",
   ],
   resposta_recebida: ["resposta recebida", "respondeu", "resposta"],
+  portfolio_solicitado: [
+    "portfólio solicitado",
+    "portfolio solicitado",
+    "pediu portfólio",
+    "pediu portfolio",
+    "solicitou portfólio",
+    "solicitou portfolio",
+  ],
+  portfolio_enviado: [
+    "portfólio enviado",
+    "portfolio enviado",
+    "envio de portfólio",
+    "envio de portfolio",
+  ],
+  follow_up_portfolio_enviado: [
+    "follow-up do portfólio enviado",
+    "follow up do portfolio enviado",
+    "followup portfolio",
+    "follow-up-portfolio",
+  ],
+  retorno_portfolio_recebido: [
+    "retorno do portfólio recebido",
+    "retorno do portfolio recebido",
+    "retorno portfolio",
+    "resposta ao portfólio",
+    "resposta ao portfolio",
+  ],
   material_enviado: ["material enviado", "envio de apresentação", "envio de apresentacao"],
   email_enviado: ["e-mail enviado", "email enviado"],
   ligacao_realizada: ["ligação realizada", "ligacao realizada", "ligação", "ligacao"],
@@ -279,6 +317,10 @@ export function derivarModeloComercial(
   let resposta: InteracaoModelo | null = null;
   let ambigua: InteracaoModelo | null = null;
   let posAbordagem: InteracaoModelo | null = null;
+  let portfolioSolicitado: InteracaoModelo | null = null;
+  let portfolioEnviado: InteracaoModelo | null = null;
+  let portfolioFollowUp: InteracaoModelo | null = null;
+  let portfolioRetorno: InteracaoModelo | null = null;
 
   for (const i of ordenadas) {
     const evento = reconhecerEventoComercial(i.tipo);
@@ -302,6 +344,23 @@ export function derivarModeloComercial(
         followAbordagem = maisRecente(followAbordagem, i);
         continue;
       case "resposta_recebida":
+        resposta = maisRecente(resposta, i);
+        continue;
+      // Pedir portfólio é INTERESSE COMERCIAL demonstrado pelo contato — e é
+      // também uma resposta (ele reagiu a algo). Não é abordagem direta: quem
+      // propôs o próximo passo foi o contato, não nós.
+      case "portfolio_solicitado":
+        portfolioSolicitado = maisRecente(portfolioSolicitado, i);
+        resposta = maisRecente(resposta, i);
+        continue;
+      case "portfolio_enviado":
+        portfolioEnviado = maisRecente(portfolioEnviado, i);
+        continue;
+      case "follow_up_portfolio_enviado":
+        portfolioFollowUp = maisRecente(portfolioFollowUp, i);
+        continue;
+      case "retorno_portfolio_recebido":
+        portfolioRetorno = maisRecente(portfolioRetorno, i);
         resposta = maisRecente(resposta, i);
         continue;
       // Reunião (agendada ou realizada) NÃO existe sem um convite objetivo
@@ -410,7 +469,17 @@ export function derivarModeloComercial(
   let situacao: SituacaoComercial;
   let situacaoOrigem: OrigemConclusao;
   const situacaoLegada = situacaoComercialPorStatus(status);
-  if (marcoAbordagem.origem === "evento" && situacaoLegada === "Sem abordagem comercial") {
+  // O status legado só é sobreposto quando ele está ATRÁS do que os eventos
+  // comprovam. Situações já avançadas (reunião, qualificação, oportunidade,
+  // cliente, encerrado) nunca são rebaixadas por um evento antigo.
+  const legadaAtrasada =
+    situacaoLegada === "Sem abordagem comercial" || situacaoLegada === "Abordado";
+  if (marcoResposta.origem === "evento" && legadaAtrasada) {
+    // Quem respondeu está em conversa — vale inclusive quando a resposta foi
+    // pedir o portfólio, e o status ainda dizia "1º MENSAGEM ENVIADA".
+    situacao = "Em conversa";
+    situacaoOrigem = "evento";
+  } else if (marcoAbordagem.origem === "evento" && situacaoLegada === "Sem abordagem comercial") {
     // Evento comprova abordagem que o status ainda não refletia.
     situacao = "Abordado";
     situacaoOrigem = "evento";
@@ -436,6 +505,16 @@ export function derivarModeloComercial(
     },
     apresentacao: marcoApresentacao,
     followUpApresentacao: marcoFollowApresentacao,
+    portfolio: {
+      solicitado: portfolioSolicitado ? marcoDeInteracao(portfolioSolicitado) : MARCO_AUSENTE,
+      enviado: portfolioEnviado ? marcoDeInteracao(portfolioEnviado) : MARCO_AUSENTE,
+      followUp: portfolioFollowUp ? marcoDeInteracao(portfolioFollowUp) : MARCO_AUSENTE,
+      retorno: portfolioRetorno ? marcoDeInteracao(portfolioRetorno) : MARCO_AUSENTE,
+      // Pendência real: pediram e ainda não receberam. É o sinal operacional
+      // mais acionável do fluxo — e o que justifica portfólio ser marco próprio.
+      pendente: Boolean(portfolioSolicitado) && !portfolioEnviado,
+      aguardandoRetorno: Boolean(portfolioEnviado) && !portfolioRetorno,
+    },
     abordagem: marcoAbordagem,
     followUpAbordagem: marcoFollowAbordagem,
     resposta: marcoResposta,
@@ -469,6 +548,9 @@ export const ACOES_COMERCIAIS = [
   "Enviar mensagem de apresentação",
   "Verificar resposta da apresentação",
   "Enviar follow-up da apresentação",
+  "Enviar portfólio",
+  "Verificar retorno do portfólio",
+  "Enviar follow-up do portfólio",
   "Avaliar abordagem comercial",
   "Enviar abordagem comercial",
   "Verificar resposta da abordagem",
@@ -489,6 +571,17 @@ export function acoesSugeridas(m: ModeloComercialContato): AcaoComercial[] {
   if (m.situacao === "Encerrado" || m.situacao === "Cliente") return [];
   if (m.situacao === "Convertido em oportunidade") return ["Revisar oportunidade"];
   if (m.situacao === "Reunião agendada") return ["Preparar reunião"];
+
+  // PORTFÓLIO tem precedência sobre qualquer outra sugestão: quando o contato
+  // PEDIU e ainda não recebeu, essa é a única ação que importa — é um
+  // compromisso assumido com ele, e atrasar isso custa a conversa.
+  if (m.portfolio.pendente) return ["Enviar portfólio"];
+  if (m.portfolio.aguardandoRetorno) {
+    return m.portfolio.followUp.ocorreu
+      ? ["Verificar retorno do portfólio"]
+      : ["Verificar retorno do portfólio", "Enviar follow-up do portfólio"];
+  }
+
   if (m.resposta.ocorreu) return ["Responder contato", "Agendar reunião"];
 
   switch (m.conexao.estado) {
@@ -536,6 +629,10 @@ export const VISOES_CONECTADOS = [
   "conectados-abordados",
   "aguardando-resposta-apresentacao",
   "aguardando-resposta-abordagem",
+  "portfolio-solicitado",
+  "portfolio-pendente",
+  "portfolio-enviado",
+  "aguardando-retorno-portfolio",
   "em-conversa",
   "sem-proxima-acao",
   "abordagem-indeterminada",
@@ -559,6 +656,14 @@ export function contatoPertenceVisao(m: ModeloComercialContato, visao: VisaoCone
       return m.apresentacao.ocorreu && !m.resposta.ocorreu && !m.abordagem.ocorreu;
     case "aguardando-resposta-abordagem":
       return m.abordagem.ocorreu && !m.resposta.ocorreu;
+    case "portfolio-solicitado":
+      return m.portfolio.solicitado.ocorreu;
+    case "portfolio-pendente":
+      return m.portfolio.pendente;
+    case "portfolio-enviado":
+      return m.portfolio.enviado.ocorreu;
+    case "aguardando-retorno-portfolio":
+      return m.portfolio.aguardandoRetorno;
     case "em-conversa":
       return m.situacao === "Em conversa";
     case "sem-proxima-acao":

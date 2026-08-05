@@ -425,3 +425,125 @@ test("o mesmo evento repetido usa a ocorrência mais recente (idempotente por le
   assert.equal(m.apresentacao.em, "2026-07-15");
   assert.equal(m.apresentacao.responsavelId, BRUNO);
 });
+
+// ---------------------------------------------------------------------------
+// PORTFÓLIO — quatro fatos independentes (2026-08-05)
+//
+// Regra do negócio: pedir portfólio demonstra interesse comercial, mas NÃO é
+// abordagem direta (quem propôs o próximo passo foi o contato). "Solicitado" e
+// "enviado" são fatos diferentes, e solicitado-sem-envio é pendência.
+// ---------------------------------------------------------------------------
+
+test("portfólio solicitado é interesse do contato, NÃO abordagem comercial nossa", () => {
+  const m = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
+    ev("apresentacao_enviada", "2026-07-02"),
+    ev("portfolio_solicitado", "2026-07-05"),
+  ]);
+  assert.equal(m.portfolio.solicitado.ocorreu, true);
+  assert.equal(m.abordagem.ocorreu, false, "pedido de portfólio não é abordagem direta");
+  // Pedir portfólio É uma resposta: o contato reagiu.
+  assert.equal(m.resposta.ocorreu, true);
+  assert.equal(m.situacao, "Em conversa", "quem respondeu está em conversa");
+});
+
+test("solicitado e enviado são fatos DIFERENTES", () => {
+  const so = derivarModeloComercial({ status: "Respondeu" }, [
+    ev("portfolio_solicitado", "2026-07-05"),
+  ]);
+  assert.equal(so.portfolio.solicitado.ocorreu, true);
+  assert.equal(so.portfolio.enviado.ocorreu, false);
+
+  const ambos = derivarModeloComercial({ status: "Respondeu" }, [
+    ev("portfolio_solicitado", "2026-07-05"),
+    ev("portfolio_enviado", "2026-07-06", { responsavel_id: ANA, canal: "E-mail" }),
+  ]);
+  assert.equal(ambos.portfolio.enviado.ocorreu, true);
+  assert.equal(ambos.portfolio.enviado.em, "2026-07-06");
+  assert.equal(ambos.portfolio.enviado.responsavelId, ANA);
+  assert.equal(ambos.portfolio.enviado.canal, "E-mail");
+});
+
+test("portfólio PENDENTE: solicitado e não enviado", () => {
+  const m = derivarModeloComercial({ status: "Respondeu" }, [
+    ev("portfolio_solicitado", "2026-07-05"),
+  ]);
+  assert.equal(m.portfolio.pendente, true);
+  assert.equal(m.portfolio.aguardandoRetorno, false);
+  assert.ok(contatoPertenceVisao(m, "portfolio-pendente"));
+  assert.ok(contatoPertenceVisao(m, "portfolio-solicitado"));
+  assert.ok(!contatoPertenceVisao(m, "portfolio-enviado"));
+});
+
+test("portfólio pendente gera a ação de ENVIAR, com precedência sobre o resto", () => {
+  const m = derivarModeloComercial({ status: "Respondeu" }, [
+    ev("apresentacao_enviada", "2026-07-02"),
+    ev("portfolio_solicitado", "2026-07-05"),
+  ]);
+  // Compromisso assumido com o contato vem antes de qualquer outra sugestão.
+  assert.deepEqual(acoesSugeridas(m), ["Enviar portfólio"]);
+});
+
+test("portfólio enviado gera acompanhamento, não fica sem próxima ação", () => {
+  const m = derivarModeloComercial({ status: "Respondeu" }, [
+    ev("portfolio_solicitado", "2026-07-05"),
+    ev("portfolio_enviado", "2026-07-06"),
+  ]);
+  assert.equal(m.portfolio.pendente, false);
+  assert.equal(m.portfolio.aguardandoRetorno, true);
+  assert.deepEqual(acoesSugeridas(m), [
+    "Verificar retorno do portfólio",
+    "Enviar follow-up do portfólio",
+  ]);
+  assert.ok(contatoPertenceVisao(m, "aguardando-retorno-portfolio"));
+});
+
+test("depois do follow-up do portfólio, só resta verificar o retorno", () => {
+  const m = derivarModeloComercial({ status: "Respondeu" }, [
+    ev("portfolio_solicitado", "2026-07-05"),
+    ev("portfolio_enviado", "2026-07-06"),
+    ev("follow_up_portfolio_enviado", "2026-07-13"),
+  ]);
+  assert.deepEqual(acoesSugeridas(m), ["Verificar retorno do portfólio"]);
+});
+
+test("retorno do portfólio recebido encerra a espera e conta como resposta", () => {
+  const m = derivarModeloComercial({ status: "Em conversa" }, [
+    ev("portfolio_enviado", "2026-07-06"),
+    ev("retorno_portfolio_recebido", "2026-07-10"),
+  ]);
+  assert.equal(m.portfolio.aguardandoRetorno, false);
+  assert.equal(m.resposta.ocorreu, true);
+  assert.ok(!contatoPertenceVisao(m, "aguardando-retorno-portfolio"));
+});
+
+test("portfólio enviado SEM solicitação registrada não é pendência", () => {
+  // Envio proativo: nunca inventa uma solicitação que não existe.
+  const m = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
+    ev("portfolio_enviado", "2026-07-06"),
+  ]);
+  assert.equal(m.portfolio.solicitado.ocorreu, false);
+  assert.equal(m.portfolio.pendente, false);
+  assert.equal(m.portfolio.aguardandoRetorno, true);
+});
+
+test("os eventos de portfólio aceitam aliases de leitura", () => {
+  for (const [alias, canonico] of [
+    ["Portfólio solicitado", "portfolio_solicitado"],
+    ["pediu portfolio", "portfolio_solicitado"],
+    ["Portfólio enviado", "portfolio_enviado"],
+    ["envio de portfolio", "portfolio_enviado"],
+    ["Retorno do portfólio recebido", "retorno_portfolio_recebido"],
+  ] as const) {
+    assert.equal(reconhecerEventoComercial(alias), canonico, `alias "${alias}"`);
+  }
+});
+
+test("portfólio nunca inventa data nem responsável a partir do status", () => {
+  // Nenhum status legado significa portfólio — só evento registrado.
+  for (const status of ["1º MENSAGEM ENVIADA", "2º MENSAGEM ENVIADA", "Respondeu", "Em conversa"]) {
+    const m = derivarModeloComercial({ status }, []);
+    assert.equal(m.portfolio.solicitado.ocorreu, false, `${status} não implica portfólio`);
+    assert.equal(m.portfolio.enviado.em, null);
+    assert.equal(m.portfolio.enviado.responsavelId, null);
+  }
+});

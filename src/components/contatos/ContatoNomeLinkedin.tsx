@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { getLinkedinHref } from "@/lib/crm/format";
+import { OrigemLeadBadge } from "@/components/comercial/OrigemLeadBadge";
 import { IconeObservacao } from "@/components/IconeObservacao";
 
 /**
@@ -15,13 +16,19 @@ import { IconeObservacao } from "@/components/IconeObservacao";
  * nome aparece — nunca um link falso ou desabilitado.
  */
 export function ContatoNomeLinkedin({
-  id, nome, linkedin, observacoes, className,
+  id, nome, linkedin, observacoes, fonte, className,
 }: {
   id: string;
   nome: string;
   linkedin?: string | null;
   /** Opcional — só quem já carrega este campo na própria query mostra o ícone (nunca dispara uma consulta nova por linha). */
   observacoes?: string | null;
+  /**
+   * Origem do cadastro (`contatos.fonte`). Quando é lead do PRM da Minitab,
+   * mostra o símbolo azul discreto. Opcional pelo mesmo motivo de `observacoes`:
+   * só quem já traz a coluna na própria query exibe — nunca uma consulta por linha.
+   */
+  fonte?: string | null;
   className?: string;
 }) {
   const href = getLinkedinHref(linkedin);
@@ -31,6 +38,7 @@ export function ContatoNomeLinkedin({
         <Link to="/contatos/$id" params={{ id }} className="font-medium hover:underline hover:text-accent">
           {nome}
         </Link>
+        <OrigemLeadBadge fonte={fonte} />
         <IconeObservacao contatoId={id} observacoes={observacoes} />
       </span>
       {href && (
