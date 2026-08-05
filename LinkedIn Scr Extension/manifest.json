@@ -28,6 +28,7 @@
       "js": [
         "scraper-core.js",
         "simul8-filtro.js",
+        "semantica.js",
         "regra-crm.js",
         "content.js"
       ],

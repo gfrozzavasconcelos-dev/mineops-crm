@@ -27,7 +27,7 @@
 // (área/senioridade/prioridade). Não editar à mão: rodar
 // `npm run sync:extension-simul8`. A equivalência com o CRM é provada em
 // src/lib/crm/simul8ScrSync.test.ts.
-importScripts("scraper-core.js", "simul8-filtro.js", "regra-crm.js");
+importScripts("scraper-core.js", "simul8-filtro.js", "semantica.js", "regra-crm.js");
 
 const CHAVE_ESTADO = "scr_estado_fila";
 const CHAVE_CONFIG = "scr_config";
@@ -267,9 +267,17 @@ async function fecharEmpresa(empresaNomeSlug, url) {
   // acumulado. O que o modo de exportação escolhe é apenas QUEM entra no
   // arquivo, então um cargo mal escrito nunca vira lead perdido em silêncio:
   // ele cai em "Revisar" e continua acessível.
+  // EXPANSÃO SEMÂNTICA (semantica.js): o que o usuário digitou vira também os
+  // equivalentes conhecidos — "RH" passa a casar "Recursos Humanos", "Human
+  // Resources", "People Operations". Sem isto, cada variação que o LinkedIn
+  // escreve diferente é lead perdido, e o usuário não tem como adivinhar todas.
+  //
+  // Termo desconhecido volta ele mesmo: expandir nunca REMOVE o que foi digitado.
+  const expInclusao = semExpandirLista(config.termosInclusao || []);
+  const expExclusao = semExpandirLista(config.termosExclusao || []);
   const { perfis: classificados, resumo } = simul8ClassificarLote(brutos, {
-    inclusao: config.termosInclusao,
-    exclusao: config.termosExclusao,
+    inclusao: expInclusao.termos.length ? expInclusao.termos : config.termosInclusao,
+    exclusao: expExclusao.termos.length ? expExclusao.termos : config.termosExclusao,
   });
   // CLASSIFICAÇÃO CRM (área/senioridade) pela régua espelhada de classify.ts —
   // é o que faz o CSV sair pronto, com as mesmas conclusões que o CRM tiraria na
@@ -494,7 +502,7 @@ async function aguardarColetorPronto(tabId, urlEsperada, keywordEsperada, timeou
       try {
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["scraper-core.js", "simul8-filtro.js", "regra-crm.js", "content.js"],
+          files: ["scraper-core.js", "simul8-filtro.js", "semantica.js", "regra-crm.js", "content.js"],
         });
       } catch {
         /* documento ainda não aceita injeção — tenta de novo no próximo ciclo */

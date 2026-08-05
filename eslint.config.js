@@ -139,6 +139,15 @@ export default tseslint.config(
         simul8OrdenarPorVeredito: "readonly",
         simul8FiltrarParaExportacao: "readonly",
         simul8ExpressaoCombinada: "readonly",
+        // semantica.js — motor de expansão semântica dos termos do filtro.
+        SEM_GRUPOS: "readonly",
+        SEM_PRESET_SIMUL8_GRUPOS: "readonly",
+        semNormalizar: "readonly",
+        semGrupoDoTermo: "readonly",
+        semExpandirTermo: "readonly",
+        semExpandirLista: "readonly",
+        semListarGrupos: "readonly",
+        semTermosPresetSimul8: "readonly",
         // regra-crm.js — espelho GERADO da régua do CRM (npm run
         // sync:extension-simul8), carregado antes de content.js/background.js.
         CRM_AREAS_OFICIAIS: "readonly",

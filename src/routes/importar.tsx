@@ -19,15 +19,28 @@ import {
 import { normalizarEtapaOportunidade } from "@/lib/crm/oportunidades";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
-import { prepararLinhaContatoCSV, type LinhaContatoPreparada } from "@/lib/crm/prepararContatoImportacao";
+import {
+  prepararLinhaContatoCSV,
+  type LinhaContatoPreparada,
+} from "@/lib/crm/prepararContatoImportacao";
 import { protegerPatchServicosProduto, comSelectServicosProdutos } from "@/lib/crm/schemaFlags";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { formatarServicosProdutoCSV, normalizarSegmentoEmpresa } from "@/lib/crm/constants";
 import { PreviewImportacao } from "@/components/importacao/PreviewImportacao";
 import {
-  analisarContatosParaImportar, analisarEmpresasParaImportar, resolverEmpresasDaImportacao,
-  type ResultadoAnaliseContato, type ResultadoAnaliseEmpresa,
-  type ResolucaoEmpresaImportacao, type EmpresaExistenteParaResolucao,
+  avaliarVinculoEmpresa,
+  type ResultadoVinculoEmpresa,
+  type EmpresaCandidataMin,
+  LABEL_CONFIANCA_VINCULO,
+} from "@/lib/crm/vinculoEmpresa";
+import {
+  analisarContatosParaImportar,
+  analisarEmpresasParaImportar,
+  resolverEmpresasDaImportacao,
+  type ResultadoAnaliseContato,
+  type ResultadoAnaliseEmpresa,
+  type ResolucaoEmpresaImportacao,
+  type EmpresaExistenteParaResolucao,
 } from "@/lib/crm/dedupe";
 import { normalizarEmpresaChaveComparacao } from "@/lib/crm/identidadeEmpresa";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
@@ -39,6 +52,12 @@ type PreviewContatos = {
   resultados: ResultadoAnaliseContato[];
   /** Resolução de cada nome de empresa distinto do CSV (existing/new/ambiguous/invalid) — Seção 5/8 do pedido. */
   resolucoesEmpresa: ResolucaoEmpresaImportacao[];
+  /**
+   * Sugestões de empresa JÁ CADASTRADA para os nomes que a resolução exata
+   * classificou como "new" (chave -> avaliação). Nunca vincula sozinho: existe
+   * para o usuário ver a suspeita antes de criar uma empresa duplicada.
+   */
+  sugestoesEmpresa: Map<string, ResultadoVinculoEmpresa>;
 };
 type PreviewEmpresas = {
   linhas: { linha: number; nome: string; payload: Record<string, unknown> }[];
@@ -80,7 +99,9 @@ function ImportPage() {
   // mesmo quando a ação do usuário (ex.: só importar tarefas) não precisava
   // de nenhuma delas.
   const {
-    data: empresas = [], isLoading: empresasLoading, isError: empresasError,
+    data: empresas = [],
+    isLoading: empresasLoading,
+    isError: empresasError,
   } = useQuery({
     queryKey: ["importar", "empresas"],
     queryFn: async () => {
@@ -92,7 +113,9 @@ function ImportPage() {
     },
   });
   const {
-    data: contatos = [], isLoading: contatosLoading, isError: contatosError,
+    data: contatos = [],
+    isLoading: contatosLoading,
+    isError: contatosError,
   } = useQuery({
     queryKey: ["importar", "contatos"],
     queryFn: async () => {
@@ -111,7 +134,9 @@ function ImportPage() {
   // buscar as 3 tabelas inteiras (achado de performance desta tarefa) só por
   // abrir /importar para, por exemplo, exportar contatos ou importar tarefas.
   const {
-    isLoading: interacoesLoading, isError: interacoesError, refetch: refetchInteracoes,
+    isLoading: interacoesLoading,
+    isError: interacoesError,
+    refetch: refetchInteracoes,
   } = useQuery({
     queryKey: ["importar", "interacoes"],
     enabled: false,
@@ -126,7 +151,9 @@ function ImportPage() {
     },
   });
   const {
-    isLoading: tarefasLoading, isError: tarefasError, refetch: refetchTarefas,
+    isLoading: tarefasLoading,
+    isError: tarefasError,
+    refetch: refetchTarefas,
   } = useQuery({
     queryKey: ["importar", "tarefas"],
     enabled: false,
@@ -135,11 +162,15 @@ function ImportPage() {
         "tarefas",
         "titulo,tipo,contato_id,empresa_id,data_vencimento,prioridade,status,observacoes",
       );
-      return rows.sort((a, b) => String(a.data_vencimento ?? "9999").localeCompare(String(b.data_vencimento ?? "9999")));
+      return rows.sort((a, b) =>
+        String(a.data_vencimento ?? "9999").localeCompare(String(b.data_vencimento ?? "9999")),
+      );
     },
   });
   const {
-    isLoading: oportunidadesLoading, isError: oportunidadesError, refetch: refetchOportunidades,
+    isLoading: oportunidadesLoading,
+    isError: oportunidadesError,
+    refetch: refetchOportunidades,
   } = useQuery({
     queryKey: ["importar", "oportunidades"],
     enabled: false,
@@ -153,19 +184,37 @@ function ImportPage() {
   });
 
   const empMap = useMemo(
-    () => Object.fromEntries((empresas as Array<{ id: string; nome: string }>).map((e) => [e.id, e.nome])),
+    () =>
+      Object.fromEntries(
+        (empresas as Array<{ id: string; nome: string }>).map((e) => [e.id, e.nome]),
+      ),
     [empresas],
   );
   const contMap = useMemo(
-    () => Object.fromEntries((contatos as Array<{ id: string; nome: string }>).map((c) => [c.id, c.nome])),
+    () =>
+      Object.fromEntries(
+        (contatos as Array<{ id: string; nome: string }>).map((c) => [c.id, c.nome]),
+      ),
     [contatos],
   );
   const empresaIdByName = useMemo(
-    () => Object.fromEntries((empresas as Array<{ id: string; nome: string }>).map((e) => [e.nome.toLowerCase().trim(), e.id])),
+    () =>
+      Object.fromEntries(
+        (empresas as Array<{ id: string; nome: string }>).map((e) => [
+          e.nome.toLowerCase().trim(),
+          e.id,
+        ]),
+      ),
     [empresas],
   );
   const contatoIdByName = useMemo(
-    () => Object.fromEntries((contatos as Array<{ id: string; nome: string }>).map((c) => [c.nome.toLowerCase().trim(), c.id])),
+    () =>
+      Object.fromEntries(
+        (contatos as Array<{ id: string; nome: string }>).map((c) => [
+          c.nome.toLowerCase().trim(),
+          c.id,
+        ]),
+      ),
     [contatos],
   );
 
@@ -176,23 +225,48 @@ function ImportPage() {
    * auditoria: usuário precisa saber quantos registros saíram no arquivo).
    */
   function tentarExportar(opts: {
-    entidade: string; loading: boolean; error: boolean; rows: unknown[];
-    linhas: () => Record<string, unknown>[]; nomeArquivo: string;
+    entidade: string;
+    loading: boolean;
+    error: boolean;
+    rows: unknown[];
+    linhas: () => Record<string, unknown>[];
+    nomeArquivo: string;
   }) {
-    if (opts.loading) { toast.error(`Ainda carregando ${opts.entidade} — aguarde a página terminar de carregar e tente de novo.`); return; }
-    if (opts.error) { toast.error(`Erro ao carregar ${opts.entidade} — não é possível exportar agora. Atualize a página e tente de novo.`); return; }
+    if (opts.loading) {
+      toast.error(
+        `Ainda carregando ${opts.entidade} — aguarde a página terminar de carregar e tente de novo.`,
+      );
+      return;
+    }
+    if (opts.error) {
+      toast.error(
+        `Erro ao carregar ${opts.entidade} — não é possível exportar agora. Atualize a página e tente de novo.`,
+      );
+      return;
+    }
     downloadCSV(opts.nomeArquivo, toCSV(opts.linhas()));
     toast.success(`${opts.rows.length} ${opts.entidade} exportado(s).`);
   }
 
   function exportEmpresas() {
     tentarExportar({
-      entidade: "empresas", loading: empresasLoading, error: empresasError, rows: empresas,
-      nomeArquivo: `empresas_${new Date().toISOString().slice(0,10)}.csv`,
-      linhas: () => (empresas as Record<string, unknown>[]).map((e) => ({
-        Nome: e.nome, País: e.pais, UF: e.estado, Segmento: e.segmento,
-        Porte: e.porte, Status: e.status, Prioridade: e.prioridade, Website: e.website, LinkedIn: e.linkedin,
-      })),
+      entidade: "empresas",
+      loading: empresasLoading,
+      error: empresasError,
+      rows: empresas,
+      nomeArquivo: `empresas_${new Date().toISOString().slice(0, 10)}.csv`,
+      linhas: () =>
+        (empresas as Record<string, unknown>[]).map((e) => ({
+          Nome: e.nome,
+          País: e.pais,
+          UF: e.estado,
+          Segmento: e.segmento,
+          Porte: e.porte,
+          Status: e.status,
+          Prioridade: e.prioridade,
+          Website: e.website,
+          LinkedIn: e.linkedin,
+        })),
     });
   }
   function exportContatos() {
@@ -202,15 +276,26 @@ function ImportPage() {
     // corrigido na auditoria global). Não se aplica à exportação de Empresas
     // (regra é específica de Contatos, sem menção equivalente para Empresas).
     tentarExportar({
-      entidade: "contatos", loading: contatosLoading, error: contatosError, rows: contatos,
-      nomeArquivo: `contatos_${new Date().toISOString().slice(0,10)}.csv`,
-      linhas: () => (contatos as Record<string, unknown>[]).map((c) => ({
-        Nome: c.nome, Empresa: empMap[c.empresa_id as string] ?? "", Cargo: c.cargo, Área: c.area,
-        Senioridade: c.senioridade, LinkedIn: c.linkedin, Email: c.email, Telefone: c.telefone,
-        Canal: c.canal_principal, Fonte: c.fonte,
-        "Serviço/Produto": formatarServicosProdutoCSV(c.servicos_produtos as string[] | null),
-        "Próx. follow-up": c.proximo_followup,
-      })),
+      entidade: "contatos",
+      loading: contatosLoading,
+      error: contatosError,
+      rows: contatos,
+      nomeArquivo: `contatos_${new Date().toISOString().slice(0, 10)}.csv`,
+      linhas: () =>
+        (contatos as Record<string, unknown>[]).map((c) => ({
+          Nome: c.nome,
+          Empresa: empMap[c.empresa_id as string] ?? "",
+          Cargo: c.cargo,
+          Área: c.area,
+          Senioridade: c.senioridade,
+          LinkedIn: c.linkedin,
+          Email: c.email,
+          Telefone: c.telefone,
+          Canal: c.canal_principal,
+          Fonte: c.fonte,
+          "Serviço/Produto": formatarServicosProdutoCSV(c.servicos_produtos as string[] | null),
+          "Próx. follow-up": c.proximo_followup,
+        })),
     });
   }
   /** interações/tarefas/oportunidades são lazy (enabled:false) — busca só ao exportar. */
@@ -218,40 +303,69 @@ function ImportPage() {
     const { data, error } = await refetchInteracoes();
     const interacoes = data ?? [];
     tentarExportar({
-      entidade: "interações", loading: interacoesLoading, error: interacoesError || !!error, rows: interacoes,
-      nomeArquivo: `interacoes_${new Date().toISOString().slice(0,10)}.csv`,
-      linhas: () => (interacoes as Record<string, unknown>[]).map((i) => ({
-        Data: i.data, Contato: contMap[i.contato_id as string] ?? "", Empresa: empMap[i.empresa_id as string] ?? "",
-        Canal: i.canal, Tipo: i.tipo, Resumo: i.resumo, Resultado: i.resultado,
-        "Próxima ação": i.proxima_acao, "Próx. follow-up": i.proximo_followup,
-      })),
+      entidade: "interações",
+      loading: interacoesLoading,
+      error: interacoesError || !!error,
+      rows: interacoes,
+      nomeArquivo: `interacoes_${new Date().toISOString().slice(0, 10)}.csv`,
+      linhas: () =>
+        (interacoes as Record<string, unknown>[]).map((i) => ({
+          Data: i.data,
+          Contato: contMap[i.contato_id as string] ?? "",
+          Empresa: empMap[i.empresa_id as string] ?? "",
+          Canal: i.canal,
+          Tipo: i.tipo,
+          Resumo: i.resumo,
+          Resultado: i.resultado,
+          "Próxima ação": i.proxima_acao,
+          "Próx. follow-up": i.proximo_followup,
+        })),
     });
   }
   async function exportTarefas() {
     const { data, error } = await refetchTarefas();
     const tarefas = data ?? [];
     tentarExportar({
-      entidade: "tarefas", loading: tarefasLoading, error: tarefasError || !!error, rows: tarefas,
-      nomeArquivo: `tarefas_${new Date().toISOString().slice(0,10)}.csv`,
-      linhas: () => (tarefas as Record<string, unknown>[]).map((t) => ({
-        Título: t.titulo, Tipo: t.tipo, Contato: contMap[t.contato_id as string] ?? "",
-        Empresa: empMap[t.empresa_id as string] ?? "", Vencimento: t.data_vencimento,
-        Prioridade: t.prioridade, Status: t.status, Observações: t.observacoes,
-      })),
+      entidade: "tarefas",
+      loading: tarefasLoading,
+      error: tarefasError || !!error,
+      rows: tarefas,
+      nomeArquivo: `tarefas_${new Date().toISOString().slice(0, 10)}.csv`,
+      linhas: () =>
+        (tarefas as Record<string, unknown>[]).map((t) => ({
+          Título: t.titulo,
+          Tipo: t.tipo,
+          Contato: contMap[t.contato_id as string] ?? "",
+          Empresa: empMap[t.empresa_id as string] ?? "",
+          Vencimento: t.data_vencimento,
+          Prioridade: t.prioridade,
+          Status: t.status,
+          Observações: t.observacoes,
+        })),
     });
   }
   async function exportOportunidades() {
     const { data, error } = await refetchOportunidades();
     const oportunidades = data ?? [];
     tentarExportar({
-      entidade: "oportunidades", loading: oportunidadesLoading, error: oportunidadesError || !!error, rows: oportunidades,
-      nomeArquivo: `oportunidades_${new Date().toISOString().slice(0,10)}.csv`,
-      linhas: () => (oportunidades as Record<string, unknown>[]).map((o) => ({
-        Nome: o.nome, Empresa: empMap[o.empresa_id as string] ?? "", Contato: contMap[o.contato_id as string] ?? "",
-        Etapa: o.etapa, "Valor estimado": o.valor_estimado, "Probabilidade %": o.probabilidade,
-        Abertura: o.data_abertura, "Previsão fechamento": o.data_prevista_fechamento,
-        "Próxima ação": o.proxima_acao, Observações: o.observacoes,
-      })),
+      entidade: "oportunidades",
+      loading: oportunidadesLoading,
+      error: oportunidadesError || !!error,
+      rows: oportunidades,
+      nomeArquivo: `oportunidades_${new Date().toISOString().slice(0, 10)}.csv`,
+      linhas: () =>
+        (oportunidades as Record<string, unknown>[]).map((o) => ({
+          Nome: o.nome,
+          Empresa: empMap[o.empresa_id as string] ?? "",
+          Contato: contMap[o.contato_id as string] ?? "",
+          Etapa: o.etapa,
+          "Valor estimado": o.valor_estimado,
+          "Probabilidade %": o.probabilidade,
+          Abertura: o.data_abertura,
+          "Previsão fechamento": o.data_prevista_fechamento,
+          "Próxima ação": o.proxima_acao,
+          Observações: o.observacoes,
+        })),
     });
   }
 
@@ -260,9 +374,14 @@ function ImportPage() {
     (contatos as Array<Record<string, unknown>>).forEach((c) => {
       const emp = empMap[c.empresa_id as string] ?? "SEM EMPRESA";
       if (!grupos[emp]) grupos[emp] = [];
-      grupos[emp].push(`${emp} | ${c.nome} | ${c.cargo} | ${c.linkedin ?? ""} | ${c.status} | ${c.prioridade}`);
+      grupos[emp].push(
+        `${emp} | ${c.nome} | ${c.cargo} | ${c.linkedin ?? ""} | ${c.status} | ${c.prioridade}`,
+      );
     });
-    const out = Object.keys(grupos).sort().map((emp) => `=== ${emp} ===\n${grupos[emp].join("\n")}`).join("\n\n");
+    const out = Object.keys(grupos)
+      .sort()
+      .map((emp) => `=== ${emp} ===\n${grupos[emp].join("\n")}`)
+      .join("\n\n");
     navigator.clipboard.writeText(out);
     toast.success("Lista copiada agrupada por empresa");
   }
@@ -296,21 +415,41 @@ function ImportPage() {
       empresas as EmpresaExistenteParaResolucao[],
     );
     const porChaveEmpresa = new Map(
-      resolucoesEmpresa.filter((r): r is ResolucaoEmpresaImportacao & { chave: string } => r.chave !== null)
+      resolucoesEmpresa
+        .filter((r): r is ResolucaoEmpresaImportacao & { chave: string } => r.chave !== null)
         .map((r) => [r.chave, r]),
     );
     const resolverEmpresaPorNome = (nomeCsv: string): ResolucaoEmpresaImportacao | null => {
       const chave = normalizarEmpresaChaveComparacao(nomeCsv);
       if (!chave) {
         return {
-          chave: null, nomeExibicao: nomeCsv.trim(), status: "invalid", empresaId: null,
+          chave: null,
+          nomeExibicao: nomeCsv.trim(),
+          status: "invalid",
+          empresaId: null,
           motivo: "Nome de empresa sem conteúdo útil (só pontuação/símbolos)",
         };
       }
       return porChaveEmpresa.get(chave) ?? null;
     };
 
-    let fallbackArea = 0, senioridadeInferida = 0, statusNaoReconhecido = 0, servicosProdutoInvalidos = 0;
+    // VÍNCULO INTELIGENTE (src/lib/crm/vinculoEmpresa.ts): só para os nomes que
+    // a resolução exata classificou como "new". Sem isto, "ERO BRASIL LTDA."
+    // criaria uma empresa nova ao lado de "Ero Brasil" já cadastrada.
+    //
+    // Nada é vinculado automaticamente aqui: o resultado é SUGESTÃO com
+    // evidência, e o usuário decide antes da gravação.
+    const sugestoesEmpresa = new Map<string, ResultadoVinculoEmpresa>();
+    for (const r of resolucoesEmpresa) {
+      if (r.status !== "new" || !r.chave) continue;
+      const avaliacao = avaliarVinculoEmpresa(r.nomeExibicao, empresas as EmpresaCandidataMin[]);
+      if (avaliacao.candidatos.length > 0) sugestoesEmpresa.set(r.chave, avaliacao);
+    }
+
+    let fallbackArea = 0,
+      senioridadeInferida = 0,
+      statusNaoReconhecido = 0,
+      servicosProdutoInvalidos = 0;
     const linhas: LinhaContatoPreparada[] = rows.map((r, idx) =>
       prepararLinhaContatoCSV(r, idx + 2, { resolverEmpresaPorNome }),
     );
@@ -322,8 +461,22 @@ function ImportPage() {
     }
 
     const resultados = analisarContatosParaImportar(
-      linhas.filter((l) => l.payload).map((l) => ({ linha: l.linha, nome: l.nome, linkedin: l.linkedin, email: l.email, empresaId: l.empresaId })),
-      contatos as Array<{ id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null }>,
+      linhas
+        .filter((l) => l.payload)
+        .map((l) => ({
+          linha: l.linha,
+          nome: l.nome,
+          linkedin: l.linkedin,
+          email: l.email,
+          empresaId: l.empresaId,
+        })),
+      contatos as Array<{
+        id: string;
+        nome: string;
+        linkedin: string | null;
+        email: string | null;
+        empresa_id: string | null;
+      }>,
     );
     // Linhas inválidas antes mesmo do dedup (nome vazio, empresa ambígua/inválida) entram no resumo também.
     // Empresa NOVA nunca produz uma linha inválida aqui — payload já vem preenchido (empresa_id só fica null até a confirmação).
@@ -331,13 +484,27 @@ function ImportPage() {
       .filter((l) => !l.payload)
       .map((l) => ({ linha: l.linha, nome: l.nome, acao: "invalido", motivo: l.motivoInvalido }));
 
-    setPreviewContatos({ linhas, resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha), resolucoesEmpresa });
+    setPreviewContatos({
+      linhas,
+      resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha),
+      resolucoesEmpresa,
+      sugestoesEmpresa,
+    });
     setResults((prev) => ({
       ...prev,
-      contatosAvisos: (fallbackArea > 0 ? `${fallbackArea} contato(s) sem indício claro de área no cargo — cairiam em "Outro" (revisar manualmente). ` : "")
-        + (senioridadeInferida > 0 ? `${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo. ` : "")
-        + (statusNaoReconhecido > 0 ? `${statusNaoReconhecido} contato(s) com status desconhecido — cairiam em "Não abordado" (revisar manualmente). ` : "")
-        + (servicosProdutoInvalidos > 0 ? `${servicosProdutoInvalidos} contato(s) com algum valor de Serviço/Produto não reconhecido — só o(s) valor(es) reconhecido(s) da célula é(são) aplicado(s) (revisar manualmente).` : ""),
+      contatosAvisos:
+        (fallbackArea > 0
+          ? `${fallbackArea} contato(s) sem indício claro de área no cargo — cairiam em "Outro" (revisar manualmente). `
+          : "") +
+        (senioridadeInferida > 0
+          ? `${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo. `
+          : "") +
+        (statusNaoReconhecido > 0
+          ? `${statusNaoReconhecido} contato(s) com status desconhecido — cairiam em "Não abordado" (revisar manualmente). `
+          : "") +
+        (servicosProdutoInvalidos > 0
+          ? `${servicosProdutoInvalidos} contato(s) com algum valor de Serviço/Produto não reconhecido — só o(s) valor(es) reconhecido(s) da célula é(são) aplicado(s) (revisar manualmente).`
+          : ""),
     }));
   }
 
@@ -357,7 +524,12 @@ function ImportPage() {
     try {
       await confirmarImportarContatosImpl();
     } catch (e) {
-      toast.error(mensagemErroAmigavel(e, "Falha ao importar contatos. Nada foi gravado além do que o toast/relatório indicar."));
+      toast.error(
+        mensagemErroAmigavel(
+          e,
+          "Falha ao importar contatos. Nada foi gravado além do que o toast/relatório indicar.",
+        ),
+      );
     } finally {
       setImportando(false);
     }
@@ -380,7 +552,8 @@ function ImportPage() {
 
     const empresaIdPorChave = new Map<string, string>();
     for (const r of resolucoesFrescas) {
-      if (r.status === "existing" && r.empresaId) empresaIdPorChave.set(r.chave as string, r.empresaId);
+      if (r.status === "existing" && r.empresaId)
+        empresaIdPorChave.set(r.chave as string, r.empresaId);
     }
 
     // (2) Cria em lote só as que CONTINUAM novas depois da revalidação.
@@ -389,10 +562,14 @@ function ImportPage() {
     const empresasComFalha: string[] = [];
     if (aindaNovas.length > 0) {
       const payloadsEmpresas = aindaNovas.map((r) => ({
-        nome: r.nomeExibicao, status: "Não iniciada", prioridade: "Média",
+        nome: r.nomeExibicao,
+        status: "Não iniciada",
+        prioridade: "Média",
       }));
       // (3) Insert em lote com retorno de linhas — precisa do id gerado.
-      const { ok, linhas: linhasCriadas } = await inserirEmLotes("empresas", payloadsEmpresas, { retornarLinhas: true });
+      const { ok, linhas: linhasCriadas } = await inserirEmLotes("empresas", payloadsEmpresas, {
+        retornarLinhas: true,
+      });
       empresasCriadas = ok;
       // (4) Mapa chave->empresa_id a partir do nome realmente gravado.
       for (const linha of linhasCriadas) {
@@ -407,9 +584,13 @@ function ImportPage() {
       const semId = aindaNovas.filter((r) => !empresaIdPorChave.has(r.chave as string));
       if (semId.length > 0) {
         const reconsulta = await fetchAllRows<{ id: string; nome: string }>("empresas", "id,nome");
-        const reresolvido = resolverEmpresasDaImportacao(semId.map((r) => r.nomeExibicao), reconsulta);
+        const reresolvido = resolverEmpresasDaImportacao(
+          semId.map((r) => r.nomeExibicao),
+          reconsulta,
+        );
         for (const r of reresolvido) {
-          if (r.status === "existing" && r.empresaId) empresaIdPorChave.set(r.chave as string, r.empresaId);
+          if (r.status === "existing" && r.empresaId)
+            empresaIdPorChave.set(r.chave as string, r.empresaId);
           else empresasComFalha.push(r.nomeExibicao);
         }
       }
@@ -443,22 +624,29 @@ function ImportPage() {
     setImportando(false);
 
     const empresasReaproveitadas = resolucoesFrescas.filter((r) => r.status === "existing").length;
-    const empresasAmbiguas = previewContatos.resolucoesEmpresa.filter((r) => r.status === "ambiguous").length;
+    const empresasAmbiguas = previewContatos.resolucoesEmpresa.filter(
+      (r) => r.status === "ambiguous",
+    ).length;
 
     // (8) Relatório detalhado (Seção 18) — nunca mostra sucesso antes do fim.
     setResults((prev) => ({
       ...prev,
-      contatos: `Empresas: ${empresasCriadas} criada(s), ${empresasReaproveitadas} reaproveitada(s)`
-        + (empresasComFalha.length > 0 ? `, ${empresasComFalha.length} falharam (${empresasComFalha.join(", ")})` : "")
-        + (empresasAmbiguas > 0 ? `, ${empresasAmbiguas} ambígua(s) (ignoradas)` : "")
-        + `. Contatos: ${ok} criado(s)`
-        + (contatosSemEmpresa > 0 ? ` (${contatosSemEmpresa} sem empresa vinculada)` : "")
-        + (fail > 0 ? `, ${fail} falharam ao gravar` : "")
-        + (linhasBloqueadasPorEmpresa.length > 0 ? `, ${linhasBloqueadasPorEmpresa.length} não criado(s) por falha na empresa dependente (linhas ${linhasBloqueadasPorEmpresa.join(", ")})` : "")
-        + `, ${previewContatos.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados)`
-        + `, ${previewContatos.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados)`
-        + `, ${previewContatos.resultados.filter((r) => r.acao === "conflito").length} em conflito de empresa (ignorados)`
-        + `, ${previewContatos.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
+      contatos:
+        `Empresas: ${empresasCriadas} criada(s), ${empresasReaproveitadas} reaproveitada(s)` +
+        (empresasComFalha.length > 0
+          ? `, ${empresasComFalha.length} falharam (${empresasComFalha.join(", ")})`
+          : "") +
+        (empresasAmbiguas > 0 ? `, ${empresasAmbiguas} ambígua(s) (ignoradas)` : "") +
+        `. Contatos: ${ok} criado(s)` +
+        (contatosSemEmpresa > 0 ? ` (${contatosSemEmpresa} sem empresa vinculada)` : "") +
+        (fail > 0 ? `, ${fail} falharam ao gravar` : "") +
+        (linhasBloqueadasPorEmpresa.length > 0
+          ? `, ${linhasBloqueadasPorEmpresa.length} não criado(s) por falha na empresa dependente (linhas ${linhasBloqueadasPorEmpresa.join(", ")})`
+          : "") +
+        `, ${previewContatos.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados)` +
+        `, ${previewContatos.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados)` +
+        `, ${previewContatos.resultados.filter((r) => r.acao === "conflito").length} em conflito de empresa (ignorados)` +
+        `, ${previewContatos.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
     }));
     setPreviewContatos(null);
     // (7) Invalidação consolidada — uma única vez ao final, nunca por linha.
@@ -478,7 +666,9 @@ function ImportPage() {
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
       qc.invalidateQueries({ queryKey: ["importar", "empresas"] });
     }
-    toast.success(`${ok} contatos importados${empresasCriadas > 0 ? `, ${empresasCriadas} empresas criadas` : ""}`);
+    toast.success(
+      `${ok} contatos importados${empresasCriadas > 0 ? `, ${empresasCriadas} empresas criadas` : ""}`,
+    );
   }
 
   /** Etapa 1 (análise/preview): classifica cada linha por nome normalizado, sem gravar nada. */
@@ -550,9 +740,10 @@ function ImportPage() {
     setImportando(false);
     setResults((prev) => ({
       ...prev,
-      empresas: `${ok} importadas, ${fail} falharam ao gravar, `
-        + `${previewEmpresas.resultados.filter((r) => r.acao === "existente").length} já existiam (ignoradas), `
-        + `${previewEmpresas.resultados.filter((r) => r.acao === "invalida" || r.acao === "ambigua").length} inválidas/ambíguas (ignoradas).`,
+      empresas:
+        `${ok} importadas, ${fail} falharam ao gravar, ` +
+        `${previewEmpresas.resultados.filter((r) => r.acao === "existente").length} já existiam (ignoradas), ` +
+        `${previewEmpresas.resultados.filter((r) => r.acao === "invalida" || r.acao === "ambigua").length} inválidas/ambíguas (ignoradas).`,
     }));
     setPreviewEmpresas(null);
     qc.invalidateQueries({ queryKey: ["empresas"] });
@@ -578,14 +769,17 @@ function ImportPage() {
     const payloads: Record<string, unknown>[] = [];
     for (const r of rows) {
       const titulo = r["Título"] ?? r["Titulo"] ?? r["titulo"];
-      if (!titulo?.trim()) { invalidas++; continue; }
+      if (!titulo?.trim()) {
+        invalidas++;
+        continue;
+      }
       const empresaNome = (r["Empresa"] ?? "").toLowerCase().trim();
       const contatoNome = (r["Contato"] ?? "").toLowerCase().trim();
       payloads.push({
         titulo: titulo.trim(),
         tipo: r["Tipo"] ?? null,
-        empresa_id: empresaNome ? empresaIdByName[empresaNome] ?? null : null,
-        contato_id: contatoNome ? contatoIdByName[contatoNome] ?? null : null,
+        empresa_id: empresaNome ? (empresaIdByName[empresaNome] ?? null) : null,
+        contato_id: contatoNome ? (contatoIdByName[contatoNome] ?? null) : null,
         data_vencimento: r["Vencimento"] ?? null,
         prioridade: r["Prioridade"] ?? "Média",
         status: r["Status"] ?? "Aberta",
@@ -617,13 +811,16 @@ function ImportPage() {
     const payloads: Record<string, unknown>[] = [];
     for (const r of rows) {
       const nome = r["Nome"] ?? r["nome"];
-      if (!nome?.trim()) { invalidas++; continue; }
+      if (!nome?.trim()) {
+        invalidas++;
+        continue;
+      }
       const empresaNome = (r["Empresa"] ?? "").toLowerCase().trim();
       const contatoNome = (r["Contato"] ?? "").toLowerCase().trim();
       payloads.push({
         nome: nome.trim(),
-        empresa_id: empresaNome ? empresaIdByName[empresaNome] ?? null : null,
-        contato_id: contatoNome ? contatoIdByName[contatoNome] ?? null : null,
+        empresa_id: empresaNome ? (empresaIdByName[empresaNome] ?? null) : null,
+        contato_id: contatoNome ? (contatoIdByName[contatoNome] ?? null) : null,
         // Normaliza sempre — cobre tanto a ausência da coluna "Etapa" quanto valores
         // antigos/fora da lista oficial (ex.: "Lead identificado", "Abordagem
         // iniciada"), garantindo que a oportunidade importada nunca fique invisível
@@ -638,7 +835,10 @@ function ImportPage() {
       });
     }
     const { ok, fail } = await inserirEmLotes("oportunidades", payloads);
-    setResults((prev) => ({ ...prev, oportunidades: `${ok} importadas, ${fail + invalidas} falharam.` }));
+    setResults((prev) => ({
+      ...prev,
+      oportunidades: `${ok} importadas, ${fail + invalidas} falharam.`,
+    }));
     qc.invalidateQueries({ queryKey: ["oportunidades"] });
     qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
     qc.invalidateQueries({ queryKey: ["atividades"] });
@@ -653,7 +853,10 @@ function ImportPage() {
   // a importação de contatos (pedido de simplificação desta tarefa).
   return (
     <PageShell>
-      <PageHeader title="Importar contatos" description="Envie um CSV de contatos — empresas ainda não cadastradas são criadas e vinculadas automaticamente." />
+      <PageHeader
+        title="Importar contatos"
+        description="Envie um CSV de contatos — empresas ainda não cadastradas são criadas e vinculadas automaticamente."
+      />
       <div className="max-w-2xl mx-auto space-y-3">
         <ImportCard
           title="Importar contatos"
@@ -668,23 +871,85 @@ function ImportPage() {
           <PreviewImportacao
             titulo="Prévia da importação de contatos"
             itens={[
-              { label: "Novos (serão importados)", qtd: previewContatos.resultados.filter((r) => r.acao === "novo").length, tone: "success" },
-              { label: "Já existentes (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "existente").length },
-              { label: "Empresas novas", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "new").length, tone: "success" },
-              { label: "Empresas existentes", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "existing").length },
-              { label: "Empresas ambíguas", qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "ambiguous").length, tone: "warning" },
-              { label: "Contatos sem empresa (serão importados sem vínculo)", qtd: previewContatos.linhas.filter((l) => l.payload && l.empresaId === null && !l.empresaNovaPendente).length },
-              { label: "Ambíguos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "ambiguo").length, tone: "warning" },
-              { label: "Em conflito de empresa (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "conflito").length, tone: "danger" },
-              { label: "Inválidos (ignorados)", qtd: previewContatos.resultados.filter((r) => r.acao === "invalido").length, tone: "warning" },
+              {
+                label: "Novos (serão importados)",
+                qtd: previewContatos.resultados.filter((r) => r.acao === "novo").length,
+                tone: "success",
+              },
+              {
+                label: "Já existentes (ignorados)",
+                qtd: previewContatos.resultados.filter((r) => r.acao === "existente").length,
+              },
+              {
+                label: "Empresas novas",
+                qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "new").length,
+                tone: "success",
+              },
+              {
+                label: "Empresas existentes",
+                qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "existing")
+                  .length,
+              },
+              {
+                label: "Empresas ambíguas",
+                qtd: previewContatos.resolucoesEmpresa.filter((r) => r.status === "ambiguous")
+                  .length,
+                tone: "warning",
+              },
+              // Empresa que seria criada nova, mas PARECE já existir. É o número
+              // que evita duplicar cadastro por diferença de grafia.
+              {
+                label: "Empresas novas com possível correspondência (revisar)",
+                qtd: previewContatos.sugestoesEmpresa.size,
+                tone: "warning",
+              },
+              {
+                label: "Contatos sem empresa (serão importados sem vínculo)",
+                qtd: previewContatos.linhas.filter(
+                  (l) => l.payload && l.empresaId === null && !l.empresaNovaPendente,
+                ).length,
+              },
+              {
+                label: "Ambíguos (ignorados)",
+                qtd: previewContatos.resultados.filter((r) => r.acao === "ambiguo").length,
+                tone: "warning",
+              },
+              {
+                label: "Em conflito de empresa (ignorados)",
+                qtd: previewContatos.resultados.filter((r) => r.acao === "conflito").length,
+                tone: "danger",
+              },
+              {
+                label: "Inválidos (ignorados)",
+                qtd: previewContatos.resultados.filter((r) => r.acao === "invalido").length,
+                tone: "warning",
+              },
             ]}
             empresasNovas={previewContatos.resolucoesEmpresa
               .filter((r) => r.status === "new")
-              .map((r) => ({
-                nome: r.nomeExibicao,
-                quantidade: previewContatos.linhas.filter((l) => l.empresaNovaPendente?.chave === r.chave).length,
-              }))}
-            amostraProblemas={previewContatos.resultados.filter((r) => r.acao === "ambiguo" || r.acao === "invalido" || r.acao === "conflito").slice(0, 8).map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`)}
+              .map((r) => {
+                const sug = r.chave ? previewContatos.sugestoesEmpresa.get(r.chave) : undefined;
+                return {
+                  nome: r.nomeExibicao,
+                  quantidade: previewContatos.linhas.filter(
+                    (l) => l.empresaNovaPendente?.chave === r.chave,
+                  ).length,
+                  sugestao: sug
+                    ? {
+                        confianca: sug.confianca,
+                        rotulo: LABEL_CONFIANCA_VINCULO[sug.confianca],
+                        candidatos: sug.candidatos.slice(0, 3).map((c) => ({
+                          nome: c.nome,
+                          evidencias: c.evidencias,
+                        })),
+                      }
+                    : undefined,
+                };
+              })}
+            amostraProblemas={previewContatos.resultados
+              .filter((r) => r.acao === "ambiguo" || r.acao === "invalido" || r.acao === "conflito")
+              .slice(0, 8)
+              .map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`)}
             avisoExtra={results.contatosAvisos}
             podeConfirmar={previewContatos.resultados.some((r) => r.acao === "novo")}
             importando={importando}
@@ -698,7 +963,13 @@ function ImportPage() {
 }
 
 function ImportCard({
-  title, columns, note, sample, sampleName, onFile, result,
+  title,
+  columns,
+  note,
+  sample,
+  sampleName,
+  onFile,
+  result,
 }: {
   title: string;
   columns: string;
@@ -714,19 +985,30 @@ function ImportCard({
   const inputId = useId();
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">{title}</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle className="text-base">{title}</CardTitle>
+      </CardHeader>
       <CardContent className="space-y-3">
         <div className="text-xs text-muted-foreground">
           Colunas esperadas: <code>{columns}</code>. {note}
         </div>
         <div>
           <Label htmlFor={inputId}>Arquivo CSV</Label>
-          <Input id={inputId} type="file" accept=".csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); }} />
+          <Input
+            id={inputId}
+            type="file"
+            accept=".csv"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onFile(f);
+            }}
+          />
         </div>
         {result && <div className="text-sm text-muted-foreground">{result}</div>}
         <div className="pt-1">
           <Button variant="outline" size="sm" onClick={() => downloadCSV(sampleName, sample)}>
-            <Download className="h-4 w-4 mr-2" />Baixar modelo CSV
+            <Download className="h-4 w-4 mr-2" />
+            Baixar modelo CSV
           </Button>
         </div>
       </CardContent>

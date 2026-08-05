@@ -32,7 +32,13 @@ const codigoBackground = background
   .replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 /** Ordem obrigatória: quem define vem antes de quem consome. */
-const ESPERADA = ["scraper-core.js", "simul8-filtro.js", "regra-crm.js", "content.js"];
+const ESPERADA = [
+  "scraper-core.js",
+  "simul8-filtro.js",
+  "semantica.js",
+  "regra-crm.js",
+  "content.js",
+];
 
 test("o manifest carrega os scripts na ordem certa, com regra-crm.js incluído", () => {
   const js = manifest.content_scripts[0].js;
@@ -178,4 +184,36 @@ test("o bloco gerado está preenchido (o sync já rodou neste checkout)", () => 
     "precedência de senioridade vazia — rode o sync",
   );
   assert.match(bloco, /"Operações"/, "as áreas oficiais do CRM deveriam estar no bloco");
+});
+
+test("semantica.js está nos TRÊS pontos de carregamento", () => {
+  // Mesmo risco de sempre: script clássico só existe onde foi declarado.
+  const js = manifest.content_scripts[0].js;
+  assert.ok(js.includes("semantica.js"), "falta no manifest");
+  const imp = codigoBackground.match(/importScripts\(([^)]*)\)/);
+  assert.ok(imp && imp[1].includes("semantica.js"), "falta no importScripts");
+  const files = codigoBackground.match(/files:\s*\[([^\]]*)\]/);
+  assert.ok(files && files[1].includes("semantica.js"), "falta na injeção programática");
+});
+
+test("semantica.js é carregado ANTES de quem o consome", () => {
+  const js = manifest.content_scripts[0].js;
+  assert.ok(js.indexOf("semantica.js") < js.indexOf("content.js"));
+});
+
+test("o filtro expande os termos antes de classificar", () => {
+  assert.match(
+    codigoBackground,
+    /semExpandirLista\([\s\S]{0,80}termosInclusao/,
+    "termos de inclusão precisam passar pela expansão semântica",
+  );
+  assert.match(codigoBackground, /semExpandirLista\([\s\S]{0,80}termosExclusao/);
+});
+
+test("expansão vazia não apaga o que o usuário digitou", () => {
+  // Se semExpandirLista devolvesse [] por qualquer motivo, cair para a lista
+  // original é o que impede o filtro virar "aceita tudo" em silêncio.
+  const i = codigoBackground.indexOf("expInclusao");
+  const trecho = codigoBackground.slice(i, i + 700);
+  assert.match(trecho, /expInclusao\.termos\.length\s*\?[\s\S]{0,80}config\.termosInclusao/);
 });
