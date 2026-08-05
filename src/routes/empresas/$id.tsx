@@ -52,6 +52,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { filtrarContatosSecao, statusPresentesNaSecao, OPCAO_SEM_AREA } from "@/lib/crm/filtrosContatoEmpresa";
 import { IconeObservacao } from "@/components/IconeObservacao";
+import { JornadaComercial } from "@/components/comercial/JornadaComercial";
+import { OrigemLeadBadge } from "@/components/comercial/OrigemLeadBadge";
+import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
+import type { ModeloComercialContato } from "@/lib/crm/modeloComercial";
 import {
   situacaoEmpresa,
   getProximaAcaoEmpresa,
@@ -124,6 +128,8 @@ type Contato = {
   data_ultima_interacao: string | null;
   responsavel_id: string | null;
   observacoes: string | null;
+  /** Origem do cadastro — alimenta OrigemLeadBadge (lead PRM Minitab). */
+  fonte: string | null;
   canais_conversa: string[] | null;
   motivo_perda?: string | null;
   perda_motivos?: string[] | null;
@@ -180,7 +186,7 @@ function EmpresaDetailPage() {
         .select(
           comSelectServicosProdutos(
             comSelectPerdaMotivos(
-              "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,canais_conversa,motivo_perda",
+              "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,fonte,canais_conversa,motivo_perda",
             ),
           ),
         )
@@ -281,6 +287,12 @@ function EmpresaDetailPage() {
     () => contatos.filter((c) => isContatoAbordagemIndeterminada(c)).length,
     [contatos],
   );
+
+  // Modelo comercial de TODOS os contatos desta empresa — UMA consulta de
+  // interações para o conjunto inteiro (o hook usa `.in`), nunca uma por linha.
+  // A empresa já carrega seus contatos de uma vez, então não há paginação a
+  // preservar aqui e a jornada vale para a lista completa.
+  const { modeloPorContato } = useModeloComercialPagina(contatos);
 
   const proximoFollowup =
     contatos
@@ -1037,6 +1049,8 @@ function EmpresaDetailPage() {
         tone="success"
         vazio="Nenhum contato em conversa ativa."
         edicao={edicaoContatos}
+        modeloPorContato={modeloPorContato}
+        respMapJornada={respMap}
       />
       <ContatoSection
         titulo="Contato conectado"
@@ -1045,6 +1059,8 @@ function EmpresaDetailPage() {
         tone="success"
         vazio="Nenhum contato aceitou a conexão ainda sem mensagem enviada."
         edicao={edicaoContatos}
+        modeloPorContato={modeloPorContato}
+        respMapJornada={respMap}
       />
       <ContatoSection
         titulo="Contatos com comunicação em andamento"
@@ -1052,6 +1068,8 @@ function EmpresaDetailPage() {
         respMap={respMap}
         vazio="Nenhum contato com comunicação em andamento."
         edicao={edicaoContatos}
+        modeloPorContato={modeloPorContato}
+        respMapJornada={respMap}
       />
       <ContatoSection
         titulo="Contatos encerrados / fechados / perdidos"
@@ -1060,6 +1078,8 @@ function EmpresaDetailPage() {
         tone="destructive"
         vazio="Nenhum contato abordado encerrado."
         edicao={edicaoContatos}
+        modeloPorContato={modeloPorContato}
+        respMapJornada={respMap}
       />
       <ContatoSection
         titulo="Contatos ainda não abordados"
@@ -1067,6 +1087,8 @@ function EmpresaDetailPage() {
         respMap={respMap}
         vazio="Todos os contatos já foram abordados."
         edicao={edicaoContatos}
+        modeloPorContato={modeloPorContato}
+        respMapJornada={respMap}
         abrirLinkedins
       />
 
@@ -1309,6 +1331,8 @@ function ContatoSection({
   tone,
   edicao,
   abrirLinkedins,
+  modeloPorContato,
+  respMapJornada,
 }: {
   titulo: string;
   contatos: Contato[];
@@ -1323,6 +1347,10 @@ function ContatoSection({
    * componente ("quem chama já aplicou busca/filtros").
    */
   abrirLinkedins?: boolean;
+  /** Modelo comercial derivado, por contato — vem pronto do pai (1 consulta só). */
+  modeloPorContato?: Record<string, ModeloComercialContato>;
+  /** id -> nome do responsável, para o tooltip da jornada não mostrar UUID. */
+  respMapJornada?: Record<string, string>;
 }) {
   const [expandido, setExpandido] = useState(false);
   // Estado de filtro INDEPENDENTE por seção (uma instância de ContatoSection
@@ -1482,6 +1510,7 @@ function ContatoSection({
                   >
                     {c.nome}
                   </Link>
+                  <OrigemLeadBadge fonte={c.fonte} />
                   <IconeObservacao contatoId={c.id} observacoes={c.observacoes} />
                   {podeEditar ? (
                     <InlineBadgeSelect
@@ -1511,6 +1540,17 @@ function ContatoSection({
                 <div className="text-xs text-muted-foreground truncate mt-0.5">
                   {[c.cargo, c.area, c.senioridade].filter(Boolean).join(" · ") || "—"}
                 </div>
+                {/* JORNADA COMERCIAL — responde "em que estágio está?" sem abrir
+                    o contato. Derivada em src/lib/crm; nenhuma regra aqui. */}
+                {modeloPorContato?.[c.id] && (
+                  <div className="mt-1">
+                    <JornadaComercial
+                      modelo={modeloPorContato[c.id]}
+                      nomePorResponsavel={respMapJornada}
+                      compacto
+                    />
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   {getLinkedinHref(c.linkedin) && (
                     <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">

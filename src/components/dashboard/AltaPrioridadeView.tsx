@@ -6,6 +6,10 @@ import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { JornadaComercial } from "@/components/comercial/JornadaComercial";
+import { OrigemLeadBadge } from "@/components/comercial/OrigemLeadBadge";
+import { IconeObservacao } from "@/components/IconeObservacao";
+import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
@@ -65,12 +69,35 @@ export function AltaPrioridadeView() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("contatos")
-        .select("id,nome,status,prioridade,empresa_id,proximo_followup,responsavel_id")
+        .select(
+          "id,nome,status,prioridade,empresa_id,proximo_followup,responsavel_id,observacoes,fonte",
+        )
         .eq("prioridade", "Alta");
       if (error) throw error;
       return data ?? [];
     },
   });
+  // Modelo comercial só dos CONTATOS de alta prioridade — uma consulta de
+  // interações para o conjunto todo (`.in`), nunca uma por linha. Empresas e
+  // tarefas da mesma tabela não têm jornada, e por isso ficam de fora.
+  const contatosAlta = useMemo(
+    () => (contatosQ.data ?? []) as { id: string; status: string; responsavel_id: string | null; proximo_followup: string | null }[],
+    [contatosQ.data],
+  );
+  const { modeloPorContato } = useModeloComercialPagina(contatosAlta);
+  const dadosContato = useMemo(() => {
+    const mapa: Record<string, { observacoes: string | null; fonte: string | null }> = {};
+    const linhas = (contatosQ.data ?? []) as {
+      id: string;
+      observacoes: string | null;
+      fonte: string | null;
+    }[];
+    for (const c of linhas) {
+      mapa[c.id] = { observacoes: c.observacoes, fonte: c.fonte };
+    }
+    return mapa;
+  }, [contatosQ.data]);
+
   const empresasQ = useQuery({
     queryKey: ["alta-prioridade", "empresas"],
     queryFn: async () => {
@@ -143,14 +170,15 @@ export function AltaPrioridadeView() {
               <TableHead>Empresa</TableHead>
               <TableHead>Responsável</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Jornada comercial</TableHead>
               <TableHead>Próxima ação / vencimento</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-            {!isLoading && isError && <TableRow><TableCell colSpan={6} className="text-center text-destructive py-8">Erro ao carregar dados — tente atualizar a página.</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {!isLoading && isError && <TableRow><TableCell colSpan={7} className="text-center text-destructive py-8">Erro ao carregar dados — tente atualizar a página.</TableCell></TableRow>}
             {!isLoading && !isError && itensExibidos.length === 0 && (
-              <TableRow><TableCell colSpan={6}>
+              <TableRow><TableCell colSpan={7}>
                 <EmptyState icon={AlertTriangle} title="Nenhum registro de alta prioridade pendente." description="Não há contatos, empresas ou tarefas de prioridade Alta exigindo atenção neste momento." />
               </TableCell></TableRow>
             )}
@@ -168,14 +196,38 @@ export function AltaPrioridadeView() {
                     {item.tipo === "tarefa" ? (
                       <TaskLink taskId={item.id} titulo={item.nome}>{item.nome}</TaskLink>
                     ) : (
-                      <Link to={rota.to} params={rota.getParams(item)} className="hover:underline hover:text-accent">
-                        {item.nome}
-                      </Link>
+                      <span className="inline-flex items-center gap-1">
+                        <Link to={rota.to} params={rota.getParams(item)} className="hover:underline hover:text-accent">
+                          {item.nome}
+                        </Link>
+                        {item.tipo === "contato" && (
+                          <>
+                            <OrigemLeadBadge fonte={dadosContato[item.id]?.fonte} />
+                            <IconeObservacao
+                              contatoId={item.id}
+                              observacoes={dadosContato[item.id]?.observacoes}
+                            />
+                          </>
+                        )}
+                      </span>
                     )}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{item.empresaNome ?? "—"}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{item.responsavelNome}</TableCell>
                   <TableCell><StatusBadge value={item.status} /></TableCell>
+                  {/* Jornada só existe para CONTATO — empresa e tarefa não têm
+                      modelo comercial, e inventar um aqui seria mentira. */}
+                  <TableCell className="max-w-[260px]">
+                    {item.tipo === "contato" && modeloPorContato[item.id] ? (
+                      <JornadaComercial
+                        modelo={modeloPorContato[item.id]}
+                        nomePorResponsavel={respMap}
+                        compacto
+                      />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-sm">{item.proximaAcaoOuVencimento ? formatDateBR(item.proximaAcaoOuVencimento) : "—"}</TableCell>
                 </TableRow>
               );
