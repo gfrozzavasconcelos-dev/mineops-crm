@@ -1036,28 +1036,101 @@ async function handleGetContact(msg) {
 }
 
 /**
- * Busca uma lista com cache compartilhado entre abas em chrome.storage.local
- * (TTL curto) — evita que N abas de perfis do LinkedIn abertas ao mesmo tempo
- * disparem N consultas idênticas ao Supabase (achado da auditoria de
- * performance; antes o único cache era por aba, dentro do content script).
+ * COALESCÊNCIA de requisições em voo, por chave de cache.
+ *
+ * Com N abas de perfil abertas, o TTL expira para todas ao mesmo tempo e as N
+ * disparavam a MESMA consulta simultaneamente (o cache só era gravado no fim,
+ * então nenhuma via o trabalho da outra). Aqui a primeira cria a promessa e as
+ * demais aguardam a mesma — uma consulta, N respostas.
+ *
+ * Vive só em memória: se o service worker for encerrado, o mapa se perde e a
+ * próxima chamada simplesmente busca de novo. Nunca é fonte de verdade.
  */
-async function buscarListaComCache(storageKey, path) {
+const buscasEmVoo = new Map();
+
+/**
+ * Busca uma lista com cache compartilhado entre abas em chrome.storage.local.
+ *
+ *  - cache FRESCO (dentro do TTL): devolve o cache, sem rede;
+ *  - cache EXPIRADO: busca e devolve o dado ATUAL — nunca entrega um valor que
+ *    já se sabe vencido a quem está esperando por ele;
+ *  - `forcar`: ignora o TTL e busca agora. Usado ao ABRIR um seletor, o momento
+ *    em que ver uma lista velha é inaceitável (antes, empresa criada no CRM web
+ *    só aparecia depois de até 90s, e abrir o seletor não forçava nada).
+ *
+ * Em toda busca real, o resultado é comparado com o que havia em cache e, se
+ * mudou, as abas são avisadas (`LISTAS_ATUALIZADAS`) — é isso que atualiza um
+ * painel JÁ ABERTO sem recarregar a página. O "revalidate" do
+ * stale-while-revalidate vive aqui, no aviso; o "stale" nunca é servido como
+ * resposta.
+ */
+async function buscarListaComCache(storageKey, path, opcoes = {}) {
+  const { forcar = false } = opcoes;
   const stored = await chrome.storage.local.get([storageKey]);
   const cache = stored[storageKey];
-  if (cache && Date.now() - cache.at < CACHE_LISTAS_TTL_MS) {
-    return { ok: true, data: cache.data };
+  const fresco = cache && Date.now() - cache.at < CACHE_LISTAS_TTL_MS;
+
+  if (!forcar && fresco) return { ok: true, data: cache.data, doCache: true };
+
+  const resp = await buscarListaCoalescida(storageKey, path);
+  const mudou =
+    resp.ok && cache && JSON.stringify(cache.data ?? null) !== JSON.stringify(resp.data ?? null);
+  if (mudou) {
+    // Best-effort: o aviso nunca pode atrasar nem derrubar esta resposta.
+    avisarAbas({ type: "LISTAS_ATUALIZADAS", chave: storageKey }).catch(() => {});
   }
-  const resp = await supabaseRequest(path);
-  if (!resp.ok) return resp;
-  const data = Array.isArray(resp.data) ? resp.data : [];
-  await chrome.storage.local.set({ [storageKey]: { at: Date.now(), data } });
-  return { ok: true, data };
+  return resp;
 }
 
-async function handleListEmpresas() {
-  const resp = await buscarListaComCache(STORAGE_KEY_CACHE_EMPRESAS, "empresas?select=id,nome&order=nome");
+/** Uma única busca por chave, mesmo com N chamadas concorrentes. */
+async function buscarListaCoalescida(storageKey, path) {
+  const emVoo = buscasEmVoo.get(storageKey);
+  if (emVoo) return await emVoo;
+
+  const promessa = (async () => {
+    const resp = await supabaseRequest(path);
+    if (!resp.ok) return resp;
+    const data = Array.isArray(resp.data) ? resp.data : [];
+    await chrome.storage.local.set({ [storageKey]: { at: Date.now(), data } });
+    return { ok: true, data };
+  })().finally(() => buscasEmVoo.delete(storageKey));
+
+  buscasEmVoo.set(storageKey, promessa);
+  return await promessa;
+}
+
+/**
+ * Avisa os content scripts ATIVOS de que uma lista mudou, para o painel aberto
+ * se atualizar sem recarregar a página.
+ *
+ * Best-effort por construção: aba sem content script (ou já fechada) rejeita a
+ * mensagem, e isso nunca pode virar erro — a extensão não depende do aviso
+ * chegar, só melhora a experiência quando chega.
+ */
+async function avisarAbas(mensagem) {
+  try {
+    const abas = await chrome.tabs.query({ url: ["https://*.linkedin.com/*"] });
+    await Promise.all(
+      abas.map((aba) =>
+        aba.id != null
+          ? chrome.tabs.sendMessage(aba.id, mensagem).catch(() => {})
+          : Promise.resolve(),
+      ),
+    );
+  } catch (err) {
+    logDiag("BROADCAST", "falha ao avisar abas", err);
+  }
+}
+
+async function handleListEmpresas(msg = {}) {
+  const resp = await buscarListaComCache(
+    STORAGE_KEY_CACHE_EMPRESAS,
+    "empresas?select=id,nome&order=nome",
+    // O painel manda `forcar: true` ao ABRIR o seletor de empresas.
+    { forcar: Boolean(msg.forcar) },
+  );
   if (!resp.ok) return resp;
-  return { ok: true, empresas: resp.data };
+  return { ok: true, empresas: resp.data, doCache: Boolean(resp.doCache) };
 }
 
 /**
@@ -1066,10 +1139,14 @@ async function handleListEmpresas() {
  * embutido via embed `responsaveis(id,nome)` do contato, sem poder trocar).
  * Mesmo padrão de handleListEmpresas: cache compartilhado entre abas.
  */
-async function handleListResponsaveis() {
-  const resp = await buscarListaComCache(STORAGE_KEY_CACHE_RESPONSAVEIS, "responsaveis?select=id,nome&order=nome");
+async function handleListResponsaveis(msg = {}) {
+  const resp = await buscarListaComCache(
+    STORAGE_KEY_CACHE_RESPONSAVEIS,
+    "responsaveis?select=id,nome&order=nome",
+    { forcar: Boolean(msg.forcar) },
+  );
   if (!resp.ok) return resp;
-  return { ok: true, responsaveis: resp.data };
+  return { ok: true, responsaveis: resp.data, doCache: Boolean(resp.doCache) };
 }
 
 /**
@@ -1090,6 +1167,9 @@ async function handleListResponsaveis() {
 async function invalidarCacheEmpresas() {
   try {
     await chrome.storage.local.remove(STORAGE_KEY_CACHE_EMPRESAS);
+    // Avisa as OUTRAS abas: quem criou a empresa já recarrega sozinho, mas uma
+    // segunda aba aberta continuaria com a lista velha até o próximo seletor.
+    await avisarAbas({ type: "LISTAS_ATUALIZADAS", chave: STORAGE_KEY_CACHE_EMPRESAS });
   } catch (err) {
     // Cache velho é degradação aceitável; nunca deve derrubar a criação do
     // contato, que é a operação que o usuário realmente pediu.
@@ -1867,9 +1947,10 @@ async function handleMessage(msg) {
     case "SYNC_LINKEDIN_AND_OPEN":
       return handleSyncLinkedin(msg);
     case "LIST_EMPRESAS":
-      return handleListEmpresas();
+      // `msg.forcar` chega quando o painel ABRE o seletor — ignora o TTL.
+      return handleListEmpresas(msg);
     case "LIST_RESPONSAVEIS":
-      return handleListResponsaveis();
+      return handleListResponsaveis(msg);
     case "GET_EXTENSION_CONFIG":
       return handleGetConfig();
     case "SAVE_EXTENSION_CONFIG":

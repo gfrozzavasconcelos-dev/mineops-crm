@@ -224,10 +224,45 @@ export type CanalConversa = (typeof CANAIS_CONVERSA)[number];
 export const CANAIS = ["LinkedIn","E-mail","WhatsApp","Telefone","Indicação","Evento","Outro"] as const;
 export const FONTES = ["LinkedIn","Pesquisa manual","Base interna","Indicação","Evento","Site da empresa","Outro"] as const;
 
-export const TIPO_INTERACAO = [
+/**
+ * EVENTOS DO MODELO COMERCIAL — vocabulário semântico de `interacoes.tipo`.
+ *
+ * Estes valores são a FONTE DE VERDADE do modelo comercial (conexão →
+ * apresentação → abordagem → resposta). Ao contrário dos tipos genéricos
+ * abaixo, cada um afirma exatamente O QUE aconteceu, e é isso que permite
+ * responder "foi abordado comercialmente?" sem adivinhar pelo status.
+ *
+ * `interacoes.tipo` é `text` livre no banco — acrescentar valores aqui NÃO
+ * exige migration nem altera nada no Supabase (o CRM em produção continua
+ * lendo e gravando a mesma coluna).
+ *
+ * Ver src/lib/crm/modeloComercial.ts, que deriva o estado comercial de um
+ * contato a partir destes eventos.
+ */
+export const TIPOS_EVENTO_COMERCIAL = [
+  "Convite enviado",
+  "Conexão aceita",
+  "Mensagem de apresentação enviada",
+  "Follow-up da apresentação enviado",
+  "Abordagem comercial enviada",
+  "Follow-up da abordagem enviado",
+  "Resposta recebida",
+] as const;
+export type TipoEventoComercial = (typeof TIPOS_EVENTO_COMERCIAL)[number];
+
+/**
+ * Tipos GENÉRICOS, anteriores ao modelo comercial. Continuam válidos para
+ * registro livre e para ler o histórico já gravado, mas não distinguem
+ * apresentação de abordagem — por isso um registro antigo "Mensagem LinkedIn"
+ * é tratado como INDETERMINADO, nunca como abordagem comercial.
+ */
+export const TIPOS_INTERACAO_GENERICOS = [
   "Mensagem LinkedIn","E-mail","Ligação","Reunião","Follow-up",
   "Envio de apresentação","Demonstração","Proposta","Outro",
 ] as const;
+
+/** Lista completa oferecida nos seletores — eventos do modelo primeiro. */
+export const TIPO_INTERACAO = [...TIPOS_EVENTO_COMERCIAL, ...TIPOS_INTERACAO_GENERICOS] as const;
 
 export const RESULTADO_INTERACAO = [
   "Sem resposta","Respondeu","Pediu material","Pediu reunião",

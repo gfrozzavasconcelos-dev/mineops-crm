@@ -4,6 +4,49 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] Modelo comercial novo, SEM tocar no Supabase (2026-08-05)
+
+Restrição confirmada pelo usuário: o CRM está **em produção** em
+`crm.ecprojetos.com.br` sobre este Supabase, e **nenhuma alteração de schema,
+RLS ou dado** pode ser feita. Todo o modelo novo foi construído dentro dessa
+restrição.
+
+**Por que foi possível sem migration:** `interacoes` já existe com
+`tipo/data/canal/responsavel_id/resultado/resumo/proxima_acao/proximo_followup`,
+e `interacoes.tipo` é `text` LIVRE. Acrescentar vocabulário semântico não altera
+o banco.
+
+- `TIPOS_EVENTO_COMERCIAL` (constants.ts): Convite enviado · Conexão aceita ·
+  Mensagem de apresentação enviada · Follow-up da apresentação enviado ·
+  Abordagem comercial enviada · Follow-up da abordagem enviado ·
+  Resposta recebida. Os tipos genéricos antigos continuam válidos para leitura.
+- `src/lib/crm/modeloComercial.ts` — `derivarModeloComercial(contato, interacoes)`
+  responde conexão/apresentação/abordagem/resposta com **quem** e **quando**.
+  Hierarquia de confiança: `evento` > `status` > `ausente`, e a origem viaja
+  junto com cada resposta. Do status legado, o FATO é derivado, mas nunca data
+  nem responsável — inventar seria pior que não saber.
+- `acoesSugeridas()` implementa os dois caminhos aprovados (padrão e direto): o
+  CRM nunca obriga passar pela apresentação.
+- `contatoPertenceVisao()` cobre as visões dentro dos conectados.
+
+**Áreas cumulativas, também sem coluna nova** (`areaClassifier.ts`):
+`inferirAreaContato` já calculava todas as áreas (`alternatives`) e a informação
+era descartada. Agora `areasEfetivasContato({area, cargo})` = área ARMAZENADA
+(principal, pode ser manual) ∪ áreas inferidas do cargo. Como a armazenada entra
+sempre, **ajuste manual nunca é sobrescrito** (D4) sem precisar de
+`areas_manuais`. `distribuicaoPorArea()` devolve contagem por área E total
+distinto — a soma por área é maior que o total por definição, e a UI precisa
+dizer isso.
+
+**Limite honesto:** filtrar por área SECUNDÁRIA no servidor (com paginação real)
+exigiria uma coluna `areas text[]` + índice GIN. Sem ela, o filtro cumulativo
+funciona sobre o conjunto já carregado. Continua **pendente de autorização**.
+
+**Sincronização da extensão** (nenhuma mudança no Supabase, sem Realtime — D7):
+refresh forçado ao abrir painel/seletor, coalescência de requisições em voo
+(N abas → 1 consulta), e broadcast `LISTAS_ATUALIZADAS` só quando o conteúdo
+mudou de fato. Cache expirado nunca é servido a quem está esperando.
+
 ## [ATUAL] CRM e extensão com a MESMA régua de área/senioridade (2026-08-03)
 
 O CRM já deduzia área e senioridade pelo cargo na importação de CSV

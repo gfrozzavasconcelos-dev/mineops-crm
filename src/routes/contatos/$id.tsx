@@ -30,7 +30,7 @@ import {
   SERVICOS_PRODUTOS_CONTATO, normalizarArrayServicosProduto,
 } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
-import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
+import { inferirAreaPorCargo, areasEfetivasContato } from "@/lib/crm/areaClassifier";
 import {
   isAbordagemComercialConfirmada,
   isAbordagemComercialIndeterminada,
@@ -138,6 +138,11 @@ function ContatoDetailPage() {
     refetchOnWindowFocus: true,
   });
   if (isError && import.meta.env.DEV) console.error("[Contato] falha ao carregar:", contatoError);
+  // Áreas cumulativas derivadas (área principal + o que o cargo sustenta).
+  const areasContato = useMemo(
+    () => (contato ? areasEfetivasContato({ area: contato.area, cargo: contato.cargo }) : []),
+    [contato],
+  );
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
@@ -573,7 +578,7 @@ function ContatoDetailPage() {
                   }}
                 />
               </Field>
-              <Field label="Área">
+              <Field label="Área principal">
                 <InlineSelect
                   value={contato.area ?? ""}
                   placeholder="Selecionar"
@@ -583,6 +588,31 @@ function ContatoDetailPage() {
                   onSave={(v) => salvarCampo("area", { area: v })}
                 />
               </Field>
+              {/* ÁREAS CUMULATIVAS: um contato pode pertencer a várias ao mesmo
+                  tempo ("Gerente de Planejamento e Projetos"). Derivadas da área
+                  principal (que pode ser manual e NUNCA é descartada) mais o que
+                  o cargo sustenta — ver areasEfetivasContato. Só aparece quando
+                  há mais de uma, para não repetir a linha acima. */}
+              {areasContato.length > 1 && (
+                <Field label="Áreas">
+                  <span className="flex flex-wrap gap-1">
+                    {areasContato.map((a) => (
+                      <Badge
+                        key={a}
+                        variant="outline"
+                        className={a === contato.area ? "bg-primary/10 border-primary/30" : ""}
+                        title={
+                          a === contato.area
+                            ? "Área principal (usada na exportação e nos filtros atuais)"
+                            : "Área identificada no cargo"
+                        }
+                      >
+                        {a}
+                      </Badge>
+                    ))}
+                  </span>
+                </Field>
+              )}
               <Field label="Senioridade">
                 <span title={contato.senioridade ? undefined : "Senioridade sugerida automaticamente a partir do cargo — clique para ajustar"}>
                   <InlineSelect

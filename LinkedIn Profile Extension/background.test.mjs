@@ -1868,3 +1868,168 @@ test("OPEN_OPTIONS_PAGE: ausência da função (não só exceção) também cai 
   assert.equal(resp.ok, true);
   assert.deepEqual(abertas, ["ext://options.html"]);
 });
+
+// ---------------------------------------------------------------------------
+// SINCRONIZAÇÃO SOB DEMANDA (2026-08-05) — refresh forçado ao abrir seletor,
+// coalescência de requisições e broadcast para as abas abertas.
+//
+// Sintoma que originou: empresa criada no CRM web só aparecia na extensão
+// depois de até 90s (TTL do cache), e abrir o seletor não forçava nada.
+// Nenhuma alteração no Supabase é necessária para isto.
+// ---------------------------------------------------------------------------
+
+test("LIST_EMPRESAS com forcar:true ignora o cache FRESCO e busca o dado atual", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasFetch = 0;
+  sandbox.fetch = async () => {
+    chamadasFetch++;
+    return { ok: true, status: 200, json: async () => [{ id: "novo", nome: "Empresa Nova" }] };
+  };
+  // Cache RECÉM gravado (dentro do TTL) — sem forcar, não haveria requisição.
+  sandbox.chrome.storage.local.get = async () => ({
+    [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE,
+    mineops_crm_cache_empresas: { at: Date.now(), data: [{ id: "velho", nome: "Desatualizado" }] },
+  });
+  sandbox.chrome.storage.local.set = async () => {};
+
+  const semForcar = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.equal(chamadasFetch, 0, "cache fresco não deveria disparar requisição");
+  assert.deepEqual(semForcar.empresas, [{ id: "velho", nome: "Desatualizado" }]);
+
+  const comForcar = await sandbox.handleMessage({ type: "LIST_EMPRESAS", forcar: true });
+  assert.equal(chamadasFetch, 1, "forcar deveria ignorar o TTL e buscar");
+  assert.deepEqual(comForcar.empresas, [{ id: "novo", nome: "Empresa Nova" }]);
+});
+
+test("cache EXPIRADO nunca devolve o valor velho a quem está esperando", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [{ id: "atual", nome: "Atual" }],
+  });
+  sandbox.chrome.storage.local.get = async () => ({
+    [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE,
+    mineops_crm_cache_empresas: { at: Date.now() - 200_000, data: [{ id: "velho", nome: "Velho" }] },
+  });
+  sandbox.chrome.storage.local.set = async () => {};
+
+  const resp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  assert.deepEqual(resp.empresas, [{ id: "atual", nome: "Atual" }]);
+});
+
+test("COALESCÊNCIA: N chamadas concorrentes fazem UMA requisição só", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasFetch = 0;
+  sandbox.fetch = async () => {
+    chamadasFetch++;
+    // Resolve no próximo tick: garante que as 5 chamadas se sobreponham.
+    await new Promise((r) => setTimeout(r, 10));
+    return { ok: true, status: 200, json: async () => [{ id: "e1", nome: "Empresa 1" }] };
+  };
+  sandbox.chrome.storage.local.get = async () => ({ [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE });
+  sandbox.chrome.storage.local.set = async () => {};
+
+  const respostas = await Promise.all(
+    Array.from({ length: 5 }, () => sandbox.handleMessage({ type: "LIST_EMPRESAS" })),
+  );
+  assert.equal(chamadasFetch, 1, `5 chamadas simultâneas deveriam virar 1 requisição, foram ${chamadasFetch}`);
+  for (const r of respostas) assert.deepEqual(r.empresas, [{ id: "e1", nome: "Empresa 1" }]);
+});
+
+test("BROADCAST: lista que MUDOU avisa as abas do LinkedIn", async () => {
+  const sandbox = carregarSandbox();
+  const avisos = [];
+  sandbox.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [{ id: "novo", nome: "Nova" }],
+  });
+  sandbox.chrome.storage.local.get = async () => ({
+    [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE,
+    mineops_crm_cache_empresas: { at: Date.now() - 200_000, data: [{ id: "velho", nome: "Velha" }] },
+  });
+  sandbox.chrome.storage.local.set = async () => {};
+  sandbox.chrome.tabs.query = async () => [{ id: 1 }, { id: 2 }];
+  sandbox.chrome.tabs.sendMessage = async (tabId, msg) => {
+    avisos.push({ tabId, msg });
+  };
+
+  await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  // O aviso é best-effort e disparado sem await — dá um tick para ele acontecer.
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(avisos.length, 2, "as duas abas deveriam ser avisadas");
+  assert.equal(avisos[0].msg.type, "LISTAS_ATUALIZADAS");
+});
+
+test("BROADCAST: lista IGUAL não gera aviso (nunca repinta painel sem novidade)", async () => {
+  const sandbox = carregarSandbox();
+  const avisos = [];
+  const mesmaLista = [{ id: "e1", nome: "Empresa 1" }];
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => mesmaLista });
+  sandbox.chrome.storage.local.get = async () => ({
+    [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE,
+    mineops_crm_cache_empresas: { at: Date.now() - 200_000, data: mesmaLista },
+  });
+  sandbox.chrome.storage.local.set = async () => {};
+  sandbox.chrome.tabs.query = async () => [{ id: 1 }];
+  sandbox.chrome.tabs.sendMessage = async (tabId, msg) => avisos.push({ tabId, msg });
+
+  await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(avisos.length, 0, "conteúdo idêntico não deveria avisar ninguém");
+});
+
+test("aba que rejeita a mensagem (sem content script) nunca derruba a resposta", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [{ id: "novo", nome: "Nova" }],
+  });
+  sandbox.chrome.storage.local.get = async () => ({
+    [CHAVE_SESSAO_TESTE]: SESSAO_VALIDA_TESTE,
+    mineops_crm_cache_empresas: { at: Date.now() - 200_000, data: [{ id: "v", nome: "Velha" }] },
+  });
+  sandbox.chrome.storage.local.set = async () => {};
+  sandbox.chrome.tabs.query = async () => [{ id: 1 }];
+  sandbox.chrome.tabs.sendMessage = async () => {
+    throw new Error("Could not establish connection. Receiving end does not exist.");
+  };
+
+  const resp = await sandbox.handleMessage({ type: "LIST_EMPRESAS" });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(resp.ok, true);
+  assert.deepEqual(resp.empresas, [{ id: "novo", nome: "Nova" }]);
+});
+
+test("a extensão NÃO pede a permissão 'tabs' (host_permissions do LinkedIn bastam)", async () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
+  assert.ok(
+    !manifest.permissions.includes("tabs"),
+    "tabs.query filtrado por url funciona com host_permissions — pedir 'tabs' amplia o acesso sem necessidade",
+  );
+  assert.ok(manifest.host_permissions.some((h) => h.includes("linkedin.com")));
+});
+
+test("o content script reage a LISTAS_ATUALIZADAS recarregando as listas", () => {
+  const contentSource = readFileSync(path.join(__dirname, "content.js"), "utf8");
+  const semComentarios = contentSource
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  assert.match(semComentarios, /LISTAS_ATUALIZADAS/);
+  assert.match(
+    semComentarios,
+    /LISTAS_ATUALIZADAS[\s\S]{0,400}garantirEmpresasCarregadas\(/,
+    "receber o aviso precisa recarregar a lista",
+  );
+});
+
+test("abrir o painel/seletor força atualização (forcar: true) em todos os pontos", () => {
+  const contentSource = readFileSync(path.join(__dirname, "content.js"), "utf8");
+  const ocorrencias = (contentSource.match(/garantirEmpresasCarregadas\(\{\s*forcar:\s*true/g) || []).length;
+  assert.ok(
+    ocorrencias >= 4,
+    `esperado forcar:true nos pontos de abertura de painel/seletor, encontrado ${ocorrencias}`,
+  );
+});

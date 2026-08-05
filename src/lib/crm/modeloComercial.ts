@@ -1,0 +1,468 @@
+// ---------------------------------------------------------------------------
+// MODELO COMERCIAL — separação entre conexão, comunicação, abordagem e situação.
+//
+// Responde, por contato: o convite foi enviado? aceitou? quando? recebeu
+// apresentação? quem enviou? quando? recebeu follow-up? foi abordado
+// comercialmente? quem? quando? respondeu? qual a última interação? qual a
+// situação comercial? qual a próxima ação, prazo e responsável?
+//
+// SEM NENHUMA ALTERAÇÃO NO SUPABASE. Tudo aqui é derivado de estruturas que já
+// existem no banco de produção:
+//   - `interacoes` (tipo, data, canal, responsavel_id, resultado, resumo,
+//     proxima_acao, proximo_followup) — o LOG DE EVENTOS, fonte de verdade;
+//   - `contatos.status` — régua legada, usada como FALLBACK quando não há
+//     evento registrado;
+//   - `contatos.proximo_followup` / `responsavel_id` — prazo e dono atuais.
+//
+// HIERARQUIA DE CONFIANÇA (nunca inverter):
+//   1. evento semântico em `interacoes` (afirma o que aconteceu)  -> "evento"
+//   2. status legado                                             -> "status"
+//   3. nada                                                      -> "ausente"
+//
+// A origem viaja junto com cada resposta. Uma tela nunca deve exibir um dado
+// derivado do status legado com a mesma confiança de um evento registrado — e
+// nunca deve inventar data ou responsável que não existam.
+// ---------------------------------------------------------------------------
+
+import { TIPOS_EVENTO_COMERCIAL, type TipoEventoComercial } from "./constants";
+import {
+  isAbordagemComercialConfirmada,
+  isAbordagemComercialIndeterminada,
+  situacaoComercialPorStatus,
+  type SituacaoComercial,
+} from "./situacao";
+
+/** Uma linha de `interacoes` — só os campos que o modelo usa. */
+export type InteracaoModelo = {
+  id?: string;
+  tipo: string | null;
+  data: string;
+  canal?: string | null;
+  responsavel_id?: string | null;
+  resultado?: string | null;
+  resumo?: string | null;
+  proxima_acao?: string | null;
+  proximo_followup?: string | null;
+};
+
+export type ContatoModelo = {
+  status: string;
+  responsavel_id?: string | null;
+  proximo_followup?: string | null;
+  verificacoes_convite?: number | null;
+  verificacao_convite_em?: string | null;
+};
+
+/** De onde a conclusão veio — determina quanta confiança a UI pode passar. */
+export type OrigemConclusao = "evento" | "status" | "ausente";
+
+export type MarcoComercial = {
+  ocorreu: boolean;
+  /** null quando não há fonte confiável — NUNCA uma data inventada. */
+  em: string | null;
+  /** null quando não há fonte confiável — NUNCA um responsável inventado. */
+  responsavelId: string | null;
+  canal: string | null;
+  origem: OrigemConclusao;
+};
+
+export type EstadoConexao =
+  "nao_convidado" | "convite_enviado" | "conectado" | "nao_aceitou" | "sem_aceite_encerrado";
+
+export type ModeloComercialContato = {
+  conexao: {
+    estado: EstadoConexao;
+    convite: MarcoComercial;
+    aceite: MarcoComercial;
+    verificacoes: number;
+    verificacaoEm: string | null;
+    origem: OrigemConclusao;
+  };
+  apresentacao: MarcoComercial;
+  followUpApresentacao: MarcoComercial;
+  abordagem: MarcoComercial;
+  followUpAbordagem: MarcoComercial;
+  resposta: MarcoComercial;
+  /** true quando NÃO é possível afirmar se houve abordagem comercial. */
+  abordagemIndeterminada: boolean;
+  situacao: SituacaoComercial;
+  situacaoOrigem: OrigemConclusao;
+  ultimaInteracao: { tipo: string | null; em: string; origem: OrigemConclusao } | null;
+  proximaAcao: { descricao: string | null; prazo: string | null; responsavelId: string | null };
+};
+
+const MARCO_AUSENTE: MarcoComercial = {
+  ocorreu: false,
+  em: null,
+  responsavelId: null,
+  canal: null,
+  origem: "ausente",
+};
+
+function normalizar(texto: string | null | undefined): string {
+  return String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+const MAPA_EVENTOS = new Map<string, TipoEventoComercial>(
+  TIPOS_EVENTO_COMERCIAL.map((t) => [normalizar(t), t]),
+);
+
+/** Reconhece o tipo de uma interação como evento do modelo, ou null se for genérico/legado. */
+export function reconhecerEventoComercial(
+  tipo: string | null | undefined,
+): TipoEventoComercial | null {
+  return MAPA_EVENTOS.get(normalizar(tipo)) ?? null;
+}
+
+/**
+ * Tipos genéricos/legados que indicam ALGUMA comunicação sem dizer o teor.
+ * Nunca viram apresentação nem abordagem — só sustentam "houve contato" e
+ * mantêm a abordagem como indeterminada.
+ */
+const TIPOS_COMUNICACAO_AMBIGUA = new Set(
+  ["Mensagem LinkedIn", "E-mail", "Ligação", "Follow-up", "Outro"].map(normalizar),
+);
+
+/** Tipos genéricos que só podem ter acontecido depois de uma abordagem comercial. */
+const TIPOS_POS_ABORDAGEM = new Set(["Reunião", "Demonstração", "Proposta"].map(normalizar));
+
+function maisRecente(a: InteracaoModelo | null, b: InteracaoModelo): InteracaoModelo {
+  if (!a) return b;
+  return b.data > a.data ? b : a;
+}
+
+function marcoDeInteracao(i: InteracaoModelo): MarcoComercial {
+  return {
+    ocorreu: true,
+    em: i.data || null,
+    responsavelId: i.responsavel_id ?? null,
+    canal: i.canal ?? null,
+    origem: "evento",
+  };
+}
+
+/**
+ * Marco derivado do STATUS legado: afirma que o fato ocorreu, mas sem data nem
+ * responsável — porque o status não guarda nenhum dos dois. Preencher com
+ * `updated_at` ou com "hoje" seria inventar informação.
+ */
+function marcoDeStatus(): MarcoComercial {
+  return { ocorreu: true, em: null, responsavelId: null, canal: null, origem: "status" };
+}
+
+/** Status legados que implicam apresentação já enviada. */
+const STATUS_COM_APRESENTACAO = new Set([
+  "1º MENSAGEM ENVIADA",
+  "2º MENSAGEM ENVIADA",
+  "Apresentação enviada",
+]);
+
+/** Status legados que implicam conexão aceita (não só convite enviado). */
+const STATUS_COM_CONEXAO = new Set([
+  "Conectado",
+  "1º MENSAGEM ENVIADA",
+  "2º MENSAGEM ENVIADA",
+  "Respondeu",
+  "Em conversa",
+  "Apresentação enviada",
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente",
+]);
+
+/**
+ * Deriva o quadro comercial completo de um contato.
+ *
+ * `interacoes` pode vir vazio — nesse caso tudo é derivado do status legado, com
+ * `origem: "status"`, e nenhuma data ou responsável é inventado.
+ */
+export function derivarModeloComercial(
+  contato: ContatoModelo,
+  interacoes: InteracaoModelo[] = [],
+): ModeloComercialContato {
+  const status = contato.status;
+  const ordenadas = [...interacoes]
+    .filter((i) => i && i.data)
+    .sort((a, b) => (a.data < b.data ? -1 : 1));
+
+  let convite: InteracaoModelo | null = null;
+  let aceite: InteracaoModelo | null = null;
+  let apresentacao: InteracaoModelo | null = null;
+  let followApresentacao: InteracaoModelo | null = null;
+  let abordagem: InteracaoModelo | null = null;
+  let followAbordagem: InteracaoModelo | null = null;
+  let resposta: InteracaoModelo | null = null;
+  let ambigua: InteracaoModelo | null = null;
+  let posAbordagem: InteracaoModelo | null = null;
+
+  for (const i of ordenadas) {
+    const evento = reconhecerEventoComercial(i.tipo);
+    switch (evento) {
+      case "Convite enviado":
+        convite = maisRecente(convite, i);
+        continue;
+      case "Conexão aceita":
+        aceite = maisRecente(aceite, i);
+        continue;
+      case "Mensagem de apresentação enviada":
+        apresentacao = maisRecente(apresentacao, i);
+        continue;
+      case "Follow-up da apresentação enviado":
+        followApresentacao = maisRecente(followApresentacao, i);
+        continue;
+      case "Abordagem comercial enviada":
+        abordagem = maisRecente(abordagem, i);
+        continue;
+      case "Follow-up da abordagem enviado":
+        followAbordagem = maisRecente(followAbordagem, i);
+        continue;
+      case "Resposta recebida":
+        resposta = maisRecente(resposta, i);
+        continue;
+      default:
+        break;
+    }
+    // Sem evento semântico: só sustenta "houve comunicação".
+    const chave = normalizar(i.tipo);
+    if (TIPOS_POS_ABORDAGEM.has(chave)) posAbordagem = maisRecente(posAbordagem, i);
+    else if (TIPOS_COMUNICACAO_AMBIGUA.has(chave)) ambigua = maisRecente(ambigua, i);
+    // `resultado` também pode registrar resposta, mesmo em interação genérica.
+    if (normalizar(i.resultado) === normalizar("Respondeu")) resposta = maisRecente(resposta, i);
+  }
+
+  // --- CONEXÃO -------------------------------------------------------------
+  const verificacoes = Math.max(0, Number(contato.verificacoes_convite ?? 0) || 0);
+  const marcoConvite = convite
+    ? marcoDeInteracao(convite)
+    : status === "Não abordado"
+      ? MARCO_AUSENTE
+      : marcoDeStatus();
+  const conexaoPorStatus = STATUS_COM_CONEXAO.has(status);
+  const marcoAceite = aceite
+    ? marcoDeInteracao(aceite)
+    : conexaoPorStatus
+      ? marcoDeStatus()
+      : MARCO_AUSENTE;
+
+  let estado: EstadoConexao;
+  if (marcoAceite.ocorreu) estado = "conectado";
+  else if (status === "Não aceitou")
+    estado = verificacoes >= 2 ? "sem_aceite_encerrado" : "nao_aceitou";
+  else if (marcoConvite.ocorreu) estado = "convite_enviado";
+  else estado = "nao_convidado";
+
+  // --- APRESENTAÇÃO --------------------------------------------------------
+  const marcoApresentacao = apresentacao
+    ? marcoDeInteracao(apresentacao)
+    : STATUS_COM_APRESENTACAO.has(status)
+      ? marcoDeStatus()
+      : MARCO_AUSENTE;
+
+  // "2º MENSAGEM ENVIADA" no legado É um follow-up da apresentação SE não houver
+  // evidência de que foi abordagem comercial (decisão aprovada: sem evidência,
+  // classificar como follow-up e manter "sem abordagem comercial").
+  const marcoFollowApresentacao = followApresentacao
+    ? marcoDeInteracao(followApresentacao)
+    : status === "2º MENSAGEM ENVIADA"
+      ? marcoDeStatus()
+      : MARCO_AUSENTE;
+
+  // --- ABORDAGEM COMERCIAL -------------------------------------------------
+  // Só afirma abordagem com evento explícito, com um tipo que exige abordagem
+  // prévia (reunião/demonstração/proposta) ou com status que a comprova.
+  const marcoAbordagem = abordagem
+    ? marcoDeInteracao(abordagem)
+    : posAbordagem
+      ? marcoDeInteracao(posAbordagem)
+      : isAbordagemComercialConfirmada(status)
+        ? marcoDeStatus()
+        : MARCO_AUSENTE;
+
+  const marcoFollowAbordagem = followAbordagem ? marcoDeInteracao(followAbordagem) : MARCO_AUSENTE;
+
+  const marcoResposta = resposta
+    ? marcoDeInteracao(resposta)
+    : status === "Respondeu" || status === "Em conversa"
+      ? marcoDeStatus()
+      : MARCO_AUSENTE;
+
+  // Indeterminado = não há abordagem confirmada, MAS existe indício que poderia
+  // ser abordagem: uma comunicação de teor desconhecido, ou um status legado
+  // ambíguo.
+  //
+  // A ambiguidade do STATUS é resolvida quando um evento explícito diz o que a
+  // mensagem era. Na prática isso só acontece em "2º MENSAGEM ENVIADA" com um
+  // "Follow-up da apresentação enviado" registrado — aí a 2ª mensagem está
+  // explicada e não era abordagem. Nos outros status ambíguos, o único evento
+  // que resolveria é o de abordagem, e esse caso já sai por marcoAbordagem.
+  const statusAmbiguoResolvido = status === "2º MENSAGEM ENVIADA" && followApresentacao !== null;
+  const abordagemIndeterminada =
+    !marcoAbordagem.ocorreu &&
+    (Boolean(ambigua) || (isAbordagemComercialIndeterminada(status) && !statusAmbiguoResolvido));
+
+  // --- SITUAÇÃO ------------------------------------------------------------
+  let situacao: SituacaoComercial;
+  let situacaoOrigem: OrigemConclusao;
+  const situacaoLegada = situacaoComercialPorStatus(status);
+  if (marcoAbordagem.origem === "evento" && situacaoLegada === "Sem abordagem comercial") {
+    // Evento comprova abordagem que o status ainda não refletia.
+    situacao = "Abordado";
+    situacaoOrigem = "evento";
+  } else {
+    situacao = situacaoLegada;
+    situacaoOrigem = ordenadas.length > 0 ? "evento" : "status";
+  }
+
+  // --- ÚLTIMA INTERAÇÃO E PRÓXIMA AÇÃO ------------------------------------
+  const ultima = ordenadas.length ? ordenadas[ordenadas.length - 1] : null;
+  const ultimaComProximaAcao = [...ordenadas]
+    .reverse()
+    .find((i) => i.proxima_acao || i.proximo_followup);
+
+  return {
+    conexao: {
+      estado,
+      convite: marcoConvite,
+      aceite: marcoAceite,
+      verificacoes,
+      verificacaoEm: contato.verificacao_convite_em ?? null,
+      origem: aceite || convite ? "evento" : status === "Não abordado" ? "ausente" : "status",
+    },
+    apresentacao: marcoApresentacao,
+    followUpApresentacao: marcoFollowApresentacao,
+    abordagem: marcoAbordagem,
+    followUpAbordagem: marcoFollowAbordagem,
+    resposta: marcoResposta,
+    abordagemIndeterminada,
+    situacao,
+    situacaoOrigem,
+    ultimaInteracao: ultima ? { tipo: ultima.tipo, em: ultima.data, origem: "evento" } : null,
+    proximaAcao: {
+      descricao: ultimaComProximaAcao?.proxima_acao ?? null,
+      // Prazo do contato tem precedência: é o que as telas de Atividades usam.
+      prazo: contato.proximo_followup ?? ultimaComProximaAcao?.proximo_followup ?? null,
+      responsavelId: contato.responsavel_id ?? ultimaComProximaAcao?.responsavel_id ?? null,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// PRÓXIMA AÇÃO SUGERIDA — os dois caminhos comerciais aprovados
+//
+// CAMINHO PADRÃO: conectado -> apresentação -> verificar resposta -> follow-up
+//                 -> avaliar abordagem -> abordagem -> follow-up
+// CAMINHO DIRETO: conectado -> abordagem -> follow-up
+//
+// O CRM NUNCA obriga passar pela apresentação: com o contato conectado e sem
+// apresentação, as duas opções são oferecidas.
+// ---------------------------------------------------------------------------
+
+export const ACOES_COMERCIAIS = [
+  "Enviar convite",
+  "Verificar aceite",
+  "Enviar mensagem de apresentação",
+  "Verificar resposta da apresentação",
+  "Enviar follow-up da apresentação",
+  "Avaliar abordagem comercial",
+  "Enviar abordagem comercial",
+  "Verificar resposta da abordagem",
+  "Enviar follow-up da abordagem",
+  "Responder contato",
+  "Agendar reunião",
+  "Preparar reunião",
+  "Revisar oportunidade",
+] as const;
+export type AcaoComercial = (typeof ACOES_COMERCIAIS)[number];
+
+/**
+ * Ações possíveis a partir do estado atual, em ordem de recomendação. Devolve
+ * MAIS DE UMA quando o negócio permite escolher (ex.: conectado sem
+ * apresentação aceita tanto apresentar quanto abordar direto).
+ */
+export function acoesSugeridas(m: ModeloComercialContato): AcaoComercial[] {
+  if (m.situacao === "Encerrado" || m.situacao === "Cliente") return [];
+  if (m.situacao === "Convertido em oportunidade") return ["Revisar oportunidade"];
+  if (m.situacao === "Reunião agendada") return ["Preparar reunião"];
+  if (m.resposta.ocorreu) return ["Responder contato", "Agendar reunião"];
+
+  switch (m.conexao.estado) {
+    case "nao_convidado":
+      return ["Enviar convite"];
+    case "convite_enviado":
+    case "nao_aceitou":
+      return ["Verificar aceite"];
+    case "sem_aceite_encerrado":
+      // Fila de revisão manual: nenhuma ação automática é criada.
+      return [];
+    case "conectado":
+      break;
+  }
+
+  if (m.abordagem.ocorreu) {
+    return m.followUpAbordagem.ocorreu
+      ? ["Verificar resposta da abordagem"]
+      : ["Verificar resposta da abordagem", "Enviar follow-up da abordagem"];
+  }
+  if (m.apresentacao.ocorreu) {
+    if (m.followUpApresentacao.ocorreu) {
+      return ["Avaliar abordagem comercial", "Enviar abordagem comercial"];
+    }
+    return [
+      "Verificar resposta da apresentação",
+      "Enviar follow-up da apresentação",
+      "Enviar abordagem comercial",
+    ];
+  }
+  // Conectado e sem nenhuma mensagem: os DOIS caminhos são válidos.
+  return ["Enviar mensagem de apresentação", "Enviar abordagem comercial"];
+}
+
+// ---------------------------------------------------------------------------
+// VISÕES dentro dos conectados (pedido explícito) — predicados puros, para a
+// UI filtrar sem recriar regra.
+// ---------------------------------------------------------------------------
+
+export const VISOES_CONECTADOS = [
+  "conectados-sem-mensagem",
+  "conectados-com-apresentacao",
+  "conectados-com-followup-apresentacao",
+  "conectados-sem-abordagem",
+  "conectados-abordados",
+  "aguardando-resposta-apresentacao",
+  "aguardando-resposta-abordagem",
+  "em-conversa",
+  "sem-proxima-acao",
+  "abordagem-indeterminada",
+] as const;
+export type VisaoConectados = (typeof VISOES_CONECTADOS)[number];
+
+export function contatoPertenceVisao(m: ModeloComercialContato, visao: VisaoConectados): boolean {
+  const conectado = m.conexao.estado === "conectado";
+  switch (visao) {
+    case "conectados-sem-mensagem":
+      return conectado && !m.apresentacao.ocorreu && !m.abordagem.ocorreu;
+    case "conectados-com-apresentacao":
+      return conectado && m.apresentacao.ocorreu;
+    case "conectados-com-followup-apresentacao":
+      return conectado && m.followUpApresentacao.ocorreu;
+    case "conectados-sem-abordagem":
+      return conectado && !m.abordagem.ocorreu;
+    case "conectados-abordados":
+      return conectado && m.abordagem.ocorreu;
+    case "aguardando-resposta-apresentacao":
+      return m.apresentacao.ocorreu && !m.resposta.ocorreu && !m.abordagem.ocorreu;
+    case "aguardando-resposta-abordagem":
+      return m.abordagem.ocorreu && !m.resposta.ocorreu;
+    case "em-conversa":
+      return m.situacao === "Em conversa";
+    case "sem-proxima-acao":
+      return !m.proximaAcao.descricao && !m.proximaAcao.prazo;
+    case "abordagem-indeterminada":
+      return m.abordagemIndeterminada;
+  }
+}

@@ -313,6 +313,101 @@ export function inferirAreaPorCargo(cargo: string | null | undefined): AreaOfici
   return inferirAreaContato({ cargo }).area ?? "Outro";
 }
 
+// ---------------------------------------------------------------------------
+// ÁREAS CUMULATIVAS
+//
+// Um contato pode pertencer a VÁRIAS áreas ao mesmo tempo ("Gerente de
+// Planejamento e Projetos" → Planejamento + Projetos). A informação já era
+// calculada por inferirAreaContato (campo `alternatives`) e simplesmente
+// descartada por inferirAreaPorCargo, que devolve só a vencedora.
+//
+// SEM ALTERAÇÃO NO SUPABASE. Nada aqui exige coluna nova: o conjunto efetivo é
+// derivado de `contatos.area` (já existente) + `contatos.cargo` (já existente).
+//
+// PRESERVAÇÃO DO AJUSTE MANUAL (decisão D4): a área ARMAZENADA entra SEMPRE no
+// conjunto efetivo, mesmo que o classificador não a inferisse do cargo. É isso
+// que garante que uma escolha manual nunca é apagada por reclassificação — sem
+// precisar de uma coluna `areas_manuais`. Por isso ela vem primeiro: é a
+// principal.
+// ---------------------------------------------------------------------------
+
+/**
+ * Todas as áreas que o CARGO sustenta, da mais forte para a mais fraca.
+ * Lista vazia quando nenhum termo do dicionário aparece — nunca devolve "Outro"
+ * como se fosse um resultado positivo.
+ */
+export function inferirAreasPorCargo(cargo: string | null | undefined): AreaOficial[] {
+  if (!cargo) return [];
+  const r = inferirAreaContato({ cargo });
+  if (!r.area) return [];
+  return [r.area, ...r.alternatives.filter((a) => a !== r.area && a !== "Outro")];
+}
+
+/**
+ * Conjunto EFETIVO de áreas de um contato = área armazenada (principal, pode ser
+ * manual) ∪ áreas inferidas do cargo. Sem duplicatas, ordem estável:
+ * principal primeiro.
+ *
+ * "Outro" só aparece quando é a única coisa que se sabe — nunca junto de uma
+ * área real, porque "Outro" significa exatamente "nenhuma área identificada".
+ */
+export function areasEfetivasContato(contato: {
+  area?: string | null;
+  cargo?: string | null;
+}): AreaOficial[] {
+  const efetivas: AreaOficial[] = [];
+  const adicionar = (a: string | null | undefined) => {
+    if (!a) return;
+    if (!(AREAS as readonly string[]).includes(a)) return;
+    const area = a as AreaOficial;
+    if (!efetivas.includes(area)) efetivas.push(area);
+  };
+
+  adicionar(contato.area);
+  for (const a of inferirAreasPorCargo(contato.cargo)) adicionar(a);
+
+  const reais = efetivas.filter((a) => a !== "Outro");
+  return reais.length ? reais : efetivas;
+}
+
+/**
+ * Filtro por área com semântica explícita, para nunca contar um contato duas
+ * vezes: `qualquer` = interseção não vazia; `todas` = contém todas as
+ * selecionadas. Seleção vazia não filtra nada.
+ */
+export function contatoTemArea(
+  contato: { area?: string | null; cargo?: string | null },
+  selecionadas: readonly string[],
+  modo: "qualquer" | "todas" = "qualquer",
+): boolean {
+  if (!selecionadas.length) return true;
+  const efetivas = areasEfetivasContato(contato);
+  return modo === "todas"
+    ? selecionadas.every((s) => (efetivas as readonly string[]).includes(s))
+    : selecionadas.some((s) => (efetivas as readonly string[]).includes(s));
+}
+
+/**
+ * Distribuição por área SEM dupla contagem do total: devolve a contagem por
+ * área (que naturalmente soma MAIS que o total, porque um contato aparece em
+ * várias) e, separadamente, o total de contatos DISTINTOS. Quem exibe deve
+ * mostrar os dois — sem isso a soma das barras parece um erro.
+ */
+type ContatoParaDistribuicao = { id: string; area?: string | null; cargo?: string | null };
+
+export function distribuicaoPorArea<T extends ContatoParaDistribuicao>(
+  contatos: T[],
+): { porArea: Record<string, number>; totalDistinto: number; somaDasAreas: number } {
+  const porArea: Record<string, number> = {};
+  const ids = new Set<string>();
+  for (const c of contatos) {
+    ids.add(c.id);
+    for (const a of areasEfetivasContato(c)) porArea[a] = (porArea[a] ?? 0) + 1;
+  }
+  const somaDasAreas = Object.values(porArea).reduce((s, n) => s + n, 0);
+  return { porArea, totalDistinto: ids.size, somaDasAreas };
+}
+
 /**
  * Termos "achatados" do mesmo dicionário — usado pelo bloco sincronizado da
  * extensão do LinkedIn (scripts/syncAreaClassifier.ts) para nunca manter um

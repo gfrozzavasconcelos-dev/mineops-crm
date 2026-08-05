@@ -737,7 +737,10 @@ function onToggleClick() {
   const abrirAgora = !state.panelOpen;
   setPanelOpen(abrirAgora);
   if (abrirAgora) {
-    garantirEmpresasCarregadas();
+    // Abrir o painel força atualização das listas: é o momento em que o usuário
+    // vai escolher empresa, e ver uma lista velha aqui é o sintoma que o
+    // refresh sob demanda existe para eliminar.
+    garantirEmpresasCarregadas({ forcar: true });
     garantirCrmAppUrlCarregada();
     if (state.phase === "idle") consultarContatoAtual();
   }
@@ -958,11 +961,17 @@ function rotuloEstadoObservacoes(estado) {
 // flag, disparando 2 mensagens LIST_EMPRESAS idênticas (achado da auditoria
 // de performance).
 let empresasCarregandoPromise = null;
-async function garantirEmpresasCarregadas() {
-  if (state.empresasCarregadas) return;
+/**
+ * `forcar: true` ignora o cache do service worker (TTL) e busca agora — usado
+ * quando o usuário ABRE o seletor de empresas, momento em que ver uma lista
+ * velha é inaceitável (empresa criada no CRM web não aparecia por até 90s).
+ * Sem `forcar`, mantém o comportamento leve de "carrega uma vez e reaproveita".
+ */
+async function garantirEmpresasCarregadas({ forcar = false } = {}) {
+  if (state.empresasCarregadas && !forcar) return;
   if (empresasCarregandoPromise) return empresasCarregandoPromise;
   empresasCarregandoPromise = (async () => {
-    const resp = await enviarMensagem({ type: "LIST_EMPRESAS" });
+    const resp = await enviarMensagem({ type: "LIST_EMPRESAS", forcar });
     if (resp.ok) {
       state.empresas = resp.empresas || [];
       state.empresasCarregadas = true;
@@ -1525,7 +1534,7 @@ async function consultarContatoAtual({ background = false } = {}) {
     state.observacoesErro = null;
     // Empresa/responsável editáveis precisam das duas listas — mesmo cache já
     // usado pelo formulário de cadastro.
-    garantirEmpresasCarregadas().then(() => {
+    garantirEmpresasCarregadas({ forcar: true }).then(() => {
       if (state.phase === "found") renderPanel();
     });
     garantirResponsaveisCarregados().then(() => {
@@ -1552,7 +1561,7 @@ async function consultarContatoAtual({ background = false } = {}) {
   }
 
   if (state.phase === "not_found" || state.phase === "possible_match") {
-    garantirEmpresasCarregadas().then(() => {
+    garantirEmpresasCarregadas({ forcar: true }).then(() => {
       if (state.phase === "not_found" || state.phase === "possible_match") renderPanel();
     });
     garantirResponsaveisCarregados().then(() => {
@@ -2129,11 +2138,36 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return undefined;
   }
 
+  /**
+   * Uma lista mudou no CRM e o background revalidou em segundo plano. Atualiza o
+   * painel ABERTO sem recarregar a página — é o que faz "criei a empresa no CRM
+   * e ela apareceu aqui" funcionar sem F5.
+   *
+   * Recarrega a lista pelo cache já atualizado do background (sem `forcar`:
+   * quem descobriu a mudança foi ele, e forçar aqui geraria uma segunda
+   * consulta para o mesmo dado).
+   */
+  if (msg.type === "LISTAS_ATUALIZADAS") {
+    logDiag("BACKGROUND", "listas atualizadas no CRM", msg.chave);
+    state.empresasCarregadas = false;
+    state.responsaveisCarregadas = false;
+    Promise.all([garantirEmpresasCarregadas(), garantirResponsaveisCarregados()])
+      .then(() => {
+        if (state.panelOpen) renderPanel();
+      })
+      .catch(() => {
+        /* falha de rede aqui é degradação aceitável: a próxima abertura do
+           seletor força a atualização de novo */
+      });
+    sendResponse({ ok: true });
+    return undefined;
+  }
+
   if (msg.type === "EC_CRM_OPEN_PANEL") {
     logDiag("PANEL", "EC_CRM_OPEN_PANEL recebido (clique no ícone da extensão)");
     garantirWidget();
     setPanelOpen(true);
-    garantirEmpresasCarregadas();
+    garantirEmpresasCarregadas({ forcar: true });
     garantirCrmAppUrlCarregada();
     if (state.phase === "idle") consultarContatoAtual();
     sendResponse({ ok: true });
