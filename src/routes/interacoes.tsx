@@ -22,7 +22,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, MessageSquareText } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
-import { CANAIS, TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
+import { CANAIS, OPCOES_TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
+import { rotuloTipoInteracao as rotulo } from "@/lib/crm/modeloComercial";
 import { formatDateBR, sanitizeSearchText, escapeIlike, mensagemErroAmigavel } from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
@@ -46,7 +47,7 @@ type Interacao = {
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
 
-const EMPTY: Partial<Interacao> = { data: new Date().toISOString().slice(0, 16), canal: "LinkedIn", tipo: "Mensagem LinkedIn" };
+const EMPTY: Partial<Interacao> = { data: new Date().toISOString().slice(0, 16), canal: "LinkedIn", tipo: "apresentacao_enviada" };
 
 function InteracoesPage() {
   const qc = useQueryClient();
@@ -415,15 +416,15 @@ function InteracoesPage() {
                     ? <Link to="/empresas/$id" params={{ id: i.empresa_id }} className="hover:underline hover:text-accent">{empMap[i.empresa_id]}</Link>
                     : "—"}
                 </TableCell>
-                <TableCell className="text-sm">{i.canal} · {i.tipo}</TableCell>
+                <TableCell className="text-sm">{i.canal} · {rotulo(i.tipo)}</TableCell>
                 <TableCell className="text-sm max-w-xs truncate" title={i.resumo ?? undefined}>{i.resumo ?? "—"}</TableCell>
                 <TableCell className="text-sm">{i.resultado ?? "—"}</TableCell>
                 <TableCell className="text-sm">{formatDateBR(i.proximo_followup)}</TableCell>
                 <TableCell className="text-sm">{respMap[i.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell>
                   <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" aria-label={`Editar interação de ${i.tipo}`} onClick={() => { setEditing(i); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" aria-label={`Excluir interação de ${i.tipo}`} onClick={() => setToDelete(i)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    <Button size="icon" variant="ghost" aria-label={`Editar interação de ${rotulo(i.tipo)}`} onClick={() => { setEditing(i); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
+                    <Button size="icon" variant="ghost" aria-label={`Excluir interação de ${rotulo(i.tipo)}`} onClick={() => setToDelete(i)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                   </div>
                 </TableCell>
               </TableRow>
@@ -503,7 +504,16 @@ function InteracaoDialog({
           <Label id="interacao-tipo-label">Tipo</Label>
           <Select value={value.tipo ?? ""} onValueChange={(v) => set("tipo", v)}>
             <SelectTrigger aria-labelledby="interacao-tipo-label"><SelectValue /></SelectTrigger>
-            <SelectContent>{TIPO_INTERACAO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            <SelectContent>
+              {/* value = canônico gravado no banco; label = rótulo humano.
+                  Antes o rótulo ERA o valor, então qualquer variação de acento
+                  ou caixa criava um tipo novo em silêncio. */}
+              {OPCOES_TIPO_INTERACAO.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
           </Select>
         </div>
         <div>

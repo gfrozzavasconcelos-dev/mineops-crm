@@ -26,7 +26,7 @@ import {
   isEmpresaEmConversaAtiva,
   isEmpresaSemConversaAtiva,
   isEmpresaNaoMapeada,
-  isContatoAbordagemEmAndamento,
+  isContatoComunicacaoEmAndamento,
   isConversaAtiva,
   agruparContatosEmpresa,
   resolverIdsPorViewAgregada,
@@ -400,10 +400,10 @@ test("agruparContatosEmpresa (página da Empresa) e isEmpresaComAbordagemEmAndam
   }
 });
 
-test("isContatoAbordagemEmAndamento e isConversaAtiva (por contato) são as MESMAS funções usadas dentro de agruparContatosEmpresa — sem duplicação de regra", () => {
+test("isContatoComunicacaoEmAndamento e isConversaAtiva (por contato) são as MESMAS funções usadas dentro de agruparContatosEmpresa — sem duplicação de regra", () => {
   for (const contato of CONTATOS) {
     const grupos = agruparContatosEmpresa([contato]);
-    const deveriaSerAbordagemAtiva = isContatoAbordagemEmAndamento(contato.status);
+    const deveriaSerAbordagemAtiva = isContatoComunicacaoEmAndamento(contato.status);
     const deveriaSerConversaAtiva = isConversaAtiva(contato.status);
     if (deveriaSerConversaAtiva) {
       assert.equal(

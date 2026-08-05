@@ -30,6 +30,7 @@ import {
   SERVICOS_PRODUTOS_CONTATO, normalizarArrayServicosProduto,
 } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
+import { rotuloTipoInteracao } from "@/lib/crm/modeloComercial";
 import { inferirAreaPorCargo, areasEfetivasContato } from "@/lib/crm/areaClassifier";
 import {
   isAbordagemComercialConfirmada,
@@ -868,7 +869,7 @@ function ContatoDetailPage() {
               {interacoes.map((i) => (
                 <div key={i.id} className="border rounded-md p-2 text-sm">
                   <div className="flex justify-between">
-                    <span className="font-medium">{i.canal} · {i.tipo}</span>
+                    <span className="font-medium">{i.canal} · {rotuloTipoInteracao(i.tipo)}</span>
                     <span className="text-muted-foreground text-xs">{new Date(i.data).toLocaleDateString("pt-BR")}</span>
                   </div>
                   {i.resumo && <div className="text-muted-foreground mt-1 text-xs">{i.resumo}</div>}

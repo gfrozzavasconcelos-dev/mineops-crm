@@ -15,6 +15,8 @@ import {
   reconhecerEventoComercial,
   acoesSugeridas,
   contatoPertenceVisao,
+  canonizarTipoInteracao,
+  rotuloTipoInteracao,
   type InteracaoModelo,
 } from "./modeloComercial";
 import { TIPOS_EVENTO_COMERCIAL, TIPO_INTERACAO } from "./constants";
@@ -36,13 +38,75 @@ test("os eventos do modelo estão nos seletores de tipo de interação", () => {
   }
 });
 
-test("reconhecerEventoComercial ignora acento e caixa, e recusa tipo genérico", () => {
+test("reconhecerEventoComercial aceita canônico, rótulo e alias — sempre devolvendo o canônico", () => {
+  // O valor GRAVADO é snake_case; rótulo e grafias antigas são só leitura.
+  assert.equal(reconhecerEventoComercial("apresentacao_enviada"), "apresentacao_enviada");
+  assert.equal(
+    reconhecerEventoComercial("Mensagem de apresentação enviada"),
+    "apresentacao_enviada",
+  );
   assert.equal(
     reconhecerEventoComercial("mensagem de apresentacao enviada"),
-    "Mensagem de apresentação enviada",
+    "apresentacao_enviada",
   );
-  assert.equal(reconhecerEventoComercial("Mensagem LinkedIn"), null);
+  assert.equal(reconhecerEventoComercial("APRESENTAÇÃO ENVIADA"), "apresentacao_enviada");
   assert.equal(reconhecerEventoComercial(null), null);
+});
+
+test("tipo genérico legado não é reconhecido como evento do modelo", () => {
+  assert.equal(reconhecerEventoComercial("Mensagem LinkedIn"), null);
+  assert.equal(reconhecerEventoComercial("Proposta"), null);
+  assert.equal(reconhecerEventoComercial("Outro"), null);
+});
+
+test("canonizarTipoInteracao devolve o canônico e preserva registro livre", () => {
+  assert.equal(
+    canonizarTipoInteracao("Abordagem comercial enviada"),
+    "abordagem_comercial_enviada",
+  );
+  assert.equal(
+    canonizarTipoInteracao("abordagem_comercial_enviada"),
+    "abordagem_comercial_enviada",
+  );
+  // Texto livre não reconhecido nunca é descartado nem forçado num evento.
+  assert.equal(canonizarTipoInteracao("Conversa no evento X"), "Conversa no evento X");
+  assert.equal(canonizarTipoInteracao(null), "");
+});
+
+test("rotuloTipoInteracao exibe o rótulo humano de canônico e de legado", () => {
+  assert.equal(rotuloTipoInteracao("apresentacao_enviada"), "Mensagem de apresentação enviada");
+  assert.equal(rotuloTipoInteracao("Mensagem LinkedIn"), "Mensagem LinkedIn");
+  assert.equal(rotuloTipoInteracao(null), "—");
+});
+
+test("nenhuma interação antiga é reescrita: normalização é só de LEITURA", () => {
+  // Um registro gravado com o rótulo antigo continua sendo entendido, e
+  // canonizar não muda o que já está no banco — só o que será gravado a seguir.
+  const antiga = { tipo: "Mensagem de apresentação enviada", data: "2026-07-02" };
+  const m = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [antiga]);
+  assert.equal(m.apresentacao.ocorreu, true);
+  assert.equal(antiga.tipo, "Mensagem de apresentação enviada", "o objeto de origem não é mutado");
+});
+
+test("os 12 eventos canônicos são todos snake_case, sem acento", () => {
+  for (const t of TIPOS_EVENTO_COMERCIAL) {
+    assert.match(t, /^[a-z][a-z0-9_]*$/, `"${t}" não é snake_case puro`);
+  }
+});
+
+test("reunião (agendada ou realizada) comprova abordagem comercial", () => {
+  for (const tipo of ["reuniao_agendada", "reuniao_realizada"]) {
+    const m = derivarModeloComercial({ status: "Conectado" }, [ev(tipo, "2026-07-09")]);
+    assert.equal(m.abordagem.ocorreu, true, `${tipo} deveria comprovar abordagem`);
+  }
+});
+
+test("material, e-mail e ligação sustentam a DÚVIDA, nunca a abordagem", () => {
+  for (const tipo of ["material_enviado", "email_enviado", "ligacao_realizada"]) {
+    const m = derivarModeloComercial({ status: "Conectado" }, [ev(tipo, "2026-07-09")]);
+    assert.equal(m.abordagem.ocorreu, false, `${tipo} não pode afirmar abordagem`);
+    assert.equal(m.abordagemIndeterminada, true, `${tipo} deveria ficar indeterminado`);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -51,8 +115,8 @@ test("reconhecerEventoComercial ignora acento e caixa, e recusa tipo genérico",
 
 test("apresentação registrada NÃO gera abordagem comercial", () => {
   const m = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
-    ev("Conexão aceita", "2026-07-01"),
-    ev("Mensagem de apresentação enviada", "2026-07-02", {
+    ev("conexao_aceita", "2026-07-01"),
+    ev("apresentacao_enviada", "2026-07-02", {
       responsavel_id: ANA,
       canal: "LinkedIn",
     }),
@@ -66,7 +130,7 @@ test("apresentação registrada NÃO gera abordagem comercial", () => {
 
 test("apresentação responde QUEM enviou e QUANDO", () => {
   const m = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
-    ev("Mensagem de apresentação enviada", "2026-07-02", {
+    ev("apresentacao_enviada", "2026-07-02", {
       responsavel_id: ANA,
       canal: "LinkedIn",
     }),
@@ -79,8 +143,8 @@ test("apresentação responde QUEM enviou e QUANDO", () => {
 
 test("abordagem comercial registrada responde QUEM abordou e QUANDO, e muda a situação", () => {
   const m = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
-    ev("Mensagem de apresentação enviada", "2026-07-02", { responsavel_id: ANA }),
-    ev("Abordagem comercial enviada", "2026-07-20", { responsavel_id: BRUNO }),
+    ev("apresentacao_enviada", "2026-07-02", { responsavel_id: ANA }),
+    ev("abordagem_comercial_enviada", "2026-07-20", { responsavel_id: BRUNO }),
   ]);
   assert.equal(m.abordagem.ocorreu, true);
   assert.equal(m.abordagem.em, "2026-07-20");
@@ -142,7 +206,7 @@ test("'2º MENSAGEM ENVIADA' sem evidência = follow-up da apresentação, sem a
 
 test("'2º MENSAGEM ENVIADA' COM evento de abordagem vira abordado", () => {
   const m = derivarModeloComercial({ status: "2º MENSAGEM ENVIADA" }, [
-    ev("Abordagem comercial enviada", "2026-07-10", { responsavel_id: ANA }),
+    ev("abordagem_comercial_enviada", "2026-07-10", { responsavel_id: ANA }),
   ]);
   assert.equal(m.abordagem.ocorreu, true);
   assert.equal(m.situacao, "Abordado");
@@ -151,8 +215,8 @@ test("'2º MENSAGEM ENVIADA' COM evento de abordagem vira abordado", () => {
 
 test("'2º MENSAGEM ENVIADA' com follow-up explícito da apresentação continua sem abordagem", () => {
   const m = derivarModeloComercial({ status: "2º MENSAGEM ENVIADA" }, [
-    ev("Mensagem de apresentação enviada", "2026-07-01"),
-    ev("Follow-up da apresentação enviado", "2026-07-08"),
+    ev("apresentacao_enviada", "2026-07-01"),
+    ev("follow_up_apresentacao_enviado", "2026-07-08"),
   ]);
   assert.equal(m.followUpApresentacao.ocorreu, true);
   assert.equal(m.abordagem.ocorreu, false);
@@ -195,8 +259,8 @@ test("resultado 'Respondeu' em interação genérica conta como resposta", () =>
 
 test("aceite registrado responde QUANDO aceitou", () => {
   const m = derivarModeloComercial({ status: "Conectado" }, [
-    ev("Convite enviado", "2026-06-01", { responsavel_id: ANA }),
-    ev("Conexão aceita", "2026-06-04"),
+    ev("convite_enviado", "2026-06-01", { responsavel_id: ANA }),
+    ev("conexao_aceita", "2026-06-04"),
   ]);
   assert.equal(m.conexao.estado, "conectado");
   assert.equal(m.conexao.convite.em, "2026-06-01");
@@ -218,7 +282,7 @@ test("uma verificação ainda mantém a cadência ativa", () => {
 
 test("aceite posterior tira o contato de 'sem aceite' e abre os dois caminhos", () => {
   const m = derivarModeloComercial({ status: "Conectado", verificacoes_convite: 2 }, [
-    ev("Conexão aceita", "2026-08-01"),
+    ev("conexao_aceita", "2026-08-01"),
   ]);
   assert.equal(m.conexao.estado, "conectado");
   assert.deepEqual(acoesSugeridas(m), [
@@ -232,13 +296,13 @@ test("aceite posterior tira o contato de 'sem aceite' e abre os dois caminhos", 
 // ---------------------------------------------------------------------------
 
 test("CAMINHO DIRETO: conectado pode ir direto para abordagem comercial", () => {
-  const m = derivarModeloComercial({ status: "Conectado" }, [ev("Conexão aceita", "2026-07-01")]);
+  const m = derivarModeloComercial({ status: "Conectado" }, [ev("conexao_aceita", "2026-07-01")]);
   assert.ok(acoesSugeridas(m).includes("Enviar abordagem comercial"));
 });
 
 test("CAMINHO PADRÃO: depois da apresentação, oferece verificar, follow-up e abordar", () => {
   const m = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
-    ev("Mensagem de apresentação enviada", "2026-07-02"),
+    ev("apresentacao_enviada", "2026-07-02"),
   ]);
   assert.deepEqual(acoesSugeridas(m), [
     "Verificar resposta da apresentação",
@@ -249,8 +313,8 @@ test("CAMINHO PADRÃO: depois da apresentação, oferece verificar, follow-up e 
 
 test("depois do follow-up da apresentação, a próxima etapa é avaliar/enviar abordagem", () => {
   const m = derivarModeloComercial({ status: "2º MENSAGEM ENVIADA" }, [
-    ev("Mensagem de apresentação enviada", "2026-07-02"),
-    ev("Follow-up da apresentação enviado", "2026-07-09"),
+    ev("apresentacao_enviada", "2026-07-02"),
+    ev("follow_up_apresentacao_enviado", "2026-07-09"),
   ]);
   assert.deepEqual(acoesSugeridas(m), [
     "Avaliar abordagem comercial",
@@ -270,18 +334,20 @@ test("contato encerrado ou cliente não recebe ação sugerida", () => {
 
 test("última interação é a mais recente por data, não a última do array", () => {
   const m = derivarModeloComercial({ status: "Em conversa" }, [
-    ev("Resposta recebida", "2026-07-30"),
-    ev("Mensagem de apresentação enviada", "2026-07-02"),
+    ev("resposta_recebida", "2026-07-30"),
+    ev("apresentacao_enviada", "2026-07-02"),
   ]);
   assert.equal(m.ultimaInteracao?.em, "2026-07-30");
-  assert.equal(m.ultimaInteracao?.tipo, "Resposta recebida");
+  // `tipo` sai exatamente como está no banco; quem exibe usa rotuloTipoInteracao.
+  assert.equal(m.ultimaInteracao?.tipo, "resposta_recebida");
+  assert.equal(rotuloTipoInteracao(m.ultimaInteracao?.tipo), "Resposta recebida");
 });
 
 test("próxima ação, prazo e responsável saem do contato com precedência sobre a interação", () => {
   const m = derivarModeloComercial(
     { status: "1º MENSAGEM ENVIADA", proximo_followup: "2026-08-10", responsavel_id: ANA },
     [
-      ev("Mensagem de apresentação enviada", "2026-07-02", {
+      ev("apresentacao_enviada", "2026-07-02", {
         proxima_acao: "Verificar resposta",
         proximo_followup: "2026-07-09",
         responsavel_id: BRUNO,
@@ -305,7 +371,7 @@ test("sem próxima ação em nenhuma fonte, os campos ficam nulos (nunca inventa
 // ---------------------------------------------------------------------------
 
 test("conectado sem mensagem aparece só na visão certa", () => {
-  const m = derivarModeloComercial({ status: "Conectado" }, [ev("Conexão aceita", "2026-07-01")]);
+  const m = derivarModeloComercial({ status: "Conectado" }, [ev("conexao_aceita", "2026-07-01")]);
   assert.equal(contatoPertenceVisao(m, "conectados-sem-mensagem"), true);
   assert.equal(contatoPertenceVisao(m, "conectados-com-apresentacao"), false);
   assert.equal(contatoPertenceVisao(m, "conectados-abordados"), false);
@@ -314,14 +380,14 @@ test("conectado sem mensagem aparece só na visão certa", () => {
 
 test("aguardando resposta da apresentação vs. da abordagem são visões distintas", () => {
   const soApresentou = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
-    ev("Mensagem de apresentação enviada", "2026-07-02"),
+    ev("apresentacao_enviada", "2026-07-02"),
   ]);
   assert.equal(contatoPertenceVisao(soApresentou, "aguardando-resposta-apresentacao"), true);
   assert.equal(contatoPertenceVisao(soApresentou, "aguardando-resposta-abordagem"), false);
 
   const abordou = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
-    ev("Mensagem de apresentação enviada", "2026-07-02"),
-    ev("Abordagem comercial enviada", "2026-07-20"),
+    ev("apresentacao_enviada", "2026-07-02"),
+    ev("abordagem_comercial_enviada", "2026-07-20"),
   ]);
   assert.equal(contatoPertenceVisao(abordou, "aguardando-resposta-abordagem"), true);
   assert.equal(contatoPertenceVisao(abordou, "aguardando-resposta-apresentacao"), false);
@@ -329,8 +395,8 @@ test("aguardando resposta da apresentação vs. da abordagem são visões distin
 
 test("quem respondeu sai das duas filas de espera", () => {
   const m = derivarModeloComercial({ status: "Respondeu" }, [
-    ev("Abordagem comercial enviada", "2026-07-20"),
-    ev("Resposta recebida", "2026-07-22"),
+    ev("abordagem_comercial_enviada", "2026-07-20"),
+    ev("resposta_recebida", "2026-07-22"),
   ]);
   assert.equal(contatoPertenceVisao(m, "aguardando-resposta-abordagem"), false);
   assert.equal(m.situacao, "Em conversa");
@@ -342,8 +408,8 @@ test("quem respondeu sai das duas filas de espera", () => {
 
 test("interações fora de ordem, sem data ou nulas não derrubam a derivação", () => {
   const m = derivarModeloComercial({ status: "Conectado" }, [
-    ev("Abordagem comercial enviada", "2026-07-20"),
-    ev("Conexão aceita", "2026-06-01"),
+    ev("abordagem_comercial_enviada", "2026-07-20"),
+    ev("conexao_aceita", "2026-06-01"),
     { tipo: null, data: "" },
     { tipo: "Mensagem LinkedIn", data: "2026-06-15" },
   ] as InteracaoModelo[]);
@@ -353,8 +419,8 @@ test("interações fora de ordem, sem data ou nulas não derrubam a derivação"
 
 test("o mesmo evento repetido usa a ocorrência mais recente (idempotente por leitura)", () => {
   const m = derivarModeloComercial({ status: "1º MENSAGEM ENVIADA" }, [
-    ev("Mensagem de apresentação enviada", "2026-07-02", { responsavel_id: ANA }),
-    ev("Mensagem de apresentação enviada", "2026-07-15", { responsavel_id: BRUNO }),
+    ev("apresentacao_enviada", "2026-07-02", { responsavel_id: ANA }),
+    ev("apresentacao_enviada", "2026-07-15", { responsavel_id: BRUNO }),
   ]);
   assert.equal(m.apresentacao.em, "2026-07-15");
   assert.equal(m.apresentacao.responsavelId, BRUNO);

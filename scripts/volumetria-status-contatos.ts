@@ -38,6 +38,7 @@ import {
   isMensagemEnviadaOuAlem,
 } from "../src/lib/crm/situacao";
 import { MAX_VERIFICACOES_ACEITE } from "../src/lib/crm/verificacoesAceite";
+import { derivarModeloComercial, reconhecerEventoComercial } from "../src/lib/crm/modeloComercial";
 
 const SAIDA_JSON = process.argv.slice(2).includes("--json");
 
@@ -150,11 +151,26 @@ async function main() {
   );
   const comHistorico = new Set(transicoes.map((t) => t.contato_id));
 
-  const interacoes = await lerTudo<{ contato_id: string | null }>(
-    "interacoes?select=contato_id",
-    token,
-  );
-  const comInteracao = new Set(interacoes.map((i) => i.contato_id).filter(Boolean) as string[]);
+  // Interações COM os campos do modelo — permite derivar a evidência real e
+  // comparar com o status legado. Nenhum dado pessoal é lido (sem nome, e-mail,
+  // telefone, resumo): só tipo/data/canal/responsável/resultado.
+  const interacoes = await lerTudo<{
+    contato_id: string | null;
+    tipo: string | null;
+    data: string;
+    canal: string | null;
+    responsavel_id: string | null;
+    resultado: string | null;
+  }>("interacoes?select=contato_id,tipo,data,canal,responsavel_id,resultado", token);
+
+  const porContato = new Map<string, typeof interacoes>();
+  for (const i of interacoes) {
+    if (!i.contato_id) continue;
+    const lista = porContato.get(i.contato_id) ?? [];
+    lista.push(i);
+    porContato.set(i.contato_id, lista);
+  }
+  const comInteracao = new Set(porContato.keys());
 
   const total = contatos.length;
   const porStatus = contar(contatos, (c) => c.status);
@@ -194,8 +210,102 @@ async function main() {
     por_situacao_comercial: contar(contatos, (c) => situacaoComercialPorStatus(c.status)),
   };
 
+  // ORIGEM DA EVIDÊNCIA e CONFLITOS — derivados pelo mesmo modelo que o CRM usa,
+  // nunca por uma régua paralela deste script.
+  const origens = { evento: 0, status: 0, ausente: 0 };
+  const conflitos: {
+    tipo: string;
+    quantidade: number;
+    exemplo_contato_id: string | null;
+  }[] = [];
+  let conflitoAbordagem = 0;
+  let conflitoApresentacao = 0;
+  let conflitoConexao = 0;
+  let exemploAbordagem: string | null = null;
+  let exemploApresentacao: string | null = null;
+  let exemploConexao: string | null = null;
+  let comEventoSemantico = 0;
+  const porEventoCanonico: Record<string, number> = {};
+
+  for (const c of contatos) {
+    const inter = (porContato.get(c.id) ?? []).map((i) => ({
+      tipo: i.tipo,
+      data: i.data,
+      canal: i.canal,
+      responsavel_id: i.responsavel_id,
+      resultado: i.resultado,
+    }));
+    for (const i of inter) {
+      const evento = reconhecerEventoComercial(i.tipo);
+      if (evento) {
+        comEventoSemantico++;
+        porEventoCanonico[evento] = (porEventoCanonico[evento] ?? 0) + 1;
+      }
+    }
+
+    const m = derivarModeloComercial(
+      {
+        status: c.status,
+        responsavel_id: c.responsavel_id,
+        verificacoes_convite: c.verificacoes_convite,
+      },
+      inter,
+    );
+    origens[m.situacaoOrigem] += 1;
+
+    // CONFLITO: a interação afirma abordagem e o status legado nega (ou o
+    // contrário). Não é erro do dado nem do modelo — é exatamente a lista que
+    // precisa de revisão manual antes de qualquer backfill.
+    const statusAfirmaAbordagem = isAbordagemComercialConfirmada(c.status);
+    if (m.abordagem.origem === "evento" && !statusAfirmaAbordagem) {
+      conflitoAbordagem++;
+      exemploAbordagem = exemploAbordagem ?? c.id;
+    }
+    if (statusAfirmaAbordagem && !m.abordagem.ocorreu) {
+      conflitoAbordagem++;
+      exemploAbordagem = exemploAbordagem ?? c.id;
+    }
+    if (m.apresentacao.origem === "evento" && c.status === "Não abordado") {
+      conflitoApresentacao++;
+      exemploApresentacao = exemploApresentacao ?? c.id;
+    }
+    if (m.conexao.aceite.origem === "evento" && c.status === "Não aceitou") {
+      conflitoConexao++;
+      exemploConexao = exemploConexao ?? c.id;
+    }
+  }
+  if (conflitoAbordagem) {
+    conflitos.push({
+      tipo: "abordagem: interação e status discordam",
+      quantidade: conflitoAbordagem,
+      exemplo_contato_id: exemploAbordagem,
+    });
+  }
+  if (conflitoApresentacao) {
+    conflitos.push({
+      tipo: 'apresentação registrada com status "Não abordado"',
+      quantidade: conflitoApresentacao,
+      exemplo_contato_id: exemploApresentacao,
+    });
+  }
+  if (conflitoConexao) {
+    conflitos.push({
+      tipo: 'conexão aceita registrada com status "Não aceitou"',
+      quantidade: conflitoConexao,
+      exemplo_contato_id: exemploConexao,
+    });
+  }
+
+  const evidencia = {
+    por_origem: origens,
+    interacoes_total: interacoes.length,
+    interacoes_com_evento_semantico: comEventoSemantico,
+    interacoes_por_evento_canonico: porEventoCanonico,
+    conflitos,
+  };
+
   if (SAIDA_JSON) {
-    console.log(JSON.stringify({ metricas, impacto }, null, 2));
+    console.log(JSON.stringify({ metricas, impacto, evidencia }, null, 2));
     return;
   }
 
@@ -231,11 +341,15 @@ async function main() {
   console.log(`  sem responsável:                 ${metricas.sem_responsavel}`);
   console.log(`  com interação relacionada:       ${metricas.com_interacao_relacionada}`);
   console.log(`  em "1º MENSAGEM ENVIADA":        ${metricas.em_1a_mensagem}`);
-  console.log(`  em "2º MENSAGEM ENVIADA":        ${metricas.em_2a_mensagem}  [maioria vai para revisão manual]`);
+  console.log(
+    `  em "2º MENSAGEM ENVIADA":        ${metricas.em_2a_mensagem}  [maioria vai para revisão manual]`,
+  );
   console.log(
     `  verificacoes_convite >= ${MAX_VERIFICACOES_ACEITE} (terminal): ${metricas.verificacoes_convite_terminal}`,
   );
-  console.log(`  distribuição de verificacoes_convite: ${JSON.stringify(metricas.verificacoes_convite_distribuicao)}`);
+  console.log(
+    `  distribuição de verificacoes_convite: ${JSON.stringify(metricas.verificacoes_convite_distribuicao)}`,
+  );
 
   console.log("\n--- Impacto da correção conceitual de abordagem ---");
   console.log(`  "Já abordados" ANTES (mensagem ou além): ${impacto.ja_abordados_antes}`);

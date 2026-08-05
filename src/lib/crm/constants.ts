@@ -236,19 +236,47 @@ export const FONTES = ["LinkedIn","Pesquisa manual","Base interna","Indicação"
  * exige migration nem altera nada no Supabase (o CRM em produção continua
  * lendo e gravando a mesma coluna).
  *
+ * FORMATO CANÔNICO: `snake_case`, sem acento e sem maiúscula. É o valor GRAVADO.
+ * Escolhido de propósito depois de a primeira versão usar rótulos com acento
+ * ("Mensagem de apresentação enviada"): rótulo é apresentação, não identidade —
+ * qualquer variação de acento/caixa/tradução criaria um tipo novo em silêncio.
+ * O rótulo humano vive em LABEL_EVENTO_COMERCIAL e as grafias antigas continuam
+ * reconhecidas como alias de leitura (ver modeloComercial.ts).
+ *
  * Ver src/lib/crm/modeloComercial.ts, que deriva o estado comercial de um
  * contato a partir destes eventos.
  */
 export const TIPOS_EVENTO_COMERCIAL = [
-  "Convite enviado",
-  "Conexão aceita",
-  "Mensagem de apresentação enviada",
-  "Follow-up da apresentação enviado",
-  "Abordagem comercial enviada",
-  "Follow-up da abordagem enviado",
-  "Resposta recebida",
+  "convite_enviado",
+  "conexao_aceita",
+  "apresentacao_enviada",
+  "follow_up_apresentacao_enviado",
+  "abordagem_comercial_enviada",
+  "follow_up_abordagem_enviado",
+  "resposta_recebida",
+  "material_enviado",
+  "email_enviado",
+  "ligacao_realizada",
+  "reuniao_agendada",
+  "reuniao_realizada",
 ] as const;
 export type TipoEventoComercial = (typeof TIPOS_EVENTO_COMERCIAL)[number];
+
+/** Rótulo humano de cada evento — só para exibir; nunca gravado no banco. */
+export const LABEL_EVENTO_COMERCIAL: Record<TipoEventoComercial, string> = {
+  convite_enviado: "Convite enviado",
+  conexao_aceita: "Conexão aceita",
+  apresentacao_enviada: "Mensagem de apresentação enviada",
+  follow_up_apresentacao_enviado: "Follow-up da apresentação enviado",
+  abordagem_comercial_enviada: "Abordagem comercial enviada",
+  follow_up_abordagem_enviado: "Follow-up da abordagem enviado",
+  resposta_recebida: "Resposta recebida",
+  material_enviado: "Material enviado",
+  email_enviado: "E-mail enviado",
+  ligacao_realizada: "Ligação realizada",
+  reuniao_agendada: "Reunião agendada",
+  reuniao_realizada: "Reunião realizada",
+};
 
 /**
  * Tipos GENÉRICOS, anteriores ao modelo comercial. Continuam válidos para
@@ -261,8 +289,18 @@ export const TIPOS_INTERACAO_GENERICOS = [
   "Envio de apresentação","Demonstração","Proposta","Outro",
 ] as const;
 
-/** Lista completa oferecida nos seletores — eventos do modelo primeiro. */
+/** Todos os valores aceitos em `interacoes.tipo` (canônicos + genéricos legados). */
 export const TIPO_INTERACAO = [...TIPOS_EVENTO_COMERCIAL, ...TIPOS_INTERACAO_GENERICOS] as const;
+
+/**
+ * Opções para os seletores: `value` é o que vai para o banco (canônico), `label`
+ * é o que o usuário lê. Os eventos do modelo vêm primeiro; os genéricos ficam
+ * disponíveis para registro livre, agrupados como legado.
+ */
+export const OPCOES_TIPO_INTERACAO: { value: string; label: string; legado?: boolean }[] = [
+  ...TIPOS_EVENTO_COMERCIAL.map((v) => ({ value: v, label: LABEL_EVENTO_COMERCIAL[v] })),
+  ...TIPOS_INTERACAO_GENERICOS.map((v) => ({ value: v, label: `${v} (genérico)`, legado: true })),
+];
 
 export const RESULTADO_INTERACAO = [
   "Sem resposta","Respondeu","Pediu material","Pediu reunião",

@@ -27,12 +27,15 @@ import {
   isEmpresaSemContatos,
   isEmpresaSemConversaAtiva,
   isEmpresaNaoMapeada,
-  isContatoAbordagemEmAndamento,
+  isContatoComunicacaoEmAndamento,
   isContatoAindaNaoAbordado,
   isContatoConectado,
   isContatoJaAbordado,
   isMensagemEnviadaOuAlem,
   isContatoAbordagemIndeterminada,
+  STATUS_SEM_ABORDAGEM_COMERCIAL,
+  STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA,
+  STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
   isContatoIniciado,
   situacaoComercialPorStatus,
   SITUACOES_COMERCIAIS,
@@ -741,7 +744,7 @@ test("empresa somente com contatos encerrados entra em SEM ABORDAGEM EM ANDAMENT
 // entrar em SEM ABORDAGEM EM ANDAMENTO, mesmo que nenhum contato esteja em
 // "abordagem em andamento" — antes da correção, isEmpresaSemAbordagemEmAndamento
 // era só `!isEmpresaComAbordagemEmAndamento(...)`, sem checar conversa ativa, e
-// isContatoAbordagemEmAndamento exclui explicitamente status de conversa ativa —
+// isContatoComunicacaoEmAndamento exclui explicitamente status de conversa ativa —
 // então uma empresa só com contato "Em conversa"/"Respondeu" caía (errado) em
 // "sem abordagem", quando sua Situação real é EM CONVERSA (prioridade máxima em
 // classificarSituacaoEmpresa).
@@ -842,10 +845,10 @@ test("(13) EMPRESAS ABORDAGEM EM ANDAMENTO e EMPRESAS EM CONVERSA ATIVA nunca di
   const grupos = agruparContatosEmpresa(contatosDaEmpresa);
 
   // Todo contato que a página da Empresa classifica como "abordadosAtivos" deve
-  // também satisfazer isContatoAbordagemEmAndamento — e vice-versa (nenhum extra).
+  // também satisfazer isContatoComunicacaoEmAndamento — e vice-versa (nenhum extra).
   const viaGrupo = new Set(grupos.abordadosAtivos.map((c) => c.status));
   const viaPredicado = new Set(
-    contatosDaEmpresa.filter((c) => isContatoAbordagemEmAndamento(c.status)).map((c) => c.status),
+    contatosDaEmpresa.filter((c) => isContatoComunicacaoEmAndamento(c.status)).map((c) => c.status),
   );
   assert.deepEqual(viaGrupo, viaPredicado);
 
@@ -981,4 +984,53 @@ test("(31) só existem os 3 valores oficiais — SITUACAO_CONTATOS_VALORES", () 
     const situacao = classificarSituacaoEmpresa(contatos);
     assert.ok(["EM CONVERSA", "EM ABORDAGEM", "SEM ABORDAGEM"].includes(situacao));
   }
+});
+
+// ---------------------------------------------------------------------------
+// PARIDADE CARD ↔ LINK (revisão de 2026-08-05)
+//
+// Defeito real corrigido: o card "Ainda não abordados" passou a contar por
+// isContatoAindaNaoAbordado (que inclui 1º MENSAGEM e Apresentação enviada), mas
+// o link continuava filtrando a lista antiga de 4 status. O número dizia uma
+// coisa e o clique abria outra.
+// ---------------------------------------------------------------------------
+
+test("STATUS_SEM_ABORDAGEM_COMERCIAL é exatamente o conjunto de isContatoAindaNaoAbordado", () => {
+  const porPredicado = STATUS_ABORDAGEM_OFICIAIS.filter((s) =>
+    isContatoAindaNaoAbordado({ status: s }),
+  );
+  assert.deepEqual([...STATUS_SEM_ABORDAGEM_COMERCIAL], [...porPredicado]);
+});
+
+test("STATUS_SEM_ABORDAGEM_COMERCIAL inclui apresentação e 1ª mensagem, e exclui os indeterminados", () => {
+  const lista = STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string[];
+  assert.ok(lista.includes("1º MENSAGEM ENVIADA"));
+  assert.ok(lista.includes("Apresentação enviada"));
+  assert.ok(lista.includes("Conectado"));
+  assert.ok(!lista.includes("2º MENSAGEM ENVIADA"), "indeterminado não entra aqui");
+  assert.ok(!lista.includes("Respondeu"));
+  assert.ok(!lista.includes("Reunião agendada"), "confirmada não entra aqui");
+});
+
+test("as três listas cobrem TODOS os status oficiais, sem sobreposição", () => {
+  const juntas = [
+    ...STATUS_SEM_ABORDAGEM_COMERCIAL,
+    ...STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA,
+    ...STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
+  ];
+  assert.equal(juntas.length, STATUS_ABORDAGEM_OFICIAIS.length, "cobertura completa");
+  assert.equal(new Set(juntas).size, juntas.length, "nenhum status em duas listas");
+  for (const s of STATUS_ABORDAGEM_OFICIAIS) {
+    assert.ok(juntas.includes(s), `"${s}" ficou fora das três listas`);
+  }
+});
+
+test("isContatoComunicacaoEmAndamento mede COMUNICAÇÃO, não abordagem comercial", () => {
+  // Mesma lista de antes (comportamento preservado), nome honesto.
+  assert.equal(isContatoComunicacaoEmAndamento("1º MENSAGEM ENVIADA"), true);
+  assert.equal(isContatoComunicacaoEmAndamento("2º MENSAGEM ENVIADA"), true);
+  assert.equal(isContatoComunicacaoEmAndamento("Conectado"), false);
+  assert.equal(isContatoComunicacaoEmAndamento("Convite enviado"), false);
+  // E não pode ser lido como abordagem:
+  assert.equal(isContatoJaAbordado({ status: "1º MENSAGEM ENVIADA" }), false);
 });

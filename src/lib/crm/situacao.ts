@@ -331,6 +331,22 @@ export const STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA = [
   "Perdido",
 ] as const;
 
+/**
+ * Complemento das duas listas acima — derivado, nunca digitado à mão, para que a
+ * partição continue completa se a régua mudar.
+ *
+ * Existe para os LINKS de tela poderem filtrar exatamente o mesmo conjunto que o
+ * contador mostra. Sem isso o card dizia um número e o link abria outro conjunto
+ * (defeito real encontrado na revisão de 2026-08-05: o card "Ainda não
+ * abordados" passou a incluir 1º MENSAGEM/Apresentação enviada, mas o link
+ * continuava com a lista antiga de 4 status).
+ */
+export const STATUS_SEM_ABORDAGEM_COMERCIAL = STATUS_ABORDAGEM_OFICIAIS.filter(
+  (s) =>
+    !(STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(s) &&
+    !(STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA as readonly string[]).includes(s),
+);
+
 export function isAbordagemComercialConfirmada(status: string): boolean {
   return (STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(status);
 }
@@ -556,13 +572,13 @@ export function isEmpresaSemConversaAtiva(contatosDaEmpresa: { status: string }[
 
 /**
  * Empresa com pelo menos um contato em "abordagem em andamento" — mesma
- * classificação centralizada em isContatoAbordagemEmAndamento (acima), fonte
+ * classificação centralizada em isContatoComunicacaoEmAndamento (acima), fonte
  * única também usada pelo card "Contatos já abordados — em andamento" da
  * página da Empresa. Conta cada empresa uma única vez mesmo com vários
  * contatos nessa situação (some() é booleano, não soma ocorrências).
  */
 export function isEmpresaComAbordagemEmAndamento(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isContatoAbordagemEmAndamento(c.status));
+  return contatosDaEmpresa.some((c) => isContatoComunicacaoEmAndamento(c.status));
 }
 
 /**
@@ -571,7 +587,7 @@ export function isEmpresaComAbordagemEmAndamento(contatosDaEmpresa: { status: st
  *
  * Correção (achado desta tarefa, CRÍTICO): a versão anterior desta função
  * era só `!isEmpresaComAbordagemEmAndamento(contatos)`, sem checar conversa
- * ativa. `isContatoAbordagemEmAndamento` exclui explicitamente status de
+ * ativa. `isContatoComunicacaoEmAndamento` exclui explicitamente status de
  * conversa ativa (`if (isConversaAtiva(status)) return false;`) — então uma
  * empresa com um contato "Em conversa" tinha `isEmpresaComAbordagemEmAndamento
  * === false` (nenhum contato bate "abordagem em andamento", já que o único
@@ -677,14 +693,21 @@ function isContatoSemAtividadeComercial(status: string): boolean {
 }
 
 /**
- * "Abordagem em andamento" — contato já recebeu mensagem (STATUS_MENSAGEM_OU_ALEM),
- * mas ainda não é conversa ativa nem encerramento. Mesma classificação usada pelo
- * card "Contatos já abordados — em andamento" da página da Empresa
- * (agruparContatosEmpresa, abaixo) — fonte única, reutilizada também pelo
- * indicador de empresa (isEmpresaComAbordagemEmAndamento) e pelo Dashboard, para
- * nunca divergir sobre o que conta como "abordagem em andamento".
+ * "COMUNICAÇÃO em andamento" — o contato já recebeu alguma mensagem
+ * (STATUS_MENSAGEM_OU_ALEM), mas ainda não é conversa ativa nem encerramento.
+ *
+ * ATENÇÃO AO NOME (revisão de 2026-08-05): esta função mede COMUNICAÇÃO, não
+ * abordagem comercial. A maioria dos status que ela inclui — "1º MENSAGEM
+ * ENVIADA", "2º MENSAGEM ENVIADA", "E-mail enviado" — é apresentação ou
+ * indeterminado, nunca abordagem confirmada. O nome antigo
+ * (`isContatoComunicacaoEmAndamento`) e os rótulos de tela que diziam "Contatos já
+ * abordados — em andamento" afirmavam abordagem que o dado não sustenta.
+ *
+ * O COMPORTAMENTO é idêntico ao anterior (mesma lista, mesmas exclusões) — só o
+ * nome e os rótulos passaram a dizer a verdade. Para "foi abordado
+ * comercialmente?" use isAbordagemComercialConfirmada.
  */
-export function isContatoAbordagemEmAndamento(status: string): boolean {
+export function isContatoComunicacaoEmAndamento(status: string): boolean {
   if (isConversaAtiva(status)) return false;
   if (!(STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(status)) return false;
   return !isContatoSemAtividadeComercial(status);
@@ -812,7 +835,7 @@ export function agruparContatosEmpresa<T extends { status: string }>(
       grupos.naoAbordados.push(c);
       continue;
     }
-    if (isContatoAbordagemEmAndamento(c.status)) grupos.abordadosAtivos.push(c);
+    if (isContatoComunicacaoEmAndamento(c.status)) grupos.abordadosAtivos.push(c);
     else grupos.abordadosEncerrados.push(c);
   }
   return grupos;

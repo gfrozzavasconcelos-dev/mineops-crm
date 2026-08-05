@@ -485,7 +485,7 @@ function Dashboard() {
       </KpiSection>
 
       <KpiSection title="Empresas — abordagem e conversa">
-        <KpiCard icon={Building2} label="Abordagem em andamento" value={empresasAbordagemAndamento} tone="success" to="/empresas" search={{ view: "abordagem-em-andamento" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />
+        <KpiCard icon={Building2} label="Comunicação em andamento" value={empresasAbordagemAndamento} tone="success" to="/empresas" search={{ view: "abordagem-em-andamento" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />
         <KpiCard icon={AlertTriangle} label="Sem abordagem em andamento" value={empresasSemAbordagemAndamento} tone="warning" to="/empresas" search={{ view: "sem-abordagem" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />
         <KpiCard icon={Building2} label="Empresas em conversa ativa" value={empresasConversaAtiva} tone="success" to="/empresas" search={{ view: "conversa-ativa" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />
         <KpiCard icon={AlertTriangle} label="Empresas sem conversa ativa" value={empresasSemConversa} tone="warning" to="/empresas" search={{ view: "sem-conversa-ativa" }} error={empresasAgrupadasFalhou} loading={empresasAgrupadasCarregando} />

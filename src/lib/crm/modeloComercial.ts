@@ -24,7 +24,12 @@
 // nunca deve inventar data ou responsável que não existam.
 // ---------------------------------------------------------------------------
 
-import { TIPOS_EVENTO_COMERCIAL, type TipoEventoComercial } from "./constants";
+import {
+  TIPOS_EVENTO_COMERCIAL,
+  LABEL_EVENTO_COMERCIAL,
+  type TipoEventoComercial,
+} from "./constants";
+import { estaNaCategoriaEspecialVerificacao } from "./verificacoesAceite";
 import {
   isAbordagemComercialConfirmada,
   isAbordagemComercialIndeterminada,
@@ -107,15 +112,90 @@ function normalizar(texto: string | null | undefined): string {
     .trim();
 }
 
-const MAPA_EVENTOS = new Map<string, TipoEventoComercial>(
-  TIPOS_EVENTO_COMERCIAL.map((t) => [normalizar(t), t]),
-);
+/**
+ * ALIASES DE LEITURA de `interacoes.tipo`.
+ *
+ * O canônico é `snake_case` (ver TIPOS_EVENTO_COMERCIAL). Aqui entram todas as
+ * grafias que podem já existir no banco ou vir de outra origem:
+ *  - o rótulo humano de cada evento ("Mensagem de apresentação enviada");
+ *  - a grafia usada na primeira versão deste modelo, antes do canônico virar
+ *    snake_case — dado gravado nesse formato continua sendo entendido;
+ *  - variações com/sem hífen e com/sem acento.
+ *
+ * NADA É REESCRITO no banco: a normalização acontece na LEITURA. Interações
+ * antigas continuam como estão (restrição de produção).
+ */
+const ALIASES_EVENTO: Record<TipoEventoComercial, string[]> = {
+  convite_enviado: ["convite enviado", "conviteenviado", "convite"],
+  conexao_aceita: ["conexão aceita", "conexao aceita", "convite aceito", "conexao-aceita"],
+  apresentacao_enviada: [
+    "mensagem de apresentação enviada",
+    "mensagem de apresentacao enviada",
+    "apresentação enviada",
+    "apresentacao enviada",
+    "apresentacao-enviada",
+  ],
+  follow_up_apresentacao_enviado: [
+    "follow-up da apresentação enviado",
+    "follow up da apresentacao enviado",
+    "followup apresentacao",
+    "follow-up-apresentacao",
+  ],
+  abordagem_comercial_enviada: [
+    "abordagem comercial enviada",
+    "abordagem comercial direta enviada",
+    "abordagem-comercial",
+    "abordagem comercial",
+  ],
+  follow_up_abordagem_enviado: [
+    "follow-up da abordagem enviado",
+    "follow up da abordagem enviado",
+    "followup abordagem",
+    "follow-up-abordagem",
+  ],
+  resposta_recebida: ["resposta recebida", "respondeu", "resposta"],
+  material_enviado: ["material enviado", "envio de apresentação", "envio de apresentacao"],
+  email_enviado: ["e-mail enviado", "email enviado"],
+  ligacao_realizada: ["ligação realizada", "ligacao realizada", "ligação", "ligacao"],
+  reuniao_agendada: ["reunião agendada", "reuniao agendada"],
+  reuniao_realizada: ["reunião realizada", "reuniao realizada", "reunião", "reuniao"],
+};
 
-/** Reconhece o tipo de uma interação como evento do modelo, ou null se for genérico/legado. */
+const MAPA_EVENTOS = new Map<string, TipoEventoComercial>();
+for (const canonico of TIPOS_EVENTO_COMERCIAL) {
+  MAPA_EVENTOS.set(normalizar(canonico), canonico);
+  MAPA_EVENTOS.set(normalizar(LABEL_EVENTO_COMERCIAL[canonico]), canonico);
+  for (const alias of ALIASES_EVENTO[canonico]) MAPA_EVENTOS.set(normalizar(alias), canonico);
+}
+
+/**
+ * Reconhece o tipo de uma interação como evento do modelo, aceitando canônico,
+ * rótulo humano e aliases. `null` quando é um tipo genérico/legado que não
+ * afirma nada sobre o modelo comercial.
+ */
 export function reconhecerEventoComercial(
   tipo: string | null | undefined,
 ): TipoEventoComercial | null {
   return MAPA_EVENTOS.get(normalizar(tipo)) ?? null;
+}
+
+/**
+ * Valor a GRAVAR em `interacoes.tipo` a partir de qualquer grafia de entrada.
+ * Devolve o canônico quando reconhece o evento; senão devolve o texto original
+ * limpo (registro livre continua permitido, nunca é descartado).
+ */
+export function canonizarTipoInteracao(tipo: string | null | undefined): string {
+  const evento = reconhecerEventoComercial(tipo);
+  if (evento) return evento;
+  return String(tipo ?? "").trim();
+}
+
+/** Rótulo para exibir qualquer `interacoes.tipo`, canônico, alias ou legado. */
+export function rotuloTipoInteracao(tipo: string | null | undefined): string {
+  const evento = reconhecerEventoComercial(tipo);
+  if (evento) return LABEL_EVENTO_COMERCIAL[evento];
+  const texto = String(tipo ?? "").trim();
+  return texto || "—";
 }
 
 /**
@@ -203,31 +283,48 @@ export function derivarModeloComercial(
   for (const i of ordenadas) {
     const evento = reconhecerEventoComercial(i.tipo);
     switch (evento) {
-      case "Convite enviado":
+      case "convite_enviado":
         convite = maisRecente(convite, i);
         continue;
-      case "Conexão aceita":
+      case "conexao_aceita":
         aceite = maisRecente(aceite, i);
         continue;
-      case "Mensagem de apresentação enviada":
+      case "apresentacao_enviada":
         apresentacao = maisRecente(apresentacao, i);
         continue;
-      case "Follow-up da apresentação enviado":
+      case "follow_up_apresentacao_enviado":
         followApresentacao = maisRecente(followApresentacao, i);
         continue;
-      case "Abordagem comercial enviada":
+      case "abordagem_comercial_enviada":
         abordagem = maisRecente(abordagem, i);
         continue;
-      case "Follow-up da abordagem enviado":
+      case "follow_up_abordagem_enviado":
         followAbordagem = maisRecente(followAbordagem, i);
         continue;
-      case "Resposta recebida":
+      case "resposta_recebida":
         resposta = maisRecente(resposta, i);
         continue;
-      default:
+      // Reunião (agendada ou realizada) NÃO existe sem um convite objetivo
+      // anterior — logo, comprova abordagem comercial mesmo que o evento da
+      // abordagem em si nunca tenha sido registrado.
+      case "reuniao_agendada":
+      case "reuniao_realizada":
+        posAbordagem = maisRecente(posAbordagem, i);
+        continue;
+      // Material, e-mail e ligação registram COMUNICAÇÃO sem dizer o teor:
+      // enviar material não é propor reunião (D1), e-mail é ambíguo por decisão
+      // (D2), e uma ligação pode ter sido qualquer coisa. Sustentam a dúvida,
+      // nunca a afirmação.
+      case "material_enviado":
+      case "email_enviado":
+      case "ligacao_realizada":
+        ambigua = maisRecente(ambigua, i);
+        continue;
+      case null:
         break;
     }
-    // Sem evento semântico: só sustenta "houve comunicação".
+    // Tipo genérico/legado, não reconhecido como evento: só sustenta
+    // "houve comunicação".
     const chave = normalizar(i.tipo);
     if (TIPOS_POS_ABORDAGEM.has(chave)) posAbordagem = maisRecente(posAbordagem, i);
     else if (TIPOS_COMUNICACAO_AMBIGUA.has(chave)) ambigua = maisRecente(ambigua, i);
@@ -252,7 +349,11 @@ export function derivarModeloComercial(
   let estado: EstadoConexao;
   if (marcoAceite.ocorreu) estado = "conectado";
   else if (status === "Não aceitou")
-    estado = verificacoes >= 2 ? "sem_aceite_encerrado" : "nao_aceitou";
+    // Derivado de MAX_VERIFICACOES_ACEITE, nunca de um literal: a régua já mudou
+    // de 3 para 2 e um número escrito aqui divergiria em silêncio na próxima vez.
+    estado = estaNaCategoriaEspecialVerificacao(verificacoes)
+      ? "sem_aceite_encerrado"
+      : "nao_aceitou";
   else if (marcoConvite.ocorreu) estado = "convite_enviado";
   else estado = "nao_convidado";
 

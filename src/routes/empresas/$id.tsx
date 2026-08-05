@@ -61,6 +61,10 @@ import {
   isContatoConectado,
   isContatoJaAbordado,
   STATUS_MENSAGEM_OU_ALEM,
+  STATUS_SEM_ABORDAGEM_COMERCIAL,
+  STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA,
+  STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
+  isContatoAbordagemIndeterminada,
 } from "@/lib/crm/situacao";
 import {
   protegerPatchPerdaMotivos, comSelectPerdaMotivos,
@@ -271,6 +275,10 @@ function EmpresaDetailPage() {
   );
   const cardJaAbordados = useMemo(
     () => contatos.filter((c) => isContatoJaAbordado(c)).length,
+    [contatos],
+  );
+  const cardIndeterminados = useMemo(
+    () => contatos.filter((c) => isContatoAbordagemIndeterminada(c)).length,
     [contatos],
   );
 
@@ -789,10 +797,13 @@ function EmpresaDetailPage() {
           value={contatos.length}
           search={{ empresaId: id, view: "todos" }}
         />
+        {/* O `status` do link é derivado das MESMAS listas dos contadores — se
+            divergir, o card mostra um número e o link abre outro conjunto (foi
+            exatamente o que aconteceu quando a régua de abordagem mudou). */}
         <Indicator
-          label="Ainda não abordados"
+          label="Sem abordagem comercial"
           value={cardAindaNaoAbordados}
-          search={{ empresaId: id, status: "Não abordado,Convite enviado,Conectado,Não aceitou" }}
+          search={{ empresaId: id, status: STATUS_SEM_ABORDAGEM_COMERCIAL.join(",") }}
         />
         <Indicator
           label="Conectados"
@@ -801,9 +812,18 @@ function EmpresaDetailPage() {
           search={{ empresaId: id, status: "Conectado" }}
         />
         <Indicator
-          label="Já abordados"
+          label="Abordados (confirmado)"
           value={cardJaAbordados}
-          search={{ empresaId: id, status: STATUS_MENSAGEM_OU_ALEM.join(",") }}
+          search={{ empresaId: id, status: STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA.join(",") }}
+        />
+        {/* Nunca esconder o que o dado não permite afirmar: sem este card, os
+            indeterminados desapareceriam da tela (não estão em nenhum dos dois
+            acima, por decisão D2/D3). */}
+        <Indicator
+          label="Abordagem indeterminada"
+          value={cardIndeterminados}
+          tone={cardIndeterminados > 0 ? "destructive" : "default"}
+          search={{ empresaId: id, status: STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA.join(",") }}
         />
         <Indicator
           label="Em conversa ativa"
@@ -1027,14 +1047,14 @@ function EmpresaDetailPage() {
         edicao={edicaoContatos}
       />
       <ContatoSection
-        titulo="Contatos já abordados — em andamento"
+        titulo="Contatos com comunicação em andamento"
         contatos={abordadosAtivos}
         respMap={respMap}
-        vazio="Nenhum contato abordado em andamento."
+        vazio="Nenhum contato com comunicação em andamento."
         edicao={edicaoContatos}
       />
       <ContatoSection
-        titulo="Contatos já abordados — encerrados / fechados / perdidos"
+        titulo="Contatos encerrados / fechados / perdidos"
         contatos={abordadosEncerrados}
         respMap={respMap}
         tone="destructive"
