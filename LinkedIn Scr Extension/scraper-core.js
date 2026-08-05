@@ -838,8 +838,12 @@ const SCR_CSV_CABECALHO = [
   "Nome",
   "Empresa",
   "Cargo",
-  "Área",
-  "Senioridade",
+  // SEM "Área" e SEM "Senioridade" por decisão de 2026-08-05: quem classifica é
+  // o CRM, na importação (prepararContatoImportacao.ts). Elas JÁ estiveram aqui,
+  // preenchidas pela régua espelhada — e o efeito colateral era ruim: um valor
+  // no CSV VENCE a inferência do CRM, então um espelho desatualizado
+  // congelaria a classificação errada no banco. Sem as colunas, o CRM sempre
+  // recalcula com a régua viva.
   "LinkedIn",
   "Email",
   "Telefone",
@@ -871,16 +875,9 @@ function scrGerarCsvLeads(perfis) {
       i + 1,
       p.nome,
       p.empresa,
-      // Cargo ORIGINAL, nunca o normalizado.
+      // Cargo ORIGINAL, nunca o normalizado — é a ÚNICA entrada de que o CRM
+      // precisa para deduzir área e senioridade na importação.
       p.cargo,
-      // Área e Senioridade vêm de crmEnriquecerLote (regra-crm.js), que é o
-      // espelho gerado da régua oficial do CRM — a equivalência é provada em
-      // src/lib/crm/simul8ScrSync.test.ts. Ficam vazias quando o perfil não foi
-      // enriquecido (ex.: CSV remontado de um estado antigo), respeitando a
-      // regra de preservar vazio o que não tem informação; nesse caso o CRM
-      // deduz sozinho na importação e chega ao mesmo resultado.
-      p.area || "",
-      p.senioridade || "",
       // URL já canonizada (sem querystring, sem barra final, minúscula).
       p.link,
       "", // Email — não coletado desta página

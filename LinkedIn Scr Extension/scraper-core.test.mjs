@@ -1059,9 +1059,13 @@ test("scrUrlTemKeyword: sem keyword não há o que conferir; URL sem filtro repr
 // Ordem e nomes das colunas não podem mudar sem quebrar a importação.
 // ---------------------------------------------------------------------------
 
+// Contrato revisado em 2026-08-05: SEM "Área" e SEM "Senioridade". Quem
+// classifica é o CRM, na importação — um valor no CSV VENCERIA a inferência e
+// congelaria no banco a conclusão de um espelho possivelmente desatualizado.
 const CABECALHO_CRM =
-  "index,Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone," +
+  "index,Nome,Empresa,Cargo,LinkedIn,Email,Telefone," +
   "Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Serviço/Produto";
+const COL = Object.fromEntries(CABECALHO_CRM.split(",").map((c, i) => [c, i]));
 
 const semBom = (csv) => csv.replace(/^\ufeff/, "");
 
@@ -1093,28 +1097,39 @@ test("Prioridade sempre 'Média' e Serviço/Produto sempre 'SIMUL8'", () => {
   const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
     .split("\r\n")[1]
     .split(",");
-  assert.equal(linha[10], "Média");
-  assert.equal(linha[14], "SIMUL8");
+  assert.equal(linha[COL["Prioridade"]], "Média");
+  assert.equal(linha[COL["Serviço/Produto"]], "SIMUL8");
 });
 
 test("Status abordagem vem preenchido com o valor oficial do CRM", () => {
   const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
     .split("\r\n")[1]
     .split(",");
-  assert.equal(linha[9], "Não abordado");
+  assert.equal(linha[COL["Status abordagem"]], "Não abordado");
 });
 
 test("campos sem informação ficam VAZIOS (Email, Telefone, Canal, Canais, Fonte)", () => {
   const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
     .split("\r\n")[1]
     .split(",");
-  for (const i of [7, 8, 11, 12, 13]) {
+  for (const nome of ["Email", "Telefone", "Canal", "Canais de conversa", "Fonte"]) {
+    const i = COL[nome];
     assert.equal(linha[i], "", `coluna ${i} deveria ficar vazia`);
   }
 });
 
-test("Área e Senioridade saem preenchidas quando o perfil foi classificado", () => {
-  const linha = semBom(
+const QUEBRA = "\r\n";
+
+test("o CSV NÃO tem coluna Área nem Senioridade — quem classifica é o CRM", () => {
+  const cab = semBom(scrGerarCsvLeads([])).split(QUEBRA)[0];
+  assert.ok(!cab.includes("Área"), "Área não pertence mais ao contrato");
+  assert.ok(!cab.includes("Senioridade"), "Senioridade não pertence mais ao contrato");
+});
+
+test("perfil classificado internamente não vaza Área/Senioridade para o CSV", () => {
+  // crmEnriquecerLote continua anexando area/senioridade ao perfil (o painel e o
+  // texto de conferência usam) — mas isso NÃO pode chegar ao arquivo do CRM.
+  const csv = semBom(
     scrGerarCsvLeads([
       {
         nome: "A",
@@ -1125,19 +1140,9 @@ test("Área e Senioridade saem preenchidas quando o perfil foi classificado", ()
         senioridade: "Gerente",
       },
     ]),
-  )
-    .split("\r\n")[1]
-    .split(",");
-  assert.equal(linha[4], "Operações");
-  assert.equal(linha[5], "Gerente");
-});
-
-test("Área e Senioridade ficam vazias em perfil não classificado (o CRM deduz)", () => {
-  const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
-    .split("\r\n")[1]
-    .split(",");
-  assert.equal(linha[4], "");
-  assert.equal(linha[5], "");
+  );
+  assert.ok(!csv.includes("Operações"), "área não pode aparecer no CSV");
+  assert.equal(csv.split(QUEBRA)[1].split(",").length, CABECALHO_CRM.split(",").length);
 });
 
 test("coluna LinkedIn traz a URL normalizada do perfil", () => {
@@ -1149,7 +1154,7 @@ test("coluna LinkedIn traz a URL normalizada do perfil", () => {
   const linha = semBom(scrGerarCsvLeads([p]))
     .split("\r\n")[1]
     .split(",");
-  assert.equal(linha[6], "https://www.linkedin.com/in/joao-silva");
+  assert.equal(linha[COL["LinkedIn"]], "https://www.linkedin.com/in/joao-silva");
 });
 
 test("vírgula e aspas no conteúdo são escapadas sem deslocar colunas", () => {
