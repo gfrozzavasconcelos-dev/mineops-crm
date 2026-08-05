@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/EmptyState";
 import { Building2, History } from "lucide-react";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
-import { contatosStats, isAbordado, isEncerrado } from "@/lib/crm/situacao";
+import { contatosStats, isContatoIniciado, isEncerrado } from "@/lib/crm/situacao";
 import { isFollowupVencido } from "@/lib/crm/atividades";
 import {
   agruparHistoricoPorContato,
@@ -298,7 +298,7 @@ function ResumoComercial({
     // ela já venceu) — nunca conta quem ainda nem começou (Não abordado) nem
     // quem já foi fechado/perdido.
     contatosParados: contatos.filter(
-      (c) => isAbordado(c.status) && !isEncerrado(c.status) && (!c.proximo_followup || isFollowupVencido(c)),
+      (c) => isContatoIniciado(c.status) && !isEncerrado(c.status) && (!c.proximo_followup || isFollowupVencido(c)),
     ).length,
   }), [contatos, oportunidades, negocios]);
   const taxaConversaoGeral = stats.abordados > 0 ? (oportunidadeCriada / stats.abordados) * 100 : 0;

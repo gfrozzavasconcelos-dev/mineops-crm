@@ -271,8 +271,130 @@ export const STATUS_MENSAGEM_OU_ALEM = [
   "Cliente",
 ] as const;
 
-export function isAbordado(status: string): boolean {
+/**
+ * Contato que SAIU de "Não abordado" — ou seja, alguma ação já foi tomada
+ * (convite, conexão, mensagem...). NÃO significa abordagem comercial.
+ *
+ * Renomeado de `isAbordado` na correção conceitual de 2026-08-04: o nome antigo
+ * afirmava "abordado" para quem só recebeu convite de conexão, e era essa a
+ * conflação central do modelo antigo. Para "foi abordado comercialmente?" use
+ * `isAbordagemComercialConfirmada` — nunca esta função.
+ */
+export function isContatoIniciado(status: string): boolean {
   return status !== "Não abordado";
+}
+
+// ---------------------------------------------------------------------------
+// ABORDAGEM COMERCIAL — régua conceitual corrigida em 2026-08-04
+//
+// REGRA FUNDAMENTAL (confirmada pelo negócio): estar conectado não é ter
+// recebido mensagem, e receber mensagem de apresentação NÃO é ter sido abordado
+// comercialmente. Abordagem comercial exige convite OBJETIVO para reunião,
+// conversa, demonstração, diagnóstico ou próximo passo comercial concreto.
+//
+// Como `contatos.status` é uma coluna única que não registra o TEOR da mensagem,
+// o status legado às vezes não permite decidir. Por isso a partição é de TRÊS
+// vias, e o caso "não sei" é explícito em vez de virar um "sim" otimista (que
+// era o comportamento antigo) ou um "não" que esconde informação.
+//
+// A partição abaixo é COMPLETA e SEM SOBREPOSIÇÃO sobre STATUS_ABORDAGEM_OFICIAIS
+// — garantido por teste.
+// ---------------------------------------------------------------------------
+
+/**
+ * Abordagem comercial COMPROVADA pelo próprio status: só estados que não
+ * existiriam sem um convite objetivo já aceito ou superado.
+ */
+export const STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA = [
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente",
+] as const;
+
+/**
+ * Pode ter havido abordagem comercial, mas o status não prova. Nunca contar como
+ * abordado nem como não abordado — é a fila de revisão manual (decisões D2/D3).
+ *
+ * - "2º MENSAGEM ENVIADA": pode ser retomada da apresentação OU convite objetivo.
+ * - "E-mail enviado": não se sabe o teor (D2).
+ * - "Respondeu"/"Em conversa": não se sabe a QUE o contato respondeu (D3).
+ * - "Follow-up necessário": é lembrete, não etapa.
+ * - "Perdido": pode ter sido perdido logo depois da apresentação.
+ */
+export const STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA = [
+  "2º MENSAGEM ENVIADA",
+  "E-mail enviado",
+  "Respondeu",
+  "Em conversa",
+  "Follow-up necessário",
+  "Perdido",
+] as const;
+
+export function isAbordagemComercialConfirmada(status: string): boolean {
+  return (STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(status);
+}
+
+export function isAbordagemComercialIndeterminada(status: string): boolean {
+  return (STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA as readonly string[]).includes(status);
+}
+
+/**
+ * Comprovadamente SEM abordagem comercial — inclui "1º MENSAGEM ENVIADA" e
+ * "Apresentação enviada" (decisão D1: apresentação não é abordagem).
+ */
+export function isSemAbordagemComercial(status: string): boolean {
+  return !isAbordagemComercialConfirmada(status) && !isAbordagemComercialIndeterminada(status);
+}
+
+/**
+ * Régua de SITUAÇÃO COMERCIAL (decisão D9), derivada apenas do status legado.
+ *
+ * Fase A: derivação por status, porque as colunas dedicadas de conexão/
+ * apresentação/abordagem ainda não existem (Fase B). Quando existirem, esta
+ * função passa a ler delas — os call-sites não mudam.
+ *
+ * Nunca afirma abordagem que o dado não comprova: para os status
+ * indeterminados, devolve a situação mais conservadora e quem exibe deve
+ * consultar `isAbordagemComercialIndeterminada` para sinalizar a dúvida.
+ */
+export const SITUACOES_COMERCIAIS = [
+  "Sem abordagem comercial",
+  "Abordado",
+  "Em conversa",
+  "Em qualificação",
+  "Reunião agendada",
+  "Convertido em oportunidade",
+  "Encerrado",
+  "Cliente",
+] as const;
+export type SituacaoComercial = (typeof SITUACOES_COMERCIAIS)[number];
+
+export function situacaoComercialPorStatus(status: string): SituacaoComercial {
+  switch (status) {
+    case "Cliente":
+      return "Cliente";
+    case "Perdido":
+      return "Encerrado";
+    case "Oportunidade criada":
+      return "Convertido em oportunidade";
+    case "Reunião agendada":
+      return "Reunião agendada";
+    case "Reunião realizada":
+      // D9 não tem "Reunião realizada": depois da reunião o contato está sendo
+      // qualificado.
+      return "Em qualificação";
+    case "Respondeu":
+    case "Em conversa":
+      // D3: migram para "Em conversa"; a existência de abordagem comercial
+      // permanece indeterminada.
+      return "Em conversa";
+    default:
+      // Não abordado, Convite enviado, Conectado, Não aceitou,
+      // 1º/2º MENSAGEM ENVIADA, E-mail enviado, Apresentação enviada,
+      // Follow-up necessário.
+      return "Sem abordagem comercial";
+  }
 }
 
 export function isConversaAtiva(status: string): boolean {
@@ -341,7 +463,7 @@ export function situacaoEmpresa(
 ): SituacaoEmpresa {
   if (contatosDaEmpresa.length === 0) return "sem_contatos";
 
-  const abordados = contatosDaEmpresa.filter((c) => isAbordado(c.status));
+  const abordados = contatosDaEmpresa.filter((c) => isContatoIniciado(c.status));
   if (abordados.length === 0) return "sem_abordagem";
 
   if (contatosDaEmpresa.some((c) => c.status === "Oportunidade criada"))
@@ -360,7 +482,7 @@ export function temConversaAtiva(situacao: SituacaoEmpresa): boolean {
 
 export function contatosStats(contatosDaEmpresa: { status: string }[]) {
   const total = contatosDaEmpresa.length;
-  const abordados = contatosDaEmpresa.filter((c) => isAbordado(c.status)).length;
+  const abordados = contatosDaEmpresa.filter((c) => isContatoIniciado(c.status)).length;
   return {
     total,
     abordados,
@@ -377,11 +499,11 @@ export function contatosStats(contatosDaEmpresa: { status: string }[]) {
 // ---------------------------------------------------------------------------
 
 export function isContatoAbordado(contato: { status: string }): boolean {
-  return isAbordado(contato.status);
+  return isContatoIniciado(contato.status);
 }
 
 export function isContatoNaoAbordado(contato: { status: string }): boolean {
-  return !isAbordado(contato.status);
+  return !isContatoIniciado(contato.status);
 }
 
 export function isContatoEmConversaAtiva(contato: { status: string }): boolean {
@@ -475,7 +597,7 @@ export function isEmpresaSemAbordagemEmAndamento(contatosDaEmpresa: { status: st
 
 /** Empresa com pelo menos um contato abordado (status diferente de "Não abordado"). */
 export function isEmpresaComContatosAbordados(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isAbordado(c.status));
+  return contatosDaEmpresa.some((c) => isContatoIniciado(c.status));
 }
 
 /**
@@ -569,42 +691,53 @@ export function isContatoAbordagemEmAndamento(status: string): boolean {
 }
 
 /**
- * "Abordagem comercial efetiva" — houve pelo menos uma ação de contato real
- * (mensagem, e-mail, ligação, resposta etc.), não apenas aceite de conexão.
- * Mesma lista de STATUS_MENSAGEM_OU_ALEM, com nome que expressa a regra de
- * negócio (não "o que vem depois de Convite enviado/Conectado na régua").
+ * Recebeu ALGUMA mensagem (apresentação, follow-up, e-mail...) ou já foi além.
  *
- * Fonte única para os cards independentes "Ainda não abordados"/"Já
- * abordados" (dimensões próprias, que podem se sobrepor a "Conectados" — ver
- * isContatoConectado abaixo — nunca uma partição exclusiva com ele).
+ * Renomeado de `isAbordagemEfetiva` em 2026-08-04: o nome antigo chamava de
+ * "abordagem comercial efetiva" o que é, na maioria dos casos, apenas mensagem
+ * de apresentação — a conflação que a correção conceitual desfez. A LISTA é a
+ * mesma (STATUS_MENSAGEM_OU_ALEM); só o significado do nome foi corrigido.
+ *
+ * Continua sendo a régua certa para "Mensagens enviadas" (card do Dashboard,
+ * /mensagens-enviadas): uma apresentação É uma mensagem enviada. NÃO usar para
+ * decidir abordagem comercial.
  */
-export function isAbordagemEfetiva(status: string): boolean {
+export function isMensagemEnviadaOuAlem(status: string): boolean {
   return (STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(status);
 }
 
 /**
- * Card "Já abordados" — conta todo contato com pelo menos uma abordagem
- * comercial efetiva (1ª/2ª mensagem, e-mail, resposta, reunião, apresentação,
- * proposta, negociação, e também os desfechos que só acontecem depois de uma
- * abordagem: Sem interesse/Sem fit/Perdido/Cliente). Nunca conta contato só
- * conectado sem mensagem — "Conectado" não está em STATUS_MENSAGEM_OU_ALEM.
+ * Card "Já abordados" — passa a contar SOMENTE abordagem comercial COMPROVADA
+ * (decisão D5, correção de 2026-08-04).
+ *
+ * MUDANÇA DE CONTAGEM DELIBERADA: antes esta função era `isAbordagemEfetiva`,
+ * que incluía "1º MENSAGEM ENVIADA", "Apresentação enviada", "E-mail enviado",
+ * "Respondeu" e "Em conversa". O número CAI, e cai de propósito — os contadores
+ * antigos estavam conceitualmente superestimados. Os casos que o status não
+ * permite decidir NÃO voltam para "já abordado": ficam visíveis por
+ * isContatoAbordagemIndeterminada, para revisão manual.
  */
 export function isContatoJaAbordado(contato: { status: string }): boolean {
-  return isAbordagemEfetiva(contato.status);
+  return isAbordagemComercialConfirmada(contato.status);
 }
 
 /**
- * Card "Ainda não abordados" — conta todo contato SEM nenhuma abordagem
- * comercial efetiva ainda, incluindo quem já aceitou a conexão ("Conectado")
- * mas não recebeu nenhuma mensagem. Diferente de isContatoNaoAbordado (que
- * só exclui o status literal "Não abordado" e por isso já tratava "Conectado"
- * como "abordado" — regra usada em situacaoEmpresa()/contatosStats() para uma
- * finalidade diferente, mantida como está). Um contato "Conectado" conta
- * simultaneamente aqui E em isContatoConectado — são dimensões
- * independentes, nunca uma partição exclusiva (ver Seção 7/9 da tarefa).
+ * Card "Ainda não abordados" — comprovadamente sem abordagem comercial.
+ * Inclui quem só está conectado, quem recebeu apresentação e quem recebeu
+ * follow-up da apresentação.
+ *
+ * NÃO é o complemento de isContatoJaAbordado: os status indeterminados não
+ * entram em nenhum dos dois (ver isContatoAbordagemIndeterminada). Afirmar
+ * "ainda não abordado" para um contato que talvez tenha sido abordado seria o
+ * mesmo erro do modelo antigo, só invertido.
  */
 export function isContatoAindaNaoAbordado(contato: { status: string }): boolean {
-  return !isAbordagemEfetiva(contato.status);
+  return isSemAbordagemComercial(contato.status);
+}
+
+/** Contato cujo status não permite decidir se houve abordagem comercial — fila de revisão manual. */
+export function isContatoAbordagemIndeterminada(contato: { status: string }): boolean {
+  return isAbordagemComercialIndeterminada(contato.status);
 }
 
 /**

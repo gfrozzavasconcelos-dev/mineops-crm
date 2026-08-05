@@ -93,20 +93,33 @@ export function isFollowupVencido(contato: { proximo_followup?: string | null })
   return apenasData(contato.proximo_followup) < hojeISO();
 }
 
+/** Dias até a 1ª verificação de aceite, contados do envio do convite. */
+export const DIAS_1A_VERIFICACAO_ACEITE = 2;
+/**
+ * Dias até a 2ª (e última) verificação de aceite, contados da 1ª.
+ *
+ * Era 2 e passou a 7 em 2026-08-04 (decisão aprovada). Com +2/+2/+2 a mesma
+ * verificação voltava para "atrasadas" três vezes em seis dias — era a origem do
+ * volume excessivo de atividades. Depois desta, não existe terceira: ver
+ * MAX_VERIFICACOES_ACEITE em verificacoesAceite.ts.
+ */
+export const DIAS_2A_VERIFICACAO_ACEITE = 7;
+
 /**
  * proximo_followup calculado a partir do novo status — null quando o status não
  * define regra automática. "Conectado" (aceitou a conexão, ainda sem mensagem)
  * NUNCA entra aqui de propósito — não inventa prazo para "enviar primeira
- * mensagem" (regra explícita desta tarefa). "Não aceitou" reusa o mesmo prazo de
- * "Convite enviado" (+2 dias) — é a mesma verificação de aceite, só que já
- * formalizada como "verificado e ainda sem aceite".
+ * mensagem" (regra explícita desta tarefa).
+ *
+ * "Convite enviado" agenda a 1ª verificação (+2 dias); "Não aceitou" (a 1ª
+ * verificação já registrada) agenda a 2ª e ÚLTIMA (+7 dias).
  */
 export function calcularProximoFollowupPorStatus(
   status: string,
   dataBase: string = hojeISO(),
 ): string | null {
-  if (status === "Convite enviado") return somarDias(dataBase, 2);
-  if (status === "Não aceitou") return somarDias(dataBase, 2);
+  if (status === "Convite enviado") return somarDias(dataBase, DIAS_1A_VERIFICACAO_ACEITE);
+  if (status === "Não aceitou") return somarDias(dataBase, DIAS_2A_VERIFICACAO_ACEITE);
   if (status === "1º MENSAGEM ENVIADA") return somarDias(dataBase, 7);
   if (status === "2º MENSAGEM ENVIADA") return somarDias(dataBase, 7);
   return null;
@@ -133,8 +146,12 @@ export const STATUS_COM_CADENCIA_AUTOMATICA = [
  * a mesma data a partir de hoje (idempotente por construção).
  */
 export function getRotuloReagendarCadencia(status: string): string | null {
-  if (status === "Convite enviado") return "Ainda não aceitou — reagendar +2 dias";
-  if (status === "Não aceitou") return "Ainda não aceitou — reagendar +2 dias";
+  if (status === "Convite enviado") {
+    return `Ainda não aceitou — reagendar +${DIAS_1A_VERIFICACAO_ACEITE} dias`;
+  }
+  if (status === "Não aceitou") {
+    return `Ainda não aceitou — reagendar +${DIAS_2A_VERIFICACAO_ACEITE} dias`;
+  }
   if (status === "1º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
   if (status === "2º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
   return null;

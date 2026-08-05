@@ -31,7 +31,11 @@ import {
   isContatoAindaNaoAbordado,
   isContatoConectado,
   isContatoJaAbordado,
-  isAbordagemEfetiva,
+  isMensagemEnviadaOuAlem,
+  isContatoAbordagemIndeterminada,
+  isContatoIniciado,
+  situacaoComercialPorStatus,
+  SITUACOES_COMERCIAIS,
   resolverIdsPorViewAgregada,
   VIEWS_EMPRESA_COM_AGREGACAO,
   agruparContatosEmpresa,
@@ -245,33 +249,123 @@ test("Conectado sem mensagem conta SIMULTANEAMENTE em 'Ainda não abordados' e '
   assert.equal(isContatoConectado(contato), true);
 });
 
-test("1ª mensagem enviada remove de 'Ainda não abordados'", () => {
-  assert.equal(isContatoAindaNaoAbordado({ status: "1º MENSAGEM ENVIADA" }), false);
+// ---------------------------------------------------------------------------
+// REGRA FUNDAMENTAL (correção conceitual de 2026-08-04)
+//
+// Apresentação NÃO é abordagem comercial. Os testes abaixo INVERTEM asserções
+// anteriores de propósito — antes o projeto afirmava que "1º MENSAGEM ENVIADA"
+// e "Apresentação enviada" eram "já abordados", e era exatamente esse o erro.
+// ---------------------------------------------------------------------------
+
+test("1ª mensagem (apresentação) NÃO conta como abordagem comercial", () => {
+  // Antes: isContatoJaAbordado === true. Invertido pela decisão D1/D5.
+  assert.equal(isContatoJaAbordado({ status: "1º MENSAGEM ENVIADA" }), false);
+  assert.equal(isContatoAindaNaoAbordado({ status: "1º MENSAGEM ENVIADA" }), true);
 });
 
-test("1ª mensagem enviada inclui em 'Já abordados'", () => {
-  assert.equal(isContatoJaAbordado({ status: "1º MENSAGEM ENVIADA" }), true);
+test("'Apresentação enviada' NÃO conta como abordagem comercial (D1)", () => {
+  assert.equal(isContatoJaAbordado({ status: "Apresentação enviada" }), false);
+  assert.equal(isContatoAindaNaoAbordado({ status: "Apresentação enviada" }), true);
 });
 
-test("'Não abordado'/'Convite enviado'/'Não aceitou' contam em 'Ainda não abordados', nunca em 'Já abordados'", () => {
-  for (const status of ["Não abordado", "Convite enviado", "Não aceitou"]) {
-    assert.equal(isContatoAindaNaoAbordado({ status }), true, `${status} deveria ser ainda-não-abordado`);
-    assert.equal(isContatoJaAbordado({ status }), false, `${status} não deveria ser já-abordado`);
+test("'Não abordado'/'Convite enviado'/'Conectado'/'Não aceitou' nunca são abordagem comercial", () => {
+  for (const status of ["Não abordado", "Convite enviado", "Conectado", "Não aceitou"]) {
+    assert.equal(isContatoAindaNaoAbordado({ status }), true, `${status} deveria ser sem abordagem`);
+    assert.equal(isContatoJaAbordado({ status }), false, `${status} não deveria ser abordado`);
   }
 });
 
-test("'Ainda não abordados' e 'Já abordados' são complementares — nunca ambos true nem ambos false para o mesmo status", () => {
+const STATUS_ABORDAGEM_CONFIRMADA_ESPERADOS = [
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente",
+];
+
+const STATUS_INDETERMINADOS_ESPERADOS = [
+  "2º MENSAGEM ENVIADA",
+  "E-mail enviado",
+  "Respondeu",
+  "Em conversa",
+  "Follow-up necessário",
+  "Perdido",
+];
+
+test("abordagem comercial confirmada: reunião, oportunidade e cliente", () => {
+  for (const status of STATUS_ABORDAGEM_CONFIRMADA_ESPERADOS) {
+    assert.equal(isContatoJaAbordado({ status }), true, `${status} deveria ser confirmada`);
+    assert.equal(isContatoAindaNaoAbordado({ status }), false);
+  }
+});
+
+test("indeterminados não são contados nem como abordados nem como não abordados", () => {
+  // O status legado não registra o teor da mensagem — afirmar qualquer um dos
+  // dois lados seria inventar informação (D2/D3).
+  for (const status of STATUS_INDETERMINADOS_ESPERADOS) {
+    assert.equal(isContatoAbordagemIndeterminada({ status }), true, `${status}: indeterminado`);
+    assert.equal(isContatoJaAbordado({ status }), false, `${status}: não afirmar abordado`);
+    assert.equal(isContatoAindaNaoAbordado({ status }), false, `${status}: não afirmar o oposto`);
+  }
+});
+
+test("a partição de abordagem comercial é COMPLETA e SEM SOBREPOSIÇÃO", () => {
   for (const status of STATUS_ABORDAGEM_OFICIAIS) {
     const c = { status };
-    assert.notEqual(isContatoAindaNaoAbordado(c), isContatoJaAbordado(c), `divergência para "${status}"`);
-    assert.equal(isContatoAindaNaoAbordado(c), !isAbordagemEfetiva(status));
+    const votos = [
+      isContatoJaAbordado(c),
+      isContatoAindaNaoAbordado(c),
+      isContatoAbordagemIndeterminada(c),
+    ].filter(Boolean).length;
+    assert.equal(votos, 1, `"${status}" deveria cair em exatamente uma das três, caiu em ${votos}`);
   }
 });
 
-test("Reunião realizada/Proposta enviada/Negociação (estágios avançados) contam em 'Já abordados'", () => {
-  assert.equal(isContatoJaAbordado({ status: "Reunião realizada" }), true);
-  assert.equal(isContatoJaAbordado({ status: "Apresentação enviada" }), true);
-  assert.equal(isContatoJaAbordado({ status: "Respondeu" }), true);
+test("isMensagemEnviadaOuAlem continua incluindo a apresentação (é mensagem, sim)", () => {
+  // A régua de "Mensagens enviadas" NÃO muda: uma apresentação é uma mensagem
+  // enviada. O que mudou foi só parar de chamar isso de abordagem comercial.
+  assert.equal(isMensagemEnviadaOuAlem("1º MENSAGEM ENVIADA"), true);
+  assert.equal(isMensagemEnviadaOuAlem("Conectado"), false);
+  assert.equal(isMensagemEnviadaOuAlem("Convite enviado"), false);
+});
+
+test("situação comercial (D9) derivada do status", () => {
+  const esperado: Record<string, string> = {
+    "Não abordado": "Sem abordagem comercial",
+    "Convite enviado": "Sem abordagem comercial",
+    Conectado: "Sem abordagem comercial",
+    "Não aceitou": "Sem abordagem comercial",
+    "1º MENSAGEM ENVIADA": "Sem abordagem comercial",
+    "2º MENSAGEM ENVIADA": "Sem abordagem comercial",
+    "Apresentação enviada": "Sem abordagem comercial",
+    "E-mail enviado": "Sem abordagem comercial",
+    "Follow-up necessário": "Sem abordagem comercial",
+    Respondeu: "Em conversa",
+    "Em conversa": "Em conversa",
+    "Reunião agendada": "Reunião agendada",
+    "Reunião realizada": "Em qualificação",
+    "Oportunidade criada": "Convertido em oportunidade",
+    Perdido: "Encerrado",
+    Cliente: "Cliente",
+  };
+  for (const status of STATUS_ABORDAGEM_OFICIAIS) {
+    assert.equal(situacaoComercialPorStatus(status), esperado[status], `situação de "${status}"`);
+  }
+});
+
+test("toda situação devolvida pertence à régua oficial D9", () => {
+  for (const status of STATUS_ABORDAGEM_OFICIAIS) {
+    assert.ok(
+      (SITUACOES_COMERCIAIS as readonly string[]).includes(situacaoComercialPorStatus(status)),
+      `"${status}" devolveu situação fora da régua`,
+    );
+  }
+});
+
+test("isContatoIniciado é sobre ter saído de 'Não abordado', não sobre abordagem", () => {
+  assert.equal(isContatoIniciado("Não abordado"), false);
+  assert.equal(isContatoIniciado("Convite enviado"), true);
+  // E não pode ser confundido com abordagem comercial:
+  assert.equal(isContatoJaAbordado({ status: "Convite enviado" }), false);
 });
 
 // ---------------------------------------------------------------------------

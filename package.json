@@ -25,6 +25,7 @@
     "backfill:area": "tsx scripts/backfill-area-contatos.ts",
     "backfill:perdidos": "tsx scripts/backfill-perdidos-contatos.ts",
     "dryrun:prazo-oportunidades": "tsx scripts/dry-run-prazo-oportunidades.ts",
+    "volumetria:status": "tsx scripts/volumetria-status-contatos.ts",
     "sync:extension-status": "tsx scripts/sync-extension-status.ts",
     "sync:extension-area": "tsx scripts/sync-extension-area.ts",
     "sync:extension-simul8": "tsx scripts/sync-extension-simul8.ts"

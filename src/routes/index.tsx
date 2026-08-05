@@ -367,9 +367,9 @@ function Dashboard() {
   // Memoizado (achado da auditoria de performance) — antes recomputava 4 filter+map
   // sobre toda a base a cada render do Dashboard.
   const resumoAtividades = useMemo(() => getResumoAtividades([
-    // Categoria "3 verificações sem aceite" (verificacoes_convite >= 3) nunca
+    // Categoria "Verificações sem aceite" (verificacoes_convite >= MAX) nunca
     // entra neste resumo — sai da contagem/badge de atividades hoje/atrasadas
-    // assim que atinge a 3ª verificação (ver src/lib/crm/verificacoesAceite.ts).
+    // assim que atinge a última verificação (ver src/lib/crm/verificacoesAceite.ts).
     // `verificacoes_convite` só vem preenchido quando VERIFICACOES_ACEITE_DISPONIVEL
     // for true; com a flag false, `?? 0` nunca filtra ninguém (zero mudança de
     // comportamento até a migration ser aplicada).

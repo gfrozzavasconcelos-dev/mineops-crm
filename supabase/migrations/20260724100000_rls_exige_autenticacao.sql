@@ -1,9 +1,19 @@
 -- ============================================================================
--- NAO APLICADA ainda neste arquivo (aplicar via `supabase db push` somente
--- apos a Etapa 8/9 do processo de correcao — dry-run limpo, extensao
--- autenticada e testada). Ver docs/plano-rls-crm-simul8.md (Secao 9) para o
--- historico desta proposta — este arquivo e a versao atualizada para o
--- schema atual (13 tabelas, nao as 10 do plano original).
+-- APLICADA EM PRODUCAO. Este cabecalho dizia "NAO APLICADA ainda neste
+-- arquivo" e estava DESATUALIZADO — corrigido em 2026-08-04 (somente
+-- comentario; nenhuma alteracao de SQL, de banco ou de RLS nesta correcao).
+--
+-- Confirmacao registrada em docs/claude/current-state.md (secao "RLS ESTA
+-- APLICADA em producao", 2026-08-03), verificada ao vivo via REST: uma consulta
+-- com apenas a chave publicavel/anon responde HTTP 200 com corpo vazio (`[]`)
+-- em contatos/empresas/responsaveis — ou seja, a policy esta filtrando as
+-- linhas, que e o comportamento esperado de RLS ativa.
+--
+-- Ler so este arquivo levava a concluir exatamente o contrario do real, com
+-- risco de alguem tentar "aplicar" de novo ou assumir que o banco esta aberto.
+-- Ver docs/plano-rls-crm-simul8.md (Secao 9) para o historico da proposta —
+-- este arquivo e a versao atualizada para o schema atual (13 tabelas, nao as
+-- 10 do plano original).
 --
 -- ============================================================================
 -- BLOQUEIO ORIGINAL — RESOLVIDO

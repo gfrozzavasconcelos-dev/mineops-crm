@@ -14,7 +14,7 @@ export const Route = createFileRoute("/atividades-atrasadas")({
  * Enquanto VERIFICACOES_ACEITE_DISPONIVEL for `false` (migration
  * 20260715130000 ainda não aplicada), esta página se comporta EXATAMENTE
  * como antes desta tarefa — só `<AtividadesJanelaFixaView janela="atrasadas" />`,
- * sem nenhuma aba nova. A categoria "3 verificações sem aceite" nunca entra
+ * sem nenhuma aba nova. A categoria "Verificações sem aceite" nunca entra
  * na lista/contagem/badge normal de atrasadas (consulta e componente
  * totalmente separados, ver VerificacoesSemAceiteSection) — nunca aparece
  * simultaneamente na lista comum.
@@ -33,7 +33,7 @@ function AtividadesAtrasadasPage() {
           Atividades atrasadas
         </Button>
         <Button variant={aba === "verificacoes" ? "default" : "outline"} size="sm" onClick={() => setAba("verificacoes")}>
-          3 verificações sem aceite
+          Verificações sem aceite
         </Button>
       </div>
       {aba === "atrasadas" ? (

@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { AbrirLinkedinsButton } from "@/components/atividades/AbrirLinkedinsButton";
 import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBadge";
 import { InlineBadgeSelect, InlineSelect, InlineMultiSelect } from "@/components/InlineEdit";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
@@ -1046,6 +1047,7 @@ function EmpresaDetailPage() {
         respMap={respMap}
         vazio="Todos os contatos já foram abordados."
         edicao={edicaoContatos}
+        abrirLinkedins
       />
 
       <Card className="mb-4">
@@ -1286,6 +1288,7 @@ function ContatoSection({
   vazio,
   tone,
   edicao,
+  abrirLinkedins,
 }: {
   titulo: string;
   contatos: Contato[];
@@ -1293,6 +1296,13 @@ function ContatoSection({
   vazio: string;
   tone?: "success" | "destructive";
   edicao: EdicaoContatos;
+  /**
+   * Mostra o botão de abrir os perfis do LinkedIn em lotes de 10
+   * (AbrirLinkedinsButton, já usado nas Atividades). Abre exatamente o conjunto
+   * FILTRADO da seção — nunca a lista inteira — respeitando o contrato do
+   * componente ("quem chama já aplicou busca/filtros").
+   */
+  abrirLinkedins?: boolean;
 }) {
   const [expandido, setExpandido] = useState(false);
   // Estado de filtro INDEPENDENTE por seção (uma instância de ContatoSection
@@ -1362,8 +1372,11 @@ function ContatoSection({
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center justify-between flex-wrap gap-1">
           <span>{titulo}</span>
-          <span className="text-xs text-muted-foreground font-normal">
-            {visiveis.length} de {filtrados.length}
+          <span className="flex items-center gap-2">
+            {abrirLinkedins && <AbrirLinkedinsButton contatos={filtrados} />}
+            <span className="text-xs text-muted-foreground font-normal">
+              {visiveis.length} de {filtrados.length}
+            </span>
           </span>
         </CardTitle>
         <div className="flex flex-wrap items-center gap-2 mt-2">

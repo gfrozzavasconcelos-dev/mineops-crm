@@ -19,7 +19,11 @@ import {
   protegerPatchPrazoOportunidades, protegerPatchPrazoNegocios,
   comSelectVerificacoesAceite, protegerPatchVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
-import { registrarVerificacaoAceite, estaNaCategoriaEspecialVerificacao } from "@/lib/crm/verificacoesAceite";
+import {
+  registrarVerificacaoAceite,
+  estaNaCategoriaEspecialVerificacao,
+  MAX_VERIFICACOES_ACEITE,
+} from "@/lib/crm/verificacoesAceite";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 
@@ -181,7 +185,7 @@ export function useAtividadesData() {
   ), [contatos, empresaMap]);
 
   const abordagensRows: AbordagemLinha[] = useMemo(() => contatos.reduce<AbordagemLinha[]>((acc, c) => {
-    // Categoria "3 verificações sem aceite" nunca aparece na lista normal de
+    // Categoria "Verificações sem aceite" nunca aparece na lista normal de
     // atividades (nem entra na contagem/badge de atrasadas, que é derivada
     // desta mesma lista via resumoGlobal abaixo) — ver
     // src/lib/crm/verificacoesAceite.ts. `verificacoes_convite` só existe
@@ -273,7 +277,7 @@ export function useAtividadesData() {
    * src/lib/crm/verificacoesAceite.ts: 1ª/2ª verificação empurram
    * proximo_followup (mesma régua de calcularProximoFollowupPorStatus) e
    * mantêm o contato no fluxo normal; a 3ª não mexe na data e move o contato
-   * para a categoria "3 verificações sem aceite" (que passa a ser filtrada de
+   * para a categoria "Verificações sem aceite" (que passa a ser filtrada de
    * abordagensRows/resumoGlobal acima assim que a query for refeita).
    *
    * Concorrência/duplicidade: o UPDATE só é aplicado
@@ -312,10 +316,13 @@ export function useAtividadesData() {
       qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
       qc.invalidateQueries({ queryKey: ["atividades", "verificacoes-sem-aceite"] });
+      // Mensagem derivada de MAX_VERIFICACOES_ACEITE — nunca com o número
+      // escrito à mão (era "3ª verificação"/"de 3", que ficaria mentindo ao
+      // mudar a régua).
       toast.success(
         resultado.moverParaCategoriaEspecial
-          ? "3ª verificação registrada — contato movido para \"3 verificações sem aceite\"."
-          : `Verificação ${resultado.novaContagem} de 3 registrada — follow-up reagendado.`,
+          ? `Última verificação registrada (${resultado.novaContagem} de ${MAX_VERIFICACOES_ACEITE}) — contato movido para "Verificações sem aceite".`
+          : `Verificação ${resultado.novaContagem} de ${MAX_VERIFICACOES_ACEITE} registrada — follow-up reagendado.`,
       );
     },
     // O erro de concorrência lançado acima (`new Error("Este contato já foi

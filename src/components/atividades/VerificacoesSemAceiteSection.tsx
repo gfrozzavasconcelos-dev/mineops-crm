@@ -12,7 +12,7 @@ import { reiniciarVerificacaoAceite, MAX_VERIFICACOES_ACEITE } from "@/lib/crm/v
 import { comSelectVerificacoesAceite, VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
 
 /**
- * Categoria dedicada "3 verificações sem aceite" (Seção 22 do pedido) — NUNCA
+ * Categoria dedicada "Verificações sem aceite" — NUNCA
  * entra na lista/contagem/badge normal de Atividades atrasadas nem no
  * Dashboard (consulta própria, isolada da consulta geral de atividades).
  *
@@ -96,7 +96,7 @@ export function VerificacoesSemAceiteSection() {
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center justify-between">
-          <span>3 verificações sem aceite</span>
+          <span>Verificações sem aceite</span>
           <span className="text-xs text-muted-foreground font-normal">{contatos.length}</span>
         </CardTitle>
       </CardHeader>
@@ -147,7 +147,7 @@ export function VerificacoesSemAceiteSection() {
                     <TableCell className="text-sm text-muted-foreground">{c.responsaveis?.nome ?? "—"}</TableCell>
                     <TableCell className="text-sm">
                       {/* Data visível no texto, não só no title (achado da auditoria de
-                          acessibilidade) — antes era a única fonte da data da 3ª verificação,
+                          acessibilidade) — antes era a única fonte da data da última verificação,
                           inacessível por teclado/toque/leitor de tela. */}
                       {c.verificacoes_convite}/{MAX_VERIFICACOES_ACEITE}
                       {c.verificacao_convite_em && (

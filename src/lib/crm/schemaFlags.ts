@@ -89,7 +89,7 @@ export function comSelectPrazoNegocios(colunas: string): string {
   return PRAZO_OPORTUNIDADES_DISPONIVEL ? `${colunas},proxima_acao,prioridade` : colunas;
 }
 
-/** `contatos.verificacoes_convite`/`verificacao_convite_em` — migration 20260715130000 (aplicada em 2026-07-15). Regra "3 verificações sem aceite", ver src/lib/crm/verificacoesAceite.ts. */
+/** `contatos.verificacoes_convite`/`verificacao_convite_em` — migration 20260715130000 (aplicada em 2026-07-15). Regra "Verificações sem aceite", ver src/lib/crm/verificacoesAceite.ts. */
 export const VERIFICACOES_ACEITE_DISPONIVEL = true;
 
 /**

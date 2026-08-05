@@ -327,8 +327,11 @@ test("(3) ao mudar de 'Convite enviado' (cadência) para 'Conectado', proximo_fo
   assert.equal(patch.proximo_followup, null);
 });
 
-test("(6) 'Não aceitou' reagenda para exatamente 2 dias corridos após a ação (calcularProximoFollowupPorStatus)", () => {
-  assert.equal(calcularProximoFollowupPorStatus("Não aceitou", "2026-01-10"), "2026-01-12");
+test("(6) 'Não aceitou' reagenda para exatamente 7 dias corridos (a 2ª e última verificação; era 2)", () => {
+  // Régua alterada em 2026-08-04: a 2ª verificação passou de +2 para +7 dias.
+  // Com +2/+2/+2 a mesma verificação voltava para "atrasadas" três vezes em seis
+  // dias — origem do volume excessivo de atividades.
+  assert.equal(calcularProximoFollowupPorStatus("Não aceitou", "2026-01-10"), "2026-01-17");
 });
 
 test("(7) mudar para 'Não aceitou' recalcula proximo_followup a partir de hoje — remove a atividade da lista de atrasadas atual", () => {
@@ -343,7 +346,7 @@ test("(8) repetir a mesma ação ('Não aceitou' -> 'Não aceitou') é idempoten
   const patch1 = aplicarRegraFollowupPorStatus(base, "Não aceitou");
   const patch2 = aplicarRegraFollowupPorStatus(base, "Não aceitou");
   assert.deepEqual(patch1, patch2);
-  assert.equal(getRotuloReagendarCadencia("Não aceitou"), "Ainda não aceitou — reagendar +2 dias");
+  assert.equal(getRotuloReagendarCadencia("Não aceitou"), "Ainda não aceitou — reagendar +7 dias");
 });
 
 test("'Convite enviado' e 'Não aceitou' mapeiam para o mesmo tipo de atividade 'verificar_aceite'; 'Conectado' assume 'enviar_primeira_mensagem'", () => {

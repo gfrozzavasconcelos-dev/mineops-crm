@@ -31,7 +31,16 @@ import {
 } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
-import { isAbordado, isConversaAtiva, isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, type MotivoPerda } from "@/lib/crm/situacao";
+import {
+  isAbordagemComercialConfirmada,
+  isAbordagemComercialIndeterminada,
+  situacaoComercialPorStatus,
+  isConversaAtiva,
+  isPerdaMotivosValido,
+  MOTIVOS_PERDA,
+  MOTIVO_PERDA_LABEL,
+  type MotivoPerda,
+} from "@/lib/crm/situacao";
 import {
   protegerPatchPerdaMotivos, protegerPatchServicosProduto, comSelectServicosProdutos,
   garantirPatchNaoVazio,
@@ -362,9 +371,28 @@ function ContatoDetailPage() {
           <h1 className="text-xl font-semibold">{contato.nome}</h1>
           <StatusBadge value={contato.status} />
           <PriorityBadge value={contato.prioridade} />
-          <Badge variant="outline" className={isAbordado(contato.status) ? "bg-success/15 text-success border-success/30" : "bg-secondary text-secondary-foreground"}>
-            {isAbordado(contato.status) ? "Abordado" : "Não abordado"}
+          {/* Situação COMERCIAL (régua D9), não "saiu de Não abordado". O badge
+              antigo usava isAbordado e por isso mostrava "Abordado" para quem só
+              tinha recebido convite de conexão. */}
+          <Badge
+            variant="outline"
+            className={
+              isAbordagemComercialConfirmada(contato.status)
+                ? "bg-success/15 text-success border-success/30"
+                : "bg-secondary text-secondary-foreground"
+            }
+          >
+            {situacaoComercialPorStatus(contato.status)}
           </Badge>
+          {isAbordagemComercialIndeterminada(contato.status) && (
+            <Badge
+              variant="outline"
+              className="bg-warning/15 text-warning-foreground border-warning/40"
+              title="O status legado não registra o teor da mensagem — não é possível afirmar se houve abordagem comercial. Precisa de revisão manual."
+            >
+              Abordagem indeterminada
+            </Badge>
+          )}
           {isConversaAtiva(contato.status) && (
             <Badge variant="outline" className="bg-warning/15 text-warning-foreground border-warning/40">Em conversa ativa</Badge>
           )}
