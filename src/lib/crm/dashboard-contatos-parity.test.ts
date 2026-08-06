@@ -28,6 +28,9 @@ import {
   STATUS_ABORDAGEM_OFICIAIS,
   STATUS_CONVERSA_ATIVA,
   STATUS_MENSAGEM_OU_ALEM,
+  STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA,
+  STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
+  STATUS_SEM_ABORDAGEM_COMERCIAL,
   isConversaAtiva,
 } from "./situacao";
 
@@ -132,4 +135,128 @@ test("o Dashboard não reescreve a régua de conversa ativa à mão", () => {
     !/status\s*===\s*"Respondeu"/.test(fonte),
     "comparação literal de status no Dashboard — use a régua de situacao.ts",
   );
+});
+
+// ---------------------------------------------------------------------------
+// D9 — os três conjuntos de abordagem comercial
+//
+// A regra mais fácil de quebrar de todo o produto: apresentação enviada NÃO é
+// abordagem. Cada card tem uma rota de destino que aplica a mesma lista no
+// servidor; se as duas se soltarem, o card diz um número e a lista mostra
+// outro, e o operador para de confiar nos dois.
+// ---------------------------------------------------------------------------
+
+test("os três conjuntos de abordagem PARTICIONAM os status oficiais", () => {
+  // Sem sobra e sem sobreposição: todo status cai em exatamente um. Um status
+  // novo que não entrasse em nenhum sumiria das três telas ao mesmo tempo.
+  for (const status of TODOS) {
+    const em = [
+      (STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(status),
+      (STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA as readonly string[]).includes(status),
+      (STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string[]).includes(status),
+    ].filter(Boolean).length;
+    assert.equal(
+      em,
+      1,
+      `"${status}" pertence a ${em} conjuntos de abordagem — deveria ser exatamente 1`,
+    );
+  }
+});
+
+test("apresentação, convite e conexão NUNCA contam como abordagem confirmada", () => {
+  // Critério de aceitação explícito do produto.
+  for (const status of [
+    "Não abordado",
+    "Convite enviado",
+    "Conectado",
+    "Não aceitou",
+    "1º MENSAGEM ENVIADA",
+    "Apresentação enviada",
+  ]) {
+    assert.ok(
+      !(STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(status),
+      `"${status}" não pode contar como abordagem confirmada`,
+    );
+  }
+});
+
+test("indeterminada nunca é somada a confirmada nem a sem-abordagem", () => {
+  for (const status of STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA) {
+    assert.ok(!(STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(status));
+    assert.ok(!(STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string[]).includes(status));
+  }
+});
+
+test("/abordagem-confirmada filtra pela constante, não por lista própria", () => {
+  const fonte = ler("abordagem-confirmada.tsx");
+  assert.match(fonte, /q\.in\("status", STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA\)/);
+});
+
+test("/abordagem-indeterminada filtra pela constante", () => {
+  const fonte = ler("abordagem-indeterminada.tsx");
+  assert.match(fonte, /q\.in\("status", STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA\)/);
+});
+
+test("/sem-abordagem-comercial filtra pela constante DERIVADA", () => {
+  // Derivada, nunca redigitada: um status novo entra sozinho no conjunto certo.
+  const fonte = ler("sem-abordagem-comercial.tsx");
+  assert.match(fonte, /q\.in\("status", STATUS_SEM_ABORDAGEM_COMERCIAL\)/);
+});
+
+test("/conectados-sem-mensagem usa o status exato do card", () => {
+  const fonte = ler("conectados-sem-mensagem.tsx");
+  assert.match(fonte, /q\.eq\("status", "Conectado"\)/);
+});
+
+test("/sem-responsavel filtra por responsavel_id nulo no SERVIDOR", () => {
+  // `.is(null)` no servidor, nunca um filtro em memória sobre a página — este
+  // é o card de 3.063 contatos.
+  const fonte = ler("sem-responsavel.tsx");
+  assert.match(fonte, /q\.is\("responsavel_id", null\)/);
+});
+
+test("/origem-prm usa a constante canônica da fonte, não a string solta", () => {
+  const fonte = ler("origem-prm.tsx");
+  assert.match(fonte, /q\.eq\("fonte", FONTE_PRM_MINITAB\)/);
+});
+
+test("o Dashboard conta os conjuntos de abordagem pelas mesmas constantes", () => {
+  const fonte = ler("index.tsx");
+  assert.match(fonte, /STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string\[\]/);
+  assert.match(fonte, /STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA as readonly string\[\]/);
+  assert.match(fonte, /STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string\[\]/);
+  assert.match(fonte, /c\.fonte === FONTE_PRM_MINITAB/);
+});
+
+test("o Dashboard busca responsavel_id e fonte — sem isso os cards contariam zero", () => {
+  const fonte = ler("index.tsx");
+  assert.match(fonte, /status,prioridade,proximo_followup,empresa_id,responsavel_id,fonte/);
+});
+
+test("cada card novo aponta para uma rota que existe", () => {
+  const fonte = ler("index.tsx");
+  const rotas = [
+    "/abordagem-confirmada",
+    "/abordagem-indeterminada",
+    "/sem-abordagem-comercial",
+    "/conectados-sem-mensagem",
+    "/sem-responsavel",
+    "/origem-prm",
+  ];
+  for (const rota of rotas) {
+    assert.match(fonte, new RegExp(`to="${rota}"`), `nenhum card aponta para ${rota}`);
+    // O arquivo de rota precisa existir de fato — um `to` para rota inexistente
+    // quebra só em runtime, no clique do operador.
+    assert.ok(
+      fs.existsSync(path.join(ROTAS, `${rota.slice(1)}.tsx`)),
+      `rota ${rota} não existe em src/routes`,
+    );
+  }
+});
+
+test("verificações sem aceite continua fora da contagem normal de atividades", () => {
+  // A categoria especial sai da cadência ativa; contá-la de novo no card de
+  // atrasadas duplicaria o mesmo contato em duas filas.
+  const fonte = ler("index.tsx");
+  assert.match(fonte, /estaNaCategoriaEspecialVerificacao\(c\.verificacoes_convite \?\? 0\)/);
 });

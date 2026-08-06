@@ -13,7 +13,10 @@ import {
   isConversaAtiva, isEmpresaSemConversaAtiva,
   isEmpresaEmConversaAtiva, isEmpresaSemAbordagemEmAndamento, isEmpresaComAbordagemEmAndamento,
   isEmpresaNaoMapeada, STATUS_MENSAGEM_OU_ALEM,
+  STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA, STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
+  STATUS_SEM_ABORDAGEM_COMERCIAL,
 } from "@/lib/crm/situacao";
+import { FONTE_PRM_MINITAB } from "@/lib/crm/constants";
 import { calcularTotalAltaPrioridade } from "@/lib/crm/altaPrioridade";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
@@ -43,6 +46,10 @@ type ContatoStat = {
   // verificações sem aceite" do resumo de atividades abaixo — nunca some de
   // outros cálculos do Dashboard (total de contatos, pipeline etc.).
   verificacoes_convite?: number;
+  /** Para "Contatos sem responsável" — o maior buraco operacional da base hoje. */
+  responsavel_id: string | null;
+  /** Para distinguir lead do PRM Minitab de prospecção ativa. */
+  fonte: string | null;
 };
 type TarefaStat = { status: string; data_vencimento: string | null; prioridade: string };
 type OportunidadeStat = {
@@ -88,7 +95,7 @@ function useDashboardData() {
     // fetchAllRows pagina em lotes de 1000 — select direto sem range ficaria truncado
     // no limite padrão do PostgREST (a base de contatos já passou de 1000 linhas).
     // fetchAllRows já lança erro internamente se algum lote falhar.
-    queryFn: () => fetchAllRows<ContatoStat>("contatos", comSelectVerificacoesAceite("status,prioridade,proximo_followup,empresa_id")),
+    queryFn: () => fetchAllRows<ContatoStat>("contatos", comSelectVerificacoesAceite("status,prioridade,proximo_followup,empresa_id,responsavel_id,fonte")),
   });
   const tarefasQ = useQuery({
     queryKey: ["dashboard", "tarefas"],
@@ -322,6 +329,53 @@ function Dashboard() {
   // enviada, E-mail enviado, Follow-up necessário, Oportunidade criada).
   const contatosEmConversa = useMemo(() => contatos.filter((c) => isConversaAtiva(c.status)).length, [contatos]);
 
+  // -------------------------------------------------------------------------
+  // D9 — os três conjuntos de abordagem comercial, SEMPRE separados.
+  //
+  // "Sem abordagem" inclui de propósito quem já foi convidado, conectado e até
+  // recebeu apresentação: nada disso é proposta comercial. "Indeterminada" é um
+  // conjunto próprio, nunca somado a nenhum dos outros dois — houve comunicação
+  // de teor desconhecido, e escolher um lado no escuro faz o operador abordar
+  // de novo quem já foi abordado (ou desistir de quem nunca recebeu proposta).
+  //
+  // Cada card usa a MESMA lista que a rota de destino aplica no servidor
+  // (ver dashboard-contatos-parity.test.ts), então o número do card e o total
+  // da lista nunca divergem.
+  // -------------------------------------------------------------------------
+  const abordagemConfirmada = useMemo(
+    () => contatos.filter((c) => (STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(c.status)).length,
+    [contatos],
+  );
+  const abordagemIndeterminada = useMemo(
+    () => contatos.filter((c) => (STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA as readonly string[]).includes(c.status)).length,
+    [contatos],
+  );
+  const semAbordagemComercial = useMemo(
+    () => contatos.filter((c) => (STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string[]).includes(c.status)).length,
+    [contatos],
+  );
+  // Conectado e ainda sem nenhuma mensagem — a fila mais acionável que existe:
+  // o custo do convite já foi pago e o canal está aberto.
+  const conectadosSemMensagem = useMemo(
+    () => contatos.filter((c) => c.status === "Conectado").length,
+    [contatos],
+  );
+  const contatosSemResponsavel = useMemo(
+    () => contatos.filter((c) => !c.responsavel_id).length,
+    [contatos],
+  );
+  const leadsPrm = useMemo(
+    () => contatos.filter((c) => c.fonte === FONTE_PRM_MINITAB).length,
+    [contatos],
+  );
+  // Categoria "Verificações sem aceite": sai da cadência ativa e tem tela
+  // própria — nunca entra na contagem normal de atrasadas (ver
+  // useAtividadesData/VerificacoesSemAceiteSection).
+  const verificacoesSemAceite = useMemo(
+    () => contatos.filter((c) => estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0)).length,
+    [contatos],
+  );
+
   // Cada empresa é contada NO MÁXIMO uma vez por card, mesmo com vários contatos
   // na mesma situação (some()/every() são booleanos por empresa, não somam
   // ocorrências de contato) — mesma régua central de situacao.ts usada pela
@@ -482,6 +536,19 @@ function Dashboard() {
         <KpiCard icon={Users} label="Convites enviados" value={convitesEnviados} to="/convites-enviados" error={contatosFalhou} loading={contatosCarregando} />
         <KpiCard icon={MessageCircle} label="Mensagens enviadas" value={mensagensEnviadas} to="/mensagens-enviadas" error={contatosFalhou} loading={contatosCarregando} />
         <KpiCard icon={MessageCircle} label="Responderam" value={responderam} tone="success" to="/responderam" error={contatosFalhou} loading={contatosCarregando} />
+      </KpiSection>
+
+      <KpiSection title="Abordagem comercial (D9)">
+        <KpiCard icon={Target} label="Abordagem confirmada" value={abordagemConfirmada} tone="success" to="/abordagem-confirmada" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={AlertTriangle} label="Abordagem indeterminada" value={abordagemIndeterminada} tone="warning" to="/abordagem-indeterminada" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={Users} label="Sem abordagem comercial" value={semAbordagemComercial} to="/sem-abordagem-comercial" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={Users} label="Conectados sem mensagem" value={conectadosSemMensagem} to="/conectados-sem-mensagem" error={contatosFalhou} loading={contatosCarregando} />
+      </KpiSection>
+
+      <KpiSection title="Cobertura e origem">
+        <KpiCard icon={AlertTriangle} label="Contatos sem responsável" value={contatosSemResponsavel} tone="destructive" to="/sem-responsavel" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={AlertTriangle} label="Verificações sem aceite" value={verificacoesSemAceite} tone="warning" to="/atividades-atrasadas" error={contatosFalhou} loading={contatosCarregando} />
+        <KpiCard icon={Users} label="Leads do PRM Minitab" value={leadsPrm} to="/origem-prm" error={contatosFalhou} loading={contatosCarregando} />
       </KpiSection>
 
       <KpiSection title="Empresas — abordagem e conversa">
