@@ -21,6 +21,7 @@ import { Route as IndicadoresComerciaisRouteImport } from './routes/indicadores-
 import { Route as ImportarRouteImport } from './routes/importar'
 import { Route as EsqueciSenhaRouteImport } from './routes/esqueci-senha'
 import { Route as EmConversaRouteImport } from './routes/em-conversa'
+import { Route as DuplicadosRouteImport } from './routes/duplicados'
 import { Route as ConvitesEnviadosRouteImport } from './routes/convites-enviados'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as AtividadesHojeRouteImport } from './routes/atividades-hoje'
@@ -95,6 +96,11 @@ const EsqueciSenhaRoute = EsqueciSenhaRouteImport.update({
 const EmConversaRoute = EmConversaRouteImport.update({
   id: '/em-conversa',
   path: '/em-conversa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DuplicadosRoute = DuplicadosRouteImport.update({
+  id: '/duplicados',
+  path: '/duplicados',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConvitesEnviadosRoute = ConvitesEnviadosRouteImport.update({
@@ -183,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/atividades-hoje': typeof AtividadesHojeRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
+  '/duplicados': typeof DuplicadosRoute
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
@@ -212,6 +219,7 @@ export interface FileRoutesByTo {
   '/atividades-hoje': typeof AtividadesHojeRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
+  '/duplicados': typeof DuplicadosRoute
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
@@ -242,6 +250,7 @@ export interface FileRoutesById {
   '/atividades-hoje': typeof AtividadesHojeRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
+  '/duplicados': typeof DuplicadosRoute
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/importar': typeof ImportarRoute
@@ -273,6 +282,7 @@ export interface FileRouteTypes {
     | '/atividades-hoje'
     | '/configuracoes'
     | '/convites-enviados'
+    | '/duplicados'
     | '/em-conversa'
     | '/esqueci-senha'
     | '/importar'
@@ -302,6 +312,7 @@ export interface FileRouteTypes {
     | '/atividades-hoje'
     | '/configuracoes'
     | '/convites-enviados'
+    | '/duplicados'
     | '/em-conversa'
     | '/esqueci-senha'
     | '/importar'
@@ -331,6 +342,7 @@ export interface FileRouteTypes {
     | '/atividades-hoje'
     | '/configuracoes'
     | '/convites-enviados'
+    | '/duplicados'
     | '/em-conversa'
     | '/esqueci-senha'
     | '/importar'
@@ -361,6 +373,7 @@ export interface RootRouteChildren {
   AtividadesHojeRoute: typeof AtividadesHojeRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   ConvitesEnviadosRoute: typeof ConvitesEnviadosRoute
+  DuplicadosRoute: typeof DuplicadosRoute
   EmConversaRoute: typeof EmConversaRoute
   EsqueciSenhaRoute: typeof EsqueciSenhaRoute
   ImportarRoute: typeof ImportarRoute
@@ -465,6 +478,13 @@ declare module '@tanstack/react-router' {
       path: '/em-conversa'
       fullPath: '/em-conversa'
       preLoaderRoute: typeof EmConversaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/duplicados': {
+      id: '/duplicados'
+      path: '/duplicados'
+      fullPath: '/duplicados'
+      preLoaderRoute: typeof DuplicadosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/convites-enviados': {
@@ -595,6 +615,7 @@ const rootRouteChildren: RootRouteChildren = {
   AtividadesHojeRoute: AtividadesHojeRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   ConvitesEnviadosRoute: ConvitesEnviadosRoute,
+  DuplicadosRoute: DuplicadosRoute,
   EmConversaRoute: EmConversaRoute,
   EsqueciSenhaRoute: EsqueciSenhaRoute,
   ImportarRoute: ImportarRoute,
