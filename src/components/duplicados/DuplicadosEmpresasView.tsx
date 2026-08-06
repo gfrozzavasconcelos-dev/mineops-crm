@@ -28,8 +28,8 @@ import {
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
 import { Building2, EyeOff } from "lucide-react";
-import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { formatDateBR } from "@/lib/crm/format";
+import { useEmpresasParaRevisao } from "@/hooks/useEmpresasParaRevisao";
 import {
   detectarDuplicadosEmpresas,
   sugerirEmpresaPrincipal,
@@ -60,20 +60,17 @@ export function DuplicadosEmpresasView() {
 
   // Base inteira: a duplicata pode estar em qualquer página, então paginar no
   // servidor esconderia grupos. A paginação acontece sobre os GRUPOS formados.
+  //
+  // A consulta é COMPARTILHADA com a aba de candidatos a alias
+  // (useEmpresasParaRevisao): as duas liam a mesma tabela com chaves
+  // diferentes, e alternar de aba rebaixava tudo sem dado novo.
   const {
     data: empresas = [],
     isLoading,
     isError,
     refetch,
     isRefetching,
-  } = useQuery({
-    queryKey: ["duplicados-empresas", "empresas"],
-    queryFn: () =>
-      fetchAllRows<EmpresaDuplicavel>(
-        "empresas",
-        "id,nome,nome_normalizado,website,linkedin,segmento,pais,estado,status,responsavel_id,created_at",
-      ),
-  });
+  } = useEmpresasParaRevisao();
 
   const grupos = useMemo(() => detectarDuplicadosEmpresas(empresas), [empresas]);
   const visiveis = useMemo(

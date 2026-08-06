@@ -13,7 +13,6 @@
 // aplicado.
 // ---------------------------------------------------------------------------
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { QueryState } from "@/components/PageShell";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,8 +21,8 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
 import { Tags, ShieldAlert } from "lucide-react";
-import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { ALIASES_EMPRESA_CONFIRMADOS } from "@/lib/crm/identidadeEmpresa";
+import { useEmpresasParaRevisao } from "@/hooks/useEmpresasParaRevisao";
 import {
   levantarCandidatosAlias,
   simularAliasConfirmado,
@@ -46,17 +45,17 @@ export function CandidatosAliasView() {
   const [pagina, setPagina] = useState(1);
   const [filtro, setFiltro] = useState<RecomendacaoAlias | "todos">("todos");
 
+  // MESMA consulta da aba de duplicidade de empresas — ver
+  // useEmpresasParaRevisao. Este módulo usa só id/nome/normalizado/website/
+  // linkedin; receber as colunas extras não custa nada além dos bytes que a
+  // outra aba já baixaria, e evita uma segunda ida à rede ao trocar de aba.
   const {
     data: empresas = [],
     isLoading,
     isError,
     refetch,
     isRefetching,
-  } = useQuery({
-    queryKey: ["candidatos-alias", "empresas"],
-    queryFn: () =>
-      fetchAllRows<EmpresaCadastrada>("empresas", "id,nome,nome_normalizado,website,linkedin"),
-  });
+  } = useEmpresasParaRevisao();
 
   const candidatos = useMemo(() => levantarCandidatosAlias(empresas), [empresas]);
   const filtrados = useMemo(

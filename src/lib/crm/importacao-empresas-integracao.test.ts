@@ -253,3 +253,52 @@ test("a extensão Scr NÃO duplica a classificação do CRM — usa o bloco gera
   );
   assert.match(regra, /CRM_REGRA:GENERATED:START/);
 });
+
+// ---------------------------------------------------------------------------
+// O TEXTO DA TELA não pode prometer o contrário do comportamento
+//
+// Achado da validação em navegador (2026-08-06): o cabeçalho de /importar dizia
+// que "empresas ainda não cadastradas são criadas e vinculadas automaticamente".
+// O comportamento real é o oposto do que a frase sugere — há preview, nada é
+// gravado até confirmar, e empresa parecida com uma existente entra em revisão.
+// Uma tela que promete automatismo faz o operador confirmar sem ler o resumo.
+// ---------------------------------------------------------------------------
+
+test("a tela de importação NÃO promete criação automática de empresa", () => {
+  const importar = fs.readFileSync(
+    path.join(process.cwd(), "src", "routes", "importar.tsx"),
+    "utf8",
+  );
+  assert.ok(
+    !/criadas e vinculadas automaticamente/.test(importar),
+    "o cabeçalho voltou a prometer criação automática",
+  );
+  assert.match(importar, /NADA é gravado até você confirmar/);
+});
+
+test("a tela declara que empresa parecida entra em REVISÃO, não é criada em silêncio", () => {
+  const importar = fs.readFileSync(
+    path.join(process.cwd(), "src", "routes", "importar.tsx"),
+    "utf8",
+  );
+  assert.match(importar, /não é criada em silêncio/);
+  assert.match(importar, /criada NA CONFIRMAÇÃO, nunca antes/);
+});
+
+test("o preview mantém o contador de área adicional NÃO salva", () => {
+  // Confirmado no navegador com CSV sintético: "Cargos com área adicional que
+  // NÃO será salva: 1". É a mesma honestidade da página do contato.
+  const importar = fs.readFileSync(
+    path.join(process.cwd(), "src", "routes", "importar.tsx"),
+    "utf8",
+  );
+  assert.match(importar, /área adicional que NÃO será salva/);
+});
+
+test("o preview mantém o contador de empresa nova com possível correspondência", () => {
+  const importar = fs.readFileSync(
+    path.join(process.cwd(), "src", "routes", "importar.tsx"),
+    "utf8",
+  );
+  assert.match(importar, /possível correspondência/);
+});

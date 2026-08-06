@@ -874,13 +874,13 @@ function ImportPage() {
     <PageShell>
       <PageHeader
         title="Importar contatos"
-        description="Envie um CSV de contatos — empresas ainda não cadastradas são criadas e vinculadas automaticamente."
+        description="Envie um CSV de contatos. Um resumo aparece para revisão e NADA é gravado até você confirmar — inclusive empresas novas."
       />
       <div className="max-w-2xl mx-auto space-y-3">
         <ImportCard
           title="Importar contatos"
           columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte, Observações, Serviço/Produto"
-          note='Se a empresa ainda não existir cadastrada, ela é criada automaticamente a partir do nome informado. Empresa em branco importa o contato sem vínculo. Ao selecionar o arquivo, um resumo aparece para revisão — nada é gravado até confirmar. Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente. "Serviço/Produto" é opcional e multivalorado (aceita SIMUL8, Consultoria, ou os dois separados por ";" ou ",", em qualquer caixa); valor não reconhecido é ignorado (sem bloquear os demais valores/linha).'
+          note='Empresa ainda não cadastrada é criada NA CONFIRMAÇÃO, nunca antes — e o resumo mostra quais seriam criadas. Empresa parecida com uma já cadastrada não é criada em silêncio: entra em "Empresas novas com possível correspondência (revisar)" para você decidir. Empresa em branco importa o contato sem vínculo. Ao selecionar o arquivo, um resumo aparece para revisão — nada é gravado até confirmar. Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente. "Serviço/Produto" é opcional e multivalorado (aceita SIMUL8, Consultoria, ou os dois separados por ";" ou ",", em qualquer caixa); valor não reconhecido é ignorado (sem bloquear os demais valores/linha).'
           sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Observações,Serviço/Produto\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn,,SIMUL8; Consultoria"
           sampleName="modelo_contatos.csv"
           onFile={analisarContatos}

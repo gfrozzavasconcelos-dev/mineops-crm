@@ -157,8 +157,33 @@ test("empresas: vínculos contados em consultas agregadas, nunca uma por linha",
 });
 
 test("empresas: detecção sobre a base inteira, paginação sobre os GRUPOS", () => {
-  assert.match(EMPRESAS, /fetchAllRows<EmpresaDuplicavel>/);
+  // A consulta vive no hook compartilhado (ver teste abaixo); aqui basta que a
+  // tela consuma esse hook e pagine sobre os grupos.
+  assert.match(EMPRESAS, /useEmpresasParaRevisao\(\)/);
   assert.match(EMPRESAS, /const daPagina = visiveis\.slice\(/);
+});
+
+test("empresas e aliases COMPARTILHAM uma consulta só", () => {
+  // Achado da validação em navegador: as duas abas liam a mesma tabela com
+  // chaves diferentes, então alternar rebaixava tudo sem dado novo.
+  const hook = fs.readFileSync(
+    path.join(process.cwd(), "src", "hooks", "useEmpresasParaRevisao.ts"),
+    "utf8",
+  );
+  assert.match(hook, /fetchAllRows<EmpresaDuplicavel>/);
+  assert.match(hook, /queryKey: \["duplicados", "empresas-revisao"\]/);
+  assert.match(EMPRESAS, /useEmpresasParaRevisao\(\)/);
+  assert.match(ALIASES, /useEmpresasParaRevisao\(\)/);
+  // Nenhuma das duas pode voltar a abrir a própria consulta.
+  for (const [nome, fonte] of [
+    ["empresas", EMPRESAS],
+    ["aliases", ALIASES],
+  ] as const) {
+    assert.ok(
+      !/fetchAllRows\(/.test(fonte) && !/fetchAllRows</.test(fonte),
+      `${nome} voltou a buscar empresas por conta própria`,
+    );
+  }
 });
 
 test("empresas: 'não são duplicadas' continua LOCAL e o botão diz isso", () => {
