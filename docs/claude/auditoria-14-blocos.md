@@ -1,7 +1,9 @@
 # Auditoria dos 14 blocos — 2026-08-06
 
-> Estado auditado: branch `feature/ui-redesign`, HEAD `9ff5116`, 57 commits à
+> Estado auditado: branch `feature/ui-redesign`, HEAD `fea30d0`, 59 commits à
 > frente de `main`. Produção (`main`) intacta.
+>
+> Atualizado em 2026-08-06 (rodada de empresas duplicadas e candidatos a alias).
 >
 > **Critério desta matriz:** existir domínio e teste NÃO é "concluído". Cada
 > bloco é avaliado em cinco camadas independentes, e a mais fraca manda.
@@ -139,13 +141,21 @@ qualquer candidato plausível bloqueia a criação de empresa nova
 (`arriscadoCriarNova`). Nenhum `from("empresas").insert` na importação sem
 decisão — confirmado por busca.
 
-**Lacuna.** `ALIASES_EMPRESA_CONFIRMADOS` está **vazio** nos dois lados (CRM e
-extensão): o mecanismo existe, a lista não. Proposta C daria persistência a
-esses aliases em vez de exigir edição de código.
+**Novo nesta rodada.** `avaliarVinculoEmpresa` devolvia TODOS os candidatos (12
+num caso de teste). Agora corta em 3 na EXIBIÇÃO — a decisão continua vendo o
+conjunto inteiro, então uma disputa entre 12 continua "ambígua". Lista longa não
+ajuda a decidir. 19 testes novos cobrem a integração importação ↔ vínculo ↔
+duplicidade ↔ alias.
 
-**Bloqueio.** Proposta C.
+**Lacuna — persistência de alias continua ausente.** `ALIASES_EMPRESA_CONFIRMADOS`
+está **vazio** nos dois lados. Nesta rodada foi entregue a tela de CANDIDATOS a
+alias (`/duplicados › Candidatos a alias`), somente leitura, com evidência e
+recomendação — mas **confirmar não persiste nada**. O mecanismo existe, a lista
+continua vazia, e o operador segue refazendo o vínculo manual.
 
-**Próxima ação.** Autorizar C, ou popular a lista manualmente se forem poucos.
+**Bloqueio.** Proposta C (`ESPEC_C_D_E_EMPRESAS.md`).
+
+**Próxima ação.** Autorizar C. A tela consumidora já está pronta e testada.
 
 ---
 
@@ -155,11 +165,18 @@ esses aliases em vez de exigir edição de código.
 |---|---|---|---|---|
 | ✔ | ✔ | — | ✔ | ✔ |
 
-**Evidência.** Ordem e nomes de coluna exatos; `Prioridade = Média`; sem
-`Observações`; `Serviço/Produto = SIMUL8`; `Status abordagem = Não abordado`;
-UTF-8 com BOM. `Área` e `Senioridade` saem preenchidas por `regra-crm.js`, com
-bloco **gerado** do CRM e equivalência provada em `simul8ScrSync.test.ts`.
+**Evidência.** Ordem e nomes de coluna exatos; `Prioridade = Média`;
+`Serviço/Produto = SIMUL8`; `Status abordagem = Não abordado`; UTF-8 com BOM.
 Validado ao vivo (Klabin, 1826 leads).
+
+**Correção desta rodada — a matriz anterior estava errada aqui.** O CSV **não
+tem** `Observações`, `Área` nem `Senioridade`. As duas últimas já estiveram lá,
+preenchidas pela régua espelhada, e foram removidas em 2026-08-05: um valor no
+CSV **vence** a inferência do CRM, então um espelho desatualizado congelaria a
+classificação errada no banco. Sem as colunas, o CRM sempre recalcula com a
+régua viva. `regra-crm.js` continua existindo e sincronizado
+(`simul8ScrSync.test.ts`), mas serve à triagem dentro da extensão, não ao CSV.
+Agora travado por teste que compara o array de cabeçalhos real.
 
 **Este é o único bloco publicado e validado de ponta a ponta.**
 
@@ -217,17 +234,29 @@ cadência divergia (`"Não aceitou"` faltava) e foi corrigida em `4e17d2c`.
 |---|---|---|---|---|
 | ✔ | ✔ | ✖ | ~ | ✖ |
 
-**Evidência.** `duplicados.ts` (union-find, 19 testes: nome sozinho não agrupa,
-sufixo geracional não agrupa, acento normalizado, conflito impede confirmação);
-`/duplicados` com comparação lado a lado, evidências, conflitos, principal
-sugerido e impacto simulado; 12 testes travando que a tela não grava.
+**Evidência — contatos.** `duplicados.ts` (union-find, 19 testes: nome sozinho
+não agrupa, sufixo geracional não agrupa, acento normalizado, conflito impede
+confirmação).
 
-**Lacuna.** "Não são duplicados" é **estado local da sessão** — some ao
-recarregar. Mesclagem não existe. Empresas suspeitas **não** são detectadas
-(só contatos).
+**Evidência — empresas `[NOVO nesta rodada]`.** `duplicadosEmpresas.ts` com
+régua PRÓPRIA (29 testes): domínio corporativo, LinkedIn, sigla × extenso,
+sufixo societário, Jaccard, erro de digitação e contenção. Três decisões que
+evitam fundir cadastro legítimo — domínio genérico não é sinal; contenção é
+sinal fraco; marcador de unidade (filial, planta, fertilizantes) vira conflito.
+Comparação por baldes, nunca N².
 
-**Bloqueio.** Proposta D (persistir decisões) e E (merge transacional).
-Contrato de D especificado abaixo.
+**Tela.** `/duplicados` com três abas separadas (Contatos · Empresas ·
+Candidatos a alias), cada uma montando só quando selecionada. 26 testes travando
+que nenhuma delas grava.
+
+**Lacuna.** "Não são duplicados/duplicadas" continua **estado local da sessão** —
+some ao recarregar, agora nas duas abas. Mesclagem não existe para nenhuma das
+duas entidades.
+
+**Bloqueio.** Proposta D (persistir decisões, agora cobrindo contato E empresa) e
+E (merge transacional, agora com E-1 contatos e E-2 empresas — ver
+`ESPEC_C_D_E_EMPRESAS.md`). E-2 é a operação mais arriscada de todo o pacote:
+uma empresa carrega a carteira inteira de contatos.
 
 ---
 
@@ -260,8 +289,9 @@ protege handoff e `.env`. **Corrigido nesta rodada** (`87f1090`): 401 que não �
 de sessão deixou de deslogar o operador.
 
 **Lacuna crítica.** A senha do CRM foi exposta no chat **duas vezes** e não foi
-rotacionada. Nenhum deploy foi feito desde o início desta linha de trabalho — 57
-commits não publicados.
+rotacionada. Nenhum deploy foi feito desde o início desta linha de trabalho —
+**59 commits** não publicados. O insert real em `interacoes` continua sem
+validação; o asset oficial da Minitab continua pendente.
 
 **Próxima ação.** Rotacionar a senha. Depois, checklist de deploy.
 
@@ -288,87 +318,30 @@ instalação, incluindo esta resposta.
 | 3 visualização | ✔ | ✔ | — | ~ | ✖ |
 | 4 origem PRM | ✔ | ✔ | ✔ | ✔ | ✖ |
 | 5 áreas/senioridade | ✔ | ✔ | ✖ | ~ | ✖ |
-| 6 importação/empresas | ✔ | ✔ | ~ | ~ | ✖ |
+| 6 importação/empresas (alias sem persistência) | ✔ | ✔ | ~ | ~ | ✖ |
 | 7 CSV Scr | ✔ | ✔ | — | ✔ | ✔ |
 | 8 filtro semântico | ✔ | ✔ | — | ✔ | ✔ |
 | 9 reconhecimento | ✔ | ✔ | — | ✔ | ✖ |
 | 10 sincronização | ✔ | ✔ | — | ✔ | ✖ |
-| 11 duplicados | ✔ | ✔ | ✖ | ~ | ✖ |
+| 11 duplicados (contatos **e** empresas) | ✔ | ✔ | ✖ | ~ | ✖ |
 | 12 indicadores | ✔ | ✔ | — | ~ | ✖ |
 | 13 segurança | ✔ | — | ✔ | ~ | ✖ |
 | 14 Caveman | ✔ | — | ✔ | ✔ | ✔ |
 
 **Leitura honesta:** domínio e UI estão praticamente completos. O que trava o
-projeto não é código — é **persistência** (3 propostas de banco não autorizadas)
-e **publicação** (57 commits fora de produção).
+projeto não é código — é **persistência** (propostas A, C, D, F não autorizadas)
+e **publicação** (59 commits fora de produção).
+
+Esta rodada reforçou o diagnóstico em vez de mudá-lo: as telas de revisão de
+empresas e de candidatos a alias ficaram prontas e testadas, e as duas param no
+mesmo lugar — não há onde gravar a decisão humana. C e D deixaram de ser
+propostas para um consumidor hipotético: o consumidor está escrito.
 
 ---
 
-## Contrato futuro — Proposta D ("não são duplicados")
+## Contratos futuros — C, D e E
 
-Especificado aqui; **nenhuma migration criada**.
-
-### Por que a decisão precisa ser persistida
-
-Hoje a decisão vive num `Set` em memória. O operador percorre 40 grupos, marca
-30 como "não são duplicados", recarrega a página e recomeça do zero. Na prática
-a tela só é usável numa sessão única e ininterrupta — o que garante que a
-higiene da base nunca vai acontecer.
-
-### Forma
-
-```sql
-create table public.duplicados_decisoes (
-  id            uuid primary key default gen_random_uuid(),
-  entidade      text not null check (entidade in ('contato','empresa')),
-  registro_a    uuid not null,
-  registro_b    uuid not null,
-  decisao       text not null check (decisao in ('nao_sao_duplicados','sao_duplicados')),
-  motivo        text,
-  decidido_por  uuid not null references public.responsaveis(id),
-  decidido_em   timestamptz not null default now(),
-  versao_regua  text not null,
-  constraint duplicados_decisoes_par_ordenado check (registro_a < registro_b)
-);
-create unique index duplicados_decisoes_par_uidx
-  on public.duplicados_decisoes (entidade, registro_a, registro_b);
-```
-
-### Decisões de desenho
-
-- **par, não grupo.** O grupo é derivado (union-find) e muda quando um contato
-  novo entra. Uma decisão sobre um grupo inteiro perderia o sentido no dia
-  seguinte; uma decisão sobre o par "A não é B" continua válida;
-- **`registro_a < registro_b`** com constraint: sem ordenação canônica, "A vs B"
-  e "B vs A" seriam duas linhas e a segunda escaparia da unicidade;
-- **`decidido_por` obrigatório.** Decisão sem autor não é auditável — e é o mesmo
-  princípio que já bloqueia interação sem responsável;
-- **`versao_regua`.** A régua de detecção muda (limiar de similaridade, chaves
-  consideradas). Uma decisão tomada sob a régua antiga pode não fazer sentido sob
-  a nova; guardar a versão permite reavaliar em vez de confiar cegamente.
-
-### Invalidação — o ponto mais delicado
-
-Uma decisão "não são duplicados" **deixa de valer** quando o dado que a
-sustentava muda. Exemplo real: dois contatos foram julgados pessoas diferentes
-porque tinham e-mails diferentes; depois alguém corrige um e-mail e os dois
-passam a ter o mesmo. A decisão antiga esconderia uma duplicata real.
-
-Regra proposta: a decisão vale enquanto **as evidências e conflitos do par não
-mudarem**. Guardar junto um resumo das evidências no momento da decisão
-(`evidencias_hash`) e reapresentar o par quando o resumo atual divergir — com o
-aviso de que a situação mudou desde a decisão anterior.
-
-Isso **não** é auto-invalidação silenciosa: o par volta a aparecer com o
-histórico visível, e o operador decide de novo.
-
-### RLS
-
-Mesma policy das demais tabelas (`auth.uid() is not null`). `decidido_por`
-identifica o autor; a policy não segmenta por ele.
-
-### O que NÃO entra em D
-
-Mesclagem. `sao_duplicados` registra a intenção, mas executar o merge é a
-proposta **E** — transacional, com reversão. Registrar a intenção sem poder
-executá-la é útil (fila de trabalho) e seguro.
+Movidos para `docs/chatgpt-handoff/ESPEC_C_D_E_EMPRESAS.md`, onde as três
+passaram a cobrir contatos **e** empresas. O contrato de D (decisão por par
+ordenado, invalidação por mudança de evidência) continua valendo, agora com
+`entidade` discriminando contato de empresa.
