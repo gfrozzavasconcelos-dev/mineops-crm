@@ -1,6 +1,6 @@
 # Checklist de deploy — MineOps CRM
 
-> `[PENDENTE]`. Nenhum push, deploy ou publicação foi feito. São **57 commits**
+> `[PENDENTE]`. Nenhum push, deploy ou publicação foi feito. São **62 commits**
 > em `feature/ui-redesign` que nunca saíram de `main`.
 >
 > Este documento não autoriza nada: é a lista do que precisa estar resolvido
@@ -59,7 +59,10 @@ npm run build
 
 ### 1.3 Revisão visual pelo operador
 
-A validação feita até aqui é estrutural (DOM, testes). Falta olho humano:
+Validação automatizada já feita em navegador controlado (2026-08-06): 21 telas,
+sem erro de página, sem rolagem horizontal, acessibilidade básica limpa,
+estados distintos. O que ela **não** cobre é julgamento — se os números fazem
+sentido para o negócio e se a tela é agradável de usar. Falta olho humano:
 
 - [ ] Dashboard — os 6 indicadores novos fazem sentido com os números reais;
 - [ ] `/duplicados` — os grupos detectados são plausíveis;
@@ -80,7 +83,7 @@ A validação feita até aqui é estrutural (DOM, testes). Falta olho humano:
 
 - [ ] `git push` da branch (**exige sua autorização**);
 - [ ] abrir PR de `feature/ui-redesign` → `main`;
-- [ ] revisar o diff: 57 commits, ~30 mil linhas — vale ler os commits, não o
+- [ ] revisar o diff: 62 commits, ~30 mil linhas — vale ler os commits, não o
       diff inteiro;
 - [ ] merge;
 - [ ] deploy pela Vercel (`mineops-crm` → `crm.ecprojetos.com.br`).
@@ -121,10 +124,18 @@ migration → verificar → só depois publicar código que dependa dela.
 - [ ] `/duplicados` e `/atribuicao-assistida` leem a base inteira — observar o
       tempo de carregamento com 3.165 contatos.
 
-**Limite conhecido:** as duas telas carregam todos os contatos e filtram em
-memória. Isso é uma escolha (o número precisa ser global), não um descuido, mas
-não escala indefinidamente. Reavaliar por volta de **10 mil contatos** — a
-partir daí o custo de transferência começa a pesar mais que o ganho.
+**Limite conhecido, agora MEDIDO (2026-08-06, base de 3.165 contatos):**
+`/atribuicao-assistida` faz 4 consultas, transfere **561 KB** e usa **88 MB** de
+heap. Extrapolando linearmente para 10 mil contatos: ~1,7 MB e ~12 consultas —
+o limite documentado continua bem calibrado. `/duplicados` tem custo semelhante
+por aba, e as abas Empresas e Aliases agora compartilham uma consulta só.
+
+O fluxo mais lento do sistema é o **preview da importação: 12–30 s** com a base
+real, porque lê contatos e empresas inteiros para deduplicar. Avisar o operador
+de que a espera é esperada evita que ele recarregue no meio.
+
+Isso é uma escolha (o número precisa ser global), não um descuido, mas não
+escala indefinidamente. Reavaliar por volta de **10 mil contatos**.
 
 ## 6. Comunicação e treinamento
 

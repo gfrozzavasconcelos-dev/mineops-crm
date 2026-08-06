@@ -1,9 +1,10 @@
 # Auditoria dos 14 blocos — 2026-08-06
 
-> Estado auditado: branch `feature/ui-redesign`, HEAD `fea30d0`, 59 commits à
+> Estado auditado: branch `feature/ui-redesign`, HEAD `88361ef`, 62 commits à
 > frente de `main`. Produção (`main`) intacta.
 >
-> Atualizado em 2026-08-06 (rodada de empresas duplicadas e candidatos a alias).
+> Atualizado em 2026-08-06, após **validação em navegador controlado** (perfil
+> temporário, 21 telas exercitadas com dados reais, somente leitura).
 >
 > **Critério desta matriz:** existir domínio e teste NÃO é "concluído". Cada
 > bloco é avaliado em cinco camadas independentes, e a mais fraca manda.
@@ -79,10 +80,17 @@ Tarefas; Interações auditável (canal "não informado", selo de data manual, s
 de sem responsável); `/duplicados`; `/atribuicao-assistida`; 6 telas novas de
 indicadores.
 
-**Lacuna.** Tarefa com 2+ contatos não mostra jornada (decisão, não falha).
-Validação visual foi por estrutura de DOM, não por inspeção humana das telas.
+**Validação em navegador (2026-08-06).** 21 telas carregadas com dados reais:
+nenhum `pageerror`, nenhuma rolagem horizontal da página, nenhum botão sem nome
+acessível, nenhum input sem label, foco alcançável por teclado e com anel
+visível. Estados de carregando/erro/vazio distintos em todas.
 
-**Próxima ação.** Revisão visual pelo operador antes do deploy.
+**Lacuna.** Tarefa com 2+ contatos não mostra jornada (decisão, não falha). A
+validação cobriu estrutura, acessibilidade e comportamento — **não** julgamento
+estético nem se os números fazem sentido para o negócio.
+
+**Próxima ação.** Revisão visual pelo operador antes do deploy (item 1.3 do
+checklist).
 
 ---
 
@@ -152,6 +160,19 @@ está **vazio** nos dois lados. Nesta rodada foi entregue a tela de CANDIDATOS a
 alias (`/duplicados › Candidatos a alias`), somente leitura, com evidência e
 recomendação — mas **confirmar não persiste nada**. O mecanismo existe, a lista
 continua vazia, e o operador segue refazendo o vínculo manual.
+
+**Preview validado em navegador com CSV sintético (2026-08-06)**, sem confirmar
+importação: 5 novos, 2 empresas existentes reconhecidas, 2 empresas novas
+nomeadas antes de criar, "Cargos com área adicional que NÃO será salva: 1".
+
+**Defeito corrigido nesta rodada** (`88361ef`): o cabeçalho da tela prometia que
+"empresas não cadastradas são criadas e vinculadas AUTOMATICAMENTE" — o oposto
+do que o código faz. Uma tela que promete automatismo faz o operador confirmar
+sem ler o resumo, que é justamente onde está a proteção.
+
+**Observação de performance.** O preview leva 12–30 s com a base real: lê
+contatos e empresas inteiros para deduplicar. Não é defeito (a deduplicação
+precisa do universo), mas é o fluxo mais lento do sistema.
 
 **Bloqueio.** Proposta C (`ESPEC_C_D_E_EMPRESAS.md`).
 
@@ -253,6 +274,18 @@ que nenhuma delas grava.
 some ao recarregar, agora nas duas abas. Mesclagem não existe para nenhuma das
 duas entidades.
 
+**Validação em navegador (2026-08-06).** As três abas exercitadas com dados
+reais: contatos detectou 3 grupos; empresas detectou 2 grupos, ambos por
+CONTENÇÃO (45 % — o sinal fraco), classificados como "possível" e nunca
+confirmados, que é exatamente o comportamento projetado; aliases devolveu 0
+candidatos com o aviso "Nada aqui é confirmado" visível antes da lista. Vínculos
+de empresa em 4 consultas agregadas — sem N+1.
+
+**Defeito corrigido nesta rodada** (`88361ef`): as abas Empresas e Aliases liam a
+mesma tabela com query keys diferentes, e alternar entre elas rebaixava tudo.
+Medido antes/depois: abrir Empresas = 1 consulta, ir para Aliases = 0, voltar =
+0 (antes eram 3).
+
 **Bloqueio.** Proposta D (persistir decisões, agora cobrindo contato E empresa) e
 E (merge transacional, agora com E-1 contatos e E-2 empresas — ver
 `ESPEC_C_D_E_EMPRESAS.md`). E-2 é a operação mais arriscada de todo o pacote:
@@ -290,7 +323,7 @@ de sessão deixou de deslogar o operador.
 
 **Lacuna crítica.** A senha do CRM foi exposta no chat **duas vezes** e não foi
 rotacionada. Nenhum deploy foi feito desde o início desta linha de trabalho —
-**59 commits** não publicados. O insert real em `interacoes` continua sem
+**62 commits** não publicados. O insert real em `interacoes` continua sem
 validação; o asset oficial da Minitab continua pendente.
 
 **Próxima ação.** Rotacionar a senha. Depois, checklist de deploy.
@@ -330,7 +363,7 @@ instalação, incluindo esta resposta.
 
 **Leitura honesta:** domínio e UI estão praticamente completos. O que trava o
 projeto não é código — é **persistência** (propostas A, C, D, F não autorizadas)
-e **publicação** (59 commits fora de produção).
+e **publicação** (62 commits fora de produção).
 
 Esta rodada reforçou o diagnóstico em vez de mudá-lo: as telas de revisão de
 empresas e de candidatos a alias ficaram prontas e testadas, e as duas param no
