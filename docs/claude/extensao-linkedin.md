@@ -238,12 +238,35 @@ Espelhados à mão (mesma convenção de `normalizeNomeChaveExt` etc., já que a
 extensão é script clássico sem bundler) em `linkedin-utils.js` — equivalência
 testada bit a bit em `linkedinIdentity.test.ts`/`linkedin-utils.test.mjs`.
 
-**Motor de pontuação de confiança** — `src/lib/crm/linkedinResolucao.ts`
-(`pontuarCandidato`/`resolverContato`), espelhado como
-`pontuarCandidatoExt`/`resolverContatoExt` em `linkedin-utils.js`. Score
-explícito e explicável (sinais positivos/negativos registrados, nunca só o
-número final); faixas: ≥95 exato, ≥80 seguro, ≥40 possível, abaixo não
-encontrado. Nunca confirma automaticamente só por nome quando há homônimos.
+**Quem decide "este perfil é este contato"** `[ATUAL]` —
+`src/lib/crm/resolverContato.ts`, espelhado como `resolverContatoRobustoExt`
+em `linkedin-utils.js`. É o resolvedor do caminho operacional: `background.js`
+(`handleGetContact`) continua orquestrando QUAIS consultas rodar (níveis 1–4),
+mas QUEM é o contato sai do resolvedor, em todos os níveis, via
+`decidirComResolvedor`. Score 0–1 com evidências e conflitos legíveis; limiares
+0.95 (confirmado), 0.7 (provável), empate < 0.05 (ambíguo).
+
+Duas regras que só existem por causa de casos reais:
+
+- **Desempate por nome exato.** `linkedin_normalizado` não tem índice único e
+  já colide entre pessoas diferentes na base. Dois candidatos com o mesmo slug
+  empatam em 1.0; quando exatamente UM tem o nome igual ao do perfil, é ele.
+  Dois com nome igual, ou nenhum, continua ambíguo.
+- **Troca de emprego não bloqueia** (`vinculoAutomaticoPermitido`). Mesmo
+  LinkedIn com empresa/e-mail diferentes é mudança de emprego, não outra
+  pessoa: o vínculo acontece e o conflito vai para a tela. Nome completamente
+  diferente barra sempre — slug reciclado sobrescreveria a pessoa errada.
+
+A equivalência CRM ↔ extensão (incluindo a política de vínculo automático) é
+travada caso a caso em `src/lib/crm/resolverContato-paridade.test.ts`, que roda
+`linkedin-utils.js` num sandbox `vm`.
+
+**Motor antigo de pontuação** `[OBSOLETO]` — `src/lib/crm/linkedinResolucao.ts`
+(`pontuarCandidato`/`resolverContato`, escala 0–100) e o espelho
+`pontuarCandidatoExt`/`resolverContatoExt`. Nenhum fluxo os chama: só os
+próprios testes. Ficaram no repositório porque excluir arquivo relevante exige
+autorização explícita (CLAUDE.md, Seção 4) — **remoção recomendada**, já que
+duas réguas para a mesma decisão é exatamente o que o projeto proíbe.
 
 **Correção do bug** (`background.js`):
 - `buscarContatoPorLinkedinBruto` usa `extrairAncoraAsciiSlug` (maior trecho

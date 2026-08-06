@@ -819,31 +819,6 @@ async function buscarContatosPorNomeSomente(nome) {
   return { ok: true, matches, saturada };
 }
 
-/**
- * Quando o nível 1 ou 2 retorna 2+ candidatos com o mesmo LinkedIn (colisão
- * real de slug — não é índice único, ver nota acima), nunca escolhe
- * silenciosamente o primeiro. Tenta desambiguar por nome e, se não bastar,
- * por empresa — só resolve quando exatamente 1 candidato bate.
- */
-function desambiguarPorCandidatos(candidatos, nome, empresaTexto) {
-  // Exige igualdade EXATA de nome normalizado (nunca a heurística mais frouxa
-  // de nomesMuitoDiferentesExt — "não obviamente outra pessoa" não é o
-  // suficiente para escolher automaticamente entre 2+ candidatos reais).
-  const nomeChave = normalizeNomeChaveExt(nome);
-  if (nomeChave) {
-    const porNome = candidatos.filter((c) => normalizeNomeChaveExt(c.nome) === nomeChave);
-    if (porNome.length === 1) return porNome[0];
-  }
-  const empresaChave = normalizeEmpresaChaveExt(empresaTexto);
-  if (empresaChave) {
-    const porEmpresa = candidatos.filter(
-      (c) => c.empresas && normalizeEmpresaChaveExt(c.empresas.nome) === empresaChave,
-    );
-    if (porEmpresa.length === 1) return porEmpresa[0];
-  }
-  return null;
-}
-
 function agoraISO() {
   return new Date().toISOString();
 }
@@ -861,6 +836,76 @@ function montarResultadoTipado({ status, contact = null, candidates, confianca, 
     conflitos,
     verificadoEm: agoraISO(),
   };
+}
+
+/**
+ * Linha do Supabase -> candidato do resolvedor. `empresas` vem do embed quando
+ * o select o inclui; sem ele, empresaNome fica null e a empresa simplesmente
+ * não vira sinal (nunca vira conflito falso).
+ */
+function candidatoParaResolvedor(linha) {
+  return {
+    id: linha.id,
+    nome: linha.nome,
+    linkedin: linha.linkedin || null,
+    linkedin_normalizado: linha.linkedin_normalizado || null,
+    email: linha.email || null,
+    telefone: linha.telefone || null,
+    cargo: linha.cargo || null,
+    empresa_id: linha.empresa_id || null,
+    empresaNome: linha.empresas ? linha.empresas.nome : null,
+  };
+}
+
+/**
+ * DECISÃO ÚNICA — todo caminho que antes escolhia um contato à mão passa por
+ * aqui. As consultas continuam sendo responsabilidade da extensão (só ela sabe
+ * quais níveis rodar); QUEM é o contato é decisão do resolvedor compartilhado
+ * com o CRM (resolverContatoRobustoExt, espelho de resolverContato.ts).
+ *
+ * `statusConfirmado` é só o rótulo do critério que ACHOU os candidatos
+ * (exact_linkedin, linkedin_original_match, exact_name_and_company) — serve ao
+ * painel e ao log, nunca à decisão. `rotuloAmbiguidade` idem: identifica QUAL
+ * nível ficou ambíguo (LINKEDIN_DUPLICADO, NOME_EMPRESA_AMBIGUO, NOME_AMBIGUO),
+ * códigos que o painel e os logs já consomem.
+ */
+function decidirComResolvedor(perfil, linhas, statusConfirmado, rotuloAmbiguidade) {
+  const decisao = resolverContatoRobustoExt(perfil, linhas.map(candidatoParaResolvedor));
+  const porId = new Map(linhas.map((l) => [l.id, l]));
+  const conflitosTopo = decisao.candidatos.length ? decisao.candidatos[0].conflitos : [];
+
+  if (rcVinculoAutomaticoPermitido(decisao)) {
+    const escolhidoId = decisao.contatoId || decisao.candidatos[0].contatoId;
+    return montarResultadoTipado({
+      status: statusConfirmado,
+      contact: porId.get(escolhidoId) || null,
+      confianca: "alta",
+      // Conflito não bloqueou (troca de empresa, e-mail novo), mas o operador
+      // precisa vê-lo: some da decisão, nunca da tela.
+      conflitos: conflitosTopo,
+    });
+  }
+
+  if (decisao.confianca === "nao_encontrado") {
+    return montarResultadoTipado({ status: "not_found", confianca: "baixa" });
+  }
+
+  // Um único candidato plausível: mostra qual é, mas exige revisão humana.
+  if (decisao.candidatos.length === 1) {
+    return montarResultadoTipado({
+      status: "possible_match",
+      contact: porId.get(decisao.candidatos[0].contatoId) || null,
+      confianca: decisao.confianca === "provavel" ? "media" : "baixa",
+      conflitos: conflitosTopo,
+    });
+  }
+
+  return montarResultadoTipado({
+    status: "ambiguous",
+    candidates: decisao.candidatos.map((c) => porId.get(c.contatoId)).filter(Boolean),
+    confianca: "baixa",
+    conflitos: [rotuloAmbiguidade || "MULTIPLOS_CANDIDATOS"],
+  });
 }
 
 async function registrarResultado(resultado, slug) {
@@ -893,42 +938,28 @@ async function handleGetContact(msg) {
   const slug = extrairSlugLinkedin(normalized);
   const nome = typeof msg.nome === "string" && msg.nome.trim() ? msg.nome.trim() : null;
   const empresa = typeof msg.empresa === "string" && msg.empresa.trim() ? msg.empresa.trim() : null;
+  const cargo = typeof msg.cargo === "string" && msg.cargo.trim() ? msg.cargo.trim() : null;
+
+  // O que foi OBSERVADO na pagina. E o mesmo objeto em todos os niveis: o
+  // resolvedor precisa ver o perfil inteiro para pesar evidencia contra
+  // conflito, nunca so o sinal que aquele nivel usou para buscar.
+  const perfilObservado = { linkedin: normalized, nome, empresaNome: empresa, cargo };
 
   // NÍVEL 1 — linkedin_normalizado = slug atual.
   const porNormalizado = await buscarContatoPorLinkedin(slug);
   if (!porNormalizado.ok) return porNormalizado;
   if (porNormalizado.found && !porNormalizado.duplicate) {
-    if (nome && nomesMuitoDiferentesExt(nome, porNormalizado.contact.nome)) {
-      return registrarResultado(
-        montarResultadoTipado({
-          status: "ambiguous",
-          candidates: [porNormalizado.contact],
-          confianca: "baixa",
-          conflitos: ["NOME_DIVERGENTE"],
-        }),
-        slug,
-      );
-    }
     return registrarResultado(
-      montarResultadoTipado({ status: "exact_linkedin", contact: porNormalizado.contact, confianca: "alta" }),
+      decidirComResolvedor(perfilObservado, [porNormalizado.contact], "exact_linkedin", "LINKEDIN_DUPLICADO"),
       slug,
     );
   }
   if (porNormalizado.duplicate) {
-    const desambiguado = desambiguarPorCandidatos(porNormalizado.contacts, nome, empresa);
-    if (desambiguado) {
-      return registrarResultado(
-        montarResultadoTipado({ status: "linkedin_and_name", contact: desambiguado, confianca: "alta" }),
-        slug,
-      );
-    }
+    // Colisao real de slug (a coluna nao tem indice unico). Antes, so nome
+    // EXATAMENTE igual desempatava; agora e-mail, telefone, empresa e
+    // similaridade tambem entram, e o empate continua virando "ambiguous".
     return registrarResultado(
-      montarResultadoTipado({
-        status: "ambiguous",
-        candidates: porNormalizado.contacts,
-        confianca: "baixa",
-        conflitos: ["LINKEDIN_DUPLICADO"],
-      }),
+      decidirComResolvedor(perfilObservado, porNormalizado.contacts, "linkedin_and_name", "LINKEDIN_DUPLICADO"),
       slug,
     );
   }
@@ -937,42 +968,28 @@ async function handleGetContact(msg) {
   const porBruto = await buscarContatoPorLinkedinBruto(slug);
   if (!porBruto.ok) return porBruto;
   if (porBruto.found && !porBruto.duplicate) {
-    if (nome && nomesMuitoDiferentesExt(nome, porBruto.contact.nome)) {
-      return registrarResultado(
-        montarResultadoTipado({
-          status: "ambiguous",
-          candidates: [porBruto.contact],
-          confianca: "baixa",
-          conflitos: ["NOME_DIVERGENTE"],
-        }),
-        slug,
-      );
-    }
     // Correção automática e segura (Seção 10/12) — o nível 1 já confirmou
     // que nenhum outro contato tem este slug, então é seguro preencher
     // linkedin_normalizado (e corrigir `linkedin` para a forma canônica, se
     // necessário) sem exigir clique manual em "Sincronizar LinkedIn".
-    const contatoCorrigido = await autoCorrigirLinkedinSeSeguro(porBruto.contact, slug, normalized);
-    return registrarResultado(
-      montarResultadoTipado({ status: "linkedin_original_match", contact: contatoCorrigido, confianca: "alta" }),
-      slug,
+    const decisao = decidirComResolvedor(
+      perfilObservado,
+      [porBruto.contact],
+      "linkedin_original_match",
+      "LINKEDIN_DUPLICADO",
     );
+    // A correcao automatica so acontece quando o resolvedor CONFIRMOU o
+    // vinculo. Gravar linkedin_normalizado num contato que o resolvedor
+    // considera duvidoso carimbaria o slug na pessoa errada — e a partir dai o
+    // nivel 1 "encontraria" esse contato errado para sempre.
+    if (decisao.status === "linkedin_original_match") {
+      decisao.contact = await autoCorrigirLinkedinSeSeguro(porBruto.contact, slug, normalized);
+    }
+    return registrarResultado(decisao, slug);
   }
   if (porBruto.duplicate) {
-    const desambiguado = desambiguarPorCandidatos(porBruto.contacts, nome, empresa);
-    if (desambiguado) {
-      return registrarResultado(
-        montarResultadoTipado({ status: "linkedin_and_name", contact: desambiguado, confianca: "alta" }),
-        slug,
-      );
-    }
     return registrarResultado(
-      montarResultadoTipado({
-        status: "ambiguous",
-        candidates: porBruto.contacts,
-        confianca: "baixa",
-        conflitos: ["LINKEDIN_DUPLICADO"],
-      }),
+      decidirComResolvedor(perfilObservado, porBruto.contacts, "linkedin_and_name", "LINKEDIN_DUPLICADO"),
       slug,
     );
   }
@@ -981,26 +998,23 @@ async function handleGetContact(msg) {
   if (nome && empresa) {
     const porNomeEmpresa = await buscarContatosPorNomeEmpresa(nome, { empresaTexto: empresa });
     if (!porNomeEmpresa.ok) return porNomeEmpresa;
-    if (porNomeEmpresa.matches.length === 1) {
-      return registrarResultado(
-        montarResultadoTipado({
-          status: "exact_name_and_company",
-          contact: porNomeEmpresa.matches[0],
-          confianca: "media",
-        }),
-        slug,
+    if (porNomeEmpresa.matches.length > 0) {
+      // Nome+empresa nunca alcanca vinculo automatico no resolvedor (score
+      // 0.8, abaixo do limiar, e sem nenhuma evidencia de LinkedIn). Com um
+      // unico candidato o resultado volta a ser exact_name_and_company, que e
+      // a fase em que o painel ja exige confirmacao humana antes de agir —
+      // rebaixar para possible_match trocaria a tela do operador sem motivo.
+      const decisao = decidirComResolvedor(
+        perfilObservado,
+        porNomeEmpresa.matches,
+        "exact_name_and_company",
+        "NOME_EMPRESA_AMBIGUO",
       );
-    }
-    if (porNomeEmpresa.matches.length > 1) {
-      return registrarResultado(
-        montarResultadoTipado({
-          status: "ambiguous",
-          candidates: porNomeEmpresa.matches,
-          confianca: "baixa",
-          conflitos: ["NOME_EMPRESA_AMBIGUO"],
-        }),
-        slug,
-      );
+      if (decisao.status === "possible_match" && porNomeEmpresa.matches.length === 1) {
+        decisao.status = "exact_name_and_company";
+        decisao.criterio = "exact_name_and_company";
+      }
+      if (decisao.status !== "not_found") return registrarResultado(decisao, slug);
     }
   }
 
@@ -1009,26 +1023,11 @@ async function handleGetContact(msg) {
   if (nome) {
     const porNomeSomente = await buscarContatosPorNomeSomente(nome);
     if (!porNomeSomente.ok) return porNomeSomente;
-    if (porNomeSomente.matches.length === 1) {
-      return registrarResultado(
-        montarResultadoTipado({
-          status: "possible_match",
-          contact: porNomeSomente.matches[0],
-          confianca: "baixa",
-        }),
-        slug,
-      );
-    }
-    if (porNomeSomente.matches.length > 1) {
-      return registrarResultado(
-        montarResultadoTipado({
-          status: "ambiguous",
-          candidates: porNomeSomente.matches,
-          confianca: "baixa",
-          conflitos: ["NOME_AMBIGUO"],
-        }),
-        slug,
-      );
+    if (porNomeSomente.matches.length > 0) {
+      // Nivel mais fraco: nome sem empresa. Nunca confirma sozinho — sem
+      // evidencia de LinkedIn o resolvedor no maximo devolve possible_match.
+      const decisao = decidirComResolvedor(perfilObservado, porNomeSomente.matches, "possible_match", "NOME_AMBIGUO");
+      if (decisao.status !== "not_found") return registrarResultado(decisao, slug);
     }
   }
 

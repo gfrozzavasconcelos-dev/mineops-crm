@@ -295,7 +295,16 @@ const REGEX_SUFIXO_JURIDICO_EXT = new RegExp(`\\b(${SUFIXOS_JURIDICOS_EXT.join("
 /** Chave "solta" de empresa (sem pontuação/sufixo jurídico) — só sinal de pontuação, nunca decide sozinho equivalência. MESMA regra de identidadeEmpresa.ts (normalizarEmpresaChaveComparacao). */
 function normalizarEmpresaChaveComparacaoExt(nome) {
   if (!nome) return null;
-  let v = nome.normalize("NFKC").trim().toLowerCase();
+  // NFD + remoção de diacríticos: estava faltando aqui e existia no TS
+  // (identidadeEmpresa.ts), então "Mineração" e "Mineracao" eram tratadas como
+  // empresas diferentes só nesta extensão. Divergência de espelho, corrigida
+  // pelo teste de equivalência de resolverContatoRobustoExt.
+  let v = nome
+    .normalize("NFKC")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim()
+    .toLowerCase();
   for (let i = 0; i < 3; i++) {
     const sem = v.replace(REGEX_SUFIXO_JURIDICO_EXT, "").trim();
     if (sem === v) break;
@@ -434,6 +443,284 @@ function resolverContatoExt(perfil, candidatos) {
   if (possiveis.length === 1) return { status: "possible_match", contatoId: possiveis[0].candidatoId, pontuacoes, conflitos: [] };
   if (possiveis.length > 1) return { status: "ambiguous", contatoId: null, pontuacoes, conflitos: ["MULTIPLOS_CANDIDATOS_POSSIVEIS"] };
   return { status: "not_found", contatoId: null, pontuacoes, conflitos: [] };
+}
+
+// ---------------------------------------------------------------------------
+// RESOLVEDOR ROBUSTO DE CONTATO — espelho fiel de src/lib/crm/resolverContato.ts.
+//
+// É ESTE que o caminho operacional usa (background.js, handleGetContact). O
+// bloco anterior (pontuarCandidatoExt/resolverContatoExt, espelho de
+// linkedinResolucao.ts, escala 0-100) NÃO é chamado por nenhum fluxo — só pelos
+// próprios testes. Duas réguas para a mesma decisão é exatamente o que o projeto
+// proíbe; a remoção do par linkedinResolucao.ts + resolverContatoExt está
+// pendente de autorização (excluir arquivo relevante exige aval explícito).
+//
+// Por que o espelho e não um import: este arquivo é script clássico, carregado
+// por content_scripts e por importScripts() no service worker — não há bundler
+// nem módulos ES aqui. A garantia de que os dois lados decidem igual vem do
+// teste de equivalência em src/lib/crm/resolverContato-paridade.test.ts, que
+// roda ESTE arquivo num sandbox `vm` e compara caso a caso com o TS.
+//
+// Prefixo `rc` nos auxiliares porque as versões `...Ext` já existentes acima
+// pertencem ao outro espelho e têm normalização levemente diferente (por
+// exemplo, tokens sem remover pontuação). Reaproveitar as erradas quebraria a
+// equivalência em silêncio.
+// ---------------------------------------------------------------------------
+
+/** normalizarNomeEstrito de identidadeNome.ts: sem acento, sem pontuação, minúsculo. */
+function rcNormalizarNomeEstrito(nome) {
+  if (!nome) return null;
+  const base = String(nome)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+  const v = base
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return v || null;
+}
+
+/** tokensSignificativosNome de identidadeNome.ts (sobre a chave ESTRITA). */
+function rcTokensSignificativos(nome) {
+  const base = rcNormalizarNomeEstrito(nome);
+  if (!base) return [];
+  return base.split(" ").filter((t) => t.length > 1 && !CONECTORES_NOME_EXT.has(t));
+}
+
+/** similaridadeNomes de identidadeNome.ts — Jaccard sobre tokens sem títulos. */
+function rcSimilaridadeNomes(nomeA, nomeB) {
+  const a = new Set(rcTokensSignificativos(removerTitulosAcademicosExt(nomeA || "") || nomeA));
+  const b = new Set(rcTokensSignificativos(removerTitulosAcademicosExt(nomeB || "") || nomeB));
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersecao = 0;
+  for (const t of a) if (b.has(t)) intersecao++;
+  const uniao = a.size + b.size - intersecao;
+  return uniao === 0 ? 0 : intersecao / uniao;
+}
+
+/**
+ * nomesMuitoDiferentes de identidadeNome.ts — zero token em comum, com os dois
+ * lados tendo tokens. NÃO confundir com nomesMuitoDiferentesExt acima, que
+ * espelha importMinimo.ts (palavras de 3+ letras) e responde diferente.
+ */
+function rcNomesMuitoDiferentes(nomeA, nomeB) {
+  return (
+    rcSimilaridadeNomes(nomeA, nomeB) === 0 &&
+    rcTokensSignificativos(nomeA).length > 0 &&
+    rcTokensSignificativos(nomeB).length > 0
+  );
+}
+
+/** assinaturaReduzida de identidadeNome.ts — "a.silva". */
+function rcAssinaturaReduzida(nome) {
+  const tokens = rcTokensSignificativos(nome);
+  if (tokens.length === 0) return null;
+  return `${tokens[0][0]}.${tokens[tokens.length - 1]}`;
+}
+
+/** normalizeEmailChave de dedupe.ts. */
+function rcNormalizarEmail(raw) {
+  if (!raw) return null;
+  const v = String(raw).trim().toLowerCase();
+  return v || null;
+}
+
+/** normalizarTelefoneChave de resolverContato.ts — 8 últimos dígitos. */
+function rcNormalizarTelefone(raw) {
+  const digitos = String(raw == null ? "" : raw).replace(/\D/g, "");
+  if (digitos.length < 8) return null;
+  return digitos.slice(-8);
+}
+
+/** Evidencias nomeadas — MESMAS strings de resolverContato.ts. */
+const RC_EVID_SLUG_EXATO = "mesmo perfil do LinkedIn (slug idêntico após normalizar)";
+const RC_EVID_SLUG_EQUIVALENTE = "slug do LinkedIn equivalente (varia só acento/pontuação)";
+const RC_EVID_EMAIL = "mesmo e-mail";
+const RC_EVID_TELEFONE = "mesmo telefone";
+const RC_EVID_NOME_EMPRESA = "mesmo nome na mesma empresa";
+const RC_EVID_NOME = "mesmo nome";
+const RC_EVID_ASSINATURA = "mesmo primeiro e último nome";
+const RC_EVID_CARGO = "mesmo cargo";
+
+/** Conflitos nomeados — MESMAS strings de resolverContato.ts. */
+const RC_CONFLITO_NOME_DIFERENTE = "nome completamente diferente";
+const RC_CONFLITO_EMAIL_DIFERENTE = "e-mail diferente";
+const RC_CONFLITO_EMPRESA_DIFERENTE = "empresa diferente da cadastrada";
+const RC_CONFLITO_LINKEDIN_DIFERENTE = "URL de LinkedIn diferente";
+
+/** PESO de resolverContato.ts — qualquer mudança aqui quebra a paridade. */
+const RC_PESO = {
+  slugExato: 1,
+  slugChaveComparacao: 0.95,
+  email: 0.95,
+  telefone: 0.8,
+  nomeMaisEmpresa: 0.8,
+  nomeAssinatura: 0.55,
+  similaridadeNome: 0.5,
+  cargoIgual: 0.1,
+};
+
+/**
+ * resolverContato de src/lib/crm/resolverContato.ts, sem nenhuma consulta.
+ *
+ * `perfil`: { linkedin, nome, email, telefone, cargo, empresaNome }
+ * `candidatos`: [{ id, nome, linkedin, linkedin_normalizado, email, telefone,
+ *                  cargo, empresa_id, empresaNome }]
+ *
+ * Vinculação automática exige DUAS coisas: confiança alta E ausência de
+ * conflito. Slug igual com nome totalmente diferente é perfil reciclado ou
+ * colagem errada — vincular sobrescreveria a pessoa errada.
+ */
+function resolverContatoRobustoExt(perfil, candidatos) {
+  const vazio = { confianca: "nao_encontrado", contatoId: null, candidatos: [], exigeConfirmacao: false };
+  const lista = Array.isArray(candidatos) ? candidatos : [];
+  if (!lista.length) return vazio;
+
+  const obsSlug = extrairSlugLinkedin(perfil.linkedin);
+  const obsSlugChave = obsSlug ? calcularChaveComparacaoSlug(obsSlug) : null;
+  const obsEmail = rcNormalizarEmail(perfil.email);
+  const obsTelefone = rcNormalizarTelefone(perfil.telefone);
+  const obsNome = rcNormalizarNomeEstrito(perfil.nome);
+  const obsAssinatura = rcAssinaturaReduzida(perfil.nome);
+  const obsEmpresa = normalizarEmpresaChaveComparacaoExt(perfil.empresaNome);
+  const obsCargo = normalizarEmpresaChaveComparacaoExt(perfil.cargo);
+
+  const avaliados = [];
+
+  for (const c of lista) {
+    const evidencias = [];
+    const conflitos = [];
+    let score = 0;
+
+    const candSlug = extrairSlugLinkedin(c.linkedin_normalizado || c.linkedin);
+    if (obsSlug && candSlug) {
+      if (obsSlug === candSlug) {
+        evidencias.push(RC_EVID_SLUG_EXATO);
+        score = Math.max(score, RC_PESO.slugExato);
+      } else {
+        const candChave = calcularChaveComparacaoSlug(candSlug);
+        if (obsSlugChave && candChave && obsSlugChave === candChave) {
+          evidencias.push(RC_EVID_SLUG_EQUIVALENTE);
+          score = Math.max(score, RC_PESO.slugChaveComparacao);
+        }
+      }
+    }
+
+    const candEmail = rcNormalizarEmail(c.email);
+    if (obsEmail && candEmail && obsEmail === candEmail) {
+      evidencias.push(RC_EVID_EMAIL);
+      score = Math.max(score, RC_PESO.email);
+    }
+
+    const candTelefone = rcNormalizarTelefone(c.telefone);
+    if (obsTelefone && candTelefone && obsTelefone === candTelefone) {
+      evidencias.push(RC_EVID_TELEFONE);
+      score = Math.max(score, RC_PESO.telefone);
+    }
+
+    const candNome = rcNormalizarNomeEstrito(c.nome);
+    const mesmoNome = Boolean(obsNome && candNome && obsNome === candNome);
+    const candEmpresa = normalizarEmpresaChaveComparacaoExt(c.empresaNome);
+    if (mesmoNome && obsEmpresa && candEmpresa && obsEmpresa === candEmpresa) {
+      evidencias.push(RC_EVID_NOME_EMPRESA);
+      score = Math.max(score, RC_PESO.nomeMaisEmpresa);
+    } else if (mesmoNome) {
+      evidencias.push(RC_EVID_NOME);
+      score = Math.max(score, RC_PESO.similaridadeNome);
+    } else {
+      const candAssinatura = rcAssinaturaReduzida(c.nome);
+      if (obsAssinatura && candAssinatura && obsAssinatura === candAssinatura) {
+        evidencias.push(RC_EVID_ASSINATURA);
+        score = Math.max(score, RC_PESO.nomeAssinatura);
+      } else {
+        const sim = rcSimilaridadeNomes(perfil.nome, c.nome);
+        if (sim >= 0.7) {
+          evidencias.push(`nome ${Math.round(sim * 100)}% similar`);
+          score = Math.max(score, RC_PESO.similaridadeNome * sim);
+        }
+      }
+    }
+
+    const candCargo = normalizarEmpresaChaveComparacaoExt(c.cargo);
+    if (evidencias.length && obsCargo && candCargo && obsCargo === candCargo) {
+      evidencias.push(RC_EVID_CARGO);
+      score = Math.min(1, score + RC_PESO.cargoIgual);
+    }
+
+    if (evidencias.length) {
+      if (perfil.nome && c.nome && rcNomesMuitoDiferentes(perfil.nome, c.nome)) {
+        conflitos.push(RC_CONFLITO_NOME_DIFERENTE);
+      }
+      if (obsEmail && candEmail && obsEmail !== candEmail) conflitos.push(RC_CONFLITO_EMAIL_DIFERENTE);
+      if (obsEmpresa && candEmpresa && obsEmpresa !== candEmpresa) {
+        conflitos.push(RC_CONFLITO_EMPRESA_DIFERENTE);
+      }
+      if (obsSlug && candSlug && obsSlug !== candSlug) conflitos.push(RC_CONFLITO_LINKEDIN_DIFERENTE);
+      avaliados.push({ contatoId: c.id, nome: c.nome, score, evidencias, conflitos });
+    }
+  }
+
+  if (!avaliados.length) return vazio;
+
+  avaliados.sort((a, b) => b.score - a.score);
+  let topo = avaliados[0];
+
+  const empatados = avaliados.filter((a) => Math.abs(a.score - topo.score) < 0.05);
+  if (empatados.length > 1) {
+    // Única exceção ao empate: dois candidatos empatados por um sinal que os
+    // dois compartilham (o mesmo slug — a coluna não tem índice único e colide
+    // de verdade), e só UM deles com o nome exatamente igual. Nome parecido
+    // não conta. MESMA regra de resolverContato.ts.
+    const comNomeExato = avaliados.filter(
+      (c) =>
+        Math.abs(c.score - topo.score) < 0.05 &&
+        (c.evidencias.indexOf(RC_EVID_NOME) !== -1 ||
+          c.evidencias.indexOf(RC_EVID_NOME_EMPRESA) !== -1),
+    );
+    if (comNomeExato.length !== 1) {
+      return { confianca: "ambiguo", contatoId: null, candidatos: avaliados, exigeConfirmacao: true };
+    }
+    topo = comNomeExato[0];
+  }
+
+  if (topo.conflitos.length > 0) {
+    return {
+      confianca: topo.score >= RC_PESO.slugChaveComparacao ? "provavel" : "possivel",
+      contatoId: null,
+      candidatos: avaliados,
+      exigeConfirmacao: true,
+    };
+  }
+
+  if (topo.score >= RC_PESO.slugChaveComparacao) {
+    return { confianca: "confirmado", contatoId: topo.contatoId, candidatos: avaliados, exigeConfirmacao: false };
+  }
+  if (topo.score >= 0.7) {
+    return { confianca: "provavel", contatoId: null, candidatos: avaliados, exigeConfirmacao: true };
+  }
+  return { confianca: "possivel", contatoId: null, candidatos: avaliados, exigeConfirmacao: true };
+}
+
+/**
+ * vinculoAutomaticoPermitido de resolverContato.ts — a política de "posso
+ * vincular sem perguntar?" mora no domínio, não aqui, porque CRM e extensão
+ * gravam no mesmo Supabase.
+ *
+ * O caso que justifica ela existir: mesmo LinkedIn, empresa diferente da
+ * cadastrada = troca de emprego, não outra pessoa. Barrar aí obrigaria o
+ * operador a reconfirmar todo contato que mudou de empresa. Nome completamente
+ * diferente barra sempre.
+ */
+function rcVinculoAutomaticoPermitido(res) {
+  if (res.confianca === "confirmado") return true;
+  if (res.confianca !== "provavel") return false;
+  if (res.candidatos.length !== 1) return false;
+  const unico = res.candidatos[0];
+  if (unico.conflitos.indexOf(RC_CONFLITO_NOME_DIFERENTE) !== -1) return false;
+  return unico.evidencias.some((e) => e.indexOf("LinkedIn") !== -1);
 }
 
 // STATUS_CONTATO:GENERATED:START

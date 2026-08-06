@@ -8,7 +8,12 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolverContato, normalizarTelefoneChave, type ContatoCandidato } from "./resolverContato";
+import {
+  resolverContato,
+  normalizarTelefoneChave,
+  vinculoAutomaticoPermitido,
+  type ContatoCandidato,
+} from "./resolverContato";
 
 const JOAO: ContatoCandidato = {
   id: "c1",
@@ -172,4 +177,97 @@ test("normalizarTelefoneChave compara pelos 8 últimos dígitos", () => {
   assert.equal(normalizarTelefoneChave("31988887777"), "88887777");
   assert.equal(normalizarTelefoneChave("123"), null, "curto demais não vira chave");
   assert.equal(normalizarTelefoneChave(null), null);
+});
+
+// ---------------------------------------------------------------------------
+// Política de vínculo automático — a decisão que a extensão consome para
+// gravar sozinha ou parar e perguntar.
+// ---------------------------------------------------------------------------
+
+test("troca de emprego não bloqueia: mesmo LinkedIn, empresa nova, vincula", () => {
+  // O caso comercial mais comum da base. Barrar aqui obrigaria o operador a
+  // reconfirmar manualmente todo contato que mudou de empresa.
+  const r = resolverContato(
+    {
+      linkedin: "https://www.linkedin.com/in/joao-silva",
+      nome: "João Silva",
+      empresaNome: "Nova Mineradora",
+    },
+    [JOAO],
+  );
+  assert.match(r.candidatos[0].conflitos.join(" "), /empresa diferente/);
+  assert.equal(vinculoAutomaticoPermitido(r), true, "conflito de empresa não pode barrar");
+});
+
+test("nome completamente diferente barra o vínculo, mesmo com slug igual", () => {
+  const r = resolverContato(
+    { linkedin: "https://www.linkedin.com/in/joao-silva", nome: "Fernanda Costa" },
+    [JOAO],
+  );
+  assert.equal(vinculoAutomaticoPermitido(r), false);
+});
+
+test("sem evidência de LinkedIn, nome+empresa nunca vincula sozinho", () => {
+  const r = resolverContato({ nome: "João Silva", empresaNome: "Vale" }, [JOAO]);
+  assert.equal(r.confianca, "provavel");
+  assert.equal(vinculoAutomaticoPermitido(r), false, "nome+empresa exige confirmação humana");
+});
+
+test("ambíguo nunca vincula", () => {
+  const gemeos: ContatoCandidato[] = [
+    { id: "g1", nome: "Ana Souza", empresaNome: "Vale" },
+    { id: "g2", nome: "Ana Souza", empresaNome: "Vale" },
+  ];
+  const r = resolverContato({ nome: "Ana Souza", empresaNome: "Vale" }, gemeos);
+  assert.equal(r.confianca, "ambiguo");
+  assert.equal(vinculoAutomaticoPermitido(r), false);
+});
+
+// ---------------------------------------------------------------------------
+// Desempate por nome exato
+// ---------------------------------------------------------------------------
+
+test("slug que colide entre duas pessoas: o nome exato desempata", () => {
+  // `linkedin_normalizado` não tem índice único e já colide na base real. Os
+  // dois candidatos empatam em 1.0 pelo slug; só um tem o nome do perfil.
+  const r = resolverContato(
+    { linkedin: "https://www.linkedin.com/in/slug-colidido", nome: "Celso Lopes" },
+    [
+      { id: "a", nome: "Carlos Alberto Lopes", linkedin_normalizado: "slug-colidido" },
+      { id: "b", nome: "Celso Lopes", linkedin_normalizado: "slug-colidido" },
+    ],
+  );
+  assert.equal(r.confianca, "confirmado");
+  assert.equal(r.contatoId, "b");
+});
+
+test("slug colidido com DOIS nomes exatos continua ambíguo", () => {
+  const r = resolverContato(
+    { linkedin: "https://www.linkedin.com/in/slug-colidido", nome: "Ana Souza" },
+    [
+      { id: "a", nome: "Ana Souza", linkedin_normalizado: "slug-colidido" },
+      { id: "b", nome: "Ana Souza", linkedin_normalizado: "slug-colidido" },
+    ],
+  );
+  assert.equal(r.confianca, "ambiguo");
+  assert.equal(r.contatoId, null);
+});
+
+test("slug colidido sem nome no perfil continua ambíguo", () => {
+  const r = resolverContato({ linkedin: "https://www.linkedin.com/in/slug-colidido" }, [
+    { id: "a", nome: "Pessoa Um", linkedin_normalizado: "slug-colidido" },
+    { id: "b", nome: "Pessoa Dois", linkedin_normalizado: "slug-colidido" },
+  ]);
+  assert.equal(r.confianca, "ambiguo");
+});
+
+test("nome apenas PARECIDO não desempata — tem de ser igual", () => {
+  const r = resolverContato(
+    { linkedin: "https://www.linkedin.com/in/slug-colidido", nome: "Ana Paula Souza" },
+    [
+      { id: "a", nome: "Ana Paula Souza Lima", linkedin_normalizado: "slug-colidido" },
+      { id: "b", nome: "Ana Paula Souza Costa", linkedin_normalizado: "slug-colidido" },
+    ],
+  );
+  assert.equal(r.confianca, "ambiguo");
 });

@@ -81,6 +81,19 @@ export function normalizarTelefoneChave(raw: string | null | undefined): string 
   return digitos.slice(-8);
 }
 
+/**
+ * Evidências, nomeadas. O desempate por nome exato precisa reconhecer duas
+ * delas; comparar por literal solto quebraria em silêncio se o texto mudasse.
+ */
+export const EVID_SLUG_EXATO = "mesmo perfil do LinkedIn (slug idêntico após normalizar)";
+export const EVID_SLUG_EQUIVALENTE = "slug do LinkedIn equivalente (varia só acento/pontuação)";
+export const EVID_EMAIL = "mesmo e-mail";
+export const EVID_TELEFONE = "mesmo telefone";
+export const EVID_NOME_EMPRESA = "mesmo nome na mesma empresa";
+export const EVID_NOME = "mesmo nome";
+export const EVID_ASSINATURA = "mesmo primeiro e último nome";
+export const EVID_CARGO = "mesmo cargo";
+
 const PESO = {
   slugExato: 1,
   slugChaveComparacao: 0.95,
@@ -134,14 +147,14 @@ export function resolverContato(
     const candSlug = candLinkedin.valido ? candLinkedin.slugCanonico : null;
     if (obsSlug && candSlug) {
       if (obsSlug === candSlug) {
-        evidencias.push("mesmo perfil do LinkedIn (slug idêntico após normalizar)");
+        evidencias.push(EVID_SLUG_EXATO);
         score = Math.max(score, PESO.slugExato);
       } else {
         const candChave = calcularChaveComparacaoSlug(candSlug);
         if (obsSlugChave && candChave && obsSlugChave === candChave) {
           // Mesma pessoa com grafia diferente do slug (acento percent-encoded,
           // hífen a mais). Forte, mas não idêntico.
-          evidencias.push("slug do LinkedIn equivalente (varia só acento/pontuação)");
+          evidencias.push(EVID_SLUG_EQUIVALENTE);
           score = Math.max(score, PESO.slugChaveComparacao);
         }
       }
@@ -150,14 +163,14 @@ export function resolverContato(
     // --- E-mail ------------------------------------------------------------
     const candEmail = normalizeEmailChave(c.email);
     if (obsEmail && candEmail && obsEmail === candEmail) {
-      evidencias.push("mesmo e-mail");
+      evidencias.push(EVID_EMAIL);
       score = Math.max(score, PESO.email);
     }
 
     // --- Telefone ----------------------------------------------------------
     const candTelefone = normalizarTelefoneChave(c.telefone);
     if (obsTelefone && candTelefone && obsTelefone === candTelefone) {
-      evidencias.push("mesmo telefone");
+      evidencias.push(EVID_TELEFONE);
       score = Math.max(score, PESO.telefone);
     }
 
@@ -166,15 +179,15 @@ export function resolverContato(
     const mesmoNome = Boolean(obsNome && candNome && obsNome === candNome);
     const candEmpresa = normalizarEmpresaChaveComparacao(c.empresaNome);
     if (mesmoNome && obsEmpresa && candEmpresa && obsEmpresa === candEmpresa) {
-      evidencias.push("mesmo nome na mesma empresa");
+      evidencias.push(EVID_NOME_EMPRESA);
       score = Math.max(score, PESO.nomeMaisEmpresa);
     } else if (mesmoNome) {
-      evidencias.push("mesmo nome");
+      evidencias.push(EVID_NOME);
       score = Math.max(score, PESO.similaridadeNome);
     } else {
       const candAssinatura = assinaturaReduzida(c.nome);
       if (obsAssinatura && candAssinatura && obsAssinatura === candAssinatura) {
-        evidencias.push("mesmo primeiro e último nome");
+        evidencias.push(EVID_ASSINATURA);
         score = Math.max(score, PESO.nomeAssinatura);
       } else {
         const sim = similaridadeNomes(perfil.nome, c.nome);
@@ -188,7 +201,7 @@ export function resolverContato(
     // Cargo igual não identifica ninguém sozinho — só reforça.
     const candCargo = normalizarEmpresaChaveComparacao(c.cargo);
     if (evidencias.length && obsCargo && candCargo && obsCargo === candCargo) {
-      evidencias.push("mesmo cargo");
+      evidencias.push(EVID_CARGO);
       score = Math.min(1, score + PESO.cargoIgual);
     }
 
@@ -197,16 +210,16 @@ export function resolverContato(
     // simplesmente não entra na lista.
     if (evidencias.length) {
       if (perfil.nome && c.nome && nomesMuitoDiferentes(perfil.nome, c.nome)) {
-        conflitos.push("nome completamente diferente");
+        conflitos.push(CONFLITO_NOME_DIFERENTE);
       }
       if (obsEmail && candEmail && obsEmail !== candEmail) {
-        conflitos.push("e-mail diferente");
+        conflitos.push(CONFLITO_EMAIL_DIFERENTE);
       }
       if (obsEmpresa && candEmpresa && obsEmpresa !== candEmpresa) {
-        conflitos.push("empresa diferente da cadastrada");
+        conflitos.push(CONFLITO_EMPRESA_DIFERENTE);
       }
       if (obsSlug && candSlug && obsSlug !== candSlug) {
-        conflitos.push("URL de LinkedIn diferente");
+        conflitos.push(CONFLITO_LINKEDIN_DIFERENTE);
       }
       avaliados.push({ contatoId: c.id, nome: c.nome, score, evidencias, conflitos });
     }
@@ -215,17 +228,29 @@ export function resolverContato(
   if (!avaliados.length) return vazio;
 
   avaliados.sort((a, b) => b.score - a.score);
-  const topo = avaliados[0];
+  let topo = avaliados[0];
 
-  // Empate técnico: escolher um seria adivinhar.
+  // Empate técnico: escolher pelo score seria adivinhar, porque o score empatou.
   const empatados = avaliados.filter((a) => Math.abs(a.score - topo.score) < 0.05);
   if (empatados.length > 1) {
-    return {
-      confianca: "ambiguo",
-      contatoId: null,
-      candidatos: avaliados,
-      exigeConfirmacao: true,
-    };
+    // Uma exceção, e só uma: quando o empate vem de um sinal que os dois
+    // compartilham (tipicamente o MESMO slug do LinkedIn, que não tem índice
+    // único no banco e de fato colide entre pessoas diferentes) e apenas UM
+    // deles tem o nome exatamente igual ao do perfil, é esse. É o que um humano
+    // faria olhando a mesma tela — e é a regra que a extensão já aplicava.
+    // Nome parecido não conta: tem de ser igual.
+    const comNomeExato = empatados.filter(
+      (c) => c.evidencias.includes(EVID_NOME) || c.evidencias.includes(EVID_NOME_EMPRESA),
+    );
+    if (comNomeExato.length !== 1) {
+      return {
+        confianca: "ambiguo",
+        contatoId: null,
+        candidatos: avaliados,
+        exigeConfirmacao: true,
+      };
+    }
+    topo = comNomeExato[0];
   }
 
   // CONFLITO BLOQUEIA o automático, por mais alto que seja o score. Slug igual
@@ -257,6 +282,44 @@ export function resolverContato(
     };
   }
   return { confianca: "possivel", contatoId: null, candidatos: avaliados, exigeConfirmacao: true };
+}
+
+/**
+ * Conflitos, como constantes — a extensão precisa reconhecer o conflito de NOME
+ * especificamente, e comparar por string literal dos dois lados sairia de
+ * sincronia sem ninguém notar.
+ */
+export const CONFLITO_NOME_DIFERENTE = "nome completamente diferente";
+export const CONFLITO_EMAIL_DIFERENTE = "e-mail diferente";
+export const CONFLITO_EMPRESA_DIFERENTE = "empresa diferente da cadastrada";
+export const CONFLITO_LINKEDIN_DIFERENTE = "URL de LinkedIn diferente";
+
+/**
+ * O vínculo pode ser aceito sem perguntar ao operador?
+ *
+ * `confirmado` sim, por definição. O caso interessante é o outro: perfil com o
+ * MESMO LinkedIn, mas empresa (ou e-mail) diferente da cadastrada. Isso é troca
+ * de emprego, o evento comercial mais comum da base — não outra pessoa. Barrar
+ * aí obrigaria o operador a reconfirmar manualmente todo contato que mudou de
+ * empresa, e o custo de errar é baixo: o LinkedIn é o mesmo perfil.
+ *
+ * Nome completamente diferente continua barrando sempre, em qualquer confiança:
+ * slug reciclado ou colado errado sobrescreveria a pessoa errada, e esse erro
+ * não é reversível sozinho.
+ *
+ * Esta política existe aqui, e não dentro da extensão, porque as duas pontas
+ * gravam no mesmo Supabase — duas respostas para "posso vincular?" é como a
+ * base fica suja.
+ */
+export function vinculoAutomaticoPermitido(res: ResultadoResolucaoContato): boolean {
+  if (res.confianca === "confirmado") return true;
+  if (res.confianca !== "provavel") return false;
+  if (res.candidatos.length !== 1) return false;
+  const unico = res.candidatos[0];
+  if (unico.conflitos.includes(CONFLITO_NOME_DIFERENTE)) return false;
+  // Só o LinkedIn sustenta um vínculo automático apesar de conflito. Nome ou
+  // telefone com empresa divergente continua exigindo confirmação.
+  return unico.evidencias.some((e) => e.includes("LinkedIn"));
 }
 
 export const LABEL_CONFIANCA_CONTATO: Record<ConfiancaContato, string> = {
