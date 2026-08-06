@@ -15,6 +15,8 @@ import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { TaskLink } from "@/components/tarefas/TaskLink";
+import { JornadaCelula } from "@/components/comercial/JornadaCelula";
+import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import {
   type ViewJanela, compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto,
 } from "@/components/atividades/atividadesHelpers";
@@ -190,6 +192,35 @@ function AtividadesPage() {
   const tarefasPagina = useMemo(() => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [tarefasExibidas, page]);
   const oportunidadesPagina = useMemo(() => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [oportunidadesExibidas, page]);
 
+  // Jornada comercial das linhas VISÍVEIS — mesma régua e mesmo hook das visões
+  // dedicadas (/atividades-hoje, /atividades-atrasadas), para as duas telas
+  // nunca contarem a mesma jornada de formas diferentes. Uma consulta por lote,
+  // nunca uma por linha. Tarefa só tem jornada com EXATAMENTE um contato.
+  const contatosParaJornada = useMemo(() => {
+    if (natureza === "abordagens") {
+      return abordagensPagina.map((a) => ({
+        id: a.contatoId,
+        status: a.statusCadencia,
+        responsavel_id: a.responsavelId,
+        proximo_followup: a.dataPrevista,
+        verificacoes_convite: a.verificacoesConvite,
+      }));
+    }
+    if (natureza === "tarefas") {
+      return tarefasPagina
+        .filter((t) => t.contatos.length === 1 && t.contatos[0].status)
+        .map((t) => ({
+          id: t.contatos[0].id,
+          status: t.contatos[0].status as string,
+          responsavel_id: t.contatos[0].responsavel_id ?? null,
+          proximo_followup: t.contatos[0].proximo_followup ?? null,
+        }));
+    }
+    return [];
+  }, [natureza, abordagensPagina, tarefasPagina]);
+
+  const { modeloPorContato, carregandoInteracoes } = useModeloComercialPagina(contatosParaJornada);
+
   const { title, subtitle } = useMemo(() => {
     if (viewJanela === "hoje") return { title: "Atividades de hoje", subtitle: "Ações comerciais previstas para hoje." };
     if (viewJanela === "atrasadas") return { title: "Atividades atrasadas", subtitle: "Ações comerciais com prazo anterior a hoje e ainda pendentes." };
@@ -347,16 +378,17 @@ function AtividadesPage() {
                   <TableHead>Próxima ação</TableHead>
                   <TableHead>Data prevista</TableHead>
                   {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
+                  <TableHead>Jornada</TableHead>
                   <TableHead>Prioridade</TableHead>
                   <TableHead>Responsável</TableHead>
                   <TableHead className="w-32">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-                {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+                {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+                {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
                 {!isLoading && !isError && abordagensExibidas.length === 0 && (
-                  <TableRow><TableCell colSpan={10}><EstadoVazioSecao natureza="abordagens" /></TableCell></TableRow>
+                  <TableRow><TableCell colSpan={11}><EstadoVazioSecao natureza="abordagens" /></TableCell></TableRow>
                 )}
                 {abordagensPagina.map((a) => {
                   const mensagens = contatoMensagem.get(a.contatoId);
@@ -377,6 +409,13 @@ function AtividadesPage() {
                       <TableCell className="text-sm max-w-[220px]" title={a.acaoRecomendada}>{a.acaoRecomendada}</TableCell>
                       <TableCell className="text-sm">{a.dataPrevista ? formatDateBR(a.dataPrevista) : "—"}</TableCell>
                       {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={a.dataPrevista} /></TableCell>}
+                      <TableCell>
+                        <JornadaCelula
+                          modelo={modeloPorContato[a.contatoId]}
+                          nomePorResponsavel={respMap}
+                          carregando={carregandoInteracoes}
+                        />
+                      </TableCell>
                       <TableCell>{a.prioridade ? <PriorityBadge value={a.prioridade} /> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>
                       <TableCell className="text-sm">{a.responsavelNome}</TableCell>
                       <TableCell>
@@ -417,6 +456,7 @@ function AtividadesPage() {
                 <TableHead>Tipo</TableHead>
                 <TableHead>Empresa relacionada</TableHead>
                 <TableHead>Contato relacionado</TableHead>
+                <TableHead>Jornada</TableHead>
                 <TableHead>Vencimento</TableHead>
                 {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
                 <TableHead>Prioridade</TableHead>
@@ -426,10 +466,10 @@ function AtividadesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-              {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+              {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+              {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
               {!isLoading && !isError && tarefasExibidas.length === 0 && (
-                <TableRow><TableCell colSpan={10}><EstadoVazioSecao natureza="tarefas" /></TableCell></TableRow>
+                <TableRow><TableCell colSpan={11}><EstadoVazioSecao natureza="tarefas" /></TableCell></TableRow>
               )}
               {tarefasPagina.map((t) => (
                 <TableRow key={t.id}>
@@ -450,6 +490,20 @@ function AtividadesPage() {
                         )}
                       </div>
                     )}
+                  </TableCell>
+                  <TableCell>
+                    <JornadaCelula
+                      modelo={t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined}
+                      nomePorResponsavel={respMap}
+                      carregando={carregandoInteracoes && t.contatos.length === 1}
+                      motivoAusencia={
+                        t.contatos.length === 0
+                          ? "Tarefa sem contato vinculado"
+                          : t.contatos.length > 1
+                            ? `Tarefa com ${t.contatos.length} contatos — a jornada é de cada um, não da tarefa`
+                            : undefined
+                      }
+                    />
                   </TableCell>
                   <TableCell className="text-sm">{t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}</TableCell>
                   {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={t.dataPrevista} /></TableCell>}

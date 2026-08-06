@@ -32,6 +32,8 @@ import { classificarTarefaPorData, removerFlagsClienteTarefa } from "@/lib/crm/a
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 import { SortableHeader, proximoEstadoOrdenacao, type SortDirection } from "@/components/SortableHeader";
+import { JornadaCelula } from "@/components/comercial/JornadaCelula";
+import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 
 export const Route = createFileRoute("/tarefas")({
   component: TarefasPage,
@@ -42,7 +44,19 @@ export const Route = createFileRoute("/tarefas")({
 
 const PAGE_SIZE = 20;
 
-type ContatoTarefa = { id: string; nome: string; linkedin: string | null; cargo: string | null };
+/**
+ * `status`/`responsavel_id`/`proximo_followup` vêm no mesmo embed só para a
+ * coluna Jornada — sem eles seria preciso uma segunda consulta por página.
+ */
+type ContatoTarefa = {
+  id: string;
+  nome: string;
+  linkedin: string | null;
+  cargo: string | null;
+  status?: string | null;
+  responsavel_id?: string | null;
+  proximo_followup?: string | null;
+};
 type Tarefa = {
   id: string; titulo: string; tipo: string | null;
   empresa_id: string | null; data_vencimento: string | null; prioridade: string;
@@ -243,7 +257,7 @@ function TarefasPage() {
           // comentário do tipo `Tarefa` acima).
           .select(
             "id,titulo,tipo,empresa_id,data_vencimento,prioridade,status,observacoes,concluida_em,responsavel_id," +
-              "tarefa_contatos(contato:contatos(id,nome,linkedin,cargo))",
+              "tarefa_contatos(contato:contatos(id,nome,linkedin,cargo,status,responsavel_id,proximo_followup))",
           )
           .abortSignal(signal),
       );
@@ -289,6 +303,25 @@ function TarefasPage() {
     });
     return arr;
   }, [paged, sortField, sortDir, rMap]);
+
+  // Jornada comercial só das tarefas VISÍVEIS e só quando há UM contato
+  // vinculado: com dois ou mais, exibir a jornada de um deles como se fosse a
+  // da tarefa induziria a decisão errada. Uma consulta por página (mesmo hook
+  // de Atividades e Alta prioridade), nunca uma por linha.
+  const contatosParaJornada = useMemo(
+    () =>
+      paged
+        .filter((t) => t.contatos.length === 1 && t.contatos[0].status)
+        .map((t) => ({
+          id: t.contatos[0].id,
+          status: t.contatos[0].status as string,
+          responsavel_id: t.contatos[0].responsavel_id ?? null,
+          proximo_followup: t.contatos[0].proximo_followup ?? null,
+        })),
+    [paged],
+  );
+  const { modeloPorContato, carregandoInteracoes } = useModeloComercialPagina(contatosParaJornada);
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   // Corrige a página se um filtro reduziu o total abaixo da página atual.
   useEffect(() => {
@@ -510,6 +543,8 @@ function TarefasPage() {
               <TableHead>Tarefa</TableHead>
               <TableHead>Tipo</TableHead>
               <TableHead>Contato / Empresa</TableHead>
+              {/* Só quando a tarefa tem exatamente um contato — ver contatosParaJornada. */}
+              <TableHead>Jornada</TableHead>
               <SortableHeader
                 label="Vencimento"
                 active={sortField === "data_vencimento"}
@@ -538,10 +573,10 @@ function TarefasPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
             {isError && (
               <TableRow>
-                <TableCell colSpan={10} className="text-center text-destructive py-8">
+                <TableCell colSpan={11} className="text-center text-destructive py-8">
                   Erro ao carregar tarefas.{" "}
                   <button type="button" disabled={tarefasRefetching} onClick={() => refetchTarefas()} className="underline hover:no-underline disabled:opacity-50">
                     {tarefasRefetching ? "Tentando…" : "Tentar novamente"}
@@ -550,7 +585,7 @@ function TarefasPage() {
               </TableRow>
             )}
             {!isLoading && !isError && total === 0 && (
-              <TableRow><TableCell colSpan={10}>
+              <TableRow><TableCell colSpan={11}>
                 <EmptyState
                   icon={CheckCircle2}
                   title={view === "concluidas" ? "Nenhuma tarefa concluída ainda." : "Nenhuma tarefa pendente."}
@@ -594,6 +629,20 @@ function TarefasPage() {
                       ? <Link to="/empresas/$id" params={{ id: t.empresa_id }} className="hover:underline hover:text-accent">{eMap[t.empresa_id]}</Link>
                       : ""}
                   </div>
+                </TableCell>
+                <TableCell>
+                  <JornadaCelula
+                    modelo={t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined}
+                    nomePorResponsavel={rMap}
+                    carregando={carregandoInteracoes && t.contatos.length === 1}
+                    motivoAusencia={
+                      t.contatos.length === 0
+                        ? "Tarefa sem contato vinculado"
+                        : t.contatos.length > 1
+                          ? `Tarefa com ${t.contatos.length} contatos — a jornada é de cada um, não da tarefa`
+                          : undefined
+                    }
+                  />
                 </TableCell>
                 <TableCell className="text-sm">
                   <div className={t._vencida ? "text-destructive font-medium" : ""}>{formatDateBR(t.data_vencimento)}</div>

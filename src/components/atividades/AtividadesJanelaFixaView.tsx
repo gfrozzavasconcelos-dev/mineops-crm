@@ -25,6 +25,8 @@ import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { TaskLink } from "@/components/tarefas/TaskLink";
+import { JornadaCelula } from "@/components/comercial/JornadaCelula";
+import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import {
   compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto,
   FILTROS_COMUNS_VAZIO, FILTROS_ABORDAGEM_VAZIO, normalizarBusca, PLACEHOLDER_BUSCA_ATIVIDADES,
@@ -180,6 +182,38 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   const abordagensPagina = useMemo(() => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [abordagensExibidas, page]);
   const tarefasPagina = useMemo(() => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [tarefasExibidas, page]);
   const oportunidadesPagina = useMemo(() => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [oportunidadesExibidas, page]);
+
+  // Jornada comercial das linhas VISÍVEIS (a página, não a lista filtrada
+  // inteira): uma consulta de interações por lote via useModeloComercialPagina,
+  // nunca uma por linha. Só a aba ativa entra — trocar de aba troca o lote.
+  //
+  // Tarefa só ganha jornada quando tem EXATAMENTE UM contato: com dois ou mais,
+  // qualquer jornada exibida seria a de um deles apresentada como se fosse a da
+  // tarefa. Com zero, não há a quem atribuir.
+  const contatosParaJornada = useMemo(() => {
+    if (natureza === "abordagens") {
+      return abordagensPagina.map((a) => ({
+        id: a.contatoId,
+        status: a.statusCadencia,
+        responsavel_id: a.responsavelId,
+        proximo_followup: a.dataPrevista,
+        verificacoes_convite: a.verificacoesConvite,
+      }));
+    }
+    if (natureza === "tarefas") {
+      return tarefasPagina
+        .filter((t) => t.contatos.length === 1 && t.contatos[0].status)
+        .map((t) => ({
+          id: t.contatos[0].id,
+          status: t.contatos[0].status as string,
+          responsavel_id: t.contatos[0].responsavel_id ?? null,
+          proximo_followup: t.contatos[0].proximo_followup ?? null,
+        }));
+    }
+    return [];
+  }, [natureza, abordagensPagina, tarefasPagina]);
+
+  const { modeloPorContato, carregandoInteracoes } = useModeloComercialPagina(contatosParaJornada);
 
   // "Abrir LinkedIns" (Seção 11) — sempre o conjunto FILTRADO da natureza ativa
   // (nunca só a página visível), com a mesma lógica de extração de contatos
@@ -459,6 +493,11 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                     </div>
                   </TableHead>
                   {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
+                  {/* Só leitura: o que já aconteceu com o contato, sem sair da
+                      lista de trabalho. Não é filtrável — a jornada é derivada
+                      das interações da PÁGINA, então um filtro por ela pareceria
+                      varrer a base e varreria só a página. */}
+                  <TableHead>Jornada</TableHead>
                   <TableHead>
                     <div className="flex items-center gap-1">
                       <FilterableColumnHeader
@@ -509,10 +548,10 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-                {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+                {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+                {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
                 {!isLoading && !isError && abordagensExibidas.length === 0 && (
-                  <TableRow><TableCell colSpan={10}><EstadoVazioSecao /></TableCell></TableRow>
+                  <TableRow><TableCell colSpan={11}><EstadoVazioSecao /></TableCell></TableRow>
                 )}
                 {abordagensPagina.map((a) => {
                   const mensagens = contatoMensagem.get(a.contatoId);
@@ -571,6 +610,13 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                       <TableCell className="text-sm max-w-[220px]" title={a.acaoRecomendada}>{a.acaoRecomendada}</TableCell>
                       <TableCell className="text-sm">{a.dataPrevista ? formatDateBR(a.dataPrevista) : "—"}</TableCell>
                       {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={a.dataPrevista} /></TableCell>}
+                      <TableCell>
+                        <JornadaCelula
+                          modelo={modeloPorContato[a.contatoId]}
+                          nomePorResponsavel={respMap}
+                          carregando={carregandoInteracoes}
+                        />
+                      </TableCell>
                       <TableCell>{a.prioridade ? <PriorityBadge value={a.prioridade} /> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>
                       <TableCell className="text-sm">{a.responsavelNome}</TableCell>
                       <TableCell>
@@ -631,6 +677,9 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                 <TableHead>Tipo</TableHead>
                 <ThOrdenavel campo="empresa">Empresa relacionada</ThOrdenavel>
                 <TableHead>Contato relacionado</TableHead>
+                {/* Só quando a tarefa tem exatamente um contato — ver
+                    contatosParaJornada. */}
+                <TableHead>Jornada</TableHead>
                 <ThOrdenavel campo="dataPrevista">Vencimento</ThOrdenavel>
                 {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
                 <ThOrdenavel campo="prioridade">Prioridade</ThOrdenavel>
@@ -640,10 +689,10 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-              {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+              {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+              {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
               {!isLoading && !isError && tarefasExibidas.length === 0 && (
-                <TableRow><TableCell colSpan={10}><EstadoVazioSecao /></TableCell></TableRow>
+                <TableRow><TableCell colSpan={11}><EstadoVazioSecao /></TableCell></TableRow>
               )}
               {tarefasPagina.map((t) => (
                 <TableRow key={t.id}>
@@ -664,6 +713,20 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                         )}
                       </div>
                     )}
+                  </TableCell>
+                  <TableCell>
+                    <JornadaCelula
+                      modelo={t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined}
+                      nomePorResponsavel={respMap}
+                      carregando={carregandoInteracoes && t.contatos.length === 1}
+                      motivoAusencia={
+                        t.contatos.length === 0
+                          ? "Tarefa sem contato vinculado"
+                          : t.contatos.length > 1
+                            ? `Tarefa com ${t.contatos.length} contatos — a jornada é de cada um, não da tarefa`
+                            : undefined
+                      }
+                    />
                   </TableCell>
                   <TableCell className="text-sm">{t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}</TableCell>
                   {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={t.dataPrevista} /></TableCell>}

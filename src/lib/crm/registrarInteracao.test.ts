@@ -19,6 +19,9 @@ import {
   acaoRapidaValida,
   acoesRapidasForaDoVocabulario,
   normalizarParaData,
+  MARCA_DATA_MANUAL,
+  temMarcaDataManual,
+  resumoSemMarcaDataManual,
 } from "./registrarInteracao";
 import { derivarModeloComercial } from "./modeloComercial";
 
@@ -226,5 +229,43 @@ test("registro histórico pode ficar sem próxima ação — não é erro", () =
 test("resumo vazio com data manual ainda registra a marca de retroativo", () => {
   const r = prepararRegistroInteracao({ ...BASE, dataInformadaPeloUsuario: true });
   assert.equal(r.ok, true);
-  if (r.ok) assert.equal(r.payload.resumo, "(data informada manualmente)");
+  if (r.ok) assert.equal(r.payload.resumo, MARCA_DATA_MANUAL);
+});
+
+// ---------------------------------------------------------------------------
+// Marca de data manual: quem GRAVA e quem LÊ precisam usar a mesma string.
+// Se divergirem, a tela de auditoria mostra um registro retroativo como se
+// tivesse sido capturado ao vivo — o erro exatamente inverso do que a marca
+// existe para evitar.
+// ---------------------------------------------------------------------------
+
+test("o que prepararRegistroInteracao grava, temMarcaDataManual reconhece", () => {
+  const r = prepararRegistroInteracao({
+    ...BASE,
+    resumo: "Retomou apos o congresso",
+    dataInformadaPeloUsuario: true,
+  });
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.equal(temMarcaDataManual(r.payload.resumo), true);
+  assert.equal(resumoSemMarcaDataManual(r.payload.resumo), "Retomou apos o congresso");
+});
+
+test("registro capturado na hora NAO recebe a marca", () => {
+  const r = prepararRegistroInteracao({ ...BASE, resumo: "Ligacao rapida" });
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.equal(temMarcaDataManual(r.payload.resumo), false);
+  assert.equal(resumoSemMarcaDataManual(r.payload.resumo), "Ligacao rapida");
+});
+
+test("resumo nulo/vazio nao acusa marca nem quebra", () => {
+  assert.equal(temMarcaDataManual(null), false);
+  assert.equal(temMarcaDataManual(undefined), false);
+  assert.equal(temMarcaDataManual(""), false);
+  assert.equal(resumoSemMarcaDataManual(null), "");
+});
+
+test("resumo que era so a marca fica vazio ao ser limpo, nunca com sobra", () => {
+  assert.equal(resumoSemMarcaDataManual(MARCA_DATA_MANUAL), "");
 });

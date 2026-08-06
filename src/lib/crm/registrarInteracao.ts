@@ -106,6 +106,31 @@ export function normalizarParaData(valor: string | null | undefined): string | n
 }
 
 /**
+ * Marca gravada no resumo quando a data da interação foi DIGITADA, não capturada
+ * no momento da ação.
+ *
+ * Vive no resumo porque a tabela `interacoes` não tem coluna para isso e o
+ * Supabase não pode ser alterado agora. É por isso que a marca é uma constante
+ * exportada, e não um literal repetido: quem grava (prepararRegistroInteracao) e
+ * quem lê (a tela de Interações) precisam concordar exatamente na mesma string,
+ * senão a auditoria mostra um registro retroativo como se fosse capturado ao
+ * vivo. A coluna dedicada está na proposta B de PROPOSTAS_BANCO.md.
+ */
+export const MARCA_DATA_MANUAL = "(data informada manualmente)";
+
+/** A data desta interação foi digitada por alguém, em vez de capturada na hora. */
+export function temMarcaDataManual(resumo: string | null | undefined): boolean {
+  return String(resumo ?? "").includes(MARCA_DATA_MANUAL);
+}
+
+/** Resumo sem a marca, para exibir o texto que a pessoa realmente escreveu. */
+export function resumoSemMarcaDataManual(resumo: string | null | undefined): string {
+  return String(resumo ?? "")
+    .replace(MARCA_DATA_MANUAL, "")
+    .trim();
+}
+
+/**
  * Valida e monta o payload. Nunca lança; devolve o erro para a UI exibir.
  */
 export function prepararRegistroInteracao(entrada: EntradaRegistroInteracao): ResultadoValidacao {
@@ -139,7 +164,7 @@ export function prepararRegistroInteracao(entrada: EntradaRegistroInteracao): Re
   // saber que a data foi digitada, não capturada no momento da ação.
   const resumoBase = (entrada.resumo ?? "").trim();
   const resumo = entrada.dataInformadaPeloUsuario
-    ? [resumoBase, "(data informada manualmente)"].filter(Boolean).join(" ")
+    ? [resumoBase, MARCA_DATA_MANUAL].filter(Boolean).join(" ")
     : resumoBase;
 
   return {

@@ -40,7 +40,20 @@ type TarefaRow = {
   id: string; titulo: string; tipo: string | null; empresa_id: string | null;
   data_vencimento: string | null; prioridade: string; status: string; responsavel_id: string | null;
 };
-type ContatoTarefaRow = { id: string; nome: string; linkedin: string | null };
+/**
+ * `status`/`responsavel_id`/`proximo_followup` vieram junto no embed para que a
+ * tarefa possa exibir a jornada comercial do contato sem uma segunda consulta.
+ * O embed já resolve o contato independente do status dele, então aqui aparece
+ * até quem está fora do conjunto ativo de `contatos` (Cliente, Sem fit etc.).
+ */
+type ContatoTarefaRow = {
+  id: string;
+  nome: string;
+  linkedin: string | null;
+  status?: string | null;
+  responsavel_id?: string | null;
+  proximo_followup?: string | null;
+};
 type OportunidadeRow = {
   id: string; nome: string; empresa_id: string | null; contato_id: string | null; etapa: string;
   data_prevista_fechamento: string | null; proxima_acao: string | null; responsavel_id: string | null;
@@ -133,7 +146,7 @@ export function useAtividadesData() {
     queryKey: ["atividades", "tarefa-contatos"],
     queryFn: () => fetchAllRows<{ tarefa_id: string; contato: ContatoTarefaRow | null }>(
       "tarefa_contatos",
-      "tarefa_id, contato:contatos(id,nome,linkedin)",
+      "tarefa_id, contato:contatos(id,nome,linkedin,status,responsavel_id,proximo_followup)",
     ),
   });
   const { data: oportunidades = [], isLoading: lO, isError: eO } = useQuery({
