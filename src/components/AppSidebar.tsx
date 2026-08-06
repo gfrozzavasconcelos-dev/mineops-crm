@@ -1,7 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard, TrendingUp, Building2, Users, MessageSquare, CheckSquare,
-  Target, Briefcase, FileText, Upload, Settings, CopyCheck,
+  Target, Briefcase, FileText, Upload, Settings, CopyCheck, UserPlus,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -14,6 +14,7 @@ const items = [
   { title: "Empresas", url: "/empresas", icon: Building2 },
   { title: "Contatos", url: "/contatos", icon: Users },
   { title: "Duplicados", url: "/duplicados", icon: CopyCheck },
+  { title: "Atribuição assistida", url: "/atribuicao-assistida", icon: UserPlus },
   { title: "Interações", url: "/interacoes", icon: MessageSquare },
   { title: "Tarefas", url: "/tarefas", icon: CheckSquare },
   { title: "Oportunidades", url: "/oportunidades", icon: Target },

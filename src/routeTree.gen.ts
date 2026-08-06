@@ -28,6 +28,7 @@ import { Route as DuplicadosRouteImport } from './routes/duplicados'
 import { Route as ConvitesEnviadosRouteImport } from './routes/convites-enviados'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ConectadosSemMensagemRouteImport } from './routes/conectados-sem-mensagem'
+import { Route as AtribuicaoAssistidaRouteImport } from './routes/atribuicao-assistida'
 import { Route as AtividadesHojeRouteImport } from './routes/atividades-hoje'
 import { Route as AtividadesAtrasadasRouteImport } from './routes/atividades-atrasadas'
 import { Route as AtividadesRouteImport } from './routes/atividades'
@@ -139,6 +140,11 @@ const ConectadosSemMensagemRoute = ConectadosSemMensagemRouteImport.update({
   path: '/conectados-sem-mensagem',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AtribuicaoAssistidaRoute = AtribuicaoAssistidaRouteImport.update({
+  id: '/atribuicao-assistida',
+  path: '/atribuicao-assistida',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AtividadesHojeRoute = AtividadesHojeRouteImport.update({
   id: '/atividades-hoje',
   path: '/atividades-hoje',
@@ -225,6 +231,7 @@ export interface FileRoutesByFullPath {
   '/atividades': typeof AtividadesRoute
   '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
   '/atividades-hoje': typeof AtividadesHojeRoute
+  '/atribuicao-assistida': typeof AtribuicaoAssistidaRoute
   '/conectados-sem-mensagem': typeof ConectadosSemMensagemRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
@@ -261,6 +268,7 @@ export interface FileRoutesByTo {
   '/atividades': typeof AtividadesRoute
   '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
   '/atividades-hoje': typeof AtividadesHojeRoute
+  '/atribuicao-assistida': typeof AtribuicaoAssistidaRoute
   '/conectados-sem-mensagem': typeof ConectadosSemMensagemRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
@@ -298,6 +306,7 @@ export interface FileRoutesById {
   '/atividades': typeof AtividadesRoute
   '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
   '/atividades-hoje': typeof AtividadesHojeRoute
+  '/atribuicao-assistida': typeof AtribuicaoAssistidaRoute
   '/conectados-sem-mensagem': typeof ConectadosSemMensagemRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
@@ -336,6 +345,7 @@ export interface FileRouteTypes {
     | '/atividades'
     | '/atividades-atrasadas'
     | '/atividades-hoje'
+    | '/atribuicao-assistida'
     | '/conectados-sem-mensagem'
     | '/configuracoes'
     | '/convites-enviados'
@@ -372,6 +382,7 @@ export interface FileRouteTypes {
     | '/atividades'
     | '/atividades-atrasadas'
     | '/atividades-hoje'
+    | '/atribuicao-assistida'
     | '/conectados-sem-mensagem'
     | '/configuracoes'
     | '/convites-enviados'
@@ -408,6 +419,7 @@ export interface FileRouteTypes {
     | '/atividades'
     | '/atividades-atrasadas'
     | '/atividades-hoje'
+    | '/atribuicao-assistida'
     | '/conectados-sem-mensagem'
     | '/configuracoes'
     | '/convites-enviados'
@@ -445,6 +457,7 @@ export interface RootRouteChildren {
   AtividadesRoute: typeof AtividadesRoute
   AtividadesAtrasadasRoute: typeof AtividadesAtrasadasRoute
   AtividadesHojeRoute: typeof AtividadesHojeRoute
+  AtribuicaoAssistidaRoute: typeof AtribuicaoAssistidaRoute
   ConectadosSemMensagemRoute: typeof ConectadosSemMensagemRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   ConvitesEnviadosRoute: typeof ConvitesEnviadosRoute
@@ -607,6 +620,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConectadosSemMensagemRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/atribuicao-assistida': {
+      id: '/atribuicao-assistida'
+      path: '/atribuicao-assistida'
+      fullPath: '/atribuicao-assistida'
+      preLoaderRoute: typeof AtribuicaoAssistidaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/atividades-hoje': {
       id: '/atividades-hoje'
       path: '/atividades-hoje'
@@ -735,6 +755,7 @@ const rootRouteChildren: RootRouteChildren = {
   AtividadesRoute: AtividadesRoute,
   AtividadesAtrasadasRoute: AtividadesAtrasadasRoute,
   AtividadesHojeRoute: AtividadesHojeRoute,
+  AtribuicaoAssistidaRoute: AtribuicaoAssistidaRoute,
   ConectadosSemMensagemRoute: ConectadosSemMensagemRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   ConvitesEnviadosRoute: ConvitesEnviadosRoute,
