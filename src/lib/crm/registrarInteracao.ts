@@ -94,6 +94,18 @@ export function chaveIdempotenciaInteracao(
 }
 
 /**
+ * "YYYY-MM-DD" para a coluna DATE. Aceita ISO completo e devolve só o dia —
+ * nunca converte fuso, porque a data de vencimento é um dia de calendário, não
+ * um instante.
+ */
+export function normalizarParaData(valor: string | null | undefined): string | null {
+  const texto = String(valor ?? "").trim();
+  if (!texto) return null;
+  const m = texto.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : null;
+}
+
+/**
  * Valida e monta o payload. Nunca lança; devolve o erro para a UI exibir.
  */
 export function prepararRegistroInteracao(entrada: EntradaRegistroInteracao): ResultadoValidacao {
@@ -145,7 +157,11 @@ export function prepararRegistroInteracao(entrada: EntradaRegistroInteracao): Re
       resultado: entrada.resultado?.trim() || null,
       resumo: resumo || null,
       proxima_acao: entrada.proximaAcao?.trim() || null,
-      proximo_followup: entrada.proximoFollowup?.trim() || null,
+      // `interacoes.proximo_followup` é DATE no banco (migration
+      // 20260706225833), não timestamptz. Mandar ISO completo funciona por
+      // coerção, mas trunca em silêncio e vira fuso errado perto da meia-noite.
+      // Normalizar aqui deixa explícito o que será gravado.
+      proximo_followup: normalizarParaData(entrada.proximoFollowup),
     },
   };
 }

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Zap } from "lucide-react";
 import { ACOES_RAPIDAS, LABEL_ACAO_RAPIDA, type AcaoRapida } from "@/lib/crm/registrarInteracao";
 import { useRegistrarInteracao } from "@/hooks/useRegistrarInteracao";
+import { RegistrarInteracaoDialog } from "./RegistrarInteracaoDialog";
 
 /**
  * Ações rápidas de um contato — registram INTERAÇÃO CANÔNICA direto da lista,
@@ -38,7 +40,10 @@ export function AcoesRapidasContato({
   nomeContato: string;
   compacto?: boolean;
 }) {
-  const { registrar, registrando, responsavelAtual } = useRegistrarInteracao();
+  const { registrando, responsavelAtual } = useRegistrarInteracao();
+  // Abre o diálogo em vez de gravar no clique: registrar sem definir o próximo
+  // passo recria o problema atual — contato com histórico e nada agendado.
+  const [acaoAberta, setAcaoAberta] = useState<AcaoRapida | null>(null);
   const semResponsavel = !responsavelAtual;
 
   const gatilho = (
@@ -92,13 +97,22 @@ export function AcoesRapidasContato({
             disabled={semResponsavel || registrando}
             onSelect={(e) => {
               e.preventDefault();
-              registrar({ contatoId, empresaId, tipo: acao });
+              setAcaoAberta(acao);
             }}
           >
             {LABEL_ACAO_RAPIDA[acao]}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
+
+      <RegistrarInteracaoDialog
+        aberto={acaoAberta !== null}
+        onFechar={() => setAcaoAberta(null)}
+        acao={acaoAberta}
+        contatoId={contatoId}
+        empresaId={empresaId}
+        nomeContato={nomeContato}
+      />
     </DropdownMenu>
   );
 }

@@ -28,7 +28,8 @@
     "volumetria:status": "tsx scripts/volumetria-status-contatos.ts",
     "sync:extension-status": "tsx scripts/sync-extension-status.ts",
     "sync:extension-area": "tsx scripts/sync-extension-area.ts",
-    "sync:extension-simul8": "tsx scripts/sync-extension-simul8.ts"
+    "sync:extension-simul8": "tsx scripts/sync-extension-simul8.ts",
+    "diagnostico:interacoes": "tsx scripts/diagnostico-interacoes.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

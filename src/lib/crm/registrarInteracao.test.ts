@@ -18,6 +18,7 @@ import {
   proximaAcaoSugerida,
   acaoRapidaValida,
   acoesRapidasForaDoVocabulario,
+  normalizarParaData,
 } from "./registrarInteracao";
 import { derivarModeloComercial } from "./modeloComercial";
 
@@ -176,4 +177,54 @@ test("abordagem registrada avança a situação sem tocar no status legado", () 
   assert.equal(m.abordagem.ocorreu, true);
   assert.equal(m.situacao, "Abordado");
   assert.equal(m.situacaoOrigem, "evento");
+});
+
+// ---------------------------------------------------------------------------
+// Próxima ação e prazo (Fase 2) — e a coluna DATE do banco
+// ---------------------------------------------------------------------------
+
+test("proximo_followup é normalizado para DATE (a coluna não é timestamptz)", () => {
+  // `interacoes.proximo_followup` é DATE. ISO completo funcionaria por coerção,
+  // mas trunca em silêncio e vira dia errado perto da meia-noite com fuso.
+  assert.equal(normalizarParaData("2026-08-12T23:30:00.000Z"), "2026-08-12");
+  assert.equal(normalizarParaData("2026-08-12"), "2026-08-12");
+  assert.equal(normalizarParaData(""), null);
+  assert.equal(normalizarParaData(null), null);
+  assert.equal(normalizarParaData("amanhã"), null, "texto livre não vira data");
+});
+
+test("próxima ação e prazo entram no payload sem inventar nada", () => {
+  const r = prepararRegistroInteracao({
+    ...BASE,
+    proximaAcao: "Verificar resposta da apresentação",
+    proximoFollowup: "2026-08-12T00:00:00.000Z",
+  });
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.equal(r.payload.proxima_acao, "Verificar resposta da apresentação");
+  assert.equal(r.payload.proximo_followup, "2026-08-12");
+});
+
+test("sem próxima ação informada, o payload NÃO inventa uma", () => {
+  const r = prepararRegistroInteracao(BASE);
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.equal(r.payload.proxima_acao, null, "sugestão é da UI, não do payload");
+  assert.equal(r.payload.proximo_followup, null, "prazo nunca é inventado");
+});
+
+test("registro histórico pode ficar sem próxima ação — não é erro", () => {
+  const r = prepararRegistroInteracao({
+    ...BASE,
+    tipo: "reuniao_realizada",
+    data: "2026-06-01T10:00:00.000Z",
+    dataInformadaPeloUsuario: true,
+  });
+  assert.equal(r.ok, true, "evento antigo sem próximo passo continua válido");
+});
+
+test("resumo vazio com data manual ainda registra a marca de retroativo", () => {
+  const r = prepararRegistroInteracao({ ...BASE, dataInformadaPeloUsuario: true });
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.payload.resumo, "(data informada manualmente)");
 });
