@@ -28,6 +28,12 @@ import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { formatarServicosProdutoCSV, normalizarSegmentoEmpresa } from "@/lib/crm/constants";
 import { PreviewImportacao } from "@/components/importacao/PreviewImportacao";
 import {
+  explicarClassificacaoCargo,
+  resumirClassificacaoLote,
+  type ClassificacaoCargoExplicada,
+  type ResumoClassificacaoLote,
+} from "@/lib/crm/explicarClassificacaoCargo";
+import {
   avaliarVinculoEmpresa,
   type ResultadoVinculoEmpresa,
   type EmpresaCandidataMin,
@@ -58,6 +64,9 @@ type PreviewContatos = {
    * para o usuário ver a suspeita antes de criar uma empresa duplicada.
    */
   sugestoesEmpresa: Map<string, ResultadoVinculoEmpresa>;
+  /** Classificação explicada de cada linha, na mesma ordem das linhas do CSV. */
+  classificacoes: ClassificacaoCargoExplicada[];
+  resumoClassificacao: ResumoClassificacaoLote;
 };
 type PreviewEmpresas = {
   linhas: { linha: number; nome: string; payload: Record<string, unknown> }[];
@@ -446,6 +455,14 @@ function ImportPage() {
       if (avaliacao.candidatos.length > 0) sugestoesEmpresa.set(r.chave, avaliacao);
     }
 
+    // CLASSIFICAÇÃO EXPLICADA: área principal, áreas adicionais, senioridade,
+    // confiança e termos. O preview precisa dizer também o que NÃO será salvo —
+    // `contatos.area` é singular, então área adicional é mostrada e descartada.
+    const classificacoes = rows.map((r) =>
+      explicarClassificacaoCargo(r["Cargo"] ?? r["cargo"] ?? ""),
+    );
+    const resumoClassificacao = resumirClassificacaoLote(classificacoes);
+
     let fallbackArea = 0,
       senioridadeInferida = 0,
       statusNaoReconhecido = 0,
@@ -489,6 +506,8 @@ function ImportPage() {
       resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha),
       resolucoesEmpresa,
       sugestoesEmpresa,
+      classificacoes,
+      resumoClassificacao,
     });
     setResults((prev) => ({
       ...prev,
@@ -902,6 +921,29 @@ function ImportPage() {
                 label: "Empresas novas com possível correspondência (revisar)",
                 qtd: previewContatos.sugestoesEmpresa.size,
                 tone: "warning",
+              },
+              // CLASSIFICAÇÃO DE CARGO — o CRM calcula na importação; o CSV do
+              // LinkedIn Scr não traz Área nem Senioridade de propósito.
+              {
+                label: 'Cargos sem indício de área (ficam em "Outro")',
+                qtd: previewContatos.resumoClassificacao.semIndicio,
+                tone: "warning",
+              },
+              {
+                // Honestidade obrigatória: `contatos.area` é singular, então a
+                // área adicional aparece no preview e NÃO é gravada.
+                label: "Cargos com área adicional que NÃO será salva",
+                qtd: previewContatos.resumoClassificacao.comAreasNaoPersistidas,
+                tone: "warning",
+              },
+              {
+                label: "Classificação de área com baixa confiança",
+                qtd: previewContatos.resumoClassificacao.confiancaBaixa,
+                tone: "warning",
+              },
+              {
+                label: "Senioridade indefinida",
+                qtd: previewContatos.resumoClassificacao.senioridadeIndefinida,
               },
               {
                 label: "Contatos sem empresa (serão importados sem vínculo)",
