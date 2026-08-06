@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-07-26",
+  "repository": {
+    "name": "mineops-crm",
+    "root": "<raiz do checkout local, caminho pessoal omitido — ver REPOSITORY_MAP.md>",
+    "branch": "feature/ui-redesign",
+    "commit": "f23e2a583bd254cdf951d248fc0f59b8c12270f2",
+    "remote": "https://github.com/gfrozzavasconcelos-dev/mineops-crm.git",
+    "working_tree_clean": false,
+    "working_tree_note": "1 arquivo não rastreado: CHATGPT.md (briefing pré-existente, não gerado por esta auditoria)"
+  },
+  "business": {
+    "purpose": "CRM comercial B2B da EC Projetos para venda consultiva do software SIMUL8 (Minitab) — prospecção, contatos, empresas, follow-ups, atividades, oportunidades e negócios em mineração/siderurgia/infraestrutura/logística/indústria pesada.",
+    "main_workflows": [
+      "Prospecção e classificação de contatos (cargo/área/senioridade)",
+      "Cadência de abordagem e follow-up (status oficiais, prazos automáticos para 3 status)",
+      "Registro de interações e tarefas",
+      "Funil de Oportunidades (Kanban por etapa)",
+      "Negócios (propostas avançadas, ganho/perdido) — entidade distinta de Oportunidades",
+      "Importação/exportação CSV de contatos e empresas",
+      "Sincronização de contatos via extensão Chrome no LinkedIn"
+    ],
+    "main_entities": ["empresas", "contatos", "interacoes", "tarefas", "oportunidades", "negocios", "responsaveis", "modelos_mensagem", "config_listas"]
+  },
+  "stack": {
+    "runtime": ["Node.js 24.x (local/Vercel)", "Vite 8"],
+    "languages": ["TypeScript (strict)", "JavaScript (extensão Chrome, sem bundler)"],
+    "frameworks": ["TanStack Start (React 19.2, SSR)", "TanStack Router", "TanStack Query 5", "Tailwind CSS 4", "Radix UI + wrappers shadcn/ui", "react-hook-form + zod", "Nitro (build/server, preset condicional cloudflare/vercel)"],
+    "database": ["Supabase (Postgres + Auth + Storage)", "projeto ativo: biwzcyeziuggvnsvyyks"],
+    "testing": ["node --test via tsx (src/lib/crm, src/hooks)", "node --test nativo (LinkedIn Profile Extension)", "sem framework de UI/E2E (sem Jest/Vitest/Playwright de teste automatizado no repo)"],
+    "deployment": ["Vercel (produção, branch main, preset 'Other', Build Output API v3)", "Cloudflare Workers (preset default do nitro quando fora do ambiente Vercel — não confirmado como alvo de deploy ativo)", "histórico: Lovable Cloud (status atual de uso em paralelo não confirmado — ver informações ausentes)"]
+  },
+  "commands": {
+    "install": "npm ci",
+    "development": "npm run dev (vite dev)",
+    "build": "npm run build (vite build)",
+    "typecheck": "npm run typecheck (tsc --noEmit + typecheck:scripts)",
+    "lint": "npm run lint (eslint . — não é padrão rodar; ruído histórico de ~12 mil erros CRLF conhecido e nunca resolvido)",
+    "format": "npm run format (prettier --write . — não usar globalmente por padrão)",
+    "tests": ["npm run test:crm", "npm run test:linkedin-extension"]
+  },
+  "modules": [
+    "Dashboard", "Empresas", "Contatos", "Interações", "Tarefas", "Oportunidades", "Negócios",
+    "Atividades (hoje/atrasadas/central)", "Alta prioridade (com e sem abordagem)",
+    "Visões dedicadas de Contatos (convites enviados, mensagens enviadas, em conversa, responderam)",
+    "Importar/Exportar CSV", "Modelos de mensagem", "Configurações (responsáveis, listas)",
+    "Indicadores comerciais", "Autenticação (login/esqueci-senha/redefinir-senha)", "Extensão Chrome LinkedIn"
+  ],
+  "routes": [
+    "/", "/login", "/esqueci-senha", "/redefinir-senha",
+    "/empresas", "/empresas/$id", "/contatos", "/contatos/$id",
+    "/tarefas", "/tarefas/$id", "/oportunidades", "/negocios", "/negocios/$id",
+    "/interacoes", "/atividades", "/atividades-hoje", "/atividades-atrasadas",
+    "/alta-prioridade", "/alta-prioridade-sem-abordagem (órfã — sem link na UI)",
+    "/convites-enviados", "/mensagens-enviadas", "/em-conversa", "/responderam",
+    "/importar", "/modelos", "/configuracoes", "/indicadores-comerciais"
+  ],
+  "database": {
+    "schemas": ["public"],
+    "tables": ["empresas", "contatos", "negocios", "negocios_contatos", "oportunidades", "tarefas", "tarefa_contatos", "interacoes", "historico_transicoes_status", "proxima_acao_empresa", "responsaveis", "modelos_mensagem", "config_listas"],
+    "migrations": "22 arquivos versionados em supabase/migrations/ (20260706225833 a 20260724100000_rls_exige_autenticacao.sql), mais 1 migration arquivada (supabase/migrations_archive/) e 1 backfill separado (supabase/backfills/, não aplicado). Ver CRM_HANDOFF_MASTER.md Seção Banco de Dados para o detalhe de quais estão aplicadas vs. só criadas."
+  },
+  "integrations": [
+    { "name": "Extensão Chrome 'LinkedIn Profile Extension'", "status": "ativa, autenticada via Supabase Auth desde 2026-07-24" },
+    { "name": "Importação/exportação CSV", "status": "ativa" },
+    { "name": "Vercel (deploy)", "status": "ativa, confirmado por docs/DEPLOY_VERCEL.md e .vercel/ local" },
+    { "name": "Lovable Cloud (build/publish)", "status": "histórico confirmado no código (vite.config.ts, .lovable/project.json, AGENTS.md) — uso atual em paralelo ao Vercel não confirmado" },
+    { "name": "Google Sheets / Notion / HubSpot / Gmail", "status": "roadmap [FUTURO], não implementado" }
+  ],
+  "environment_variables": [
+    "VITE_SUPABASE_URL", "SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_PUBLISHABLE_KEY",
+    "VITE_SUPABASE_PROJECT_ID", "SUPABASE_PROJECT_ID", "SUPABASE_SERVICE_ROLE_KEY",
+    "VERCEL (definida automaticamente pela plataforma, não configurável manualmente)"
+  ],
+  "quality": {
+    "build": { "status": "sucesso", "command": "npm run build", "note": "gera saída padrão Cloudflare (.output/) neste ambiente local por não estar rodando dentro do build da Vercel — comportamento esperado, ver vite.config.ts" },
+    "typecheck": { "status": "sem erros", "command": "npm run typecheck" },
+    "lint": { "status": "não executado nesta auditoria (não é comando padrão do projeto)", "baseline_conhecido": "~12.108-12.286 problemas em auditorias anteriores, quase todos ruído CRLF; poucos reais (prefer-const, exhaustive-deps), documentados em docs/auditoria-geral-crm-simul8.md" },
+    "tests": { "test:crm": "615/615 passando", "test:linkedin-extension": "274/274 passando" }
+  },
+  "known_issues": [
+    "CSP em modo Content-Security-Policy-Report-Only, não enforcing — proteção contra XSS/injeção ainda não está ativa de fato em produção (risco médio)",
+    "Rota /alta-prioridade-sem-abordagem existe no código mas não tem nenhum link na UI — órfã, só acessível digitando a URL",
+    "oportunidades.tsx destoa do padrão visual das demais telas principais (poucos Badge/Tooltip/EmptyState/Skeleton)",
+    "contatos/index.tsx e empresas/index.tsx não usam o componente compartilhado EmptyState (mensagem de vazio escrita à mão)",
+    "Migration 20260719100000 (linkedin_chave/nome_normalizado, colunas geradas) tem comentário interno 'não aplicada' mas já é referenciada por types.ts e por código ativo — status de aplicação em produção não confirmado",
+    "SERVICOS_PRODUTOS_DISPONIVEL = false — coluna servicos_produtos não existe ainda no banco real, feature de UI existe mas sem efeito",
+    "Exportação de contatos (contatos/index.tsx copyList e importar.tsx) ainda inclui Status/Prioridade, contrariando a regra permanente documentada que os exclui",
+    "Status 'Conectado' tratado como ativo/distinto no código, mas uma doc antiga (não confirmada como atualizada) o descrevia como descontinuado — conflito de negócio não resolvido",
+    "Ruído de lint CRLF (~12 mil ocorrências) nunca resolvido, mascara problemas reais de lint",
+    "Sem RBAC/perfis diferenciados — todo usuário autenticado tem acesso igual (decisão de produto documentada no código, não um bug)",
+    "Sem CI/CD configurado (.github/workflows ausente) — testes/build só rodam manualmente",
+    "npm audit (produção) reporta 1 vulnerabilidade alta em postcss, mas é dependência transitiva de devDependencies (tailwindcss/lovable-tagger/vite), não chega ao bundle servido"
+  ],
+  "risks": [
+    { "item": "docs/claude/*.md descrevem RLS aberta e extensão sem autenticação — DESATUALIZADO desde 2026-07-24", "severity": "alto (risco de decisão errada baseada em doc velha, não risco técnico ativo)" },
+    { "item": "CSP não enforcing em produção", "severity": "médio" },
+    { "item": "Personal Access Token do Supabase usado na migração de projeto — status de revogação não confirmado", "severity": "médio, ação manual pendente" },
+    { "item": "Anon key do projeto Supabase antigo — status de rotação não confirmado", "severity": "médio, ação manual pendente" },
+    { "item": "postcss vulnerável (dev-only)", "severity": "baixo" },
+    { "item": "Ambiguidade Lovable vs. Vercel como publish target ativo", "severity": "médio, pode causar confusão operacional" }
+  ],
+  "pending_decisions": [
+    "Priorizar RBAC/perfis diferenciados de acesso, ou manter autenticação binária (autenticado vs. anônimo) como está?",
+    "Promover CSP de Report-Only para enforcing — quando e como validar que nenhum recurso legítimo quebra?",
+    "Aplicar a migration de servicos_produtos (multivalorado) e o backfill associado?",
+    "Resolver o conflito de status 'Conectado' (ativo vs. descontinuado) — decisão comercial pendente",
+    "Corrigir a exportação de contatos para excluir Status/Prioridade conforme a regra permanente já declarada",
+    "Descontinuar formalmente o publish via Lovable Cloud, se o Vercel já é o único ambiente de produção real"
+  ],
+  "recommended_next_action": "Atualizar docs/claude/supabase-e-migrations.md, docs/claude/extensao-linkedin.md e docs/claude/current-state.md para refletir o ciclo de segurança de 2026-07-23/24 (RLS fechada, autenticação real, extensão autenticada, CSP report-only, correções de XSS/CSV/limite de importação) antes de iniciar qualquer nova funcionalidade — hoje a documentação interna do projeto contradiz o estado real do código em pontos de segurança."
+}

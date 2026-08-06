@@ -7,7 +7,9 @@ afetada por nada aqui.
 backfill rodou, RLS não foi tocada.** Cada proposta abaixo precisa de
 autorização explícita e separada.
 
-Ordem recomendada de execução: **A → D → C → B → E**. A justificativa está em
+Ordem recomendada de execução: **F → A → D → C → B → E**. F subiu para primeiro
+em 2026-08-06: a tabela `interacoes` está vazia, então o índice único custa zero
+hoje e exigiria limpeza de duplicatas depois. A justificativa está em
 cada seção; o resumo é que A destrava filtro de área (dor diária), D e C são
 minúsculas e destravam as telas de revisão, B só compensa depois da volumetria,
 e E é a única com risco de perda de dado.
@@ -329,6 +331,118 @@ comparar já resolve a maior parte da dor.
 
 ---
 
+## F. Idempotência transacional das interações
+
+**Problema.** `interacoes` **não tem nenhuma unique constraint** (conferido na
+migration `20260706225833`: a tabela só tem PK em `id` e FKs). A idempotência
+das ações rápidas é 100% aplicação, em três camadas: `isPending`, Set de chaves
+em voo e um `SELECT` das interações do dia antes do `INSERT`.
+
+As três cobrem o caso realista (duplo clique, retry na mesma aba). **Não cobrem
+duas abas concorrentes**: entre o `SELECT` que não encontra nada e o `INSERT`,
+a outra aba pode inserir. Resultado: duas linhas do mesmo fato, que a
+JornadaComercial exibe como um marco só (usa `maisRecente`), mas que poluem a
+auditoria e distorcem qualquer contagem futura de "interações por contato".
+
+Hoje o risco é baixo — 3 responsáveis ativos, e a base tem zero interações. Ele
+cresce junto com a adoção.
+
+**Alternativas avaliadas**
+
+| Opção | Fecha a janela? | Custo | Problema |
+|---|---|---|---|
+| 1. Índice único em `(contato_id, tipo, data::date)` | Sim | Baixo | Expressão em índice exige `immutable`; `data::date` sobre `timestamptz` **não é immutable** (depende de `TimeZone`) — o PostgreSQL recusa o índice |
+| 2. Coluna gerada `dia_operacional date` + índice único | Sim | Baixo | Precisa fixar o fuso na expressão |
+| 3. Coluna `chave_idempotencia text` + índice único | Sim | Baixo | Duplica no banco uma chave que a aplicação já calcula |
+| 4. RPC `registrar_interacao` com `INSERT ... ON CONFLICT DO NOTHING` | Sim | Médio | Exige 2 ou 3 primeiro; sozinha não resolve |
+
+**Recomendada: 2 + 4.** A coluna gerada mantém a chave derivada do próprio dado
+(nada a sincronizar), e a RPC transforma "verificar depois inserir" em uma única
+operação atômica.
+
+**Schema**
+
+```sql
+-- Dia operacional em fuso FIXO. `at time zone` com literal é immutable;
+-- `data::date` cru não é, e o PostgreSQL recusaria o índice.
+alter table public.interacoes
+  add column if not exists dia_operacional date
+  generated always as (((data at time zone 'America/Sao_Paulo'))::date) stored;
+
+-- Só interações COM contato. Interação de empresa (contato_id null) fica de
+-- fora: não é o caso que as ações rápidas produzem, e NULL não conflita.
+create unique index if not exists interacoes_idempotencia_uniq
+  on public.interacoes (contato_id, tipo, dia_operacional)
+  where contato_id is not null;
+```
+
+**Índices.** O único acima. Serve também de índice de consulta para
+"interações deste contato neste dia", que é exatamente o `SELECT` da camada 3 —
+que pode então ser removido do cliente.
+
+**RLS.** Nenhuma mudança. Coluna gerada e índice não interagem com policy. A RPC
+da parte 4, se criada, deve ser `security invoker` (padrão) — **não**
+`security definer`: ela não precisa de privilégio extra, e definer aqui só
+abriria superfície.
+
+**Compatibilidade.** Aditiva. `generated always as ... stored` é calculada para
+as linhas existentes na aplicação da migration. Como a base tem **zero
+interações**, o custo é nulo hoje — outro motivo para aplicar cedo em vez de
+depois de milhares de linhas.
+
+**RISCO REAL a decidir antes de aplicar:** com a base populada, se já
+existirem duplicatas, a criação do índice **falha**. Precisa de dry-run
+contando duplicatas antes. Hoje: zero, então o risco é zero — e some se
+esperarmos.
+
+**Feature flag.** `IDEMPOTENCIA_INTERACOES_DISPONIVEL`. Enquanto `false`, o
+cliente segue com as três camadas atuais. Quando `true`, o `SELECT` prévio pode
+ser trocado por tratamento do erro `23505` (unique violation) como "já
+registrada" — o mesmo toast informativo de hoje, sem a ida extra ao banco.
+
+**Migration aditiva.** Sim: `add column if not exists` + `create unique index
+if not exists`.
+
+**Rollback.** `drop index interacoes_idempotencia_uniq; alter table
+public.interacoes drop column dia_operacional;` — completo, sem perda de dado.
+
+**Backfill dry-run.** Antes de aplicar:
+
+```sql
+-- SOMENTE LEITURA: quantos grupos violariam o índice?
+select contato_id, tipo, ((data at time zone 'America/Sao_Paulo'))::date as dia,
+       count(*) as n
+from public.interacoes
+where contato_id is not null
+group by 1,2,3 having count(*) > 1;
+```
+
+Resultado esperado hoje: **zero linhas**. Se retornar algo, resolver os
+duplicados ANTES — nunca aplicar o índice em cima de dado que ele rejeita.
+
+**Testes.** Duas ações iguais no mesmo dia: a segunda vira "já registrada", não
+erro na cara do usuário. Ações DIFERENTES no mesmo dia: as duas gravam. Mesma
+ação em dias diferentes: as duas gravam. Interação sem contato: não é afetada
+pelo índice parcial. Alias e canônico colidem (a aplicação canoniza antes de
+gravar, então o índice vê o mesmo `tipo`).
+
+**Impacto em produção.** Nulo com a tabela vazia. Depois de populada, criação de
+índice único bloqueia escrita por instantes — usar `create unique index
+concurrently` nesse cenário.
+
+**Impacto no CRM.** Permite remover o `SELECT` prévio (uma ida ao banco a menos
+por ação) e trocar por tratamento de `23505`.
+
+**Impacto nas extensões.** Nenhum hoje. Quando a extensão passar a registrar
+interações (Fase 13 do escopo), ela herda a mesma proteção sem código extra —
+que é justamente o motivo de resolver isto no banco e não só no cliente.
+
+**Risco.** Baixo hoje, **crescente** com a adoção. **Esforço.** S.
+**Recomendação: FAZER CEDO** — é a proposta mais barata da lista agora
+(tabela vazia, zero duplicata, backfill trivial) e a mais cara depois.
+
+---
+
 ## Resumo
 
 | # | Proposta | Risco | Esforço | Recomendação |
@@ -338,5 +452,6 @@ comparar já resolve a maior parte da dor.
 | D | "Não são duplicados" | Baixo | S | **Fazer** com C |
 | B | View de segmentos | Médio (RLS) | M | **Adiar** — depende da volumetria |
 | E | RPC de merge | **Alto** | L | **Por último** |
+| F | Idempotência de interações | Baixo hoje | S | **Fazer cedo** — barata agora, cara depois |
 
 Nenhuma será criada ou aplicada sem autorização explícita e separada.
