@@ -96,7 +96,14 @@ function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {
   };
   vm.createContext(sandbox);
   vm.runInContext(backgroundSource, sandbox, { filename: "background.js" });
-  vm.runInContext("this.CONTATOS_SELECT = CONTATOS_SELECT;", sandbox);
+  vm.runInContext(
+    "this.CONTATOS_SELECT = CONTATOS_SELECT;" +
+      "this.handleGetContactJourney = handleGetContactJourney;" +
+      "this.handleRegistrarVerificacaoAceite = handleRegistrarVerificacaoAceite;" +
+      "this.handleRegistrarInteracao = handleRegistrarInteracao;" +
+      "this.EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL = EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL;",
+    sandbox,
+  );
   return sandbox;
 }
 
@@ -2032,4 +2039,209 @@ test("abrir o painel/seletor força atualização (forcar: true) em todos os pon
     ocorrencias >= 4,
     `esperado forcar:true nos pontos de abertura de painel/seletor, encontrado ${ocorrencias}`,
   );
+});
+
+// ---------------------------------------------------------------------------
+// JORNADA COMERCIAL, VERIFICAÇÃO DE ACEITE e REGISTRO DE INTERAÇÃO
+//
+// A equivalência da REGRA com o CRM é provada em
+// src/lib/crm/modeloComercialSync.test.ts (sandbox vm comparando as duas
+// implementações). O que estes testes cobrem é o que só existe aqui: a
+// consulta montada, o tratamento de falha e o bloqueio da gravação.
+// ---------------------------------------------------------------------------
+
+test("GET_CONTACT_JOURNEY: uma única consulta a interacoes, filtrada pelo contato", async () => {
+  const sandbox = carregarSandbox();
+  const urls = [];
+  sandbox.fetch = async (url) => {
+    urls.push(String(url));
+    return { ok: true, status: 200, json: async () => [] };
+  };
+  const resp = await sandbox.handleGetContactJourney({
+    id: "c1",
+    status: "1º MENSAGEM ENVIADA",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(urls.length, 1, "jornada nunca pode virar N consultas");
+  assert.match(urls[0], /\/rest\/v1\/interacoes\?contato_id=eq\.c1/);
+  assert.match(urls[0], /order=data\.asc/);
+  assert.match(urls[0], /limit=\d+/, "sem limite, um contato patológico derruba o service worker");
+});
+
+test("GET_CONTACT_JOURNEY: sem interações, o modelo vem do status e diz isso", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
+  const resp = await sandbox.handleGetContactJourney({ id: "c1", status: "1º MENSAGEM ENVIADA" });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.interacoes.length, 0);
+  // Apresentação deduzida do status legado — sem data e sem responsável.
+  assert.equal(resp.modelo.apresentacao.ocorreu, true);
+  assert.equal(resp.modelo.apresentacao.origem, "status");
+  assert.equal(resp.modelo.apresentacao.em, null);
+  // E apresentação NUNCA vira abordagem.
+  assert.equal(resp.modelo.abordagem.ocorreu, false);
+});
+
+test("GET_CONTACT_JOURNEY: falha de leitura NUNCA vira ausência de histórico", async () => {
+  // A mentira mais cara possível aqui: o operador concluiria que ninguém
+  // falou com o lead e abordaria de novo.
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({ ok: false, status: 500, json: async () => ({}) });
+  const resp = await sandbox.handleGetContactJourney({ id: "c1", status: "Conectado" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.modelo, undefined);
+});
+
+test("GET_CONTACT_JOURNEY: interações reconhecidas produzem marcos com data e origem evento", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => [
+      {
+        id: "i1",
+        contato_id: "c1",
+        tipo: "apresentacao_enviada",
+        data: "2026-07-05T10:00:00Z",
+        canal: "LinkedIn",
+        responsavel_id: "r1",
+      },
+      {
+        id: "i2",
+        contato_id: "c1",
+        tipo: "abordagem_comercial_enviada",
+        data: "2026-07-10T10:00:00Z",
+        canal: null,
+        responsavel_id: "r1",
+      },
+    ],
+  });
+  const resp = await sandbox.handleGetContactJourney({ id: "c1", status: "Conectado" });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.modelo.apresentacao.origem, "evento");
+  assert.equal(resp.modelo.apresentacao.em, "2026-07-05T10:00:00Z");
+  assert.equal(resp.modelo.abordagem.ocorreu, true);
+  assert.equal(resp.interacoes[0].rotulo, "Mensagem de apresentação enviada");
+});
+
+test("GET_CONTACT_JOURNEY: contato inválido é recusado sem tocar a rede", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => {
+    throw new Error("não deveria consultar");
+  };
+  const resp = await sandbox.handleGetContactJourney({ id: "" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "INVALID_PAYLOAD");
+});
+
+test("REGISTRAR_VERIFICACAO_ACEITE: status não elegível é recusado sem tocar a rede", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => {
+    throw new Error("não deveria gravar");
+  };
+  for (const status of ["Conectado", "1º MENSAGEM ENVIADA", "Em conversa"]) {
+    const resp = await sandbox.handleRegistrarVerificacaoAceite({
+      id: "c1",
+      status,
+      contagemAtual: 0,
+    });
+    assert.equal(resp.ok, false, `${status} não é elegível`);
+    assert.equal(resp.code, "STATUS_NAO_ELEGIVEL");
+  }
+});
+
+test("REGISTRAR_VERIFICACAO_ACEITE: o UPDATE trava na contagem atual (anti clique duplo)", async () => {
+  const sandbox = carregarSandbox();
+  let urlUsada = "";
+  let corpo = null;
+  sandbox.fetch = async (url, opts) => {
+    urlUsada = String(url);
+    corpo = JSON.parse(opts.body);
+    return { ok: true, status: 200, json: async () => [{ id: "c1", verificacoes_convite: 1 }] };
+  };
+  const resp = await sandbox.handleRegistrarVerificacaoAceite({
+    id: "c1",
+    status: "Convite enviado",
+    contagemAtual: 0,
+  });
+  assert.equal(resp.ok, true);
+  assert.match(
+    urlUsada,
+    /verificacoes_convite=eq\.0/,
+    "sem esta trava, dois cliques contam duas vezes",
+  );
+  assert.equal(corpo.verificacoes_convite, 1);
+  assert.ok(corpo.proximo_followup, "a 1ª verificação reagenda");
+  assert.equal("status" in corpo, false, "verificação de aceite nunca muda o status");
+});
+
+test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação não reagenda", async () => {
+  const sandbox = carregarSandbox();
+  let corpo = null;
+  sandbox.fetch = async (url, opts) => {
+    corpo = JSON.parse(opts.body);
+    return { ok: true, status: 200, json: async () => [{ id: "c1" }] };
+  };
+  await sandbox.handleRegistrarVerificacaoAceite({
+    id: "c1",
+    status: "Não aceitou",
+    contagemAtual: 1,
+  });
+  assert.equal(corpo.verificacoes_convite, 2);
+  assert.equal("proximo_followup" in corpo, false);
+});
+
+test("REGISTRAR_VERIFICACAO_ACEITE: 0 linhas afetadas vira erro de concorrência, nunca sucesso", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
+  const resp = await sandbox.handleRegistrarVerificacaoAceite({
+    id: "c1",
+    status: "Convite enviado",
+    contagemAtual: 0,
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "CONCORRENCIA");
+});
+
+test("REGISTRAR_INTERACAO: gravação bloqueada, mas o payload previsto é devolvido", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => {
+    throw new Error("NENHUMA gravação de interação pode sair da extensão hoje");
+  };
+  assert.equal(sandbox.EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL, false);
+  const resp = await sandbox.handleRegistrarInteracao({
+    contatoId: "c1",
+    tipo: "apresentacao_enviada",
+    data: "2026-08-05T12:00:00.000Z",
+    responsavelId: "r1",
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "GRAVACAO_DESABILITADA");
+  // O contrato existe e está correto — só não é executado.
+  assert.equal(resp.payloadPrevisto.tipo, "apresentacao_enviada");
+  assert.equal(resp.payloadPrevisto.responsavel_id, "r1");
+  assert.equal(resp.payloadPrevisto.canal, null, "canal nunca é inferido");
+  assert.ok(resp.chaveIdempotencia.includes("2026-08-05"));
+});
+
+test("REGISTRAR_INTERACAO: sem responsável é recusado ANTES do bloqueio", async () => {
+  // A recusa por responsável precisa continuar valendo quando a gravação for
+  // liberada — por isso é verificada primeiro, e com código próprio.
+  const sandbox = carregarSandbox();
+  const resp = await sandbox.handleRegistrarInteracao({
+    contatoId: "c1",
+    tipo: "apresentacao_enviada",
+    data: "2026-08-05T12:00:00.000Z",
+    responsavelId: null,
+  });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "INVALID_PAYLOAD");
+  assert.equal(resp.campo, "responsavel");
+});
+
+test("CONTATOS_SELECT traz senioridade, fonte e as colunas de verificação", () => {
+  const { CONTATOS_SELECT } = carregarSandbox();
+  for (const coluna of ["senioridade", "fonte", "verificacoes_convite", "verificacao_convite_em"]) {
+    assert.ok(CONTATOS_SELECT.includes(coluna), `${coluna} precisa vir no SELECT`);
+  }
 });

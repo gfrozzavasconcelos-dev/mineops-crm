@@ -136,7 +136,7 @@ function normalizar(texto: string | null | undefined): string {
  * NADA É REESCRITO no banco: a normalização acontece na LEITURA. Interações
  * antigas continuam como estão (restrição de produção).
  */
-const ALIASES_EVENTO: Record<TipoEventoComercial, string[]> = {
+export const ALIASES_EVENTO: Record<TipoEventoComercial, string[]> = {
   convite_enviado: ["convite enviado", "conviteenviado", "convite"],
   conexao_aceita: ["conexão aceita", "conexao aceita", "convite aceito", "conexao-aceita"],
   apresentacao_enviada: [
@@ -241,12 +241,12 @@ export function rotuloTipoInteracao(tipo: string | null | undefined): string {
  * Nunca viram apresentação nem abordagem — só sustentam "houve contato" e
  * mantêm a abordagem como indeterminada.
  */
-const TIPOS_COMUNICACAO_AMBIGUA = new Set(
+export const TIPOS_COMUNICACAO_AMBIGUA = new Set(
   ["Mensagem LinkedIn", "E-mail", "Ligação", "Follow-up", "Outro"].map(normalizar),
 );
 
 /** Tipos genéricos que só podem ter acontecido depois de uma abordagem comercial. */
-const TIPOS_POS_ABORDAGEM = new Set(["Reunião", "Demonstração", "Proposta"].map(normalizar));
+export const TIPOS_POS_ABORDAGEM = new Set(["Reunião", "Demonstração", "Proposta"].map(normalizar));
 
 function maisRecente(a: InteracaoModelo | null, b: InteracaoModelo): InteracaoModelo {
   if (!a) return b;
@@ -273,14 +273,14 @@ function marcoDeStatus(): MarcoComercial {
 }
 
 /** Status legados que implicam apresentação já enviada. */
-const STATUS_COM_APRESENTACAO = new Set([
+export const STATUS_COM_APRESENTACAO = new Set([
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
   "Apresentação enviada",
 ]);
 
 /** Status legados que implicam conexão aceita (não só convite enviado). */
-const STATUS_COM_CONEXAO = new Set([
+export const STATUS_COM_CONEXAO = new Set([
   "Conectado",
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",

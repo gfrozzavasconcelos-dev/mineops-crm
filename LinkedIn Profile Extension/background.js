@@ -104,8 +104,27 @@ function ehHostSupabaseProibido(url) {
 // (contatos.area, ver supabase/migrations/20260706225833_*.sql), só nunca
 // tinha sido selecionada/editável pela extensão (achado: função/área do
 // contato não aparecia em lugar nenhum do painel).
+// "senioridade", "fonte", "verificacoes_convite" e "verificacao_convite_em"
+// entraram junto com o modelo comercial no painel: senioridade e origem do lead
+// (PRM Minitab vs. prospeccao ativa) mudam a leitura do contato, e as duas
+// colunas de verificacao decidem se a conexao esta em "nao aceitou" ou ja
+// encerrada por falta de aceite. As colunas de verificacao existem desde a
+// migration 20260715130000 (aplicada; ver schemaFlags.ts).
 const CONTATOS_SELECT =
-  "id,nome,cargo,area,linkedin,linkedin_normalizado,empresa_id,status,prioridade,responsavel_id,proximo_followup,data_primeira_abordagem,observacoes,empresas(id,nome),responsaveis(id,nome)";
+  "id,nome,cargo,area,senioridade,fonte,linkedin,linkedin_normalizado,empresa_id,status,prioridade,responsavel_id,proximo_followup,data_primeira_abordagem,verificacoes_convite,verificacao_convite_em,observacoes,empresas(id,nome),responsaveis(id,nome)";
+
+// Teto de interacoes lidas por contato na jornada. Um contato com centenas de
+// interacoes e patologico; truncar e sinalizar (`truncada`) e melhor do que
+// baixar tudo dentro de um service worker.
+const LIMITE_LINHAS_JORNADA = 200;
+
+/**
+ * Gravacao de `interacoes` pela extensao. `false` ate o insert real ser
+ * exercido no CRM: hoje a tabela nao tem NENHUMA linha ligada a contato e nao
+ * existe constraint de unicidade no banco — a idempotencia mora so na
+ * aplicacao. Ver handleRegistrarInteracao.
+ */
+const EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL = false;
 
 const TIMEOUT_MS = 10000;
 const MAX_RETRIES = 2; // até 3 tentativas no total
@@ -1757,6 +1776,182 @@ async function handleUpdateObservacoes(msg) {
  * Só aceita as chaves abaixo; qualquer outra é ignorada (nunca grava coluna
  * arbitrária vinda do painel).
  */
+/**
+ * Jornada comercial do contato — LEITURA.
+ *
+ * Busca as interacoes do contato numa consulta so e devolve o modelo derivado
+ * por derivarModeloComercialExt (espelho de src/lib/crm/modeloComercial.ts,
+ * paridade travada em src/lib/crm/modeloComercialSync.test.ts). O painel passa
+ * a mostrar conexao, apresentacao, resposta, abordagem (confirmada ou
+ * indeterminada), portfolio, follow-up e proxima acao — em vez de so
+ * `contatos.status`, que o proprio CRM ja trata como regua LEGADA de fallback.
+ *
+ * `interacoes` vazio e o caso normal hoje (nenhuma linha ligada a contato na
+ * base): o modelo entao sai todo do status, com origem "status", e a UI mostra
+ * isso explicitamente. Nada e inventado.
+ */
+async function handleGetContactJourney(msg) {
+  const id = msg && msg.id;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+
+  const colunas = "id,contato_id,tipo,data,canal,responsavel_id,resultado,proxima_acao,proximo_followup";
+  const path =
+    `interacoes?contato_id=eq.${encodeURIComponent(id)}` +
+    `&select=${encodeURIComponent(colunas)}&order=data.asc&limit=${LIMITE_LINHAS_JORNADA}`;
+  const resp = await supabaseRequest(path);
+  // Falha de leitura NUNCA vira "contato sem histórico" — seria a mentira mais
+  // cara possível aqui (o operador concluiria que ninguém falou com o lead).
+  if (!resp.ok) return resp;
+
+  const interacoes = Array.isArray(resp.data) ? resp.data : [];
+  const contato = {
+    status: msg.status,
+    responsavel_id: msg.responsavelId || null,
+    proximo_followup: msg.proximoFollowup || null,
+    verificacoes_convite: msg.verificacoesConvite || 0,
+    verificacao_convite_em: msg.verificacaoConviteEm || null,
+  };
+  const modelo = derivarModeloComercialExt(contato, interacoes);
+
+  return {
+    ok: true,
+    modelo,
+    acoesSugeridas: acoesSugeridasExt(modelo),
+    // Linha do tempo para exibicao, com o rotulo canonico de cada tipo.
+    interacoes: interacoes.map((i) => ({
+      id: i.id,
+      tipo: i.tipo,
+      rotulo: rotuloTipoInteracaoExt(i.tipo),
+      data: i.data,
+      canal: i.canal || null,
+      responsavelId: i.responsavel_id || null,
+      resultado: i.resultado || null,
+      proximaAcao: i.proxima_acao || null,
+      proximoFollowup: i.proximo_followup || null,
+    })),
+    truncada: interacoes.length >= LIMITE_LINHAS_JORNADA,
+    verificadoEm: agoraISO(),
+  };
+}
+
+/**
+ * "Ainda nao aceitou" — a UNICA acao que conta verificacao de aceite, mesma
+ * regra de src/lib/crm/verificacoesAceite.ts (montarPatchVerificacaoAceite),
+ * espelhada em registrarVerificacaoAceiteExt.
+ *
+ * Reagendamento simples (REAGENDAR_FOLLOWUP) continua sem contar nada.
+ *
+ * Concorrencia: o UPDATE so e aplicado com
+ * `.eq("verificacoes_convite", contagemAtual)` — um clique duplo ou retry ve 0
+ * linhas afetadas e falha com erro claro, em vez de incrementar duas vezes a
+ * partir do mesmo estado. Mesma trava da mutation do CRM.
+ */
+async function handleRegistrarVerificacaoAceite(msg) {
+  const id = msg && msg.id;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+  const status = msg.status;
+  if (!podeRegistrarVerificacaoAceiteExt(status)) {
+    return {
+      ok: false,
+      code: "STATUS_NAO_ELEGIVEL",
+      message: 'Só "Convite enviado" e "Não aceitou" aceitam registrar verificação de aceite.',
+    };
+  }
+
+  const contagemAtual = Number(msg.contagemAtual) || 0;
+  const montado = registrarVerificacaoAceiteExt(
+    contagemAtual,
+    calcularProximoFollowupPorStatus(status, hojeISO()),
+    agoraISO(),
+  );
+
+  const path =
+    `contatos?id=eq.${encodeURIComponent(id)}` +
+    `&verificacoes_convite=eq.${encodeURIComponent(String(contagemAtual))}` +
+    `&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: montado.patch });
+  if (!patchResp.ok) {
+    await logExtensionEvent({ action: "REGISTRAR_VERIFICACAO_ACEITE", result: "error", code: patchResp.code });
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+  if (!confirmado) {
+    await logExtensionEvent({
+      action: "REGISTRAR_VERIFICACAO_ACEITE",
+      result: "not_confirmed",
+      code: "CONCORRENCIA",
+    });
+    return {
+      ok: false,
+      code: "CONCORRENCIA",
+      message: "Este contato já foi atualizado por outra ação — atualize a verificação antes de tentar de novo.",
+    };
+  }
+  await logExtensionEvent({
+    action: "REGISTRAR_VERIFICACAO_ACEITE",
+    result: "updated",
+    code: `VERIFICACAO_${montado.resultado.novaContagem}_DE_${MC_MAX_VERIFICACOES_ACEITE}`,
+  });
+  return { ok: true, contact: confirmado, resultado: montado.resultado };
+}
+
+/**
+ * Registro de INTERACAO pela extensao — CONTRATO PRONTO, GRAVACAO BLOQUEADA.
+ *
+ * O payload e montado e validado pela mesma regra do CRM
+ * (prepararRegistroInteracaoExt, espelho de registrarInteracao.ts): tipo
+ * canonico, responsavel obrigatorio, canal nunca inferido, prazo nunca
+ * inventado, chave de idempotencia por (contato + tipo + DIA).
+ *
+ * O INSERT nao acontece enquanto EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL for
+ * false. Motivo: o insert real em `interacoes` nunca foi exercido de ponta a
+ * ponta contra a base (0 linhas ligadas a contato hoje) e nao ha constraint de
+ * unicidade no banco — a idempotencia depende inteiramente da aplicacao. Ligar
+ * a gravacao pela extensao antes de validar o fluxo no CRM arriscaria criar
+ * duplicatas na primeira raspagem, no unico lugar onde o operador nao veria.
+ *
+ * Devolve o payload que SERIA gravado, para a UI mostrar exatamente o que esta
+ * bloqueado — nunca um sucesso falso.
+ */
+async function handleRegistrarInteracao(msg) {
+  const preparado = prepararRegistroInteracaoExt({
+    contatoId: msg && msg.contatoId,
+    empresaId: msg && msg.empresaId,
+    tipo: msg && msg.tipo,
+    data: msg && msg.data,
+    canal: msg && msg.canal,
+    resumo: msg && msg.resumo,
+    proximaAcao: msg && msg.proximaAcao,
+    proximoFollowup: msg && msg.proximoFollowup,
+    responsavelId: msg && msg.responsavelId,
+    dataInformadaPeloUsuario: Boolean(msg && msg.dataInformadaPeloUsuario),
+  });
+  if (!preparado.ok) {
+    return { ok: false, code: "INVALID_PAYLOAD", campo: preparado.campo, message: preparado.erro };
+  }
+  if (!EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL) {
+    await logExtensionEvent({
+      action: "REGISTRAR_INTERACAO",
+      result: "blocked",
+      code: "GRAVACAO_DESABILITADA",
+    });
+    return {
+      ok: false,
+      code: "GRAVACAO_DESABILITADA",
+      message:
+        "Registro de interação pela extensão ainda não está liberado — o fluxo de gravação precisa ser validado no CRM primeiro. Registre pelo CRM.",
+      payloadPrevisto: preparado.payload,
+      chaveIdempotencia: preparado.chaveIdempotencia,
+    };
+  }
+  // Caminho de gravacao real fica deliberadamente ausente ate a liberacao.
+  return { ok: false, code: "GRAVACAO_DESABILITADA", message: "Fluxo não habilitado." };
+}
+
 async function handleUpdateContactFields(msg) {
   const id = msg.id;
   if (!id || typeof id !== "string") {
@@ -1767,6 +1962,13 @@ async function handleUpdateContactFields(msg) {
   // Mesma validação da criação — nunca grava um valor de área fora de
   // AREAS_OFICIAIS (achado da auditoria de classificação multilíngue).
   if (msg.area !== undefined) patch.area = isAreaOficial(msg.area) ? msg.area : null;
+  // Senioridade: mesma validacao da area — nunca grava valor fora da lista
+  // oficial gerada do CRM (MC_SENIORIDADES). `fonte` NAO e editavel por aqui de
+  // proposito: origem do lead e definida na entrada (importacao/PRM) e
+  // reescreve-la pelo painel do LinkedIn falsificaria a procedencia comercial.
+  if (msg.senioridade !== undefined) {
+    patch.senioridade = MC_SENIORIDADES.indexOf(msg.senioridade) !== -1 ? msg.senioridade : null;
+  }
   if (msg.empresaId !== undefined) patch.empresa_id = msg.empresaId || null;
   if (msg.responsavelId !== undefined) patch.responsavel_id = msg.responsavelId || null;
   if (msg.proximoFollowup !== undefined) {
@@ -1941,6 +2143,12 @@ async function handleMessage(msg) {
       return handleReagendarFollowup(msg);
     case "UPDATE_CONTACT_OBSERVACOES":
       return handleUpdateObservacoes(msg);
+    case "GET_CONTACT_JOURNEY":
+      return handleGetContactJourney(msg);
+    case "REGISTRAR_VERIFICACAO_ACEITE":
+      return handleRegistrarVerificacaoAceite(msg);
+    case "REGISTRAR_INTERACAO":
+      return handleRegistrarInteracao(msg);
     case "UPDATE_CONTACT_FIELDS":
       return handleUpdateContactFields(msg);
     case "SYNC_LINKEDIN_AND_OPEN":

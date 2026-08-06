@@ -1,0 +1,512 @@
+// ---------------------------------------------------------------------------
+// EQUIVALÊNCIA do MODELO COMERCIAL entre o CRM (src/lib/crm/modeloComercial.ts)
+// e a extensão (LinkedIn Profile Extension/linkedin-utils.js).
+//
+// Por que precisa ser provado, e não conferido de olho: as duas pontas leem o
+// MESMO Supabase e respondem à mesma pergunta — "este contato já foi abordado
+// comercialmente?". Se divergirem, o operador vê "sem abordagem" no painel do
+// LinkedIn e "abordado" no CRM, sobre o mesmo contato, no mesmo instante. Toda
+// a decisão de D9 (confirmada / indeterminada / sem abordagem) depende disso.
+//
+// As LISTAS não são comparadas por amostra: vêm do bloco gerado. O que este
+// arquivo prova é o FLUXO DE CONTROLE, que não dá para gerar — varrendo o
+// produto (todo status oficial) × (cenários de interação).
+//
+// Rodar: npx tsx --test src/lib/crm/modeloComercialSync.test.ts
+// ---------------------------------------------------------------------------
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import vm from "node:vm";
+import {
+  lerFonteDoModelo,
+  gerarBlocoLinkedinUtils,
+  gerarJson,
+  MARCADOR_INICIO,
+  MARCADOR_FIM,
+} from "../../../scripts/modeloComercialSync";
+import {
+  derivarModeloComercial,
+  acoesSugeridas,
+  rotuloTipoInteracao,
+  reconhecerEventoComercial,
+  type InteracaoModelo,
+  type ContatoModelo,
+  type ModeloComercialContato,
+} from "./modeloComercial";
+import { STATUS_ABORDAGEM_OFICIAIS } from "./situacao";
+import {
+  prepararRegistroInteracao,
+  chaveIdempotenciaInteracao,
+  type EntradaRegistroInteracao,
+} from "./registrarInteracao";
+import { montarPatchVerificacaoAceite, podeRegistrarVerificacaoAceite } from "./verificacoesAceite";
+import { TIPOS_EVENTO_COMERCIAL } from "./constants";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const raiz = path.resolve(__dirname, "../../..");
+const CAMINHO_UTILS = path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js");
+const fonteUtils = readFileSync(CAMINHO_UTILS, "utf8");
+
+type Ext = {
+  derivarModeloComercialExt: (c: ContatoModelo, i: InteracaoModelo[]) => ModeloComercialContato;
+  acoesSugeridasExt: (m: ModeloComercialContato) => string[];
+  rotuloTipoInteracaoExt: (t: string | null) => string;
+  reconhecerEventoComercialExt: (t: string | null) => string | null;
+  prepararRegistroInteracaoExt: (e: Record<string, unknown>) => Record<string, unknown>;
+  registrarVerificacaoAceiteExt: (
+    contagem: number,
+    proximaData: string | null,
+    agora: string,
+  ) => { resultado: Record<string, unknown>; patch: Record<string, unknown> };
+  podeRegistrarVerificacaoAceiteExt: (status: string) => boolean;
+  chaveIdempotenciaInteracaoExt: (c: string, t: string, d: string) => string;
+};
+
+function carregarSandbox(): Ext {
+  const sandbox: Record<string, unknown> = { URL: globalThis.URL };
+  vm.createContext(sandbox);
+  vm.runInContext(fonteUtils, sandbox, { filename: "linkedin-utils.js" });
+  vm.runInContext(
+    "this.derivarModeloComercialExt = derivarModeloComercialExt;" +
+      "this.acoesSugeridasExt = acoesSugeridasExt;" +
+      "this.rotuloTipoInteracaoExt = rotuloTipoInteracaoExt;" +
+      "this.reconhecerEventoComercialExt = reconhecerEventoComercialExt;" +
+      "this.prepararRegistroInteracaoExt = prepararRegistroInteracaoExt;" +
+      "this.registrarVerificacaoAceiteExt = registrarVerificacaoAceiteExt;" +
+      "this.podeRegistrarVerificacaoAceiteExt = podeRegistrarVerificacaoAceiteExt;" +
+      "this.chaveIdempotenciaInteracaoExt = chaveIdempotenciaInteracaoExt;",
+    sandbox,
+  );
+  return sandbox as unknown as Ext;
+}
+
+const ext = carregarSandbox();
+
+// ---------------------------------------------------------------------------
+// Bloco gerado em dia
+// ---------------------------------------------------------------------------
+
+test("o bloco do modelo comercial é exatamente o que a fonte produziria agora", () => {
+  const inicio = fonteUtils.indexOf(MARCADOR_INICIO);
+  const fim = fonteUtils.indexOf(MARCADOR_FIM);
+  assert.ok(inicio !== -1 && fim !== -1, "marcadores MODELO_COMERCIAL:GENERATED não encontrados");
+  assert.equal(
+    fonteUtils.slice(inicio, fim + MARCADOR_FIM.length),
+    gerarBlocoLinkedinUtils(lerFonteDoModelo()),
+    "bloco defasado — rode: npm run sync:extension-modelo",
+  );
+});
+
+test("shared/modelo-comercial.json está em dia", () => {
+  const json = readFileSync(path.join(raiz, "shared", "modelo-comercial.json"), "utf8");
+  assert.equal(json, gerarJson(lerFonteDoModelo()), "rode: npm run sync:extension-modelo");
+});
+
+// ---------------------------------------------------------------------------
+// Vocabulário: canônico, rótulo humano e aliases
+// ---------------------------------------------------------------------------
+
+test("reconhecimento de evento concorda em todo canônico, rótulo e alias", () => {
+  const fonte = lerFonteDoModelo();
+  const grafias: string[] = [];
+  for (const canonico of TIPOS_EVENTO_COMERCIAL) {
+    grafias.push(canonico, fonte.labelEvento[canonico], ...fonte.aliasesEvento[canonico]);
+  }
+  // Grafias que NÃO são evento — o reconhecimento tem de devolver null nos dois.
+  grafias.push("Mensagem LinkedIn", "Outro", "coisa inventada", "", "  ");
+  for (const grafia of grafias) {
+    assert.equal(
+      ext.reconhecerEventoComercialExt(grafia),
+      reconhecerEventoComercial(grafia),
+      `reconhecimento divergente para "${grafia}"`,
+    );
+    assert.equal(
+      ext.rotuloTipoInteracaoExt(grafia),
+      rotuloTipoInteracao(grafia),
+      `rótulo divergente para "${grafia}"`,
+    );
+  }
+});
+
+test("tipo nulo não quebra nenhum dos dois lados", () => {
+  assert.equal(ext.reconhecerEventoComercialExt(null), reconhecerEventoComercial(null));
+  assert.equal(ext.rotuloTipoInteracaoExt(null), rotuloTipoInteracao(null));
+});
+
+// ---------------------------------------------------------------------------
+// Derivação: todo status × cenários de interação
+// ---------------------------------------------------------------------------
+
+const i = (tipo: string, data: string, extra: Partial<InteracaoModelo> = {}): InteracaoModelo => ({
+  tipo,
+  data,
+  ...extra,
+});
+
+/**
+ * Cenários escolhidos por DECISÃO de negócio coberta, não por variedade: cada
+ * um exercita um ramo que, se divergir, muda a resposta a "foi abordado?".
+ */
+const CENARIOS: { rotulo: string; interacoes: InteracaoModelo[] }[] = [
+  { rotulo: "sem nenhuma interação (o caso real hoje)", interacoes: [] },
+  { rotulo: "só convite", interacoes: [i("convite_enviado", "2026-07-01T10:00:00Z")] },
+  {
+    rotulo: "convite + aceite",
+    interacoes: [
+      i("convite_enviado", "2026-07-01T10:00:00Z"),
+      i("conexao_aceita", "2026-07-03T10:00:00Z"),
+    ],
+  },
+  {
+    rotulo: "apresentação enviada (não é abordagem)",
+    interacoes: [i("apresentacao_enviada", "2026-07-05T10:00:00Z")],
+  },
+  {
+    rotulo: "apresentação + follow-up da apresentação",
+    interacoes: [
+      i("apresentacao_enviada", "2026-07-05T10:00:00Z"),
+      i("follow_up_apresentacao_enviado", "2026-07-12T10:00:00Z"),
+    ],
+  },
+  {
+    rotulo: "abordagem comercial explícita",
+    interacoes: [i("abordagem_comercial_enviada", "2026-07-10T10:00:00Z")],
+  },
+  {
+    rotulo: "abordagem + follow-up da abordagem",
+    interacoes: [
+      i("abordagem_comercial_enviada", "2026-07-10T10:00:00Z"),
+      i("follow_up_abordagem_enviado", "2026-07-17T10:00:00Z"),
+    ],
+  },
+  {
+    rotulo: "reunião agendada sem evento de abordagem (comprova abordagem)",
+    interacoes: [i("reuniao_agendada", "2026-07-20T10:00:00Z")],
+  },
+  {
+    rotulo: "e-mail enviado (ambíguo, sustenta indeterminada)",
+    interacoes: [i("email_enviado", "2026-07-08T10:00:00Z")],
+  },
+  {
+    rotulo: "tipo legado genérico 'Mensagem LinkedIn'",
+    interacoes: [i("Mensagem LinkedIn", "2026-07-08T10:00:00Z")],
+  },
+  {
+    rotulo: "tipo legado 'Reunião' (pós-abordagem por tipo genérico)",
+    interacoes: [i("Reunião", "2026-07-08T10:00:00Z")],
+  },
+  {
+    rotulo: "interação genérica com resultado 'Respondeu'",
+    interacoes: [i("Outro", "2026-07-08T10:00:00Z", { resultado: "Respondeu" })],
+  },
+  { rotulo: "resposta recebida", interacoes: [i("resposta_recebida", "2026-07-09T10:00:00Z")] },
+  {
+    rotulo: "portfólio solicitado e não enviado (pendência)",
+    interacoes: [i("portfolio_solicitado", "2026-07-11T10:00:00Z")],
+  },
+  {
+    rotulo: "portfólio enviado, sem retorno",
+    interacoes: [
+      i("portfolio_solicitado", "2026-07-11T10:00:00Z"),
+      i("portfolio_enviado", "2026-07-12T10:00:00Z"),
+    ],
+  },
+  {
+    rotulo: "portfólio enviado + follow-up, sem retorno",
+    interacoes: [
+      i("portfolio_solicitado", "2026-07-11T10:00:00Z"),
+      i("portfolio_enviado", "2026-07-12T10:00:00Z"),
+      i("follow_up_portfolio_enviado", "2026-07-19T10:00:00Z"),
+    ],
+  },
+  {
+    rotulo: "ciclo completo do portfólio",
+    interacoes: [
+      i("portfolio_solicitado", "2026-07-11T10:00:00Z"),
+      i("portfolio_enviado", "2026-07-12T10:00:00Z"),
+      i("retorno_portfolio_recebido", "2026-07-15T10:00:00Z"),
+    ],
+  },
+  {
+    rotulo: "grafia por alias e rótulo humano, misturadas",
+    interacoes: [
+      i("Convite enviado", "2026-07-01T10:00:00Z"),
+      i("conexão aceita", "2026-07-03T10:00:00Z"),
+      i("Mensagem de apresentação enviada", "2026-07-05T10:00:00Z"),
+    ],
+  },
+  {
+    rotulo: "interação com próxima ação e prazo",
+    interacoes: [
+      i("apresentacao_enviada", "2026-07-05T10:00:00Z", {
+        proxima_acao: "Verificar resposta",
+        proximo_followup: "2026-07-12",
+        responsavel_id: "r-da-interacao",
+      }),
+    ],
+  },
+  {
+    rotulo: "duas do mesmo tipo — vale a mais recente",
+    interacoes: [
+      i("apresentacao_enviada", "2026-07-05T10:00:00Z", { canal: "LinkedIn" }),
+      i("apresentacao_enviada", "2026-07-09T10:00:00Z", { canal: "E-mail" }),
+    ],
+  },
+  {
+    rotulo: "fora de ordem cronológica na entrada",
+    interacoes: [
+      i("resposta_recebida", "2026-07-20T10:00:00Z"),
+      i("convite_enviado", "2026-07-01T10:00:00Z"),
+      i("apresentacao_enviada", "2026-07-05T10:00:00Z"),
+    ],
+  },
+  {
+    rotulo: "interação sem data é descartada dos dois lados",
+    interacoes: [
+      { tipo: "apresentacao_enviada", data: "" } as InteracaoModelo,
+      i("convite_enviado", "2026-07-01T10:00:00Z"),
+    ],
+  },
+];
+
+/** Variações do contato que mudam ramos distintos da derivação. */
+const CONTATOS: { rotulo: string; base: Omit<ContatoModelo, "status"> }[] = [
+  { rotulo: "sem responsável nem prazo", base: {} },
+  {
+    rotulo: "com responsável e prazo",
+    base: { responsavel_id: "r-do-contato", proximo_followup: "2026-08-20" },
+  },
+  { rotulo: "1 verificação de aceite", base: { verificacoes_convite: 1 } },
+  {
+    rotulo: "no limite de verificações",
+    base: { verificacoes_convite: 2, verificacao_convite_em: "2026-07-30T10:00:00Z" },
+  },
+];
+
+for (const cenario of CENARIOS) {
+  test(`modelo idêntico em todo status — ${cenario.rotulo}`, () => {
+    for (const status of STATUS_ABORDAGEM_OFICIAIS) {
+      for (const c of CONTATOS) {
+        const contato: ContatoModelo = { status, ...c.base };
+        const noCrm = derivarModeloComercial(contato, cenario.interacoes);
+        const naExtensao = ext.derivarModeloComercialExt(contato, cenario.interacoes);
+        const onde = `${status} / ${c.rotulo} / ${cenario.rotulo}`;
+        // JSON compara conteúdo: objetos criados dentro do `vm` têm outro
+        // protótipo e falhariam um deepEqual estrutural mesmo idênticos.
+        assert.equal(
+          JSON.stringify(naExtensao),
+          JSON.stringify(noCrm),
+          `modelo divergente em ${onde}`,
+        );
+        assert.deepEqual(
+          [...ext.acoesSugeridasExt(naExtensao)],
+          [...acoesSugeridas(noCrm)],
+          `ações sugeridas divergentes em ${onde}`,
+        );
+      }
+    }
+  });
+}
+
+test("apresentação enviada NUNCA conta como abordagem comercial, nos dois lados", () => {
+  // Critério de aceitação explícito do produto: apresentar não é abordar.
+  for (const status of ["Conectado", "1º MENSAGEM ENVIADA"]) {
+    const contato: ContatoModelo = { status };
+    const interacoes = [i("apresentacao_enviada", "2026-07-05T10:00:00Z")];
+    const noCrm = derivarModeloComercial(contato, interacoes);
+    const naExtensao = ext.derivarModeloComercialExt(contato, interacoes);
+    assert.equal(
+      noCrm.abordagem.ocorreu,
+      false,
+      `${status}: CRM contou apresentação como abordagem`,
+    );
+    assert.equal(
+      naExtensao.abordagem.ocorreu,
+      false,
+      `${status}: extensão contou apresentação como abordagem`,
+    );
+  }
+});
+
+test("convite e conexão também não contam como abordagem", () => {
+  const contato: ContatoModelo = { status: "Conectado" };
+  const interacoes = [
+    i("convite_enviado", "2026-07-01T10:00:00Z"),
+    i("conexao_aceita", "2026-07-03T10:00:00Z"),
+  ];
+  assert.equal(derivarModeloComercial(contato, interacoes).abordagem.ocorreu, false);
+  assert.equal(ext.derivarModeloComercialExt(contato, interacoes).abordagem.ocorreu, false);
+});
+
+test("a extensão nunca inventa data nem responsável a partir do status", () => {
+  // Marco derivado do status legado vem sem data e sem responsável — nos dois.
+  const contato: ContatoModelo = { status: "1º MENSAGEM ENVIADA" };
+  const m = ext.derivarModeloComercialExt(contato, []);
+  assert.equal(m.apresentacao.origem, "status");
+  assert.equal(m.apresentacao.em, null);
+  assert.equal(m.apresentacao.responsavelId, null);
+});
+
+// ---------------------------------------------------------------------------
+// Registro de interação e verificação de aceite — a extensão monta o MESMO
+// payload que o CRM. A gravação está bloqueada hoje, mas o contrato precisa
+// estar certo antes de ser liberado: um payload divergente só apareceria
+// depois de já ter sujado a base.
+// ---------------------------------------------------------------------------
+
+const ENTRADAS_REGISTRO: { rotulo: string; entrada: EntradaRegistroInteracao }[] = [
+  {
+    rotulo: "completo e válido",
+    entrada: {
+      contatoId: "c1",
+      empresaId: "e1",
+      tipo: "apresentacao_enviada",
+      data: "2026-08-05T12:00:00.000Z",
+      responsavelId: "r1",
+      canal: "LinkedIn",
+      resumo: "Enviei a apresentação",
+      proximaAcao: "Verificar resposta",
+      proximoFollowup: "2026-08-12",
+    },
+  },
+  {
+    rotulo: "sem responsável — recusa",
+    entrada: {
+      contatoId: "c1",
+      tipo: "apresentacao_enviada",
+      data: "2026-08-05T12:00:00.000Z",
+      responsavelId: null,
+    },
+  },
+  {
+    rotulo: "sem contato — recusa",
+    entrada: {
+      contatoId: "",
+      tipo: "apresentacao_enviada",
+      data: "2026-08-05T12:00:00.000Z",
+      responsavelId: "r1",
+    },
+  },
+  {
+    rotulo: "data inválida — recusa",
+    entrada: {
+      contatoId: "c1",
+      tipo: "apresentacao_enviada",
+      data: "ontem",
+      responsavelId: "r1",
+    },
+  },
+  {
+    rotulo: "tipo vazio — recusa",
+    entrada: { contatoId: "c1", tipo: "", data: "2026-08-05T12:00:00.000Z", responsavelId: "r1" },
+  },
+  {
+    rotulo: "tipo por alias vira canônico",
+    entrada: {
+      contatoId: "c1",
+      tipo: "Mensagem de apresentação enviada",
+      data: "2026-08-05T12:00:00.000Z",
+      responsavelId: "r1",
+    },
+  },
+  {
+    rotulo: "tipo livre não reconhecido é preservado",
+    entrada: {
+      contatoId: "c1",
+      tipo: "Conversa no corredor",
+      data: "2026-08-05T12:00:00.000Z",
+      responsavelId: "r1",
+    },
+  },
+  {
+    rotulo: "canal vazio fica NULL (nunca inferido)",
+    entrada: {
+      contatoId: "c1",
+      tipo: "resposta_recebida",
+      data: "2026-08-05T12:00:00.000Z",
+      responsavelId: "r1",
+      canal: "   ",
+    },
+  },
+  {
+    rotulo: "data retroativa marca o resumo",
+    entrada: {
+      contatoId: "c1",
+      tipo: "reuniao_realizada",
+      data: "2026-06-01T10:00:00.000Z",
+      responsavelId: "r1",
+      resumo: "Reunião antiga",
+      dataInformadaPeloUsuario: true,
+    },
+  },
+  {
+    rotulo: "follow-up com ISO completo é truncado para o dia",
+    entrada: {
+      contatoId: "c1",
+      tipo: "apresentacao_enviada",
+      data: "2026-08-05T12:00:00.000Z",
+      responsavelId: "r1",
+      proximoFollowup: "2026-08-12T23:30:00.000Z",
+    },
+  },
+];
+
+for (const caso of ENTRADAS_REGISTRO) {
+  test(`payload de interação idêntico — ${caso.rotulo}`, () => {
+    assert.equal(
+      JSON.stringify(
+        ext.prepararRegistroInteracaoExt(caso.entrada as unknown as Record<string, unknown>),
+      ),
+      JSON.stringify(prepararRegistroInteracao(caso.entrada)),
+      `payload divergente em: ${caso.rotulo}`,
+    );
+  });
+}
+
+test("chave de idempotência é a mesma nos dois lados", () => {
+  const casos: [string, string, string][] = [
+    ["c1", "apresentacao_enviada", "2026-08-05T12:00:00.000Z"],
+    ["c1", "Mensagem de apresentação enviada", "2026-08-05T23:59:59.000Z"],
+    ["c1", "Conversa no corredor", "2026-08-05"],
+  ];
+  for (const [contato, tipo, data] of casos) {
+    assert.equal(
+      ext.chaveIdempotenciaInteracaoExt(contato, tipo, data),
+      chaveIdempotenciaInteracao(contato, tipo, data),
+      `chave divergente para ${tipo}`,
+    );
+  }
+});
+
+test("elegibilidade da verificação de aceite concorda em todo status", () => {
+  for (const status of STATUS_ABORDAGEM_OFICIAIS) {
+    assert.equal(
+      ext.podeRegistrarVerificacaoAceiteExt(status),
+      podeRegistrarVerificacaoAceite(status),
+      `elegibilidade divergente para "${status}"`,
+    );
+  }
+});
+
+test("patch da verificação de aceite é idêntico em toda contagem", () => {
+  const AGORA = "2026-08-05T12:00:00.000Z";
+  for (const contagem of [0, 1, 2, 3, 7, -1]) {
+    for (const proxima of ["2026-08-12", null]) {
+      const naExtensao = ext.registrarVerificacaoAceiteExt(contagem, proxima, AGORA);
+      const noCrm = montarPatchVerificacaoAceite(contagem, proxima, AGORA);
+      assert.equal(
+        JSON.stringify(naExtensao.patch),
+        JSON.stringify(noCrm.patch),
+        `patch divergente para contagem ${contagem} / próxima ${proxima}`,
+      );
+      assert.equal(
+        JSON.stringify(naExtensao.resultado),
+        JSON.stringify(noCrm.resultado),
+        `resultado divergente para contagem ${contagem}`,
+      );
+    }
+  }
+});

@@ -1,0 +1,248 @@
+{
+  "tiposEvento": [
+    "convite_enviado",
+    "conexao_aceita",
+    "apresentacao_enviada",
+    "follow_up_apresentacao_enviado",
+    "resposta_recebida",
+    "portfolio_solicitado",
+    "portfolio_enviado",
+    "follow_up_portfolio_enviado",
+    "retorno_portfolio_recebido",
+    "abordagem_comercial_enviada",
+    "follow_up_abordagem_enviado",
+    "material_enviado",
+    "email_enviado",
+    "ligacao_realizada",
+    "reuniao_agendada",
+    "reuniao_realizada"
+  ],
+  "labelEvento": {
+    "convite_enviado": "Convite enviado",
+    "conexao_aceita": "Conexão aceita",
+    "apresentacao_enviada": "Mensagem de apresentação enviada",
+    "follow_up_apresentacao_enviado": "Follow-up da apresentação enviado",
+    "resposta_recebida": "Resposta recebida",
+    "portfolio_solicitado": "Portfólio solicitado",
+    "portfolio_enviado": "Portfólio enviado",
+    "follow_up_portfolio_enviado": "Follow-up do portfólio enviado",
+    "retorno_portfolio_recebido": "Retorno do portfólio recebido",
+    "abordagem_comercial_enviada": "Abordagem comercial enviada",
+    "follow_up_abordagem_enviado": "Follow-up da abordagem enviado",
+    "material_enviado": "Material enviado",
+    "email_enviado": "E-mail enviado",
+    "ligacao_realizada": "Ligação realizada",
+    "reuniao_agendada": "Reunião agendada",
+    "reuniao_realizada": "Reunião realizada"
+  },
+  "aliasesEvento": {
+    "convite_enviado": [
+      "convite enviado",
+      "conviteenviado",
+      "convite"
+    ],
+    "conexao_aceita": [
+      "conexão aceita",
+      "conexao aceita",
+      "convite aceito",
+      "conexao-aceita"
+    ],
+    "apresentacao_enviada": [
+      "mensagem de apresentação enviada",
+      "mensagem de apresentacao enviada",
+      "apresentação enviada",
+      "apresentacao enviada",
+      "apresentacao-enviada"
+    ],
+    "follow_up_apresentacao_enviado": [
+      "follow-up da apresentação enviado",
+      "follow up da apresentacao enviado",
+      "followup apresentacao",
+      "follow-up-apresentacao"
+    ],
+    "abordagem_comercial_enviada": [
+      "abordagem comercial enviada",
+      "abordagem comercial direta enviada",
+      "abordagem-comercial",
+      "abordagem comercial"
+    ],
+    "follow_up_abordagem_enviado": [
+      "follow-up da abordagem enviado",
+      "follow up da abordagem enviado",
+      "followup abordagem",
+      "follow-up-abordagem"
+    ],
+    "resposta_recebida": [
+      "resposta recebida",
+      "respondeu",
+      "resposta"
+    ],
+    "portfolio_solicitado": [
+      "portfólio solicitado",
+      "portfolio solicitado",
+      "pediu portfólio",
+      "pediu portfolio",
+      "solicitou portfólio",
+      "solicitou portfolio"
+    ],
+    "portfolio_enviado": [
+      "portfólio enviado",
+      "portfolio enviado",
+      "envio de portfólio",
+      "envio de portfolio"
+    ],
+    "follow_up_portfolio_enviado": [
+      "follow-up do portfólio enviado",
+      "follow up do portfolio enviado",
+      "followup portfolio",
+      "follow-up-portfolio"
+    ],
+    "retorno_portfolio_recebido": [
+      "retorno do portfólio recebido",
+      "retorno do portfolio recebido",
+      "retorno portfolio",
+      "resposta ao portfólio",
+      "resposta ao portfolio"
+    ],
+    "material_enviado": [
+      "material enviado",
+      "envio de apresentação",
+      "envio de apresentacao"
+    ],
+    "email_enviado": [
+      "e-mail enviado",
+      "email enviado"
+    ],
+    "ligacao_realizada": [
+      "ligação realizada",
+      "ligacao realizada",
+      "ligação",
+      "ligacao"
+    ],
+    "reuniao_agendada": [
+      "reunião agendada",
+      "reuniao agendada"
+    ],
+    "reuniao_realizada": [
+      "reunião realizada",
+      "reuniao realizada",
+      "reunião",
+      "reuniao"
+    ]
+  },
+  "tiposComunicacaoAmbigua": [
+    "mensagem linkedin",
+    "e-mail",
+    "ligacao",
+    "follow-up",
+    "outro"
+  ],
+  "tiposPosAbordagem": [
+    "reuniao",
+    "demonstracao",
+    "proposta"
+  ],
+  "statusComApresentacao": [
+    "1º MENSAGEM ENVIADA",
+    "2º MENSAGEM ENVIADA",
+    "Apresentação enviada"
+  ],
+  "statusComConexao": [
+    "Conectado",
+    "1º MENSAGEM ENVIADA",
+    "2º MENSAGEM ENVIADA",
+    "Respondeu",
+    "Em conversa",
+    "Apresentação enviada",
+    "Reunião agendada",
+    "Reunião realizada",
+    "Oportunidade criada",
+    "Cliente"
+  ],
+  "statusAbordagemConfirmada": [
+    "Reunião agendada",
+    "Reunião realizada",
+    "Oportunidade criada",
+    "Cliente"
+  ],
+  "statusAbordagemIndeterminada": [
+    "2º MENSAGEM ENVIADA",
+    "E-mail enviado",
+    "Respondeu",
+    "Em conversa",
+    "Follow-up necessário",
+    "Perdido"
+  ],
+  "situacaoPorStatus": {
+    "Não abordado": "Sem abordagem comercial",
+    "Convite enviado": "Sem abordagem comercial",
+    "Conectado": "Sem abordagem comercial",
+    "Não aceitou": "Sem abordagem comercial",
+    "1º MENSAGEM ENVIADA": "Sem abordagem comercial",
+    "2º MENSAGEM ENVIADA": "Sem abordagem comercial",
+    "Respondeu": "Em conversa",
+    "Em conversa": "Em conversa",
+    "E-mail enviado": "Sem abordagem comercial",
+    "Apresentação enviada": "Sem abordagem comercial",
+    "Follow-up necessário": "Sem abordagem comercial",
+    "Reunião agendada": "Reunião agendada",
+    "Reunião realizada": "Em qualificação",
+    "Oportunidade criada": "Convertido em oportunidade",
+    "Perdido": "Encerrado",
+    "Cliente": "Cliente"
+  },
+  "situacoes": [
+    "Sem abordagem comercial",
+    "Abordado",
+    "Em conversa",
+    "Em qualificação",
+    "Reunião agendada",
+    "Convertido em oportunidade",
+    "Encerrado",
+    "Cliente"
+  ],
+  "acoesComerciais": [
+    "Enviar convite",
+    "Verificar aceite",
+    "Enviar mensagem de apresentação",
+    "Verificar resposta da apresentação",
+    "Enviar follow-up da apresentação",
+    "Enviar portfólio",
+    "Verificar retorno do portfólio",
+    "Enviar follow-up do portfólio",
+    "Avaliar abordagem comercial",
+    "Enviar abordagem comercial",
+    "Verificar resposta da abordagem",
+    "Enviar follow-up da abordagem",
+    "Responder contato",
+    "Agendar reunião",
+    "Preparar reunião",
+    "Revisar oportunidade"
+  ],
+  "maxVerificacoesAceite": 2,
+  "senioridades": [
+    "C-Level",
+    "VP",
+    "Diretor",
+    "Head",
+    "Superintendente",
+    "Gerente",
+    "Coordenador",
+    "Especialista",
+    "Analista",
+    "Supervisor",
+    "Técnico",
+    "Outro"
+  ],
+  "fontes": [
+    "LinkedIn",
+    "Pesquisa manual",
+    "Base interna",
+    "Indicação",
+    "Evento",
+    "Site da empresa",
+    "PRM Minitab",
+    "Outro"
+  ],
+  "fontePrmMinitab": "PRM Minitab"
+}

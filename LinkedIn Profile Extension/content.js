@@ -153,6 +153,12 @@ const state = {
   // contatos com o mesmo nome+empresa/nome) — fase "ambiguous". Nenhuma
   // edição é permitida nesse estado, nunca escolhe um dos candidatos sozinho.
   ambiguousContacts: [],
+  // JORNADA COMERCIAL do contato encontrado — carregada sob demanda, depois da
+  // identificação (nunca junto: a identificação precisa responder rápido).
+  // `null` = ainda não pedida; `{carregando:true}` = em voo. Nunca é inventada
+  // a partir do status quando a leitura falha — ver renderJornada.
+  jornada: null,
+  jornadaErro: null,
   // Critério (resp.status/resp.criterio), confiança e horário da última
   // verificação — Seção 5/8 do pedido: sempre exibidos junto do contato
   // encontrado, nunca só implícitos no texto da mensagem.
@@ -793,6 +799,12 @@ function onPanelBodyClick(evento) {
     reagendarFollowupContatoAtual();
     return;
   }
+  if (acao === "recarregar-jornada") {
+    state.jornadaErro = null;
+    renderPanel();
+    carregarJornada();
+    return;
+  }
   if (acao === "salvar-observacoes") {
     salvarObservacoesContatoAtual();
     return;
@@ -873,6 +885,10 @@ function onPanelBodyChange(evento) {
   }
   if (alvo.id === "mineops-crm-area-editar" && state.contact) {
     atualizarCampoContatoAtual({ area: alvo.value });
+    return;
+  }
+  if (alvo.id === "mineops-crm-senioridade-editar" && state.contact) {
+    atualizarCampoContatoAtual({ senioridade: alvo.value });
     return;
   }
   if (alvo.id === "mineops-crm-perda-observacao" && state.perdaPendente) {
@@ -1260,6 +1276,165 @@ function renderBotaoSincronizar(contato) {
   return `<button type="button" class="mineops-crm-btn-secundario" data-action="sincronizar-linkedin" ${state.busy ? "disabled" : ""}>Sincronizar LinkedIn</button>`;
 }
 
+/**
+ * Senioridade — mesma lista oficial do CRM (MC_SENIORIDADES, bloco gerado).
+ * Valor fora da lista (dado antigo) é preservado como opção extra em vez de
+ * virar "—": o CRM também não migra esses valores automaticamente.
+ */
+function renderSelectSenioridade(id, valor, disabled) {
+  const atual = valor || "";
+  const conhecido = !atual || MC_SENIORIDADES.indexOf(atual) !== -1;
+  const opcoes = MC_SENIORIDADES.map(
+    (n) => `<option value="${escapeHtml(n)}" ${n === atual ? "selected" : ""}>${escapeHtml(n)}</option>`,
+  ).join("");
+  const extra = conhecido
+    ? ""
+    : `<option value="${escapeHtml(atual)}" selected>${escapeHtml(atual)} (valor antigo)</option>`;
+  return `<select id="${id}" class="mineops-crm-select" ${disabled ? "disabled" : ""}>
+    <option value="">Não definida</option>${extra}${opcoes}
+  </select>`;
+}
+
+/**
+ * ORIGEM do lead — só leitura. Distingue lead recebido pelo PRM da Minitab de
+ * prospecção ativa da EC Projetos, o que muda como o contato é abordado.
+ *
+ * Deliberadamente NÃO editável pelo painel: a origem é definida na entrada
+ * (importação/PRM) e reescrevê-la a partir de uma página do LinkedIn
+ * falsificaria a procedência comercial do lead.
+ */
+function renderOrigemLead(fonte) {
+  if (!fonte) return "";
+  const prm = fonte === MC_FONTE_PRM_MINITAB;
+  return `<div class="mineops-crm-campo">
+    <span>Origem</span>
+    <strong${prm ? ' title="Lead recebido pelo PRM da Minitab — não é prospecção ativa"' : ""}>${escapeHtml(fonte)}</strong>
+  </div>`;
+}
+
+/** Um marco da jornada: rótulo + data + de onde a conclusão veio. */
+function renderMarco(rotulo, marco) {
+  if (!marco || !marco.ocorreu) return "";
+  // A ORIGEM aparece sempre. "status" significa que o fato foi deduzido da
+  // régua legada, sem data nem responsável — o operador precisa saber que a
+  // confiança é menor do que a de um evento registrado.
+  const quando = marco.em ? formatarDataCurta(marco.em) : "sem data";
+  const origem = marco.origem === "status" ? " · deduzido do status" : "";
+  return `<li><strong>${escapeHtml(rotulo)}</strong> <span>${escapeHtml(quando)}${escapeHtml(origem)}</span></li>`;
+}
+
+/** "2026-08-05T12:00:00Z" -> "05/08/2026". Nunca converte fuso. */
+function formatarDataCurta(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || "");
+}
+
+/**
+ * JORNADA COMERCIAL — o que o CRM sabe sobre este contato, além do status.
+ *
+ * Distingue três estados que nunca podem virar a mesma coisa:
+ *   carregando  → ainda buscando as interações;
+ *   erro        → a LEITURA falhou; jamais exibir "sem histórico" aqui, seria
+ *                 concluir que ninguém falou com o lead;
+ *   carregada   → o modelo derivado, com a origem de cada conclusão.
+ */
+function renderJornada(c) {
+  if (state.jornadaErro) {
+    return `<div class="mineops-crm-aviso mineops-crm-aviso-erro">
+      Não foi possível ler o histórico deste contato: ${escapeHtml(state.jornadaErro)}
+      <button type="button" class="mineops-crm-btn-link" data-action="recarregar-jornada">Tentar de novo</button>
+    </div>`;
+  }
+  if (!state.jornada) {
+    return `<div class="mineops-crm-jornada mineops-crm-jornada-carregando">Carregando histórico comercial…</div>`;
+  }
+
+  const m = state.jornada.modelo;
+  const marcos = [
+    renderMarco("Convite enviado", m.conexao.convite),
+    renderMarco("Conectado", m.conexao.aceite),
+    renderMarco("Apresentação enviada", m.apresentacao),
+    renderMarco("Follow-up da apresentação", m.followUpApresentacao),
+    renderMarco("Portfólio solicitado", m.portfolio.solicitado),
+    renderMarco("Portfólio enviado", m.portfolio.enviado),
+    renderMarco("Retorno do portfólio", m.portfolio.retorno),
+    renderMarco("Abordagem comercial", m.abordagem),
+    renderMarco("Follow-up da abordagem", m.followUpAbordagem),
+    renderMarco("Respondeu", m.resposta),
+  ]
+    .filter(Boolean)
+    .join("");
+
+  // Abordagem INDETERMINADA é um estado próprio, nunca "não abordado": houve
+  // comunicação de teor desconhecido. Esconder isso faria o operador abordar
+  // de novo alguém que talvez já tenha sido abordado.
+  const abordagemTexto = m.abordagem.ocorreu
+    ? "Abordagem comercial confirmada"
+    : m.abordagemIndeterminada
+      ? "Abordagem indeterminada — houve comunicação, teor desconhecido"
+      : "Sem abordagem comercial";
+  const abordagemClasse = m.abordagem.ocorreu
+    ? "mineops-crm-jornada-ok"
+    : m.abordagemIndeterminada
+      ? "mineops-crm-jornada-duvida"
+      : "";
+
+  const pendencias = [];
+  if (m.portfolio.pendente) pendencias.push("Portfólio solicitado e ainda não enviado");
+  if (m.portfolio.aguardandoRetorno) pendencias.push("Portfólio enviado, aguardando retorno");
+  if (m.conexao.estado === "sem_aceite_encerrado") {
+    pendencias.push(`Sem aceite após ${MC_MAX_VERIFICACOES_ACEITE} verificações — fora da cadência`);
+  }
+
+  const acoes = state.jornada.acoesSugeridas || [];
+  const semInteracoes = (state.jornada.interacoes || []).length === 0;
+
+  return `<div class="mineops-crm-jornada">
+    <div class="mineops-crm-jornada-topo">
+      <strong>${escapeHtml(m.situacao)}</strong>
+      <span>${escapeHtml(m.situacaoOrigem === "status" ? "deduzido do status" : "por eventos registrados")}</span>
+    </div>
+    <div class="mineops-crm-jornada-abordagem ${abordagemClasse}">${escapeHtml(abordagemTexto)}</div>
+    ${m.conexao.verificacoes > 0 ? `<div class="mineops-crm-jornada-verif">Verificações de aceite: ${m.conexao.verificacoes} de ${MC_MAX_VERIFICACOES_ACEITE}</div>` : ""}
+    ${marcos ? `<ul class="mineops-crm-jornada-marcos">${marcos}</ul>` : ""}
+    ${pendencias.length ? `<div class="mineops-crm-jornada-pendencia">${pendencias.map((t) => escapeHtml(t)).join(" · ")}</div>` : ""}
+    ${m.proximaAcao.descricao || m.proximaAcao.prazo ? `<div class="mineops-crm-jornada-proxima">Próxima ação: ${escapeHtml(m.proximaAcao.descricao || "não definida")}${m.proximaAcao.prazo ? ` · até ${escapeHtml(formatarDataCurta(m.proximaAcao.prazo))}` : ""}</div>` : ""}
+    ${acoes.length ? `<div class="mineops-crm-jornada-sugestao">Sugestão do CRM: ${escapeHtml(acoes.join(" ou "))}</div>` : ""}
+    ${semInteracoes ? `<div class="mineops-crm-jornada-nota">Nenhuma interação registrada — tudo acima vem do status. Registre pelo CRM para o histórico passar a existir.</div>` : ""}
+    ${state.jornada.truncada ? `<div class="mineops-crm-jornada-nota">Histórico longo: só as interações mais antigas foram lidas.</div>` : ""}
+  </div>`;
+}
+
+/**
+ * Carrega a jornada do contato já identificado. Sob demanda e uma vez por
+ * identificação — nunca em polling, nunca por Realtime (decisão de projeto:
+ * o service worker MV3 é encerrado a qualquer momento).
+ */
+async function carregarJornada() {
+  const c = state.contact;
+  if (!c || !c.id) return;
+  const geracao = requestGeneration;
+  state.jornadaErro = null;
+  const resp = await enviarMensagem({
+    type: "GET_CONTACT_JOURNEY",
+    id: c.id,
+    status: c.status,
+    responsavelId: c.responsavel_id || null,
+    proximoFollowup: c.proximo_followup || null,
+    verificacoesConvite: c.verificacoes_convite || 0,
+    verificacaoConviteEm: c.verificacao_convite_em || null,
+  });
+  // Resposta de uma identificação anterior nunca sobrescreve a atual.
+  if (geracao !== requestGeneration) return;
+  if (resp && resp.ok) {
+    state.jornada = resp;
+  } else {
+    state.jornada = null;
+    state.jornadaErro = (resp && resp.message) || "erro desconhecido";
+  }
+  if (state.phase === "found") renderPanel();
+}
+
 function renderPanel() {
   atualizarDiagnostico();
   const corpo = widgetRoot && widgetRoot.querySelector("#mineops-crm-panel-body");
@@ -1390,8 +1565,12 @@ function renderPanel() {
       <div class="mineops-crm-campo"><span>Nome</span><strong>${escapeHtml(c.nome)}</strong></div>
       <div class="mineops-crm-campo"><span>Cargo</span><strong>${escapeHtml(c.cargo) || "—"}</strong></div>
       ${renderMetaCriterio()}
+      ${renderJornada(c)}
       <label class="mineops-crm-label">Área</label>
       ${renderSelectArea("mineops-crm-area-editar", isAreaOficial(c.area) ? c.area : sugerirAreaPorCargo(c.cargo), state.busy)}
+      <label class="mineops-crm-label">Senioridade</label>
+      ${renderSelectSenioridade("mineops-crm-senioridade-editar", c.senioridade, state.busy)}
+      ${renderOrigemLead(c.fonte)}
       <label class="mineops-crm-label">Empresa</label>
       ${renderSelectEmpresa("mineops-crm-empresa-select-editar", c.empresa_id || "", null, state.busy)}
       <label class="mineops-crm-label">Responsável</label>
@@ -1461,6 +1640,8 @@ async function consultarContatoAtual({ background = false } = {}) {
     // o contato/estado do perfil anterior visível durante a nova consulta.
     state.contact = null;
     state.ambiguousContacts = [];
+    state.jornada = null;
+    state.jornadaErro = null;
   }
   renderPanel();
 
@@ -1540,6 +1721,13 @@ async function consultarContatoAtual({ background = false } = {}) {
     garantirResponsaveisCarregados().then(() => {
       if (state.phase === "found") renderPanel();
     });
+    // Jornada comercial: pedida DEPOIS da identificação, nunca junto — a
+    // identificação precisa responder rápido, e o histórico é uma consulta a
+    // mais. Estado zerado antes, para nunca exibir a jornada do contato
+    // anterior enquanto a nova não chega.
+    state.jornada = null;
+    state.jornadaErro = null;
+    carregarJornada();
   } else if (resp.status === "possible_match") {
     // Nome compatível, mas empresa ausente/ambígua (nível 4) — nunca confirma
     // sozinho: mostra o formulário de cadastro normal, com um aviso de

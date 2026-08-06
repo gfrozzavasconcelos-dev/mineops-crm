@@ -977,6 +977,763 @@ const ROTULO_REAGENDAR_POR_STATUS = {
 };
 // CADENCIA_CONTATO:GENERATED:END
 
+// ---------------------------------------------------------------------------
+// MODELO COMERCIAL — espelho de src/lib/crm/modeloComercial.ts
+// (derivarModeloComercial + acoesSugeridas).
+//
+// Todas as LISTAS vêm do bloco MODELO_COMERCIAL:GENERATED abaixo, gerado da
+// fonte real do CRM. Só o fluxo de controle é escrito à mão aqui, porque
+// fluxo de controle não dá para gerar — e é comparado caso a caso com o TS em
+// src/lib/crm/modeloComercialSync.test.ts.
+//
+// Por que existe: sem isto o painel do LinkedIn só sabia mostrar
+// `contatos.status`, a régua LEGADA que o próprio CRM trata como fallback. O
+// operador via "1º MENSAGEM ENVIADA" onde o CRM já dizia "apresentação enviada,
+// sem abordagem comercial, aguardando resposta".
+//
+// HIERARQUIA DE CONFIANÇA (nunca inverter): evento > status > ausente. A origem
+// viaja junto com cada marco; a UI nunca deve mostrar algo derivado do status
+// legado com a mesma confiança de um evento registrado.
+// ---------------------------------------------------------------------------
+
+// MODELO_COMERCIAL:GENERATED:START
+// Não editar manualmente — gerado a partir de src/lib/crm/modeloComercial.ts,
+// situacao.ts, constants.ts e verificacoesAceite.ts, a fonte única real do
+// CRM. Para atualizar, edite esses arquivos e rode:
+// npm run sync:extension-modelo
+const MC_TIPOS_EVENTO = [
+  "convite_enviado",
+  "conexao_aceita",
+  "apresentacao_enviada",
+  "follow_up_apresentacao_enviado",
+  "resposta_recebida",
+  "portfolio_solicitado",
+  "portfolio_enviado",
+  "follow_up_portfolio_enviado",
+  "retorno_portfolio_recebido",
+  "abordagem_comercial_enviada",
+  "follow_up_abordagem_enviado",
+  "material_enviado",
+  "email_enviado",
+  "ligacao_realizada",
+  "reuniao_agendada",
+  "reuniao_realizada"
+];
+const MC_LABEL_EVENTO = {
+  "convite_enviado": "Convite enviado",
+  "conexao_aceita": "Conexão aceita",
+  "apresentacao_enviada": "Mensagem de apresentação enviada",
+  "follow_up_apresentacao_enviado": "Follow-up da apresentação enviado",
+  "resposta_recebida": "Resposta recebida",
+  "portfolio_solicitado": "Portfólio solicitado",
+  "portfolio_enviado": "Portfólio enviado",
+  "follow_up_portfolio_enviado": "Follow-up do portfólio enviado",
+  "retorno_portfolio_recebido": "Retorno do portfólio recebido",
+  "abordagem_comercial_enviada": "Abordagem comercial enviada",
+  "follow_up_abordagem_enviado": "Follow-up da abordagem enviado",
+  "material_enviado": "Material enviado",
+  "email_enviado": "E-mail enviado",
+  "ligacao_realizada": "Ligação realizada",
+  "reuniao_agendada": "Reunião agendada",
+  "reuniao_realizada": "Reunião realizada"
+};
+const MC_ALIASES_EVENTO = {
+  "convite_enviado": [
+    "convite enviado",
+    "conviteenviado",
+    "convite"
+  ],
+  "conexao_aceita": [
+    "conexão aceita",
+    "conexao aceita",
+    "convite aceito",
+    "conexao-aceita"
+  ],
+  "apresentacao_enviada": [
+    "mensagem de apresentação enviada",
+    "mensagem de apresentacao enviada",
+    "apresentação enviada",
+    "apresentacao enviada",
+    "apresentacao-enviada"
+  ],
+  "follow_up_apresentacao_enviado": [
+    "follow-up da apresentação enviado",
+    "follow up da apresentacao enviado",
+    "followup apresentacao",
+    "follow-up-apresentacao"
+  ],
+  "abordagem_comercial_enviada": [
+    "abordagem comercial enviada",
+    "abordagem comercial direta enviada",
+    "abordagem-comercial",
+    "abordagem comercial"
+  ],
+  "follow_up_abordagem_enviado": [
+    "follow-up da abordagem enviado",
+    "follow up da abordagem enviado",
+    "followup abordagem",
+    "follow-up-abordagem"
+  ],
+  "resposta_recebida": [
+    "resposta recebida",
+    "respondeu",
+    "resposta"
+  ],
+  "portfolio_solicitado": [
+    "portfólio solicitado",
+    "portfolio solicitado",
+    "pediu portfólio",
+    "pediu portfolio",
+    "solicitou portfólio",
+    "solicitou portfolio"
+  ],
+  "portfolio_enviado": [
+    "portfólio enviado",
+    "portfolio enviado",
+    "envio de portfólio",
+    "envio de portfolio"
+  ],
+  "follow_up_portfolio_enviado": [
+    "follow-up do portfólio enviado",
+    "follow up do portfolio enviado",
+    "followup portfolio",
+    "follow-up-portfolio"
+  ],
+  "retorno_portfolio_recebido": [
+    "retorno do portfólio recebido",
+    "retorno do portfolio recebido",
+    "retorno portfolio",
+    "resposta ao portfólio",
+    "resposta ao portfolio"
+  ],
+  "material_enviado": [
+    "material enviado",
+    "envio de apresentação",
+    "envio de apresentacao"
+  ],
+  "email_enviado": [
+    "e-mail enviado",
+    "email enviado"
+  ],
+  "ligacao_realizada": [
+    "ligação realizada",
+    "ligacao realizada",
+    "ligação",
+    "ligacao"
+  ],
+  "reuniao_agendada": [
+    "reunião agendada",
+    "reuniao agendada"
+  ],
+  "reuniao_realizada": [
+    "reunião realizada",
+    "reuniao realizada",
+    "reunião",
+    "reuniao"
+  ]
+};
+const MC_TIPOS_COMUNICACAO_AMBIGUA = [
+  "mensagem linkedin",
+  "e-mail",
+  "ligacao",
+  "follow-up",
+  "outro"
+];
+const MC_TIPOS_POS_ABORDAGEM = [
+  "reuniao",
+  "demonstracao",
+  "proposta"
+];
+const MC_STATUS_COM_APRESENTACAO = [
+  "1º MENSAGEM ENVIADA",
+  "2º MENSAGEM ENVIADA",
+  "Apresentação enviada"
+];
+const MC_STATUS_COM_CONEXAO = [
+  "Conectado",
+  "1º MENSAGEM ENVIADA",
+  "2º MENSAGEM ENVIADA",
+  "Respondeu",
+  "Em conversa",
+  "Apresentação enviada",
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente"
+];
+const MC_STATUS_ABORDAGEM_CONFIRMADA = [
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente"
+];
+const MC_STATUS_ABORDAGEM_INDETERMINADA = [
+  "2º MENSAGEM ENVIADA",
+  "E-mail enviado",
+  "Respondeu",
+  "Em conversa",
+  "Follow-up necessário",
+  "Perdido"
+];
+const MC_SITUACAO_POR_STATUS = {
+  "Não abordado": "Sem abordagem comercial",
+  "Convite enviado": "Sem abordagem comercial",
+  "Conectado": "Sem abordagem comercial",
+  "Não aceitou": "Sem abordagem comercial",
+  "1º MENSAGEM ENVIADA": "Sem abordagem comercial",
+  "2º MENSAGEM ENVIADA": "Sem abordagem comercial",
+  "Respondeu": "Em conversa",
+  "Em conversa": "Em conversa",
+  "E-mail enviado": "Sem abordagem comercial",
+  "Apresentação enviada": "Sem abordagem comercial",
+  "Follow-up necessário": "Sem abordagem comercial",
+  "Reunião agendada": "Reunião agendada",
+  "Reunião realizada": "Em qualificação",
+  "Oportunidade criada": "Convertido em oportunidade",
+  "Perdido": "Encerrado",
+  "Cliente": "Cliente"
+};
+const MC_SITUACOES = [
+  "Sem abordagem comercial",
+  "Abordado",
+  "Em conversa",
+  "Em qualificação",
+  "Reunião agendada",
+  "Convertido em oportunidade",
+  "Encerrado",
+  "Cliente"
+];
+const MC_ACOES_COMERCIAIS = [
+  "Enviar convite",
+  "Verificar aceite",
+  "Enviar mensagem de apresentação",
+  "Verificar resposta da apresentação",
+  "Enviar follow-up da apresentação",
+  "Enviar portfólio",
+  "Verificar retorno do portfólio",
+  "Enviar follow-up do portfólio",
+  "Avaliar abordagem comercial",
+  "Enviar abordagem comercial",
+  "Verificar resposta da abordagem",
+  "Enviar follow-up da abordagem",
+  "Responder contato",
+  "Agendar reunião",
+  "Preparar reunião",
+  "Revisar oportunidade"
+];
+const MC_MAX_VERIFICACOES_ACEITE = 2;
+const MC_SENIORIDADES = [
+  "C-Level",
+  "VP",
+  "Diretor",
+  "Head",
+  "Superintendente",
+  "Gerente",
+  "Coordenador",
+  "Especialista",
+  "Analista",
+  "Supervisor",
+  "Técnico",
+  "Outro"
+];
+const MC_FONTES = [
+  "LinkedIn",
+  "Pesquisa manual",
+  "Base interna",
+  "Indicação",
+  "Evento",
+  "Site da empresa",
+  "PRM Minitab",
+  "Outro"
+];
+const MC_FONTE_PRM_MINITAB = "PRM Minitab";
+// MODELO_COMERCIAL:GENERATED:END
+
+/** normalizar() de modeloComercial.ts — sem acento, minúsculo, aparado. */
+function mcNormalizar(texto) {
+  return String(texto == null ? "" : texto)
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+/** Mapa de reconhecimento: canônico, rótulo humano e aliases -> canônico. */
+const MC_MAPA_EVENTOS = (() => {
+  const mapa = new Map();
+  for (const canonico of MC_TIPOS_EVENTO) {
+    mapa.set(mcNormalizar(canonico), canonico);
+    mapa.set(mcNormalizar(MC_LABEL_EVENTO[canonico]), canonico);
+    for (const alias of MC_ALIASES_EVENTO[canonico] || []) mapa.set(mcNormalizar(alias), canonico);
+  }
+  return mapa;
+})();
+
+/** reconhecerEventoComercial — null quando é tipo genérico/legado. */
+function reconhecerEventoComercialExt(tipo) {
+  const achado = MC_MAPA_EVENTOS.get(mcNormalizar(tipo));
+  return achado === undefined ? null : achado;
+}
+
+/** rotuloTipoInteracao — rótulo humano de qualquer tipo, canônico ou legado. */
+function rotuloTipoInteracaoExt(tipo) {
+  const evento = reconhecerEventoComercialExt(tipo);
+  if (evento) return MC_LABEL_EVENTO[evento];
+  const texto = String(tipo == null ? "" : tipo).trim();
+  return texto || "—";
+}
+
+const MC_MARCO_AUSENTE = {
+  ocorreu: false,
+  em: null,
+  responsavelId: null,
+  canal: null,
+  origem: "ausente",
+};
+
+function mcMaisRecente(a, b) {
+  if (!a) return b;
+  return b.data > a.data ? b : a;
+}
+
+function mcMarcoDeInteracao(i) {
+  return {
+    ocorreu: true,
+    em: i.data || null,
+    responsavelId: i.responsavel_id == null ? null : i.responsavel_id,
+    canal: i.canal == null ? null : i.canal,
+    origem: "evento",
+  };
+}
+
+/**
+ * Marco derivado do STATUS legado: afirma que o fato ocorreu, mas sem data nem
+ * responsável — o status não guarda nenhum dos dois, e preencher com "hoje"
+ * seria inventar informação.
+ */
+function mcMarcoDeStatus() {
+  return { ocorreu: true, em: null, responsavelId: null, canal: null, origem: "status" };
+}
+
+/**
+ * derivarModeloComercial de src/lib/crm/modeloComercial.ts.
+ *
+ * `contato`: { status, responsavel_id, proximo_followup, verificacoes_convite,
+ *              verificacao_convite_em }
+ * `interacoes`: linhas de `interacoes` (tipo, data, canal, responsavel_id,
+ *               resultado, proxima_acao, proximo_followup)
+ *
+ * Lista vazia é o caso NORMAL hoje: tudo sai do status legado, com
+ * origem "status", e nenhuma data ou responsável é inventado.
+ */
+function derivarModeloComercialExt(contato, interacoes) {
+  const status = contato.status;
+  const lista = Array.isArray(interacoes) ? interacoes : [];
+  const ordenadas = lista
+    .filter((i) => i && i.data)
+    .slice()
+    .sort((a, b) => (a.data < b.data ? -1 : 1));
+
+  let convite = null;
+  let aceite = null;
+  let apresentacao = null;
+  let followApresentacao = null;
+  let abordagem = null;
+  let followAbordagem = null;
+  let resposta = null;
+  let ambigua = null;
+  let posAbordagem = null;
+  let portfolioSolicitado = null;
+  let portfolioEnviado = null;
+  let portfolioFollowUp = null;
+  let portfolioRetorno = null;
+
+  for (const i of ordenadas) {
+    const evento = reconhecerEventoComercialExt(i.tipo);
+    if (evento === "convite_enviado") {
+      convite = mcMaisRecente(convite, i);
+      continue;
+    }
+    if (evento === "conexao_aceita") {
+      aceite = mcMaisRecente(aceite, i);
+      continue;
+    }
+    if (evento === "apresentacao_enviada") {
+      apresentacao = mcMaisRecente(apresentacao, i);
+      continue;
+    }
+    if (evento === "follow_up_apresentacao_enviado") {
+      followApresentacao = mcMaisRecente(followApresentacao, i);
+      continue;
+    }
+    if (evento === "abordagem_comercial_enviada") {
+      abordagem = mcMaisRecente(abordagem, i);
+      continue;
+    }
+    if (evento === "follow_up_abordagem_enviado") {
+      followAbordagem = mcMaisRecente(followAbordagem, i);
+      continue;
+    }
+    if (evento === "resposta_recebida") {
+      resposta = mcMaisRecente(resposta, i);
+      continue;
+    }
+    // Pedir portfólio é interesse comercial demonstrado PELO CONTATO — e é
+    // também uma resposta. Não é abordagem: quem propôs o passo foi ele.
+    if (evento === "portfolio_solicitado") {
+      portfolioSolicitado = mcMaisRecente(portfolioSolicitado, i);
+      resposta = mcMaisRecente(resposta, i);
+      continue;
+    }
+    if (evento === "portfolio_enviado") {
+      portfolioEnviado = mcMaisRecente(portfolioEnviado, i);
+      continue;
+    }
+    if (evento === "follow_up_portfolio_enviado") {
+      portfolioFollowUp = mcMaisRecente(portfolioFollowUp, i);
+      continue;
+    }
+    if (evento === "retorno_portfolio_recebido") {
+      portfolioRetorno = mcMaisRecente(portfolioRetorno, i);
+      resposta = mcMaisRecente(resposta, i);
+      continue;
+    }
+    // Reunião não existe sem convite objetivo anterior — comprova abordagem
+    // mesmo que o evento da abordagem nunca tenha sido registrado.
+    if (evento === "reuniao_agendada" || evento === "reuniao_realizada") {
+      posAbordagem = mcMaisRecente(posAbordagem, i);
+      continue;
+    }
+    // Material, e-mail e ligação registram COMUNICAÇÃO sem dizer o teor.
+    // Sustentam a dúvida, nunca a afirmação.
+    if (evento === "material_enviado" || evento === "email_enviado" || evento === "ligacao_realizada") {
+      ambigua = mcMaisRecente(ambigua, i);
+      continue;
+    }
+
+    const chave = mcNormalizar(i.tipo);
+    if (MC_TIPOS_POS_ABORDAGEM.indexOf(chave) !== -1) posAbordagem = mcMaisRecente(posAbordagem, i);
+    else if (MC_TIPOS_COMUNICACAO_AMBIGUA.indexOf(chave) !== -1) ambigua = mcMaisRecente(ambigua, i);
+    if (mcNormalizar(i.resultado) === mcNormalizar("Respondeu")) resposta = mcMaisRecente(resposta, i);
+  }
+
+  // --- CONEXÃO -------------------------------------------------------------
+  const bruto = Number(contato.verificacoes_convite == null ? 0 : contato.verificacoes_convite);
+  const verificacoes = Math.max(0, Number.isNaN(bruto) ? 0 : bruto);
+  const marcoConvite = convite
+    ? mcMarcoDeInteracao(convite)
+    : status === "Não abordado"
+      ? MC_MARCO_AUSENTE
+      : mcMarcoDeStatus();
+  const marcoAceite = aceite
+    ? mcMarcoDeInteracao(aceite)
+    : MC_STATUS_COM_CONEXAO.indexOf(status) !== -1
+      ? mcMarcoDeStatus()
+      : MC_MARCO_AUSENTE;
+
+  let estado;
+  if (marcoAceite.ocorreu) estado = "conectado";
+  else if (status === "Não aceitou")
+    // Derivado de MC_MAX_VERIFICACOES_ACEITE, nunca de um literal: a régua já
+    // mudou de 3 para 2 e um número escrito aqui divergiria em silêncio.
+    estado = verificacoes >= MC_MAX_VERIFICACOES_ACEITE ? "sem_aceite_encerrado" : "nao_aceitou";
+  else if (marcoConvite.ocorreu) estado = "convite_enviado";
+  else estado = "nao_convidado";
+
+  // --- APRESENTAÇÃO --------------------------------------------------------
+  const marcoApresentacao = apresentacao
+    ? mcMarcoDeInteracao(apresentacao)
+    : MC_STATUS_COM_APRESENTACAO.indexOf(status) !== -1
+      ? mcMarcoDeStatus()
+      : MC_MARCO_AUSENTE;
+
+  // "2º MENSAGEM ENVIADA" no legado É follow-up da apresentação SE não houver
+  // evidência de que foi abordagem comercial.
+  const marcoFollowApresentacao = followApresentacao
+    ? mcMarcoDeInteracao(followApresentacao)
+    : status === "2º MENSAGEM ENVIADA"
+      ? mcMarcoDeStatus()
+      : MC_MARCO_AUSENTE;
+
+  // --- ABORDAGEM COMERCIAL -------------------------------------------------
+  const marcoAbordagem = abordagem
+    ? mcMarcoDeInteracao(abordagem)
+    : posAbordagem
+      ? mcMarcoDeInteracao(posAbordagem)
+      : MC_STATUS_ABORDAGEM_CONFIRMADA.indexOf(status) !== -1
+        ? mcMarcoDeStatus()
+        : MC_MARCO_AUSENTE;
+
+  const marcoFollowAbordagem = followAbordagem ? mcMarcoDeInteracao(followAbordagem) : MC_MARCO_AUSENTE;
+
+  const marcoResposta = resposta
+    ? mcMarcoDeInteracao(resposta)
+    : status === "Respondeu" || status === "Em conversa"
+      ? mcMarcoDeStatus()
+      : MC_MARCO_AUSENTE;
+
+  // Indeterminado = sem abordagem confirmada, MAS com indício de que poderia
+  // ser abordagem. A ambiguidade do STATUS é resolvida quando um evento
+  // explícito diz o que a mensagem era — na prática, só em "2º MENSAGEM
+  // ENVIADA" com follow-up da apresentação registrado.
+  const statusAmbiguoResolvido = status === "2º MENSAGEM ENVIADA" && followApresentacao !== null;
+  const abordagemIndeterminada =
+    !marcoAbordagem.ocorreu &&
+    (Boolean(ambigua) ||
+      (MC_STATUS_ABORDAGEM_INDETERMINADA.indexOf(status) !== -1 && !statusAmbiguoResolvido));
+
+  // --- SITUAÇÃO ------------------------------------------------------------
+  let situacao;
+  let situacaoOrigem;
+  const situacaoLegada = MC_SITUACAO_POR_STATUS[status] || "Sem abordagem comercial";
+  // O status legado só é sobreposto quando está ATRÁS do que os eventos
+  // comprovam. Situação já avançada nunca é rebaixada por evento antigo.
+  const legadaAtrasada = situacaoLegada === "Sem abordagem comercial" || situacaoLegada === "Abordado";
+  if (marcoResposta.origem === "evento" && legadaAtrasada) {
+    situacao = "Em conversa";
+    situacaoOrigem = "evento";
+  } else if (marcoAbordagem.origem === "evento" && situacaoLegada === "Sem abordagem comercial") {
+    situacao = "Abordado";
+    situacaoOrigem = "evento";
+  } else {
+    situacao = situacaoLegada;
+    situacaoOrigem = ordenadas.length > 0 ? "evento" : "status";
+  }
+
+  // --- ÚLTIMA INTERAÇÃO E PRÓXIMA AÇÃO ------------------------------------
+  const ultima = ordenadas.length ? ordenadas[ordenadas.length - 1] : null;
+  const ultimaComProximaAcao = ordenadas
+    .slice()
+    .reverse()
+    .find((i) => i.proxima_acao || i.proximo_followup);
+
+  return {
+    conexao: {
+      estado,
+      convite: marcoConvite,
+      aceite: marcoAceite,
+      verificacoes,
+      verificacaoEm: contato.verificacao_convite_em == null ? null : contato.verificacao_convite_em,
+      origem: aceite || convite ? "evento" : status === "Não abordado" ? "ausente" : "status",
+    },
+    apresentacao: marcoApresentacao,
+    followUpApresentacao: marcoFollowApresentacao,
+    portfolio: {
+      solicitado: portfolioSolicitado ? mcMarcoDeInteracao(portfolioSolicitado) : MC_MARCO_AUSENTE,
+      enviado: portfolioEnviado ? mcMarcoDeInteracao(portfolioEnviado) : MC_MARCO_AUSENTE,
+      followUp: portfolioFollowUp ? mcMarcoDeInteracao(portfolioFollowUp) : MC_MARCO_AUSENTE,
+      retorno: portfolioRetorno ? mcMarcoDeInteracao(portfolioRetorno) : MC_MARCO_AUSENTE,
+      pendente: Boolean(portfolioSolicitado) && !portfolioEnviado,
+      aguardandoRetorno: Boolean(portfolioEnviado) && !portfolioRetorno,
+    },
+    abordagem: marcoAbordagem,
+    followUpAbordagem: marcoFollowAbordagem,
+    resposta: marcoResposta,
+    abordagemIndeterminada,
+    situacao,
+    situacaoOrigem,
+    ultimaInteracao: ultima ? { tipo: ultima.tipo, em: ultima.data, origem: "evento" } : null,
+    proximaAcao: {
+      descricao: ultimaComProximaAcao && ultimaComProximaAcao.proxima_acao ? ultimaComProximaAcao.proxima_acao : null,
+      // Prazo do contato tem precedência: é o que Atividades usa.
+      prazo:
+        contato.proximo_followup != null
+          ? contato.proximo_followup
+          : ultimaComProximaAcao && ultimaComProximaAcao.proximo_followup
+            ? ultimaComProximaAcao.proximo_followup
+            : null,
+      responsavelId:
+        contato.responsavel_id != null
+          ? contato.responsavel_id
+          : ultimaComProximaAcao && ultimaComProximaAcao.responsavel_id
+            ? ultimaComProximaAcao.responsavel_id
+            : null,
+    },
+  };
+}
+
+/**
+ * acoesSugeridas de modeloComercial.ts — ações possíveis a partir do estado,
+ * em ordem de recomendação. Mais de uma quando o negócio permite escolher.
+ *
+ * A extensão só EXIBE: nada aqui dispara mensagem, convite ou navegação.
+ */
+function acoesSugeridasExt(m) {
+  if (m.situacao === "Encerrado" || m.situacao === "Cliente") return [];
+  if (m.situacao === "Convertido em oportunidade") return ["Revisar oportunidade"];
+  if (m.situacao === "Reunião agendada") return ["Preparar reunião"];
+
+  // Portfólio tem precedência: pediram e ainda não receberam é compromisso
+  // assumido, e atrasar isso custa a conversa.
+  if (m.portfolio.pendente) return ["Enviar portfólio"];
+  if (m.portfolio.aguardandoRetorno) {
+    return m.portfolio.followUp.ocorreu
+      ? ["Verificar retorno do portfólio"]
+      : ["Verificar retorno do portfólio", "Enviar follow-up do portfólio"];
+  }
+
+  if (m.resposta.ocorreu) return ["Responder contato", "Agendar reunião"];
+
+  if (m.conexao.estado === "nao_convidado") return ["Enviar convite"];
+  if (m.conexao.estado === "convite_enviado" || m.conexao.estado === "nao_aceitou") {
+    return ["Verificar aceite"];
+  }
+  // Fila de revisão manual: nenhuma ação automática é criada.
+  if (m.conexao.estado === "sem_aceite_encerrado") return [];
+
+  if (m.abordagem.ocorreu) {
+    return m.followUpAbordagem.ocorreu
+      ? ["Verificar resposta da abordagem"]
+      : ["Verificar resposta da abordagem", "Enviar follow-up da abordagem"];
+  }
+  if (m.apresentacao.ocorreu) {
+    if (m.followUpApresentacao.ocorreu) {
+      return ["Avaliar abordagem comercial", "Enviar abordagem comercial"];
+    }
+    return [
+      "Verificar resposta da apresentação",
+      "Enviar follow-up da apresentação",
+      "Enviar abordagem comercial",
+    ];
+  }
+  // Conectado e sem nenhuma mensagem: os DOIS caminhos são válidos.
+  return ["Enviar mensagem de apresentação", "Enviar abordagem comercial"];
+}
+
+// ---------------------------------------------------------------------------
+// REGISTRO DE INTERAÇÃO e VERIFICAÇÃO DE ACEITE — espelhos de
+// src/lib/crm/registrarInteracao.ts e src/lib/crm/verificacoesAceite.ts.
+//
+// A gravação de interação pela extensão está BLOQUEADA (ver
+// EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL em background.js). O contrato existe
+// mesmo assim para que, quando for liberado, a extensão grave exatamente o que
+// o CRM grava — e para que a UI mostre hoje o que está bloqueado, em vez de
+// esconder a ação.
+// ---------------------------------------------------------------------------
+
+/** ACOES_RAPIDAS de registrarInteracao.ts — subconjunto dos tipos canônicos. */
+const RI_ACOES_RAPIDAS = [
+  "apresentacao_enviada",
+  "resposta_recebida",
+  "abordagem_comercial_enviada",
+  "follow_up_apresentacao_enviado",
+  "follow_up_abordagem_enviado",
+  "reuniao_agendada",
+  "reuniao_realizada",
+];
+
+/** Marca gravada no resumo quando a data foi DIGITADA — MESMA string do CRM. */
+const RI_MARCA_DATA_MANUAL = "(data informada manualmente)";
+
+/** canonizarTipoInteracao — canônico quando reconhece; texto limpo caso contrário. */
+function canonizarTipoInteracaoExt(tipo) {
+  const evento = reconhecerEventoComercialExt(tipo);
+  if (evento) return evento;
+  return String(tipo == null ? "" : tipo).trim();
+}
+
+/**
+ * chaveIdempotenciaInteracao — mesma pessoa + mesmo tipo + mesmo DIA.
+ * Granularidade de dia, não de milissegundo: clique duplo e retry chegam com
+ * timestamps diferentes, e "registrei apresentação duas vezes hoje" quase
+ * sempre é engano. Amanhã de novo é legítimo.
+ */
+function chaveIdempotenciaInteracaoExt(contatoId, tipo, dataISO) {
+  const dia = String(dataISO).slice(0, 10);
+  return `${contatoId}|${canonizarTipoInteracaoExt(tipo)}|${dia}`;
+}
+
+/** normalizarParaData — "YYYY-MM-DD", sem conversão de fuso. */
+function normalizarParaDataExt(valor) {
+  const texto = String(valor == null ? "" : valor).trim();
+  if (!texto) return null;
+  const m = texto.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : null;
+}
+
+/**
+ * prepararRegistroInteracao — valida e monta o payload. Nunca lança.
+ *
+ * Duas recusas deliberadas, iguais às do CRM: sem responsável NÃO grava (a base
+ * tem 3.063 contatos órfãos porque algum fluxo aceitou gravar sem ele), e canal
+ * nunca é inferido — o contato ter URL de LinkedIn não prova que a conversa
+ * aconteceu por lá.
+ */
+function prepararRegistroInteracaoExt(entrada) {
+  const contatoId = String((entrada && entrada.contatoId) || "").trim();
+  if (!contatoId) return { ok: false, erro: "Interação precisa de um contato.", campo: "contato" };
+
+  const tipo = canonizarTipoInteracaoExt(entrada.tipo);
+  if (!tipo) return { ok: false, erro: "Tipo de interação não informado.", campo: "tipo" };
+
+  const data = String(entrada.data == null ? "" : entrada.data).trim();
+  if (!data || Number.isNaN(Date.parse(data))) {
+    return { ok: false, erro: "Data da interação inválida.", campo: "data" };
+  }
+
+  const responsavelId = String(entrada.responsavelId == null ? "" : entrada.responsavelId).trim();
+  if (!responsavelId) {
+    return {
+      ok: false,
+      erro: "Selecione o responsável antes de registrar. A interação não é gravada sem responsável confiável.",
+      campo: "responsavel",
+    };
+  }
+
+  const limpar = (v) => String(v == null ? "" : v).trim();
+  const resumoBase = limpar(entrada.resumo);
+  const resumo = entrada.dataInformadaPeloUsuario
+    ? [resumoBase, RI_MARCA_DATA_MANUAL].filter(Boolean).join(" ")
+    : resumoBase;
+
+  return {
+    ok: true,
+    chaveIdempotencia: chaveIdempotenciaInteracaoExt(contatoId, tipo, data),
+    payload: {
+      contato_id: contatoId,
+      empresa_id: limpar(entrada.empresaId) || null,
+      tipo,
+      data,
+      responsavel_id: responsavelId,
+      canal: limpar(entrada.canal) || null,
+      resultado: limpar(entrada.resultado) || null,
+      resumo: resumo || null,
+      proxima_acao: limpar(entrada.proximaAcao) || null,
+      proximo_followup: normalizarParaDataExt(entrada.proximoFollowup),
+    },
+  };
+}
+
+/** STATUS_ELEGIVEIS_VERIFICACAO_ACEITE — só os dois de aceite de CONVITE. */
+const VA_STATUS_ELEGIVEIS = ["Convite enviado", "Não aceitou"];
+
+function podeRegistrarVerificacaoAceiteExt(status) {
+  return VA_STATUS_ELEGIVEIS.indexOf(status) !== -1;
+}
+
+/**
+ * montarPatchVerificacaoAceite — patch exato de uma confirmação de "Ainda não
+ * aceitou". Idempotente: já no limite, devolve o limite de novo.
+ *
+ * A última verificação NÃO empurra o follow-up: empurrar manteria o contato
+ * pendente para sempre, que é o volume de atrasadas que a régua de 2
+ * verificações veio eliminar. E o patch NUNCA altera `status`.
+ */
+function registrarVerificacaoAceiteExt(contagemAtual, proximaData, agoraISO) {
+  const bruto = Math.trunc(Number(contagemAtual)) || 0;
+  const atual = Math.max(0, Math.min(bruto, MC_MAX_VERIFICACOES_ACEITE));
+  const nova = atual >= MC_MAX_VERIFICACOES_ACEITE ? MC_MAX_VERIFICACOES_ACEITE : atual + 1;
+  const resultado = {
+    novaContagem: nova,
+    exigeNovaData: nova < MC_MAX_VERIFICACOES_ACEITE,
+    moverParaCategoriaEspecial: nova >= MC_MAX_VERIFICACOES_ACEITE,
+  };
+  const patch = { verificacoes_convite: nova, verificacao_convite_em: agoraISO };
+  if (resultado.exigeNovaData && proximaData) patch.proximo_followup = proximaData;
+  return { resultado, patch };
+}
+
+
 /**
  * proximo_followup calculado a partir do novo status — mesma régua de
  * atividades.ts (calcularProximoFollowupPorStatus), agora lendo a tabela
