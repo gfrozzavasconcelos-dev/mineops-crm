@@ -72,3 +72,12 @@ supabase/.temp/
 
 .vercel
 .env*
+
+# Handoff gerado para o ChatGPT — material de trabalho local, nao versionado.
+# As analises que EU produzo ficam versionadas (ANALISE_*.md, PROPOSTAS_*.md).
+docs/chatgpt-handoff/CHATGPT_PROJECT_CONTEXT.md
+docs/chatgpt-handoff/CHATGPT_SKILL_SOURCE.md
+docs/chatgpt-handoff/CRM_HANDOFF_MASTER.md
+docs/chatgpt-handoff/REPOSITORY_MAP.md
+docs/chatgpt-handoff/TECHNICAL_BASELINE.json
+docs/chatgpt-handoff/VALIDATION_EVIDENCE.md
