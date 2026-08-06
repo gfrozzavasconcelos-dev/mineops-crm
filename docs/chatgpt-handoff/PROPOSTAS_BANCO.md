@@ -503,3 +503,63 @@ corpo, o que muda o risco e o esforço da proposta e exige reavaliá-la do zero.
 Não recomendar view nessa hipótese.
 
 Ordem recomendada, atualizada: **F → A → D → C → B (bloqueada na versão) → E**.
+
+## Atualização — rodada de 2026-08-06 (validação em Chrome real)
+
+### Versão do PostgreSQL: tentada, NÃO obtida — e a decisão que isso força
+
+Tentado por leitura, com a extensão autenticada de verdade contra o Supabase de
+produção:
+
+| Caminho | Resultado |
+|---|---|
+| `rpc/version`, `rpc/pg_version`, `rpc/server_version` | não existem — criar RPC não está autorizado |
+| Headers do PostgREST | expõem a versão do PostgREST, nunca a do PostgreSQL |
+| Root `/rest/v1/` | `401 {"message":"Secret API key required"}` — exige chave secreta |
+
+`select current_setting('server_version')` precisa do SQL editor do Supabase ou
+de uma RPC. Nenhum dos dois está disponível numa rodada somente leitura sem
+criar objeto no banco.
+
+**A versão continua NÃO CONFIRMADA.** Pela regra de decisão definida para este
+caso — *versão inferior ou dúvida: preferir RPC `SECURITY INVOKER`* — a proposta
+B passa a ser especificada como **RPC `SECURITY INVOKER`, não como view**:
+
+```sql
+create or replace function public.contatos_segmento_comercial(...)
+returns table (...)
+language sql
+stable
+security invoker          -- default em funções, mas explícito aqui de propósito
+as $$ ... $$;
+```
+
+Por que isso resolve o bloqueio em vez de adiá-lo:
+
+- `SECURITY INVOKER` é o **padrão** de funções no PostgreSQL, em todas as
+  versões — não depende de 15+, ao contrário de `security_invoker` em views
+  (que só existe a partir do 15 e cuja ausência silenciosa faz a view rodar como
+  o dono);
+- a RLS de `contatos` e `interacoes` continua sendo avaliada com o papel de quem
+  chama. **Nenhuma linha que o usuário não poderia ler passa a ser legível.**
+
+O risco que a view trazia era concreto: sem `security_invoker = on`, ela roda
+com os privilégios do dono e **contorna a RLS** — uma proposta de leitura viraria
+vazamento de dados. A RPC `SECURITY INVOKER` não tem esse modo de falha.
+
+**Nenhuma view e nenhuma RPC foram criadas nesta rodada.** Se a versão for
+confirmada como 15+ depois, a view volta a ser uma alternativa avaliável — mas
+não uma necessária: a RPC já resolve.
+
+Confirmar quando houver acesso ao SQL editor, com o usuário presente:
+
+```sql
+select current_setting('server_version');
+```
+
+### F e A viraram especificação
+
+`ESPEC_F_IDEMPOTENCIA.md` e `ESPEC_A_AREAS.md` — decisões de schema, ordem de
+implantação, feature flag, rollback e testes, prontos para decisão. Nenhuma
+migration criada. As duas especificações registram explicitamente o que **não**
+decidem, para essas escolhas não passarem por consenso silencioso.
