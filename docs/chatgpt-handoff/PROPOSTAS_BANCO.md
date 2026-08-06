@@ -455,3 +455,51 @@ que é justamente o motivo de resolver isto no banco e não só no cliente.
 | F | Idempotência de interações | Baixo hoje | S | **Fazer cedo** — barata agora, cara depois |
 
 Nenhuma será criada ou aplicada sem autorização explícita e separada.
+
+## Atualização — rodada de 2026-08-05 (extensão + Dashboard)
+
+Nenhuma proposta foi aplicada, criada ou alterada. Dois impactos novos que o
+desenvolvimento desta rodada revelou, e um bloqueio que precisa ser resolvido
+antes de qualquer decisão sobre B.
+
+**F ficou mais urgente e ganhou um segundo consumidor.** A extensão passou a ter
+o contrato de registro de interação pronto, mas com a gravação BLOQUEADA
+(`EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL = false` em `background.js`) — o insert
+real em `interacoes` nunca foi exercido de ponta a ponta e não existe constraint
+de unicidade no banco. Hoje a idempotência mora inteiramente na aplicação, em
+DOIS lugares (CRM e extensão), com a mesma chave `(contato, tipo canônico, DIA)`
+provada equivalente por teste. Isso funciona enquanto houver um operador; não
+funciona contra duas abas, um retry de rede ou uma raspagem em fila. Liberar a
+gravação pela extensão **sem F** criaria duplicatas exatamente onde o operador
+não olha. F deixa de ser "fazer cedo" e vira **pré-requisito para desbloquear a
+gravação pela extensão**.
+
+**B ganhou um segundo consumidor, e continua adiada pelo mesmo motivo.** A
+extensão agora deriva o modelo comercial no cliente (espelho de
+`modeloComercial.ts`, paridade travada em `modeloComercialSync.test.ts`), então
+uma view/RPC de segmentos serviria as duas pontas, não só o CRM. Isso aumenta o
+valor de B — mas não muda o veredito: os indicadores derivados de `interacoes`
+(contatos com interação canônica vs. dependentes do fallback de status)
+**ficaram fora do Dashboard nesta rodada** justamente porque só poderiam ser
+calculados sobre a página carregada. Um número que parece global sem ser vale
+menos que número nenhum.
+
+**BLOQUEIO: a versão do PostgreSQL não está confirmada.** A proposta B exige
+`security_invoker = on` na view, disponível a partir do **PostgreSQL 15**. Sem
+essa cláusula a view roda com os privilégios do dono e **contorna a RLS** — o que
+transformaria uma proposta de leitura num vazamento de dados. A versão do banco
+de produção não foi verificada nesta rodada (verificar exige consultar o
+Supabase real, e o resultado precisa ser registrado antes de qualquer decisão).
+
+Antes de discutir B, rodar no SQL editor do Supabase, com o usuário presente:
+
+```sql
+select current_setting('server_version');
+```
+
+Se o retorno for **menor que 15**, a proposta B **não pode ser feita como view** —
+teria de virar RPC `security definer` com filtro de autenticação explícito no
+corpo, o que muda o risco e o esforço da proposta e exige reavaliá-la do zero.
+Não recomendar view nessa hipótese.
+
+Ordem recomendada, atualizada: **F → A → D → C → B (bloqueada na versão) → E**.
