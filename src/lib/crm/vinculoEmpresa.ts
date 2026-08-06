@@ -77,7 +77,7 @@ const STOPWORDS = new Set([
   "industries",
 ]);
 
-function tokens(nome: string | null | undefined): string[] {
+export function tokensEmpresa(nome: string | null | undefined): string[] {
   const chave = normalizarEmpresaChaveComparacao(nome);
   if (!chave) return [];
   return chave.split(" ").filter((t) => t.length > 1 && !STOPWORDS.has(t));
@@ -106,7 +106,7 @@ const CONECTORES = new Set([
 ]);
 
 /** Sigla formada pelas iniciais ("CBMM" ← "Companhia Brasileira de Metalurgia e Mineração"). */
-function sigla(nome: string | null | undefined): string {
+export function siglaEmpresa(nome: string | null | undefined): string {
   const chave = normalizarEmpresaChaveComparacao(nome);
   if (!chave) return "";
   const partes = chave.split(" ").filter((t) => t && !CONECTORES.has(t));
@@ -115,7 +115,7 @@ function sigla(nome: string | null | undefined): string {
 }
 
 /** Distância de edição normalizada (0 = idêntico, 1 = nada em comum). */
-function distanciaRelativa(a: string, b: string): number {
+export function distanciaRelativaTexto(a: string, b: string): number {
   if (a === b) return 0;
   if (!a.length || !b.length) return 1;
   const linha = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -155,6 +155,18 @@ const LIMITE_POSSIVEL = 0.5;
  * empresa aparece no domínio ("erobrasil.com" ↔ "Ero Brasil"), é sinal forte,
  * mas ainda assim NUNCA sozinho o suficiente para vincular automaticamente.
  */
+/**
+ * Teto de candidatos devolvidos ao preview.
+ *
+ * A lista é ORDENADA por score, então os cortados são sempre os menos
+ * plausíveis. Doze candidatos numa linha de importação não ajudam a decidir —
+ * atrapalham: o operador precisa comparar todos para escolher um, e a chance de
+ * escolher errado cresce com o tamanho da lista. O corte NÃO muda a decisão:
+ * `confianca` e `exigeRevisao` continuam calculados sobre o conjunto inteiro,
+ * então uma disputa entre 12 candidatos continua sendo "ambígua".
+ */
+export const MAXIMO_CANDIDATOS_EXIBIDOS = 3;
+
 export function avaliarVinculoEmpresa(
   nomeBruto: string | null | undefined,
   existentes: EmpresaCandidataMin[],
@@ -213,8 +225,8 @@ export function avaliarVinculoEmpresa(
 
   // 3. SUGESTÕES — nunca vinculam sozinhas.
   const chaveSolta = normalizarEmpresaChaveComparacao(nomeBruto) ?? "";
-  const tokensEntrada = tokens(nomeBruto);
-  const siglaEntrada = sigla(nomeBruto);
+  const tokensEntrada = tokensEmpresa(nomeBruto);
+  const siglaEntrada = siglaEmpresa(nomeBruto);
   const dominioBase = (opcoes.dominio ?? "")
     .toLowerCase()
     .replace(/^https?:\/\//, "")
@@ -234,7 +246,7 @@ export function avaliarVinculoEmpresa(
       score = Math.max(score, 0.97);
     }
 
-    const tokensExistente = tokens(e.nome);
+    const tokensExistente = tokensEmpresa(e.nome);
     const jac = similaridadeTokens(tokensEntrada, tokensExistente);
     if (jac >= LIMITE_POSSIVEL) {
       evid.push(`${Math.round(jac * 100)}% das palavras significativas em comum`);
@@ -255,7 +267,7 @@ export function avaliarVinculoEmpresa(
     }
 
     // Sigla: "CBMM" ↔ "Companhia Brasileira de Metalurgia e Mineração".
-    const siglaExistente = sigla(e.nome);
+    const siglaExistente = siglaEmpresa(e.nome);
     if (siglaEntrada && siglaEntrada === soltaExistente.replace(/\s/g, "")) {
       evid.push(`sigla "${siglaEntrada.toUpperCase()}" corresponde ao nome por extenso`);
       score = Math.max(score, 0.85);
@@ -268,7 +280,7 @@ export function avaliarVinculoEmpresa(
     // quando é uma palavra. "Norac Food" vs "Norac Foods" tem só 33% de tokens
     // em comum (jaccard não pega), mas é 1 caractere de diferença.
     if (soltaExistente && chaveSolta) {
-      const d = distanciaRelativa(chaveSolta, soltaExistente);
+      const d = distanciaRelativaTexto(chaveSolta, soltaExistente);
       if (d > 0 && d <= 0.2) {
         evid.push("grafia muito parecida (possível erro de digitação ou plural)");
         score = Math.max(score, 1 - d);
@@ -294,7 +306,12 @@ export function avaliarVinculoEmpresa(
   // conhece a operação.
   const empatados = candidatos.filter((c) => Math.abs(c.score - topo.score) < 0.05);
   if (empatados.length > 1) {
-    return { confianca: "ambigua", empresaId: null, candidatos, exigeRevisao: true };
+    return {
+      confianca: "ambigua",
+      empresaId: null,
+      candidatos: candidatos.slice(0, MAXIMO_CANDIDATOS_EXIBIDOS),
+      exigeRevisao: true,
+    };
   }
 
   const confianca: ConfiancaVinculo =
@@ -307,7 +324,7 @@ export function avaliarVinculoEmpresa(
   return {
     confianca,
     empresaId: null,
-    candidatos,
+    candidatos: candidatos.slice(0, MAXIMO_CANDIDATOS_EXIBIDOS),
     // Qualquer candidato plausível já obriga revisão antes de criar empresa nova.
     exigeRevisao: confianca !== "nao_encontrada",
   };
