@@ -29,6 +29,7 @@
     "sync:extension-status": "tsx scripts/sync-extension-status.ts",
     "sync:extension-area": "tsx scripts/sync-extension-area.ts",
     "sync:extension-simul8": "tsx scripts/sync-extension-simul8.ts",
+    "sync:extension-cadencia": "tsx scripts/sync-extension-cadencia.ts",
     "diagnostico:interacoes": "tsx scripts/diagnostico-interacoes.ts"
   },
   "dependencies": {

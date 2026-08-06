@@ -1,0 +1,20 @@
+{
+  "statusComCadencia": [
+    "Convite enviado",
+    "Não aceitou",
+    "1º MENSAGEM ENVIADA",
+    "2º MENSAGEM ENVIADA"
+  ],
+  "diasPorStatus": {
+    "Convite enviado": 2,
+    "Não aceitou": 7,
+    "1º MENSAGEM ENVIADA": 7,
+    "2º MENSAGEM ENVIADA": 7
+  },
+  "rotuloPorStatus": {
+    "Convite enviado": "Ainda não aceitou — reagendar +2 dias",
+    "Não aceitou": "Ainda não aceitou — reagendar +7 dias",
+    "1º MENSAGEM ENVIADA": "Ainda sem resposta — reagendar +7 dias",
+    "2º MENSAGEM ENVIADA": "Ainda sem resposta — reagendar +7 dias"
+  }
+}

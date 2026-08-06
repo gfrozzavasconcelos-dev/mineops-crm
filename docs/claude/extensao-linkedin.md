@@ -300,16 +300,31 @@ serializada em memória por slug (`operacoesCriacaoEmAndamento`). Duplicidade
 encontrada no banco nunca é resolvida automaticamente — bloqueia edição até
 resolução manual.
 
-## [ATUAL] Status/área compartilhados
+## [ATUAL] Status, área e cadência compartilhados
 
 A extensão usa a **mesma régua oficial** de `src/lib/crm/situacao.ts`/
-`constants.ts`/`areaClassifier.ts`, sincronizada via
-`npm run sync:extension-status` e `npm run sync:extension-area` (geram o
-bloco marcado em `LinkedIn Profile Extension/linkedin-utils.js`) — nunca um
-vocabulário de status/área próprio da extensão. Testes garantem que os dois
-nunca divergem (`src/lib/crm/statusSync.test.ts`, `src/lib/crm/areaSync.test.ts`,
+`constants.ts`/`areaClassifier.ts`/`atividades.ts`, sincronizada via
+`npm run sync:extension-status`, `npm run sync:extension-area` e
+`npm run sync:extension-cadencia` (cada um gera o seu bloco marcado em
+`LinkedIn Profile Extension/linkedin-utils.js`) — nunca um vocabulário próprio
+da extensão. Testes garantem que os dois nunca divergem
+(`src/lib/crm/statusSync.test.ts`, `areaSync.test.ts`, `cadenciaSync.test.ts`,
 parte de `npm run test:crm`; e `LinkedIn Profile Extension/linkedin-utils.test.mjs`,
 parte de `npm run test:linkedin-extension`).
+
+**Cadência** `[ATUAL]` — `CADENCIA_CONTATO:GENERATED` traz
+`STATUS_COM_CADENCIA_AUTOMATICA`, os dias por status e os rótulos de
+reagendamento. Os prazos não são redigitados no gerador: saem de
+`calcularProximoFollowupPorStatus` executada contra uma data-base fixa, então
+mudar a régua muda o bloco sozinho.
+
+Existia por escrito à mão nos dois lados e **já tinha divergido**: `"Não
+aceitou"` fazia parte da cadência do CRM (+7 dias) e faltava na da extensão.
+Mudar o status por lá não agendava follow-up nenhum e, quando o status anterior
+estava na cadência, ainda LIMPAVA o campo — o contato sumia de Atividades. Além
+do bloco gerado, o teste compara as 16×16 transições de
+`aplicarRegraFollowupPorStatus` entre CRM e extensão, distinguindo os três
+resultados possíveis (data, `null` = limpar, `undefined` = não mexer).
 
 ## [DECIDIDO] Limites de automação no LinkedIn (revisado em 2026-07-29)
 

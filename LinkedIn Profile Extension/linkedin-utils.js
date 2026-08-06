@@ -952,30 +952,48 @@ function somarDias(dataISO, dias) {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
-/**
- * Status que fazem parte da cadência automática de cobrança — mesma lista de
- * atividades.ts (STATUS_COM_CADENCIA_AUTOMATICA). Só estes têm proximo_followup
- * calculado automaticamente por dias fixos.
- */
+// CADENCIA_CONTATO:GENERATED:START
+// Não editar manualmente — gerado a partir de src/lib/crm/atividades.ts
+// (STATUS_COM_CADENCIA_AUTOMATICA, calcularProximoFollowupPorStatus,
+// getRotuloReagendarCadencia), a fonte única real do CRM. Para atualizar,
+// edite esse arquivo e rode: npm run sync:extension-cadencia
 const STATUS_COM_CADENCIA_AUTOMATICA = [
   "Convite enviado",
+  "Não aceitou",
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
 ];
+const DIAS_CADENCIA_POR_STATUS = {
+  "Convite enviado": 2,
+  "Não aceitou": 7,
+  "1º MENSAGEM ENVIADA": 7,
+  "2º MENSAGEM ENVIADA": 7,
+};
+const ROTULO_REAGENDAR_POR_STATUS = {
+  "Convite enviado": "Ainda não aceitou — reagendar +2 dias",
+  "Não aceitou": "Ainda não aceitou — reagendar +7 dias",
+  "1º MENSAGEM ENVIADA": "Ainda sem resposta — reagendar +7 dias",
+  "2º MENSAGEM ENVIADA": "Ainda sem resposta — reagendar +7 dias",
+};
+// CADENCIA_CONTATO:GENERATED:END
 
 /**
- * proximo_followup calculado a partir do novo status — mesma implementação
- * (e mesmos prazos) de atividades.ts: calcularProximoFollowupPorStatus.
- * null quando o status não define regra automática — a MAIORIA dos status
- * oficiais cai aqui (não é "não mexer": ver aplicarRegraFollowupPorStatus
- * abaixo, que decide o que fazer com esse null).
+ * proximo_followup calculado a partir do novo status — mesma régua de
+ * atividades.ts (calcularProximoFollowupPorStatus), agora lendo a tabela
+ * GERADA acima em vez de prazos redigitados. null quando o status não define
+ * regra automática — a MAIORIA dos status oficiais cai aqui (não é "não
+ * mexer": ver aplicarRegraFollowupPorStatus abaixo, que decide o que fazer
+ * com esse null).
+ *
+ * Os prazos eram escritos à mão aqui e já tinham divergido: "Não aceitou"
+ * estava na cadência do CRM (+7 dias) e faltava nesta lista, então mudar o
+ * status por aqui não agendava nada — e ainda limpava o follow-up quando o
+ * status anterior estava na cadência. O contato sumia de Atividades.
  */
 function calcularProximoFollowupPorStatus(status, dataBaseISO) {
-  const base = dataBaseISO || hojeISO();
-  if (status === "Convite enviado") return somarDias(base, 2);
-  if (status === "1º MENSAGEM ENVIADA") return somarDias(base, 7);
-  if (status === "2º MENSAGEM ENVIADA") return somarDias(base, 7);
-  return null;
+  const dias = DIAS_CADENCIA_POR_STATUS[status];
+  if (typeof dias !== "number") return null;
+  return somarDias(dataBaseISO || hojeISO(), dias);
 }
 
 /**
@@ -1001,8 +1019,5 @@ function aplicarRegraFollowupPorStatus(statusAnterior, novoStatus, dataBaseISO) 
  * reagendar — não inventa prazo para status fora da régua oficial).
  */
 function getRotuloReagendarCadencia(status) {
-  if (status === "Convite enviado") return "Ainda não aceitou — reagendar +2 dias";
-  if (status === "1º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
-  if (status === "2º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
-  return null;
+  return ROTULO_REAGENDAR_POR_STATUS[status] || null;
 }
