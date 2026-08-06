@@ -231,10 +231,20 @@ function nomesMuitoDiferentesExt(nomeA, nomeB) {
 }
 
 // ---------------------------------------------------------------------------
-// Motor de resolução de identidade (Seções 6-9 do pedido de reconstrução da
-// detecção de contatos) — MESMA regra de src/lib/crm/identidadeNome.ts,
-// identidadeEmpresa.ts e linkedinResolucao.ts. Puro (nenhuma chamada de rede
-// aqui); background.js só carrega os candidatos e chama resolverContatoExt.
+// [OBSOLETO] Motor ANTIGO de resolução de identidade (escala 0-100), espelho de
+// src/lib/crm/linkedinResolucao.ts.
+//
+// NENHUM fluxo chama pontuarCandidatoExt/resolverContatoExt — só os próprios
+// testes deste arquivo. Quem decide o vínculo no caminho operacional é
+// resolverContatoRobustoExt, mais abaixo (espelho de resolverContato.ts,
+// paridade travada em src/lib/crm/resolverContato-paridade.test.ts).
+//
+// O comentário anterior aqui dizia "background.js só carrega os candidatos e
+// chama resolverContatoExt" — ficou falso quando o resolvedor robusto assumiu.
+//
+// Remoção pendente de autorização (excluir arquivo relevante exige aval
+// explícito — CLAUDE.md, Seção 4). Plano em docs/claude/extensao-linkedin.md.
+// O teste `codigoObsoleto.test.ts` falha se algum fluxo voltar a chamá-lo.
 // ---------------------------------------------------------------------------
 
 const CONECTORES_NOME_EXT = new Set(["de", "da", "do", "dos", "das", "e"]);

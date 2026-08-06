@@ -268,6 +268,52 @@ próprios testes. Ficaram no repositório porque excluir arquivo relevante exige
 autorização explícita (CLAUDE.md, Seção 4) — **remoção recomendada**, já que
 duas réguas para a mesma decisão é exatamente o que o projeto proíbe.
 
+### [PENDENTE DE VALIDAÇÃO] Plano de remoção do motor antigo
+
+**Evidência de que está órfão** — `src/lib/crm/codigoObsoleto.test.ts` varre o
+repositório inteiro (exceto `node_modules` e gerados) e prova, a cada execução
+de `npm run test:crm`, que:
+
+- `linkedinResolucao.ts` só é importado pelo próprio teste;
+- `resolverContatoExt`/`pontuarCandidatoExt`/`classificarNivelPorScoreExt` só
+  são chamados pelo próprio teste da extensão;
+- `resolverContatoRobustoExt` (o operacional) não depende de nenhum deles;
+- `background.js` decide pelo resolvedor novo;
+- nenhum script de build/sync nem o `package.json` os referencia.
+
+O teste tem uma guarda contra passar por vacuidade (confere que a varredura
+encontrou o repositório) e falha se alguém voltar a usar o motor antigo — o que
+transformaria esta remoção planejada numa quebra.
+
+**Arquivos a remover, num commit isolado e sem nenhuma mudança funcional junto:**
+
+| Arquivo | Ação |
+|---|---|
+| `src/lib/crm/linkedinResolucao.ts` | remover |
+| `src/lib/crm/linkedinResolucao.test.ts` | remover |
+| `LinkedIn Profile Extension/linkedin-utils.js` | remover o bloco marcado `[OBSOLETO]` (de `FAIXAS_CONFIANCA_EXT` até o fim de `resolverContatoExt`) |
+| `LinkedIn Profile Extension/linkedin-utils.test.mjs` | remover os 3 testes de `resolverContatoExt` |
+| `src/lib/crm/codigoObsoleto.test.ts` | remover junto — perde o objeto |
+| `docs/claude/extensao-linkedin.md` | remover esta seção e a de `[OBSOLETO]` |
+
+**O que precisa continuar coberto depois da remoção** (nada aqui se perde: as
+mesmas garantias já existem no motor novo, em
+`src/lib/crm/resolverContato-paridade.test.ts` e `resolverContato.test.ts`):
+
+- URL com encoding diferente reconhecida sem revisão manual;
+- 2+ homônimos nunca confirmam automaticamente;
+- homônimo único vira `possible_match`, nunca `not_found`.
+
+**Verificação após remover:** `npm run test:crm`, `npm run test:linkedin-extension`,
+`npm run typecheck`, `npm run build`. Nenhum deles deve mudar de resultado —
+se algum quebrar, o código não estava órfão.
+
+**Funções que NÃO saem** (usadas pelo motor novo e por outros fluxos):
+`normalizeNomeChaveExt`, `nomesIguaisExt`, `similaridadeNomesExt`,
+`tokensSignificativosNomeExt`, `removerTitulosAcademicosExt`,
+`normalizarEmpresaChaveComparacaoExt`, `normalizeEmpresaChaveExt`,
+`ALIASES_EMPRESA_CONFIRMADOS_EXT`, `resolverAliasEmpresaConfirmadoExt`.
+
 **Correção do bug** (`background.js`):
 - `buscarContatoPorLinkedinBruto` usa `extrairAncoraAsciiSlug` (maior trecho
   puramente ASCII do slug) como âncora do `ILIKE`, em vez do slug decodificado

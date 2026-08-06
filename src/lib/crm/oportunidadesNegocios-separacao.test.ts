@@ -1,0 +1,131 @@
+// ---------------------------------------------------------------------------
+// SEPARAÇÃO entre Contato, Oportunidade e Negócio — invariantes travadas.
+//
+// São três entidades com vocabulários próprios e propósitos diferentes:
+//
+//   Contato      status de ABORDAGEM (prospecção: convite, conexão, mensagem)
+//   Oportunidade ETAPA do avanço comercial inicial (apresentação → negociação)
+//   Negócio      STATUS de proposta/negociação avançada
+//
+// Misturá-los é o erro mais fácil de cometer aqui, porque os três têm valores
+// com nomes parecidos ("Reunião agendada" existe em contato E em oportunidade,
+// "Proposta enviada" existe em oportunidade E em negócio). Cada um significa
+// uma coisa no seu contexto: o do contato descreve a prospecção da PESSOA, o da
+// oportunidade descreve o avanço do NEGÓCIO com a empresa.
+//
+// Este arquivo não reimplementa nenhuma regra: lê as listas oficiais e o código
+// real das telas, e falha quando a separação começa a vazar.
+//
+// Rodar: npx tsx --test src/lib/crm/oportunidadesNegocios-separacao.test.ts
+// ---------------------------------------------------------------------------
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { ETAPAS_FUNIL, STATUS_NEGOCIO } from "./constants";
+import { STATUS_ABORDAGEM_OFICIAIS } from "./situacao";
+
+const RAIZ = process.cwd();
+const ler = (...p: string[]) => fs.readFileSync(path.join(RAIZ, ...p), "utf8");
+
+// ---------------------------------------------------------------------------
+// Vocabulários separados
+// ---------------------------------------------------------------------------
+
+test("etapa de oportunidade e status de negócio são listas DISTINTAS", () => {
+  // Oportunidade = avanço comercial inicial; Negócio = proposta/negociação
+  // avançada. Se as listas convergissem, as duas telas passariam a ser a
+  // mesma coisa com dois nomes.
+  assert.notDeepEqual([...ETAPAS_FUNIL], [...STATUS_NEGOCIO]);
+});
+
+test("status de CONTATO nunca é usado como etapa de oportunidade", () => {
+  // "Reunião agendada" aparece nos dois vocabulários de propósito, mas
+  // significa coisas diferentes: no contato é a prospecção da pessoa, na
+  // oportunidade é o estágio do negócio com a empresa. O que não pode
+  // acontecer é a lista do contato virar a lista da oportunidade.
+  assert.notDeepEqual([...ETAPAS_FUNIL], [...STATUS_ABORDAGEM_OFICIAIS]);
+  const iguais = ETAPAS_FUNIL.filter((e) =>
+    (STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes(e),
+  );
+  // A interseção existe, é pequena e é CONHECIDA — se crescer, alguém está
+  // fundindo os vocabulários:
+  //   "Reunião agendada" — no contato é a prospecção da pessoa; na
+  //                        oportunidade é o estágio do negócio com a empresa.
+  //   "Perdido"          — encerramento existe nos dois planos, e um não
+  //                        implica o outro: perder a oportunidade não perde o
+  //                        contato, que pode voltar em outro ciclo.
+  assert.deepEqual(iguais, ["Reunião agendada", "Perdido"]);
+});
+
+test("nenhuma etapa de oportunidade coincide com status de negócio, exceto as conhecidas", () => {
+  const iguais = ETAPAS_FUNIL.filter((e) => (STATUS_NEGOCIO as readonly string[]).includes(e));
+  assert.deepEqual(iguais, ["Proposta enviada"]);
+});
+
+// ---------------------------------------------------------------------------
+// Nenhuma criação automática
+// ---------------------------------------------------------------------------
+
+test("registrar interação NUNCA cria oportunidade nem negócio", () => {
+  // A criação precisa ser explícita e auditável: um evento comercial não pode
+  // materializar um registro de pipeline sozinho, ou o funil vira reflexo de
+  // clique em vez de decisão comercial.
+  for (const arquivo of [
+    ["src", "lib", "crm", "registrarInteracao.ts"],
+    ["src", "hooks", "useRegistrarInteracao.ts"],
+    ["src", "components", "comercial", "RegistrarInteracaoDialog.tsx"],
+    ["src", "components", "comercial", "AcoesRapidasContato.tsx"],
+  ]) {
+    const fonte = ler(...arquivo);
+    assert.ok(
+      !/from\(["'](oportunidades|negocios)["']\)/.test(fonte),
+      `${arquivo.join("/")} passou a tocar oportunidades/negócios`,
+    );
+  }
+});
+
+test("a extensão nunca cria oportunidade nem negócio", () => {
+  const fonte = ler("LinkedIn Profile Extension", "background.js");
+  assert.ok(!/\boportunidades\?/.test(fonte), "a extensão passou a escrever em oportunidades");
+  assert.ok(!/\bnegocios\?/.test(fonte), "a extensão passou a escrever em negócios");
+});
+
+test("oportunidade e negócio só são criados por submit explícito de formulário", () => {
+  // O insert precisa continuar atrás de uma mutation disparada por onSubmit —
+  // nunca de um efeito, de um watcher ou de uma mudança de status.
+  const oportunidades = ler("src", "routes", "oportunidades.tsx");
+  assert.match(oportunidades, /from\("oportunidades"\)\.insert/);
+  assert.match(oportunidades, /onSubmit=\{\(\) => editing && saveMut\.mutate\(editing\)\}/);
+  // Nenhum useEffect dispara a mutation de salvar.
+  assert.ok(
+    !/useEffect\([^)]*saveMut\.mutate/s.test(oportunidades),
+    "salvar oportunidade passou a ser disparado por efeito",
+  );
+
+  const negocios = ler("src", "routes", "negocios", "index.tsx");
+  assert.match(negocios, /from\("negocios"\)\.insert/);
+  assert.ok(
+    !/useEffect\([^)]*saveMut\.mutate/s.test(negocios),
+    "salvar negócio passou a ser disparado por efeito",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Cada tela mede o que é dela
+// ---------------------------------------------------------------------------
+
+test("o card do Dashboard conta SÓ oportunidades, nunca oportunidades + negócios", () => {
+  // Achado anterior da auditoria de publicação: o card somava as duas tabelas
+  // e a página de destino listava só uma. O comentário e a régua continuam.
+  const fonte = ler("src", "routes", "index.tsx");
+  assert.match(fonte, /oportunidades\.filter\(\(o\) => isOportunidadeAtiva\(o\.etapa\)\)/);
+});
+
+test("Atividades trata oportunidade e negócio como origens distintas", () => {
+  // A aba mistura as duas por conveniência operacional, mas cada linha carrega
+  // sua origem e o filtro "Tipo" existe justamente para separá-las de novo.
+  const hook = ler("src", "hooks", "useAtividadesData.ts");
+  assert.match(hook, /origem: "oportunidade"/);
+  assert.match(hook, /origem: "negocio"/);
+});
