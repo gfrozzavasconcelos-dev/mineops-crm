@@ -32,6 +32,7 @@ import {
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { rotuloTipoInteracao } from "@/lib/crm/modeloComercial";
 import { inferirAreaPorCargo, areasEfetivasContato } from "@/lib/crm/areaClassifier";
+import { explicarClassificacaoCargo } from "@/lib/crm/explicarClassificacaoCargo";
 import {
   isAbordagemComercialConfirmada,
   isAbordagemComercialIndeterminada,
@@ -144,6 +145,20 @@ function ContatoDetailPage() {
     () => (contato ? areasEfetivasContato({ area: contato.area, cargo: contato.cargo }) : []),
     [contato],
   );
+  // Quais dessas áreas o classificador enxerga mas o banco NÃO guarda.
+  // `contatos.area` é singular: só a principal sobrevive à gravação, e só ela
+  // entra em exportação e filtro. Vem de explicarClassificacaoCargo — a mesma
+  // função que a importação usa — em vez de ser recalculado aqui, para as duas
+  // telas nunca discordarem sobre o que está salvo.
+  const areasNaoPersistidas = useMemo(() => {
+    if (!contato) return [] as string[];
+    const explicado = explicarClassificacaoCargo(contato.cargo, {
+      areaManualExistente: contato.area,
+    });
+    // Interseção com o que está sendo exibido: nunca avisar sobre área que a
+    // tela não mostra.
+    return explicado.areasNaoPersistidas.filter((a) => areasContato.includes(a));
+  }, [contato, areasContato]);
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
     queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
@@ -597,21 +612,45 @@ function ContatoDetailPage() {
               {areasContato.length > 1 && (
                 <Field label="Áreas">
                   <span className="flex flex-wrap gap-1">
-                    {areasContato.map((a) => (
-                      <Badge
-                        key={a}
-                        variant="outline"
-                        className={a === contato.area ? "bg-primary/10 border-primary/30" : ""}
-                        title={
-                          a === contato.area
-                            ? "Área principal (usada na exportação e nos filtros atuais)"
-                            : "Área identificada no cargo"
-                        }
-                      >
-                        {a}
-                      </Badge>
-                    ))}
+                    {areasContato.map((a) => {
+                      const naoSalva = areasNaoPersistidas.includes(a);
+                      return (
+                        <Badge
+                          key={a}
+                          variant="outline"
+                          className={
+                            a === contato.area
+                              ? "bg-primary/10 border-primary/30"
+                              : naoSalva
+                                ? "border-dashed text-muted-foreground"
+                                : ""
+                          }
+                          title={
+                            a === contato.area
+                              ? "Área principal — é a única salva no cadastro, exportada e usada nos filtros"
+                              : naoSalva
+                                ? "Identificada no cargo, mas NÃO salva no cadastro: contatos.area guarda uma área só"
+                                : "Área identificada no cargo"
+                          }
+                        >
+                          {a}
+                          {naoSalva && <span aria-hidden="true"> *</span>}
+                        </Badge>
+                      );
+                    })}
                   </span>
+                  {/* A limitação fica em TEXTO, não só no tooltip: quem vê três
+                      badges assume que as três estão no cadastro, e agiria sobre
+                      uma informação que a exportação e os filtros não têm. */}
+                  {areasNaoPersistidas.length > 0 && (
+                    <span className="block text-xs text-muted-foreground mt-1">
+                      * {areasNaoPersistidas.join(", ")} —{" "}
+                      {areasNaoPersistidas.length === 1 ? "identificada" : "identificadas"} no cargo,
+                      mas não {areasNaoPersistidas.length === 1 ? "salva" : "salvas"}: hoje o
+                      cadastro guarda uma área só, então essas não aparecem na exportação nem nos
+                      filtros.
+                    </span>
+                  )}
                 </Field>
               )}
               <Field label="Senioridade">
