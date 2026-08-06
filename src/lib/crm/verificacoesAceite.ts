@@ -88,3 +88,37 @@ export function estaNaCategoriaEspecialVerificacao(contagemAtual: number): boole
 export function reiniciarVerificacaoAceite(): number {
   return 0;
 }
+
+/**
+ * Patch exato que uma confirmação de "Ainda não aceitou" envia ao Supabase.
+ *
+ * Estava embutido na mutation de useAtividadesData, onde só dava para verificar
+ * lendo o código. Fora dali, o efeito da ação — quantas verificações, se a data
+ * anda, se para de andar — passa a ser afirmável por teste, que é o único jeito
+ * de revalidar essa regra sem escrever em contato real.
+ *
+ * `agoraISO` entra por parâmetro para o teste ser determinístico; a mutation
+ * passa `new Date().toISOString()`.
+ *
+ * O que este patch NUNCA contém: `status`. Verificação de aceite não muda o
+ * status do contato — quem estava em "Convite enviado" continua lá. Mexer no
+ * status aqui misturaria duas decisões e faria a cadência pular etapa.
+ */
+export function montarPatchVerificacaoAceite(
+  contagemAtual: number,
+  proximaData: string | null,
+  agoraISO: string,
+): { resultado: ResultadoVerificacaoAceite; patch: Record<string, unknown> } {
+  const resultado = registrarVerificacaoAceite(contagemAtual);
+  const patch: Record<string, unknown> = {
+    verificacoes_convite: resultado.novaContagem,
+    verificacao_convite_em: agoraISO,
+  };
+  // Só enquanto houver verificação seguinte. Na última, empurrar a data
+  // manteria o contato aparecendo como pendente para sempre, que é exatamente
+  // o volume de atrasadas que a régua de 2 verificações veio eliminar.
+  if (resultado.exigeNovaData && proximaData) {
+    patch.proximo_followup = proximaData;
+  }
+  return { resultado, patch };
+}

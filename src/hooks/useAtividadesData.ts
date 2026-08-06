@@ -20,7 +20,7 @@ import {
   comSelectVerificacoesAceite, protegerPatchVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
 import {
-  registrarVerificacaoAceite,
+  montarPatchVerificacaoAceite,
   estaNaCategoriaEspecialVerificacao,
   MAX_VERIFICACOES_ACEITE,
 } from "@/lib/crm/verificacoesAceite";
@@ -301,14 +301,13 @@ export function useAtividadesData() {
    */
   const registrarVerificacaoAceiteMut = useMutation({
     mutationFn: async ({ id, contagemAtual, status }: { id: string; contagemAtual: number; status: string }) => {
-      const resultado = registrarVerificacaoAceite(contagemAtual);
-      const patch: Record<string, unknown> = {
-        verificacoes_convite: resultado.novaContagem,
-        verificacao_convite_em: new Date().toISOString(),
-      };
-      if (resultado.exigeNovaData) {
-        patch.proximo_followup = calcularProximoFollowupPorStatus(status);
-      }
+      // Patch montado no domínio (verificacoesAceite.ts) para ser testável sem
+      // banco — aqui fica só a chamada e a proteção de schema.
+      const { resultado, patch } = montarPatchVerificacaoAceite(
+        contagemAtual,
+        calcularProximoFollowupPorStatus(status),
+        new Date().toISOString(),
+      );
       const { data, error } = await supabase
         .from("contatos")
         .update(protegerPatchVerificacoesAceite(patch) as never)

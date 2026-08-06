@@ -259,6 +259,12 @@ export const STATUS_MENSAGEM_OU_ALEM = [
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
   "Respondeu",
+  // "Em conversa" faltava aqui — mesma lacuna de "2º MENSAGEM ENVIADA" acima,
+  // encontrada pela paridade dos cards de contato do Dashboard. Sem ela,
+  // "Responderam" (que usa STATUS_CONVERSA_ATIVA, onde "Em conversa" está)
+  // podia ficar MAIOR que "Mensagens enviadas" na mesma tela — um número
+  // impossível: não se está em conversa sem ter enviado mensagem.
+  "Em conversa",
   "E-mail enviado",
   "Apresentação enviada",
   "Follow-up necessário",
