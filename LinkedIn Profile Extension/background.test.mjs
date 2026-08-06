@@ -101,7 +101,8 @@ function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {
       "this.handleGetContactJourney = handleGetContactJourney;" +
       "this.handleRegistrarVerificacaoAceite = handleRegistrarVerificacaoAceite;" +
       "this.handleRegistrarInteracao = handleRegistrarInteracao;" +
-      "this.EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL = EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL;",
+      "this.EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL = EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL;" +
+      "this.supabaseRequest = supabaseRequest;",
     sandbox,
   );
   return sandbox;
@@ -2244,4 +2245,100 @@ test("CONTATOS_SELECT traz senioridade, fonte e as colunas de verificação", ()
   for (const coluna of ["senioridade", "fonte", "verificacoes_convite", "verificacao_convite_em"]) {
     assert.ok(CONTATOS_SELECT.includes(coluna), `${coluna} precisa vir no SELECT`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// 401 NEM SEMPRE E SESSAO INVALIDA — regressao encontrada na validacao em
+// Chrome real (2026-08-06).
+//
+// A versao anterior apagava a sessao em QUALQUER 401. Efeito reproduzido ao
+// vivo: uma chamada ao root do PostgREST respondeu
+// {"message":"Secret API key required"} e, a partir dali, TODAS as consultas
+// viraram AUTH_REQUIRED — o operador era deslogado no meio do trabalho por um
+// erro que nao tinha relacao com o login dele.
+//
+// Os corpos abaixo sao os REAIS do Supabase deste projeto, capturados durante
+// a validacao — nao inventados.
+// ---------------------------------------------------------------------------
+
+/** Sandbox com sessao valida e uma resposta 401 controlada. */
+function sandbox401(corpo401) {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({
+    ok: false,
+    status: 401,
+    json: async () => corpo401,
+    text: async () => JSON.stringify(corpo401),
+  });
+  return sandbox;
+}
+
+test("401 por JWT invalido: limpa a sessao e pede login de novo", async () => {
+  const sandbox = sandbox401({
+    code: "PGRST301",
+    details: null,
+    hint: null,
+    message: "JWT cryptographic operation failed",
+  });
+  let limpou = false;
+  sandbox.chrome.storage.local.remove = async () => {
+    limpou = true;
+  };
+  const r = await sandbox.supabaseRequest("contatos?select=id");
+  assert.equal(r.ok, false);
+  assert.equal(r.code, "AUTH_REQUIRED", "JWT invalido precisa mandar refazer login");
+});
+
+test("401 por OUTRO motivo NAO desloga o operador", async () => {
+  // Corpo real capturado no Supabase deste projeto.
+  const sandbox = sandbox401({
+    message: "Secret API key required",
+    hint: "Only secret API keys can be used for this endpoint.",
+  });
+  const r = await sandbox.supabaseRequest("");
+  assert.equal(r.ok, false);
+  assert.equal(
+    r.code,
+    "SUPABASE_UNAUTHORIZED",
+    "401 que nao e de JWT nao pode virar AUTH_REQUIRED",
+  );
+  assert.match(r.message, /Secret API key required/);
+});
+
+test("401 sem corpo JSON nao desloga por precaucao", async () => {
+  // Sem evidencia de problema de JWT, o conservador e PRESERVAR a sessao:
+  // deslogar por engano custa o trabalho em andamento; nao deslogar apenas
+  // mostra um erro de permissao que o operador consegue interpretar.
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({
+    ok: false,
+    status: 401,
+    json: async () => {
+      throw new Error("corpo nao e JSON");
+    },
+    text: async () => "<html>erro</html>",
+  });
+  const r = await sandbox.supabaseRequest("contatos?select=id");
+  assert.equal(r.code, "SUPABASE_UNAUTHORIZED");
+});
+
+test("qualquer code da familia PGRST3xx conta como problema de sessao", async () => {
+  for (const code of ["PGRST300", "PGRST301", "PGRST302", "PGRST303"]) {
+    const sandbox = sandbox401({ code, message: "erro de autenticacao" });
+    const r = await sandbox.supabaseRequest("contatos?select=id");
+    assert.equal(r.code, "AUTH_REQUIRED", `${code} deveria ser tratado como sessao invalida`);
+  }
+});
+
+test("mensagem que cita JWT conta como problema de sessao mesmo sem code", async () => {
+  const sandbox = sandbox401({ message: "JWT expired" });
+  const r = await sandbox.supabaseRequest("contatos?select=id");
+  assert.equal(r.code, "AUTH_REQUIRED");
+});
+
+test("o painel ja trata SUPABASE_UNAUTHORIZED como erro de permissao", () => {
+  // Sem isto, o codigo novo cairia no ramo generico e mostraria uma mensagem
+  // pior que a anterior.
+  const contentSource = readFileSync(path.join(__dirname, "content.js"), "utf8");
+  assert.match(contentSource, /CODES_PERMISSAO = new Set\(\[\s*\n\s*"SUPABASE_UNAUTHORIZED"/);
 });

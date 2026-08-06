@@ -606,27 +606,58 @@ async function supabaseRequest(path, { method = "GET", body } = {}) {
     return { ok: true, status: resp.status, data };
   }
 
-  // 401 aqui significa que o access_token foi rejeitado pelo servidor (revogado,
-  // usuário desativado, etc.) mesmo após a renovação acima ter aparentemente
-  // funcionado — limpa a sessão local e devolve o MESMO código/mensagem de
-  // "sem sessão" (AUTH_REQUIRED), nunca SUPABASE_UNAUTHORIZED (que sugeriria
-  // "verifique RLS/chave" em vez de "faça login de novo") — evita também
-  // qualquer retry automático repetindo uma chamada fadada a falhar de novo.
-  if (resp.status === 401) {
-    await clearSessionAndCache();
-    return {
-      ok: false,
-      code: "AUTH_REQUIRED",
-      message:
-        "Sessão expirada — faça login na extensão de novo (clique com o botão direito no ícone da extensão > Opções).",
-    };
-  }
-
   let corpoErro = null;
   try {
     corpoErro = await resp.json();
   } catch {
     // corpo não-JSON — segue sem detalhe extra
+  }
+
+  // 401 NEM SEMPRE significa "sessão inválida". Achado da validação em Chrome
+  // real (2026-08-06): o PostgREST devolve 401 por motivos diferentes, e a
+  // versão anterior deste bloco apagava a sessão em TODOS eles.
+  //
+  // Efeito prático do bug: uma única requisição malformada, um endpoint que
+  // exige chave secreta, ou uma tabela sem policy derrubava a sessão inteira —
+  // o operador era deslogado no meio do trabalho e mandado refazer login por um
+  // erro que não tinha nada a ver com o login dele. Reproduzido ao vivo: uma
+  // chamada ao root do PostgREST respondeu
+  // `{"message":"Secret API key required"}` e todas as consultas seguintes
+  // viraram AUTH_REQUIRED até refazer o login.
+  //
+  // Os dois casos são distinguíveis pelo corpo (verificado contra o Supabase
+  // real deste projeto):
+  //   sessão inválida  -> {"code":"PGRST301","message":"JWT cryptographic operation failed"}
+  //   outro motivo     -> {"message":"Secret API key required","hint":"..."}  (sem code PGRST3xx)
+  //
+  // Só o primeiro caso justifica limpar a sessão. A família PGRST3xx é a de
+  // autenticação/JWT do PostgREST; qualquer outro 401 é problema DAQUELA
+  // requisição, não da sessão.
+  if (resp.status === 401) {
+    const codigoPostgrest = String(corpoErro?.code || "");
+    const mensagem401 = String(corpoErro?.message || "");
+    const ehProblemaDeSessao = /^PGRST3/.test(codigoPostgrest) || /\bJWT\b/i.test(mensagem401);
+
+    if (ehProblemaDeSessao) {
+      await clearSessionAndCache();
+      return {
+        ok: false,
+        code: "AUTH_REQUIRED",
+        message:
+          "Sessão expirada — faça login na extensão de novo (clique com o botão direito no ícone da extensão > Opções).",
+      };
+    }
+
+    // Sessão PRESERVADA de propósito: mandar refazer login aqui seria mentir
+    // sobre a causa e custaria o trabalho em andamento.
+    logDiag("SUPABASE", "401 que NÃO é de sessão — sessão preservada", mensagem401);
+    return {
+      ok: false,
+      code: "SUPABASE_UNAUTHORIZED",
+      message:
+        mensagem401 ||
+        "O Supabase recusou esta requisição (permissão ou chave), mas sua sessão continua válida.",
+    };
   }
   const mensagemSupabase =
     corpoErro?.message || corpoErro?.error_description || corpoErro?.error || null;
