@@ -1,0 +1,150 @@
+# Checklist de deploy — MineOps CRM
+
+> `[PENDENTE]`. Nenhum push, deploy ou publicação foi feito. São **57 commits**
+> em `feature/ui-redesign` que nunca saíram de `main`.
+>
+> Este documento não autoriza nada: é a lista do que precisa estar resolvido
+> ANTES de pedir autorização, na ordem em que importa.
+
+## 0. Bloqueadores — nada avança sem estes
+
+### 0.1 Rotação da senha exposta `[CRÍTICO]`
+
+A senha da conta `guilherme@ecprojetos.com.br` foi digitada no chat **duas
+vezes**. Independentemente de onde o histórico esteja guardado, ela deve ser
+tratada como comprometida.
+
+- [ ] trocar a senha no Supabase Auth (painel do projeto → Authentication);
+- [ ] atualizar `CRM_SENHA` em `.env.local` (arquivo local, gitignored);
+- [ ] confirmar que nenhuma sessão antiga continua válida (Supabase → Sessions);
+- [ ] **não** commitar a nova senha em lugar nenhum.
+
+Não fiz nem posso fazer isso: alterar credencial exige autorização explícita, e
+a troca é sua.
+
+### 0.2 Decisão sobre as propostas de banco
+
+Ver `docs/chatgpt-handoff/PACOTE_DECISAO_BANCO.md`. O deploy pode acontecer
+**sem** nenhuma delas — o código está todo atrás de flags e não depende de
+schema novo. Mas convém decidir antes, para não publicar duas vezes.
+
+- [ ] decidir F (desbloqueia a escrita pela extensão);
+- [ ] decidir A, D, C;
+- [ ] confirmar a versão do PostgreSQL antes de qualquer coisa relacionada a B.
+
+## 1. Antes de publicar
+
+### 1.1 Asset oficial da Minitab
+
+- [ ] obter o símbolo oficial do PRM da Minitab (uso autorizado pela Minitab);
+- [ ] colocar em `public/marcas/minitab-prm.svg`;
+- [ ] conferir o selo em `/origem-prm` e na lista de contatos.
+
+Hoje o componente degrada para um selo textual acessível quando o arquivo falta
+— não quebra, mas também não mostra a marca.
+
+### 1.2 Suíte completa verde
+
+```bash
+npm run test:crm
+npm run test:linkedin-extension
+npm run test:scr-extension
+npm run typecheck
+npm run build
+```
+
+- [ ] os cinco passam;
+- [ ] `git diff --check` limpo;
+- [ ] `git status` sem arquivo inesperado (`CHATGPT.md` untracked é esperado).
+
+### 1.3 Revisão visual pelo operador
+
+A validação feita até aqui é estrutural (DOM, testes). Falta olho humano:
+
+- [ ] Dashboard — os 6 indicadores novos fazem sentido com os números reais;
+- [ ] `/duplicados` — os grupos detectados são plausíveis;
+- [ ] `/atribuicao-assistida` — os filtros pegam o que se espera;
+- [ ] página do contato — o aviso de área não salva está claro;
+- [ ] Atividades e Tarefas — a coluna Jornada não polui a tabela.
+
+### 1.4 Extensão Chrome
+
+- [ ] `EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL` continua `false` (a menos que F
+      esteja aplicada e verificada);
+- [ ] carregar sem compactação e conferir: login, painel, jornada, senioridade;
+- [ ] **validação pendente que só você pode fazer:** abrir um perfil real com a
+      sessão do LinkedIn logada e conferir nome/cargo/empresa extraídos. As 23
+      fixtures cobrem as formas de DOM, não a página servida hoje.
+
+## 2. Publicação
+
+- [ ] `git push` da branch (**exige sua autorização**);
+- [ ] abrir PR de `feature/ui-redesign` → `main`;
+- [ ] revisar o diff: 57 commits, ~30 mil linhas — vale ler os commits, não o
+      diff inteiro;
+- [ ] merge;
+- [ ] deploy pela Vercel (`mineops-crm` → `crm.ecprojetos.com.br`).
+
+## 3. Smoke test em produção — 10 minutos
+
+Logo após o deploy, com dado real, **sem escrever nada**:
+
+- [ ] login funciona;
+- [ ] Dashboard carrega e os totais batem com os de antes do deploy;
+- [ ] `/contatos` lista e pagina;
+- [ ] abrir um contato: jornada aparece, área e senioridade corretas;
+- [ ] `/atividades-hoje` e `/atividades-atrasadas` carregam;
+- [ ] `/duplicados` carrega (é a tela mais pesada: lê a base inteira);
+- [ ] `/atribuicao-assistida` carrega e o botão continua desabilitado;
+- [ ] `/interacoes` carrega.
+
+**Sinal de parada:** qualquer tela que mostre "0" onde antes havia número, ou
+erro de permissão. Nesse caso, rollback imediato.
+
+## 4. Rollback
+
+A Vercel guarda os deploys anteriores:
+
+- [ ] Vercel → Deployments → o deploy anterior → **Promote to Production**;
+- [ ] tempo estimado: menos de 2 minutos;
+- [ ] **nenhuma migration foi aplicada**, então o rollback de código é
+      suficiente — não há schema para reverter.
+
+Se alguma proposta de banco tiver sido aplicada antes do deploy, o rollback de
+código **não** desfaz o schema. Por isso a ordem recomendada é: aplicar
+migration → verificar → só depois publicar código que dependa dela.
+
+## 5. Monitoramento nas primeiras 24h
+
+- [ ] Vercel → Logs: erros 5xx;
+- [ ] Supabase → Logs: picos de erro de RLS ou 401;
+- [ ] `/duplicados` e `/atribuicao-assistida` leem a base inteira — observar o
+      tempo de carregamento com 3.165 contatos.
+
+**Limite conhecido:** as duas telas carregam todos os contatos e filtram em
+memória. Isso é uma escolha (o número precisa ser global), não um descuido, mas
+não escala indefinidamente. Reavaliar por volta de **10 mil contatos** — a
+partir daí o custo de transferência começa a pesar mais que o ganho.
+
+## 6. Comunicação e treinamento
+
+- [ ] avisar os 3 responsáveis ativos antes do deploy;
+- [ ] explicar o que muda na prática:
+  - abordagem agora tem três estados (confirmada, indeterminada, sem) — e
+    **apresentação não é abordagem**;
+  - área adicional aparece marcada com `*` porque não está salva;
+  - a extensão mostra a jornada do contato, mas ainda **não registra
+    interação**;
+  - `/duplicados` e `/atribuicao-assistida` são telas de **revisão**: nada é
+    executado por elas;
+- [ ] combinar quem começa a registrar interação pelo CRM — hoje a tabela está
+      vazia, e o modelo comercial inteiro depende dela para sair do fallback de
+      status.
+
+## 7. O que NÃO fazer no deploy
+
+- não aplicar migration junto com o deploy de código;
+- não executar a atribuição em lote;
+- não liberar a gravação da extensão sem F;
+- não rodar backfill de "Perdido" no mesmo dia (é operação separada, com
+  dry-run próprio).
