@@ -1,0 +1,200 @@
+// ---------------------------------------------------------------------------
+// REGISTRO DE INTERAÇÃO CANÔNICA — o que as ações rápidas gravam em `interacoes`.
+//
+// Contexto (volumetria de 2026-08-05): a tabela `interacoes` não tinha NENHUMA
+// linha ligada a contato. Todo o modelo comercial derivado dependia do fallback
+// de status legado. Este módulo existe para a equipe passar a alimentar o modelo
+// com fato registrado, em vez de status adivinhado.
+//
+// Domínio PURO: monta e valida o payload; não fala com Supabase, não conhece
+// React. Quem grava é o hook — assim a regra fica testável sem rede.
+//
+// DUAS COISAS QUE ESTE MÓDULO SE RECUSA A FAZER:
+//   1. inventar responsável — sem responsável confiável a ação é BLOQUEADA,
+//      nunca gravada com um fallback genérico;
+//   2. inventar canal — canal só entra quando o usuário escolheu. Ter URL do
+//      LinkedIn no cadastro não prova que a mensagem foi por LinkedIn.
+// ---------------------------------------------------------------------------
+
+import { TIPOS_EVENTO_COMERCIAL, type TipoEventoComercial } from "./constants";
+import { canonizarTipoInteracao } from "./modeloComercial";
+
+/** Ações rápidas oferecidas nas listas. Subconjunto intencional dos eventos. */
+export const ACOES_RAPIDAS = [
+  "apresentacao_enviada",
+  "resposta_recebida",
+  "abordagem_comercial_enviada",
+  "follow_up_apresentacao_enviado",
+  "follow_up_abordagem_enviado",
+  "reuniao_agendada",
+  "reuniao_realizada",
+] as const satisfies readonly TipoEventoComercial[];
+export type AcaoRapida = (typeof ACOES_RAPIDAS)[number];
+
+export const LABEL_ACAO_RAPIDA: Record<AcaoRapida, string> = {
+  apresentacao_enviada: "Registrar apresentação enviada",
+  resposta_recebida: "Registrar resposta recebida",
+  abordagem_comercial_enviada: "Registrar abordagem comercial",
+  follow_up_apresentacao_enviado: "Registrar follow-up da apresentação",
+  follow_up_abordagem_enviado: "Registrar follow-up da abordagem",
+  reuniao_agendada: "Registrar reunião agendada",
+  reuniao_realizada: "Registrar reunião realizada",
+};
+
+export type EntradaRegistroInteracao = {
+  contatoId: string;
+  empresaId?: string | null;
+  tipo: string;
+  /** ISO. Quando ausente, quem chama passa o "agora" — nunca inventado aqui. */
+  data: string;
+  /** OBRIGATÓRIO. Sem ele o registro é recusado. */
+  responsavelId: string | null | undefined;
+  /** Só quando escolhido pelo usuário. Nunca inferido. */
+  canal?: string | null;
+  resultado?: string | null;
+  resumo?: string | null;
+  proximaAcao?: string | null;
+  proximoFollowup?: string | null;
+  /** true quando a data foi digitada (registro retrospectivo), não "agora". */
+  dataInformadaPeloUsuario?: boolean;
+};
+
+export type PayloadInteracao = {
+  contato_id: string;
+  empresa_id: string | null;
+  tipo: string;
+  data: string;
+  responsavel_id: string;
+  canal: string | null;
+  resultado: string | null;
+  resumo: string | null;
+  proxima_acao: string | null;
+  proximo_followup: string | null;
+};
+
+export type ResultadoValidacao =
+  | { ok: true; payload: PayloadInteracao; chaveIdempotencia: string }
+  | { ok: false; erro: string; campo: "contato" | "tipo" | "data" | "responsavel" };
+
+/**
+ * Chave de idempotência: mesma pessoa + mesmo tipo + mesmo DIA.
+ *
+ * Granularidade de dia, não de milissegundo, de propósito: o clique duplo e o
+ * retry chegam com timestamps diferentes, e "registrei apresentação duas vezes
+ * hoje" quase sempre é engano, não dois fatos. Registrar de novo amanhã é
+ * legítimo e continua permitido.
+ */
+export function chaveIdempotenciaInteracao(
+  contatoId: string,
+  tipo: string,
+  dataISO: string,
+): string {
+  const dia = String(dataISO).slice(0, 10);
+  return `${contatoId}|${canonizarTipoInteracao(tipo)}|${dia}`;
+}
+
+/**
+ * Valida e monta o payload. Nunca lança; devolve o erro para a UI exibir.
+ */
+export function prepararRegistroInteracao(entrada: EntradaRegistroInteracao): ResultadoValidacao {
+  const contatoId = String(entrada.contatoId ?? "").trim();
+  if (!contatoId) {
+    return { ok: false, erro: "Interação precisa de um contato.", campo: "contato" };
+  }
+
+  const tipo = canonizarTipoInteracao(entrada.tipo);
+  if (!tipo) {
+    return { ok: false, erro: "Tipo de interação não informado.", campo: "tipo" };
+  }
+
+  const data = String(entrada.data ?? "").trim();
+  if (!data || Number.isNaN(Date.parse(data))) {
+    return { ok: false, erro: "Data da interação inválida.", campo: "data" };
+  }
+
+  const responsavelId = String(entrada.responsavelId ?? "").trim();
+  if (!responsavelId) {
+    // Bloqueio deliberado. A alternativa — gravar sem responsável — é o que
+    // produziu 3.063 contatos órfãos na base atual.
+    return {
+      ok: false,
+      erro: "Selecione o responsável antes de registrar. A interação não é gravada sem responsável confiável.",
+      campo: "responsavel",
+    };
+  }
+
+  // Resumo ganha a marca de registro retrospectivo — quem lê o histórico precisa
+  // saber que a data foi digitada, não capturada no momento da ação.
+  const resumoBase = (entrada.resumo ?? "").trim();
+  const resumo = entrada.dataInformadaPeloUsuario
+    ? [resumoBase, "(data informada manualmente)"].filter(Boolean).join(" ")
+    : resumoBase;
+
+  return {
+    ok: true,
+    chaveIdempotencia: chaveIdempotenciaInteracao(contatoId, tipo, data),
+    payload: {
+      contato_id: contatoId,
+      empresa_id: entrada.empresaId?.trim() || null,
+      tipo,
+      data,
+      responsavel_id: responsavelId,
+      // Canal ausente fica NULL. Preencher "LinkedIn" só porque o contato tem
+      // URL de LinkedIn seria inventar o canal.
+      canal: entrada.canal?.trim() || null,
+      resultado: entrada.resultado?.trim() || null,
+      resumo: resumo || null,
+      proxima_acao: entrada.proximaAcao?.trim() || null,
+      proximo_followup: entrada.proximoFollowup?.trim() || null,
+    },
+  };
+}
+
+/**
+ * Uma interação já gravada corresponde a esta mesma ação (mesmo contato, tipo e
+ * dia)? Usado para não gravar duas vezes.
+ */
+export function jaRegistradaHoje(
+  existentes: { contato_id?: string | null; tipo: string | null; data: string }[],
+  chave: string,
+): boolean {
+  return existentes.some(
+    (i) => i.contato_id && chaveIdempotenciaInteracao(i.contato_id, i.tipo ?? "", i.data) === chave,
+  );
+}
+
+/**
+ * Próxima ação SUGERIDA depois de registrar um evento — só sugestão, o usuário
+ * confirma ou troca. Eventos estritamente históricos não exigem próxima ação.
+ */
+export function proximaAcaoSugerida(tipo: string): string | null {
+  switch (canonizarTipoInteracao(tipo)) {
+    case "apresentacao_enviada":
+      return "Verificar resposta da apresentação";
+    case "follow_up_apresentacao_enviado":
+      return "Verificar resposta da apresentação";
+    case "abordagem_comercial_enviada":
+      return "Verificar resposta da abordagem";
+    case "follow_up_abordagem_enviado":
+      return "Verificar resposta da abordagem";
+    case "resposta_recebida":
+      return "Responder contato";
+    case "reuniao_agendada":
+      return "Preparar reunião";
+    case "reuniao_realizada":
+      return "Definir próximo passo após a reunião";
+    default:
+      return null;
+  }
+}
+
+/** Todo tipo de ação rápida é um evento canônico conhecido — trava de coerência. */
+export function acaoRapidaValida(tipo: string): tipo is AcaoRapida {
+  return (ACOES_RAPIDAS as readonly string[]).includes(canonizarTipoInteracao(tipo));
+}
+
+/** Garantia estrutural: nenhuma ação rápida fora do vocabulário canônico. */
+export function acoesRapidasForaDoVocabulario(): string[] {
+  const canonicos = new Set<string>(TIPOS_EVENTO_COMERCIAL);
+  return ACOES_RAPIDAS.filter((a) => !canonicos.has(a));
+}

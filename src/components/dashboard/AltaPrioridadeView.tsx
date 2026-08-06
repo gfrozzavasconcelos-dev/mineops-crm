@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { JornadaComercial } from "@/components/comercial/JornadaComercial";
+import { AcoesRapidasContato } from "@/components/comercial/AcoesRapidasContato";
 import { OrigemLeadBadge } from "@/components/comercial/OrigemLeadBadge";
 import { IconeObservacao } from "@/components/IconeObservacao";
 import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
@@ -207,6 +208,7 @@ export function AltaPrioridadeView() {
                               contatoId={item.id}
                               observacoes={dadosContato[item.id]?.observacoes}
                             />
+                            <AcoesRapidasContato contatoId={item.id} nomeContato={item.nome} />
                           </>
                         )}
                       </span>

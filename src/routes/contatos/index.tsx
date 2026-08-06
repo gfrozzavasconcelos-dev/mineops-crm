@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { JornadaComercial } from "@/components/comercial/JornadaComercial";
+import { AcoesRapidasContato } from "@/components/comercial/AcoesRapidasContato";
 import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import {
   InlineText,
@@ -1459,6 +1460,13 @@ function ContatosPage() {
                   {/* JORNADA COMERCIAL — responde "em que estagio esta?" sem abrir
                       o contato. Derivada em src/lib/crm (nenhuma regra aqui). */}
                   <TableCell className="max-w-[260px]">
+                    <span className="inline-flex items-start gap-1">
+                      <AcoesRapidasContato
+                        contatoId={c.id}
+                        empresaId={c.empresa_id}
+                        nomeContato={c.nome}
+                      />
+                    </span>
                     {modeloPorContato[c.id] ? (
                       <JornadaComercial
                         modelo={modeloPorContato[c.id]}

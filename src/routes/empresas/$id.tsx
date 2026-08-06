@@ -53,6 +53,7 @@ import { Input } from "@/components/ui/input";
 import { filtrarContatosSecao, statusPresentesNaSecao, OPCAO_SEM_AREA } from "@/lib/crm/filtrosContatoEmpresa";
 import { IconeObservacao } from "@/components/IconeObservacao";
 import { JornadaComercial } from "@/components/comercial/JornadaComercial";
+import { AcoesRapidasContato } from "@/components/comercial/AcoesRapidasContato";
 import { OrigemLeadBadge } from "@/components/comercial/OrigemLeadBadge";
 import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import type { ModeloComercialContato } from "@/lib/crm/modeloComercial";
@@ -1050,6 +1051,7 @@ function EmpresaDetailPage() {
         vazio="Nenhum contato em conversa ativa."
         edicao={edicaoContatos}
         modeloPorContato={modeloPorContato}
+        empresaIdAtual={id}
         respMapJornada={respMap}
       />
       <ContatoSection
@@ -1060,6 +1062,7 @@ function EmpresaDetailPage() {
         vazio="Nenhum contato aceitou a conexão ainda sem mensagem enviada."
         edicao={edicaoContatos}
         modeloPorContato={modeloPorContato}
+        empresaIdAtual={id}
         respMapJornada={respMap}
       />
       <ContatoSection
@@ -1069,6 +1072,7 @@ function EmpresaDetailPage() {
         vazio="Nenhum contato com comunicação em andamento."
         edicao={edicaoContatos}
         modeloPorContato={modeloPorContato}
+        empresaIdAtual={id}
         respMapJornada={respMap}
       />
       <ContatoSection
@@ -1079,6 +1083,7 @@ function EmpresaDetailPage() {
         vazio="Nenhum contato abordado encerrado."
         edicao={edicaoContatos}
         modeloPorContato={modeloPorContato}
+        empresaIdAtual={id}
         respMapJornada={respMap}
       />
       <ContatoSection
@@ -1088,6 +1093,7 @@ function EmpresaDetailPage() {
         vazio="Todos os contatos já foram abordados."
         edicao={edicaoContatos}
         modeloPorContato={modeloPorContato}
+        empresaIdAtual={id}
         respMapJornada={respMap}
         abrirLinkedins
       />
@@ -1333,6 +1339,7 @@ function ContatoSection({
   abrirLinkedins,
   modeloPorContato,
   respMapJornada,
+  empresaIdAtual,
 }: {
   titulo: string;
   contatos: Contato[];
@@ -1351,6 +1358,8 @@ function ContatoSection({
   modeloPorContato?: Record<string, ModeloComercialContato>;
   /** id -> nome do responsável, para o tooltip da jornada não mostrar UUID. */
   respMapJornada?: Record<string, string>;
+  /** Empresa desta página — vinculada à interação registrada pela ação rápida. */
+  empresaIdAtual?: string;
 }) {
   const [expandido, setExpandido] = useState(false);
   // Estado de filtro INDEPENDENTE por seção (uma instância de ContatoSection
@@ -1512,6 +1521,11 @@ function ContatoSection({
                   </Link>
                   <OrigemLeadBadge fonte={c.fonte} />
                   <IconeObservacao contatoId={c.id} observacoes={c.observacoes} />
+                  <AcoesRapidasContato
+                    contatoId={c.id}
+                    empresaId={empresaIdAtual}
+                    nomeContato={c.nome}
+                  />
                   {podeEditar ? (
                     <InlineBadgeSelect
                       value={c.status}
