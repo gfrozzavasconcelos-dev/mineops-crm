@@ -40,22 +40,22 @@ test("etapa de oportunidade e status de negócio são listas DISTINTAS", () => {
 });
 
 test("status de CONTATO nunca é usado como etapa de oportunidade", () => {
-  // "Reunião agendada" aparece nos dois vocabulários de propósito, mas
-  // significa coisas diferentes: no contato é a prospecção da pessoa, na
-  // oportunidade é o estágio do negócio com a empresa. O que não pode
-  // acontecer é a lista do contato virar a lista da oportunidade.
+  // "Reunião agendada" existia nos dois vocabulários até a remoção de status
+  // obsoletos (2026-08-07) — deixou de ser status oficial de contato (a
+  // reunião em si continua existindo, só que exclusivamente no módulo
+  // Oportunidades). O que não pode acontecer é a lista do contato virar a
+  // lista da oportunidade.
   assert.notDeepEqual([...ETAPAS_FUNIL], [...STATUS_ABORDAGEM_OFICIAIS]);
   const iguais = ETAPAS_FUNIL.filter((e) =>
     (STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes(e),
   );
   // A interseção existe, é pequena e é CONHECIDA — se crescer, alguém está
   // fundindo os vocabulários:
-  //   "Reunião agendada" — no contato é a prospecção da pessoa; na
-  //                        oportunidade é o estágio do negócio com a empresa.
-  //   "Perdido"          — encerramento existe nos dois planos, e um não
-  //                        implica o outro: perder a oportunidade não perde o
-  //                        contato, que pode voltar em outro ciclo.
-  assert.deepEqual(iguais, ["Reunião agendada", "Perdido"]);
+  //   "Ganho"/"Perdido" — desfecho (positivo/negativo) existe nos dois planos,
+  //               e um não implica o outro: ganhar/perder a oportunidade não
+  //               muda o contato automaticamente (sem acoplamento novo, ver
+  //               Seção 10 da reestruturação de ponta a ponta, 2026-08-08).
+  assert.deepEqual(iguais, ["Ganho", "Perdido"]);
 });
 
 test("nenhuma etapa de oportunidade coincide com status de negócio, exceto as conhecidas", () => {

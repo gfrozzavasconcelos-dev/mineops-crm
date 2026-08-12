@@ -42,7 +42,11 @@ import {
   chaveIdempotenciaInteracao,
   type EntradaRegistroInteracao,
 } from "./registrarInteracao";
-import { montarPatchVerificacaoAceite, podeRegistrarVerificacaoAceite } from "./verificacoesAceite";
+import {
+  montarPatchVerificacaoAceite,
+  podeRegistrarVerificacaoAceite,
+  getMaxVerificacoesAceite,
+} from "./verificacoesAceite";
 import { TIPOS_EVENTO_COMERCIAL } from "./constants";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -58,10 +62,12 @@ type Ext = {
   prepararRegistroInteracaoExt: (e: Record<string, unknown>) => Record<string, unknown>;
   registrarVerificacaoAceiteExt: (
     contagem: number,
-    proximaData: string | null,
+    status: string,
     agora: string,
+    hoje?: string,
   ) => { resultado: Record<string, unknown>; patch: Record<string, unknown> };
   podeRegistrarVerificacaoAceiteExt: (status: string) => boolean;
+  getMaxVerificacoesAceiteExt: (status: string) => number;
   chaveIdempotenciaInteracaoExt: (c: string, t: string, d: string) => string;
 };
 
@@ -77,6 +83,7 @@ function carregarSandbox(): Ext {
       "this.prepararRegistroInteracaoExt = prepararRegistroInteracaoExt;" +
       "this.registrarVerificacaoAceiteExt = registrarVerificacaoAceiteExt;" +
       "this.podeRegistrarVerificacaoAceiteExt = podeRegistrarVerificacaoAceiteExt;" +
+      "this.getMaxVerificacoesAceiteExt = getMaxVerificacoesAceiteExt;" +
       "this.chaveIdempotenciaInteracaoExt = chaveIdempotenciaInteracaoExt;",
     sandbox,
   );
@@ -491,21 +498,35 @@ test("elegibilidade da verificação de aceite concorda em todo status", () => {
   }
 });
 
-test("patch da verificação de aceite é idêntico em toda contagem", () => {
+test("teto de verificações (por família) é idêntico entre CRM e extensão", () => {
+  for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
+    assert.equal(
+      ext.getMaxVerificacoesAceiteExt(status),
+      getMaxVerificacoesAceite(status),
+      `teto divergente para "${status}"`,
+    );
+  }
+});
+
+test("patch da verificação de aceite é idêntico em toda contagem, nas duas famílias", () => {
   const AGORA = "2026-08-05T12:00:00.000Z";
-  for (const contagem of [0, 1, 2, 3, 7, -1]) {
-    for (const proxima of ["2026-08-12", null]) {
-      const naExtensao = ext.registrarVerificacaoAceiteExt(contagem, proxima, AGORA);
-      const noCrm = montarPatchVerificacaoAceite(contagem, proxima, AGORA);
+  const HOJE = "2026-08-05";
+  // Família convite (teto 3, intervalos 2 depois 7) e família agendamento
+  // (teto 2, sempre 7) — a régua definitiva de 2026-08-11 fez os tetos
+  // divergirem entre as duas, por isso varrer as duas é obrigatório aqui.
+  for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
+    for (const contagem of [0, 1, 2, 3, 7, -1]) {
+      const naExtensao = ext.registrarVerificacaoAceiteExt(contagem, status, AGORA, HOJE);
+      const noCrm = montarPatchVerificacaoAceite(contagem, status, AGORA, HOJE);
       assert.equal(
         JSON.stringify(naExtensao.patch),
         JSON.stringify(noCrm.patch),
-        `patch divergente para contagem ${contagem} / próxima ${proxima}`,
+        `patch divergente para "${status}" / contagem ${contagem}`,
       );
       assert.equal(
         JSON.stringify(naExtensao.resultado),
         JSON.stringify(noCrm.resultado),
-        `resultado divergente para contagem ${contagem}`,
+        `resultado divergente para "${status}" / contagem ${contagem}`,
       );
     }
   }

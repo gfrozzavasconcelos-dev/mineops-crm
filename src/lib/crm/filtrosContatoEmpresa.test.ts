@@ -12,7 +12,7 @@ const CONTATOS = [
   { nome: "Carlos Souza", area: "Projetos", status: "Conectado" },
   { nome: "Carla Lima", area: "Operações", status: "Convite enviado" },
   { nome: "João Carlos", area: null, status: "Conectado" },
-  { nome: "Maria Ação", area: "Projetos", status: "Não abordado" },
+  { nome: "Maria Ação", area: "Projetos", status: "Não conectado" },
 ];
 
 test("sem nenhum filtro, devolve todos os contatos da seção", () => {
@@ -80,7 +80,7 @@ test("limpar um filtro não afeta os demais (chamando com só os campos restante
 
 test("statusPresentesNaSecao: só devolve status realmente presentes na seção, na ordem oficial de STATUS_CONTATO", () => {
   const resultado = statusPresentesNaSecao(CONTATOS);
-  assert.deepEqual(resultado, ["Não abordado", "Convite enviado", "Conectado"]);
+  assert.deepEqual(resultado, ["Não conectado", "Convite enviado", "Conectado"]);
 });
 
 test("statusPresentesNaSecao: seção com um único status devolve array de 1 item", () => {

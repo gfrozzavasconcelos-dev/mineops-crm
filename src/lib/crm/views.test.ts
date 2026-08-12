@@ -9,7 +9,7 @@ const EMPRESAS_ESPERADAS: [string, string][] = [
   ["geral", "Geral"],
   ["prioridade-alta", "Prioridade alta"],
   ["abordagem-em-andamento", "Abordagem em andamento"],
-  ["sem-abordagem", "Sem abordagem em andamento"],
+  ["sem-abordagem", "Sem abordagem"],
   ["conversa-ativa", "Com conversa ativa"],
   ["sem-conversa-ativa", "Sem conversa ativa"],
   ["nao-mapeadas", "Não mapeadas"],
@@ -27,14 +27,11 @@ const CONTATOS_ESPERADAS: [string, string][] = [
   ["atividades-hoje", "Atividades de hoje"],
   ["prioridade-alta", "Alta prioridade"],
   ["alta-prioridade-sem-abordagem", "Alta prioridade sem abordagem"],
-  ["nao-abordados", "Não abordados"],
+  ["nao-abordados", "Não conectados"],
   ["convite-enviado", "Convite enviado"],
   ["abordados", "Abordados"],
   ["conversa-ativa", "Em conversa ativa"],
-  ["oportunidade-criada", "Oportunidade criada"],
-  ["reuniao-agendada", "Reunião agendada"],
   ["apresentacao-enviada", "Apresentação enviada"],
-  ["followup-necessario", "Follow-up necessário"],
   ["encerrados", "Encerrados"],
   // "sem-interesse" foi substituída por "perdidos" nesta tarefa — "Sem interesse"
   // deixou de ser status de contato (agora é motivo estruturado de "Perdido").
@@ -61,13 +58,17 @@ test("isEmpresaView: reconhece toda chave oficial e rejeita valor desconhecido/u
   assert.equal(isEmpresaView(undefined), false);
 });
 
-test("CONTATOS_VIEWS: nenhuma das 14 visões da faixa antiga foi perdida na limpeza de interface", () => {
-  assert.equal(CONTATOS_VIEWS.length, 14);
+test("CONTATOS_VIEWS: nenhuma das 11 visões esperadas foi perdida (3 removidas de propósito na remoção de status obsoletos, 2026-08-07: oportunidade-criada, reuniao-agendada, followup-necessario)", () => {
+  assert.equal(CONTATOS_VIEWS.length, 11);
   for (const [key, label] of CONTATOS_ESPERADAS) {
     const encontrada = CONTATOS_VIEWS.find((v) => v.key === key);
     assert.ok(encontrada, `visão "${key}" (${label}) não existe mais em CONTATOS_VIEWS`);
     assert.equal(encontrada!.label, label, `rótulo de "${key}" mudou`);
   }
+  const chaves: string[] = CONTATOS_VIEWS.map((v) => v.key);
+  assert.ok(!chaves.includes("oportunidade-criada"));
+  assert.ok(!chaves.includes("reuniao-agendada"));
+  assert.ok(!chaves.includes("followup-necessario"));
 });
 
 test("CONTATOS_VIEWS: nenhuma chave duplicada", () => {

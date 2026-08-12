@@ -356,7 +356,7 @@ test("handleReagendarFollowup: COM statusAtual informado — 1 única requisiç�
   // para computar a data esperada com as MESMAS funções que o código real usa
   // (já expostas no sandbox, por serem `function` no topo de linkedin-utils.js —
   // comparação relativa, nunca uma data absoluta fixa).
-  const dataEsperada = sandbox.calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", sandbox.hojeISO());
+  const dataEsperada = sandbox.calcularProximoFollowupPorStatus("Apresentação enviada", sandbox.hojeISO());
   let chamadas = 0;
   sandbox.fetch = async (url, opts) => {
     chamadas++;
@@ -370,7 +370,7 @@ test("handleReagendarFollowup: COM statusAtual informado — 1 única requisiç�
   const resp = await sandbox.handleMessage({
     type: "REAGENDAR_FOLLOWUP",
     id: "c1",
-    statusAtual: "1º MENSAGEM ENVIADA",
+    statusAtual: "Apresentação enviada",
   });
   assert.equal(resp.ok, true);
   assert.equal(chamadas, 1);
@@ -378,12 +378,12 @@ test("handleReagendarFollowup: COM statusAtual informado — 1 única requisiç�
 
 test("handleReagendarFollowup: SEM statusAtual (fallback) — 2 requisições HTTP (antes eram 3)", async () => {
   const sandbox = carregarSandbox();
-  const dataEsperada = sandbox.calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", sandbox.hojeISO());
+  const dataEsperada = sandbox.calcularProximoFollowupPorStatus("Apresentação enviada", sandbox.hojeISO());
   let chamadas = 0;
   sandbox.fetch = async (url, opts) => {
     chamadas++;
     if (opts.method === "GET") {
-      return { ok: true, status: 200, json: async () => [{ id: "c1", status: "1º MENSAGEM ENVIADA" }] };
+      return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Apresentação enviada" }] };
     }
     return { ok: true, status: 200, json: async () => [{ id: "c1", proximo_followup: dataEsperada }] };
   };
@@ -2176,7 +2176,7 @@ test("REGISTRAR_VERIFICACAO_ACEITE: o UPDATE trava na contagem atual (anti cliqu
   assert.equal("status" in corpo, false, "verificação de aceite nunca muda o status");
 });
 
-test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação não reagenda", async () => {
+test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação (família convite, teto 3) não reagenda", async () => {
   const sandbox = carregarSandbox();
   let corpo = null;
   sandbox.fetch = async (url, opts) => {
@@ -2186,6 +2186,38 @@ test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação não reagenda", asyn
   await sandbox.handleRegistrarVerificacaoAceite({
     id: "c1",
     status: "Não aceitou",
+    contagemAtual: 2,
+  });
+  assert.equal(corpo.verificacoes_convite, 3);
+  assert.equal("proximo_followup" in corpo, false);
+});
+
+test("REGISTRAR_VERIFICACAO_ACEITE: 2ª verificação (família convite) ainda reagenda +7 — só a 3ª encerra (teto 3 desde 2026-08-11)", async () => {
+  const sandbox = carregarSandbox();
+  let corpo = null;
+  sandbox.fetch = async (url, opts) => {
+    corpo = JSON.parse(opts.body);
+    return { ok: true, status: 200, json: async () => [{ id: "c1" }] };
+  };
+  await sandbox.handleRegistrarVerificacaoAceite({
+    id: "c1",
+    status: "Convite enviado",
+    contagemAtual: 1,
+  });
+  assert.equal(corpo.verificacoes_convite, 2);
+  assert.ok(corpo.proximo_followup, "a 2ª verificação ainda reagenda");
+});
+
+test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação (família agendamento, teto 2) não reagenda — inalterado", async () => {
+  const sandbox = carregarSandbox();
+  let corpo = null;
+  sandbox.fetch = async (url, opts) => {
+    corpo = JSON.parse(opts.body);
+    return { ok: true, status: 200, json: async () => [{ id: "c1" }] };
+  };
+  await sandbox.handleRegistrarVerificacaoAceite({
+    id: "c1",
+    status: "Em agendamento",
     contagemAtual: 1,
   });
   assert.equal(corpo.verificacoes_convite, 2);

@@ -101,11 +101,11 @@ test("reunião (agendada ou realizada) comprova abordagem comercial", () => {
   }
 });
 
-test("material, e-mail e ligação sustentam a DÚVIDA, nunca a abordagem", () => {
+test("material, e-mail e ligação nunca afirmam abordagem DIRETA, mas contam para o binário 'abordado' (houve comunicação)", () => {
   for (const tipo of ["material_enviado", "email_enviado", "ligacao_realizada"]) {
     const m = derivarModeloComercial({ status: "Conectado" }, [ev(tipo, "2026-07-09")]);
-    assert.equal(m.abordagem.ocorreu, false, `${tipo} não pode afirmar abordagem`);
-    assert.equal(m.abordagemIndeterminada, true, `${tipo} deveria ficar indeterminado`);
+    assert.equal(m.abordagem.ocorreu, false, `${tipo} não pode afirmar abordagem direta`);
+    assert.equal(m.abordado, true, `${tipo} deveria contar como evidência de comunicação`);
   }
 });
 
@@ -124,8 +124,8 @@ test("apresentação registrada NÃO gera abordagem comercial", () => {
   assert.equal(m.apresentacao.ocorreu, true);
   assert.equal(m.abordagem.ocorreu, false);
   assert.equal(m.situacao, "Sem abordagem comercial");
-  // Evento explícito de apresentação afasta a dúvida — não é "indeterminado".
-  assert.equal(m.abordagemIndeterminada, false);
+  // Apresentação É evidência objetiva de comunicação — conta no binário.
+  assert.equal(m.abordado, true);
 });
 
 test("apresentação responde QUEM enviou e QUANDO", () => {
@@ -168,8 +168,8 @@ test("sem interação, o status sustenta o FATO mas nunca a data nem o responsá
   assert.equal(m.proximaAcao.responsavelId, ANA);
 });
 
-test("'Não abordado' não afirma convite algum", () => {
-  const m = derivarModeloComercial({ status: "Não abordado" }, []);
+test("'Não conectado' não afirma convite algum", () => {
+  const m = derivarModeloComercial({ status: "Não conectado" }, []);
   assert.equal(m.conexao.estado, "nao_convidado");
   assert.equal(m.conexao.convite.ocorreu, false);
   assert.equal(m.conexao.convite.origem, "ausente");
@@ -201,7 +201,8 @@ test("'2º MENSAGEM ENVIADA' sem evidência = follow-up da apresentação, sem a
   assert.equal(m.followUpApresentacao.ocorreu, true);
   assert.equal(m.abordagem.ocorreu, false);
   assert.equal(m.situacao, "Sem abordagem comercial");
-  assert.equal(m.abordagemIndeterminada, true, "precisa ficar marcado para revisão");
+  // Legado "2º MENSAGEM ENVIADA" já é evidência de comunicação por si só.
+  assert.equal(m.abordado, true);
 });
 
 test("'2º MENSAGEM ENVIADA' COM evento de abordagem vira abordado", () => {
@@ -210,17 +211,17 @@ test("'2º MENSAGEM ENVIADA' COM evento de abordagem vira abordado", () => {
   ]);
   assert.equal(m.abordagem.ocorreu, true);
   assert.equal(m.situacao, "Abordado");
-  assert.equal(m.abordagemIndeterminada, false);
+  assert.equal(m.abordado, true);
 });
 
-test("'2º MENSAGEM ENVIADA' com follow-up explícito da apresentação continua sem abordagem", () => {
+test("'2º MENSAGEM ENVIADA' com follow-up explícito da apresentação continua sem abordagem direta, mas conta como comunicação", () => {
   const m = derivarModeloComercial({ status: "2º MENSAGEM ENVIADA" }, [
     ev("apresentacao_enviada", "2026-07-01"),
     ev("follow_up_apresentacao_enviado", "2026-07-08"),
   ]);
   assert.equal(m.followUpApresentacao.ocorreu, true);
   assert.equal(m.abordagem.ocorreu, false);
-  assert.equal(m.abordagemIndeterminada, false, "os dois eventos explicam a 2ª mensagem");
+  assert.equal(m.abordado, true, "apresentação enviada já é evidência objetiva de comunicação");
 });
 
 // ---------------------------------------------------------------------------
@@ -233,7 +234,7 @@ test("interação genérica 'Mensagem LinkedIn' não afirma apresentação nem a
   ]);
   assert.equal(m.apresentacao.ocorreu, false);
   assert.equal(m.abordagem.ocorreu, false);
-  assert.equal(m.abordagemIndeterminada, true, "houve mensagem, mas não se sabe o teor");
+  assert.equal(m.abordado, true, "houve mensagem, mesmo sem saber o teor exato — conta no binário");
 });
 
 test("'Reunião'/'Proposta' só acontecem depois de abordagem — então a comprovam", () => {
@@ -268,16 +269,18 @@ test("aceite registrado responde QUANDO aceitou", () => {
   assert.equal(m.conexao.aceite.em, "2026-06-04");
 });
 
-test("duas verificações sem aceite encerram a cadência (sem ação automática)", () => {
-  const m = derivarModeloComercial({ status: "Não aceitou", verificacoes_convite: 2 }, []);
+test("três verificações sem aceite encerram a cadência (sem ação automática) — teto da família convite é 3 desde 2026-08-11", () => {
+  const m = derivarModeloComercial({ status: "Não aceitou", verificacoes_convite: 3 }, []);
   assert.equal(m.conexao.estado, "sem_aceite_encerrado");
   assert.deepEqual(acoesSugeridas(m), [], "não pode gerar nova atividade automática");
 });
 
-test("uma verificação ainda mantém a cadência ativa", () => {
-  const m = derivarModeloComercial({ status: "Não aceitou", verificacoes_convite: 1 }, []);
-  assert.equal(m.conexao.estado, "nao_aceitou");
-  assert.deepEqual(acoesSugeridas(m), ["Verificar aceite"]);
+test("uma ou duas verificações ainda mantêm a cadência ativa (família convite, teto 3)", () => {
+  for (const verificacoes of [1, 2]) {
+    const m = derivarModeloComercial({ status: "Não aceitou", verificacoes_convite: verificacoes }, []);
+    assert.equal(m.conexao.estado, "nao_aceitou", `verificacoes=${verificacoes}`);
+    assert.deepEqual(acoesSugeridas(m), ["Verificar aceite"], `verificacoes=${verificacoes}`);
+  }
 });
 
 test("aceite posterior tira o contato de 'sem aceite' e abre os dois caminhos", () => {

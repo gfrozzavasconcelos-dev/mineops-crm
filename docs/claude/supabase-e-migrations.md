@@ -35,12 +35,34 @@ schema base (empresas/contatos/responsaveis), `negocios`, `canais_conversa`,
 `proxima_acao_empresa`, `perda_motivos`, `prazo_oportunidades_negocios`,
 `verificacoes_aceite_convite`, o campo singular `servico_produto` (obsoleto
 por design, nunca aplicado, substituído pela migration seguinte),
-`servicos_produtos` (multivalorado), a remoção de `commodity`, índices de
-busca/segmento e `contatos.linkedin_chave`/`nome_normalizado` (colunas
-GERADAS — ver `docs/claude/extensao-linkedin.md`, reconstrução da detecção de
-contatos, 2026-07-19; **não aplicada**). Backfill separado (fora de
-`supabase/migrations/`, nunca aplicado automaticamente por `supabase db
-push`): `supabase/backfills/20260717_backfill_simul8_contatos.sql`.
+`servicos_produtos` (multivalorado, **aplicada** — ver tabela de flags
+abaixo), a remoção de `commodity`, índices de busca/segmento e
+`contatos.linkedin_chave`/`nome_normalizado` (colunas GERADAS — ver
+`docs/claude/extensao-linkedin.md`, reconstrução da detecção de contatos,
+2026-07-19).
+
+**Correção (2026-08-12)**: tanto `20260717090000_contatos_servicos_produtos.sql`
+quanto `20260719100000_contatos_linkedin_chave_nome_normalizado.sql` têm o
+próprio cabeçalho e este documento diziam "não aplicada" — **falso**,
+confirmado por leitura direta ao vivo (`GET /rest/v1/contatos?select=
+servicos_produtos,linkedin_chave,nome_normalizado` → 200 OK, as 3 colunas
+existem e têm dado real). Nenhum dos dois cabeçalhos SQL foi editado (o
+arquivo em si não mentiu sobre o que FAZ, só sobre o status — não presumir
+"aplicada"/"não aplicada" pelo cabeçalho de novo; confirmar sempre ao vivo).
+`linkedin_chave`/`nome_normalizado` não têm flag em `schemaFlags.ts`
+(colunas geradas automaticamente pelo Postgres, nunca gravadas pelo
+código) e nenhuma funcionalidade hoje depende delas — o lookup por LinkedIn
+ainda usa o fallback `ILIKE` existente; usá-las para acelerar a busca é uma
+otimização futura, fora do escopo desta tarefa.
+
+Backfill de SIMUL8/responsável: `supabase/backfills/20260717_backfill_simul8_
+contatos.sql` (arquivo de referência SQL, nunca executado como está — sem
+acesso a `psql`/`service_role` neste ambiente) foi substituído em
+2026-08-12 por `scripts/backfill-simul8-responsavel-guilherme.ts`, que
+implementa a MESMA regra de idempotência/preservação de valores via REST
+autenticado e **foi executado com sucesso contra produção** (ver
+`current-state.md`) — esse SQL de referência pode ser considerado histórico,
+não um "próximo passo" pendente.
 
 ## [ATUAL] `20260710150000_contatos_linkedin_normalizado.sql` — confirmado aplicado
 
@@ -96,7 +118,7 @@ migration a habilita e se já foi aplicada:
 | `PERDA_MOTIVOS_DISPONIVEL` | `true` | `20260713100000_perda_motivos.sql` | Sim |
 | `PRAZO_OPORTUNIDADES_DISPONIVEL` | `true` | `20260713110000_prazo_oportunidades_negocios.sql` | Sim |
 | `VERIFICACOES_ACEITE_DISPONIVEL` | `true` | `20260715130000_verificacoes_aceite_convite.sql` | Sim |
-| `SERVICOS_PRODUTOS_DISPONIVEL` | `false` | `20260717090000_contatos_servicos_produtos.sql` | Não |
+| `SERVICOS_PRODUTOS_DISPONIVEL` | `true` | `20260717090000_contatos_servicos_produtos.sql` | Sim (confirmada em 2026-08-12) |
 
 Padrão: cada flag tem um par `protegerPatch*`/`comSelect*` que remove a
 coluna de qualquer patch/select enquanto a flag for `false`, para nunca

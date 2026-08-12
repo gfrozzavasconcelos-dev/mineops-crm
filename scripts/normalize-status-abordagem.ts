@@ -1,14 +1,18 @@
 /**
  * Normaliza o Status de abordagem de TODOS os contatos já existentes no Supabase
- * para os 8 status oficiais (ver STATUS_ABORDAGEM_OFICIAIS em src/lib/crm/situacao.ts).
+ * para a régua oficial (ver STATUS_ABORDAGEM_OFICIAIS em src/lib/crm/situacao.ts).
  * Só toca a coluna `status` — nunca mexe em canais_conversa nem em qualquer outro campo.
  *
  * Uso (dry-run por padrão — nunca grava nada sem a flag --apply):
  *   npm run normalize:status
  *   npm run normalize:status -- --apply
  *
- * Requer VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY no .env (mesma chave
- * anônima usada pelo frontend — a tabela contatos tem RLS aberta).
+ * AUTENTICAÇÃO OBRIGATÓRIA (corrigido — a versão anterior usava só a chave
+ * anônima, que sob RLS responde 200 com corpo VAZIO, nunca um erro: o script
+ * relataria "0 contatos" como se o banco estivesse vazio, e um --apply nessas
+ * condições pareceria bem-sucedido sem gravar nada). Mesma conta do CRM web
+ * (CRM_EMAIL/CRM_SENHA em .env.local), mesmo padrão de
+ * scripts/volumetria-status-contatos.ts.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { normalizarStatusAbordagem } from "../src/lib/crm/situacao";
@@ -22,39 +26,59 @@ const APLICAR = args.includes("--apply") || args.includes("--real");
 // ---------------------------------------------------------------------------
 // Env / Supabase REST helpers
 // ---------------------------------------------------------------------------
-function loadDotEnv(): Record<string, string> {
-  if (!existsSync(".env")) return {};
+function loadDotEnvFile(path: string): Record<string, string> {
+  if (!existsSync(path)) return {};
   const out: Record<string, string> = {};
-  for (const line of readFileSync(".env", "utf8").split(/\r?\n/)) {
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
     const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
     if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
   }
   return out;
 }
-const fileEnv = loadDotEnv();
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || fileEnv.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
+const envLocal = loadDotEnvFile(".env.local");
+const envBase = loadDotEnvFile(".env");
+const pegar = (nome: string) => process.env[nome] || envLocal[nome] || envBase[nome];
 
-if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis de ambiente VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique o .env).");
+const SUPABASE_URL = pegar("VITE_SUPABASE_URL");
+const SUPABASE_KEY = pegar("VITE_SUPABASE_PUBLISHABLE_KEY");
+const CRM_EMAIL = pegar("CRM_EMAIL");
+const CRM_SENHA = pegar("CRM_SENHA");
+
+function abortar(mensagem: string): never {
+  console.error(`\nERRO: ${mensagem}`);
   process.exit(1);
 }
 
-const restHeaders = {
-  apikey: SUPABASE_KEY,
-  Authorization: `Bearer ${SUPABASE_KEY}`,
-  "Content-Type": "application/json",
-};
+if (!SUPABASE_URL || !SUPABASE_KEY) {
+  abortar("faltam VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (.env.local ou .env).");
+}
+if (!CRM_EMAIL || !CRM_SENHA) {
+  abortar("faltam CRM_EMAIL / CRM_SENHA (.env.local) — a RLS exige sessão autenticada.");
+}
+
+/** Login por senha (mesma conta do CRM web). Nunca imprime o token. */
+async function autenticar(): Promise<string> {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: SUPABASE_KEY!, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: CRM_EMAIL, password: CRM_SENHA }),
+  });
+  if (!res.ok) abortar(`login falhou (${res.status}). Confira CRM_EMAIL/CRM_SENHA.`);
+  const json = (await res.json()) as { access_token?: string };
+  if (!json.access_token) abortar("login não devolveu access_token.");
+  return json.access_token;
+}
 
 type ContatoStatus = { id: string; status: string };
 
-async function supaGetAllContatos(): Promise<ContatoStatus[]> {
+async function supaGetAllContatos(token: string): Promise<ContatoStatus[]> {
   const pageSize = 1000;
   let offset = 0;
   const all: ContatoStatus[] = [];
+  const headers = { apikey: SUPABASE_KEY!, Authorization: `Bearer ${token}` };
   for (;;) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/contatos?select=id,status&order=id`, {
-      headers: { ...restHeaders, Range: `${offset}-${offset + pageSize - 1}` },
+      headers: { ...headers, Range: `${offset}-${offset + pageSize - 1}` },
     });
     if (!res.ok) throw new Error(`GET contatos falhou: ${res.status} ${await res.text()}`);
     const page = (await res.json()) as ContatoStatus[];
@@ -62,13 +86,24 @@ async function supaGetAllContatos(): Promise<ContatoStatus[]> {
     if (page.length < pageSize) break;
     offset += pageSize;
   }
+  if (all.length === 0) {
+    abortar(
+      "a consulta devolveu ZERO contatos. Com RLS aplicada isso normalmente significa sessão\n" +
+        "sem permissão — não um banco vazio. Nada será gravado para não afirmar um número falso.",
+    );
+  }
   return all;
 }
 
-async function supaUpdateStatus(id: string, status: string): Promise<void> {
+async function supaUpdateStatus(id: string, status: string, token: string): Promise<void> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/contatos?id=eq.${id}`, {
     method: "PATCH",
-    headers: restHeaders,
+    headers: {
+      apikey: SUPABASE_KEY!,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
     body: JSON.stringify({ status }),
   });
   if (!res.ok) throw new Error(`PATCH contatos/${id} falhou: ${res.status} ${await res.text()}`);
@@ -91,7 +126,8 @@ async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) 
 async function main() {
   console.log(`${APLICAR ? "[REAL] " : "[DRY-RUN] "}Normalizando Status de abordagem de contatos existentes no Supabase…\n`);
 
-  const contatos = await supaGetAllContatos();
+  const token = await autenticar();
+  const contatos = await supaGetAllContatos(token);
   console.log(`Contatos no banco: ${contatos.length}\n`);
 
   // 1. Status distintos encontrados hoje + contagem.
@@ -153,7 +189,7 @@ async function main() {
   const erros: { id: string; motivo: string }[] = [];
   await pMap(mudancas, 8, async (m, i) => {
     try {
-      await supaUpdateStatus(m.id, m.para);
+      await supaUpdateStatus(m.id, m.para, token);
       atualizados++;
     } catch (e) {
       erros.push({ id: m.id, motivo: e instanceof Error ? e.message : String(e) });

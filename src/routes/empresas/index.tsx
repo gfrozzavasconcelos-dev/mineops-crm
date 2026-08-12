@@ -137,8 +137,8 @@ const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>
       "Empresas com pelo menos um contato em abordagem em andamento (mensagem enviada, aguardando avanço).",
   },
   "sem-abordagem": {
-    title: "Sem abordagem em andamento",
-    subtitle: "Empresas sem nenhum contato em abordagem em andamento no momento.",
+    title: "Sem abordagem",
+    subtitle: "Empresas com contatos mapeados em que nenhum deles tem qualquer evidência de comunicação ativa enviada pela EC.",
   },
   "sem-contatos": {
     title: "Empresas sem contatos",
@@ -243,8 +243,8 @@ function EmpresasPage() {
     // chave: as duas telas compartilham 1 cache sob esta key, então um select
     // diferente aqui faria o Dashboard herdar linhas sem
     // verificacoes_convite/verificacao_convite_em quando esta tela busca
-    // primeiro, quebrando silenciosamente a exclusão da categoria "3
-    // verificações sem aceite" nas telas de Atividades/Dashboard.
+    // primeiro, quebrando silenciosamente a exclusão da categoria
+    // "Verificações sem aceite" nas telas de Atividades/Dashboard.
     queryFn: () =>
       fetchAllRows<ContatoMin>(
         "contatos",

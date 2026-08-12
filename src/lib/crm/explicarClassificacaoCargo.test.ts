@@ -107,6 +107,59 @@ test("resumo do lote conta sem dupla contagem", () => {
   assert.equal(soma, 3, "porAreaPrincipal não pode contar o mesmo contato duas vezes");
 });
 
+// ---------------------------------------------------------------------------
+// SINAL DE REVISÃO COMERCIAL (2026-08-12) — fit comercial nunca é critério de
+// exclusão automática na importação. `precisaRevisaoComercial` é SÓ um sinal
+// para a UI mandar o contato para revisão humana; nenhuma função deste
+// arquivo filtra, descarta ou bloqueia nada.
+// ---------------------------------------------------------------------------
+
+test("cargo de RH/Financeiro/Jurídico/Marketing/Administrativo sinaliza revisão comercial, mas continua classificado normalmente (nunca é bloqueado aqui)", () => {
+  for (const cargo of [
+    "Analista de Recursos Humanos",
+    "Gerente Financeiro",
+    "Analista Jurídico",
+    "Coordenador de Marketing",
+    "Assistente Administrativo",
+  ]) {
+    const r = explicarClassificacaoCargo(cargo);
+    assert.equal(r.precisaRevisaoComercial, true, `"${cargo}" deveria sinalizar revisão`);
+    // A classificação em si continua acontecendo normalmente — o sinal não
+    // impede área/senioridade de serem calculadas.
+    assert.ok(r.areaPrincipal, "área continua sendo calculada mesmo com o sinal de revisão");
+  }
+});
+
+test("cargo claramente aderente ao SIMUL8 NÃO sinaliza revisão comercial", () => {
+  for (const cargo of [
+    "Gerente de Operações",
+    "Engenheiro de Processos",
+    "Diretor de Planejamento",
+  ]) {
+    assert.equal(explicarClassificacaoCargo(cargo).precisaRevisaoComercial, false, cargo);
+  }
+});
+
+test("baixa prioridade/senioridade indefinida/baixa confiança NÃO acionam o sinal de revisão por si só — só o cargo de suporte aciona", () => {
+  // "Chef de Cozinha" não tem nenhum indício de área (semIndicio=true,
+  // confiança 0), mas também não é um cargo de suporte comercial (RH/
+  // Financeiro/Jurídico/...) — não deveria virar revisão por esse motivo.
+  const r = explicarClassificacaoCargo("Chef de Cozinha");
+  assert.equal(r.semIndicio, true);
+  assert.equal(r.precisaRevisaoComercial, false);
+});
+
+test("resumo do lote conta revisaoComercial sem dupla contagem e sem afetar os demais contadores", () => {
+  const itens = [
+    explicarClassificacaoCargo("Analista de RH"),
+    explicarClassificacaoCargo("Gerente de Operações"),
+    explicarClassificacaoCargo("Assistente Jurídico"),
+  ];
+  const r = resumirClassificacaoLote(itens);
+  assert.equal(r.total, 3);
+  assert.equal(r.revisaoComercial, 2, "RH e Jurídico sinalizam, Operações não");
+});
+
 test("determinístico: mesma entrada, mesmo resultado", () => {
   const a = explicarClassificacaoCargo("Coordenador de Logística e Planejamento");
   const b = explicarClassificacaoCargo("Coordenador de Logística e Planejamento");

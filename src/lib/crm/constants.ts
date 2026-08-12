@@ -179,39 +179,46 @@ export function calcularBackfillSimul8(atual: readonly (string | null | undefine
  * Régua oficial e única de status de abordagem de Contatos (padronizada — ver
  * normalizarStatusAbordagem em situacao.ts, que converte status antigos/variações
  * do Notion/CSV para esta lista). Não adicionar valores fora desta lista.
- * "Convite enviado" substitui o extinto "Conectado". "1º MENSAGEM ENVIADA" só deve
- * ser usado quando uma mensagem de fato foi enviada — não confundir com convite/
- * conexão do LinkedIn, que é "Convite enviado".
  *
- * "1º MENSAGEM ENVIADA"/"2º MENSAGEM ENVIADA" (renomeados nesta tarefa — antes
- * "Mensagem enviada"/"Segunda mensagem enviada", grafias antigas mantidas só como
- * alias de leitura em normalizarStatusAbordagem, nunca oferecidas como opção nova)
- * completam a cadência oficial de 4 etapas (Convite enviado → 1º MENSAGEM ENVIADA →
- * 2º MENSAGEM ENVIADA → Última verificação — ver src/lib/crm/atividades.ts).
- * `status` é uma coluna TEXT sem CHECK constraint no banco (ver supabase/migrations),
- * então renomear aqui não exige nenhuma migration de schema — só atualização dos
- * dados já salvos (ver Etapa 9 da tarefa de renomeação).
+ * REESTRUTURAÇÃO DE PONTA A PONTA (2026-08-08) — 10 status oficiais, dois
+ * caminhos comerciais a partir de "Conectado" (nunca obrigatoriamente
+ * sequenciais entre si): "Em nutrição" (comunicação passiva — material,
+ * artigo, case, convite para webinar) e "Em agendamento" (abordagem direta —
+ * reunião proposta). "Apresentação enviada" é a ponte entre os dois: parte de
+ * "Em nutrição" e passa a compartilhar a MESMA cadência (7+7 dias) de "Em
+ * agendamento" — ver DIAS_CADENCIA_AGENDAMENTO em atividades.ts. Ordem
+ * completa: Não conectado → Convite enviado → Conectado → Em nutrição →
+ * Apresentação enviada → Em agendamento → Agendado → Em proposta → Perdido/
+ * Ganho. Detalhe completo (incluindo a divergência deliberada de manter
+ * "Convite enviado" como status próprio) em
+ * docs/claude/contatos-e-cadencia.md.
  *
- * "Em conversa" é status OFICIAL próprio (não normalizado para outro — ver
- * situacao.ts). A classificação "em conversa" para o Dashboard e página dedicada
- * é calculada por isContatoEmConversa() (situacao.ts), que combina vários status
- * avançados + vínculo a negócio ativo — não confundir com o status literal
- * "Em conversa", que é só um dos vários estágios possíveis.
+ * "Em nutrição" (substitui comercialmente "Abordado", que por sua vez fundia
+ * os extintos "1º/2º MENSAGEM ENVIADA"; grafias antigas mantidas só como
+ * alias de leitura em normalizarStatusAbordagem, nunca oferecidas como opção
+ * nova) NÃO carrega cadência automática — o gatilho da cadência é exclusivo
+ * de "Em agendamento"/"Apresentação enviada". `status` é uma coluna TEXT sem
+ * CHECK constraint no banco (ver supabase/migrations), então renomear aqui
+ * não exige nenhuma migration de schema — só leitura compatível com o dado já
+ * salvo (nenhum backfill nesta tarefa).
  *
- * "Conectado" e "Não aceitou" (adicionados nesta tarefa) ficam entre "Convite
- * enviado" e "1º MENSAGEM ENVIADA": "Conectado" = aceitou a conexão do LinkedIn,
- * ainda sem mensagem enviada; "Não aceitou" = verificado e ainda sem aceite até a
- * data da checagem. Nenhum dos dois é "conversa ativa" (ver situacao.ts). Esta
- * tarefa reintroduz deliberadamente "Conectado" como status oficial — decisão que
- * substitui a nota anterior deste arquivo ("Conectado" e "Conexão aceita" como
- * status descontinuados/normalizados para "Convite enviado"); ver situacao.ts
- * para o ajuste correspondente nos aliases de normalização.
+ * "Conectado" fica entre "Convite enviado" e "Em nutrição"/"Em agendamento":
+ * aceitou a conexão do LinkedIn, ainda sem mensagem enviada — não é "conversa
+ * ativa" (ver situacao.ts). Confirmado oficial e sem discussão pendente.
+ *
+ * "Não aceitou" REMOVIDO como status oficial (remoção de status obsoletos,
+ * 2026-08-07) — grafias legadas fundem para "Convite enviado" em
+ * normalizarStatusAbordagem, nunca oferecidas como opção nova. A verificação
+ * de aceite/confirmação (2ª tentativa) continua funcionando via
+ * `verificacoes_convite` (verificacoesAceite.ts, generalizada nesta tarefa
+ * para também cobrir "Em agendamento"/"Apresentação enviada"), independente
+ * do status.
  */
 // Reexporta STATUS_ABORDAGEM_OFICIAIS (situacao.ts) — mesmo array, nunca uma
 // segunda lista mantida à mão (achado da auditoria "fonte única de status":
 // as duas listas já divergiam em espírito, mesmo batendo em valores até
 // agora — este reexport torna a divergência estruturalmente impossível).
-export { STATUS_ABORDAGEM_OFICIAIS as STATUS_CONTATO } from "./situacao";
+export { STATUS_ABORDAGEM_OFICIAIS as STATUS_CONTATO, getOpcoesStatusComLegado } from "./situacao";
 
 /**
  * Canais oficiais de conversa em andamento com o contato (campo canais_conversa,

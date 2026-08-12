@@ -140,9 +140,6 @@
       max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     table.resultados th { color: #7A8BA8; font-weight: 600; position: sticky; top: 0; background: #0A1530; }
-    td.v-incluido { color: #6BA826; font-weight: 700; }
-    td.v-revisar { color: #E0A32E; font-weight: 700; }
-    td.v-excluido { color: #7A8BA8; }
 
     .resultado { display: none; }
     .resultado.visivel { display: block; }
@@ -230,42 +227,6 @@
     </details>
 
 
-    <details class="avancado" id="secaoSimul8">
-      <summary>Filtros de cargos para SIMUL8</summary>
-      <div>
-        <div class="dica">
-          Aplicado <b>depois</b> de todas as keywords da empresa, sobre o conjunto
-          já compilado e deduplicado, e <b>antes</b> de gerar o CSV. Nada é
-          apagado: cargo ambíguo cai em <b>Revisar</b>, nunca em descarte
-          silencioso.
-        </div>
-
-        <div class="campo" style="margin-top:8px">
-          <label for="modoExportacao">O que vai para o CSV</label>
-          <select id="modoExportacao">
-            <option value="incluidos-e-revisar">Incluídos + Revisar (recomendado)</option>
-            <option value="incluidos">Somente Incluídos</option>
-            <option value="completa">Lista completa</option>
-            <option value="excluidos">Somente Excluídos</option>
-          </select>
-        </div>
-
-        <div class="campo">
-          <label for="termosInclusao">Palavras-chave de inclusão</label>
-          <textarea id="termosInclusao" rows="4" placeholder="uma por linha ou separadas por vírgula"></textarea>
-          <div class="dica">Vazio = usa a lista padrão do SIMUL8.</div>
-        </div>
-
-        <div class="campo">
-          <label for="termosExclusao">Palavras-chave de exclusão</label>
-          <textarea id="termosExclusao" rows="4" placeholder="uma por linha ou separadas por vírgula"></textarea>
-          <div class="dica">Vazio = usa a lista padrão.</div>
-        </div>
-
-        <button class="btn-secundario" id="btnRestaurarTermos">Restaurar listas padrão</button>
-      </div>
-    </details>
-
     <button class="btn-primario" id="btnIniciar">▶ Iniciar coleta</button>
     <button class="btn-perigo" id="btnParar" style="display:none">■ Parar</button>
 
@@ -279,12 +240,6 @@
       <div class="metrica"><b id="mEmpresas">0/0</b><span>Empresas</span></div>
       <div class="metrica"><b id="mDescartes">0</b><span>Descartes</span></div>
     </div>
-    <div class="metricas" id="metricasFiltro">
-      <div class="metrica"><b id="mIncluidos">0</b><span>Incluídos</span></div>
-      <div class="metrica"><b id="mRevisar">0</b><span>Revisar</span></div>
-      <div class="metrica"><b id="mExcluidos">0</b><span>Excluídos</span></div>
-    </div>
-
     <div id="avisos"></div>
     <div class="log" id="log"></div>
 

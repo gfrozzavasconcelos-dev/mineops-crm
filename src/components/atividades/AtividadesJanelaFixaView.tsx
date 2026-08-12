@@ -19,7 +19,7 @@ import {
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
-import { podeRegistrarVerificacaoAceite, MAX_VERIFICACOES_ACEITE } from "@/lib/crm/verificacoesAceite";
+import { podeRegistrarVerificacaoAceite, getRotuloVerificacaoAceiteComPrazo, getMaxVerificacoesAceite } from "@/lib/crm/verificacoesAceite";
 import { VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
@@ -40,14 +40,13 @@ const PAGE_SIZE = 25;
 
 type Natureza = "abordagens" | "tarefas" | "oportunidades";
 
-type AcaoAbordagem = "todas" | "enviar_convite" | "verificar_aceite" | "enviar_primeira_mensagem" | "enviar_segunda_mensagem" | "ultima_verificacao";
+type AcaoAbordagem = "todas" | "enviar_convite" | "verificar_aceite" | "enviar_primeira_mensagem" | "verificar_resposta_apresentacao";
 const ACOES_ABORDAGEM: { key: AcaoAbordagem; label: string }[] = [
   { key: "todas", label: "Todas as ações" },
   { key: "enviar_convite", label: "Enviar convite" },
   { key: "verificar_aceite", label: "Verificar aceite da conexão" },
   { key: "enviar_primeira_mensagem", label: "Enviar primeira mensagem" },
-  { key: "enviar_segunda_mensagem", label: "Enviar segunda mensagem" },
-  { key: "ultima_verificacao", label: "Última verificação" },
+  { key: "verificar_resposta_apresentacao", label: "Verificar resposta da apresentação" },
 ];
 
 const TEXTOS: Record<"hoje" | "atrasadas", { title: string; subtitle: string; empty: { title: string; description: string } }> = {
@@ -559,12 +558,14 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                     : a.tipo === "enviar_primeira_mensagem" ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
                     : null;
                   const podeReagendar = podeReagendarCadencia(a);
-                  // Ação explícita "Ainda não aceitou" (conta verificação — nunca o
-                  // reagendamento simples abaixo) — só para os status de CONVITE
-                  // (Convite enviado/Não aceitou), nunca para os de mensagem, e só
-                  // quando a migration/flag já estiverem ativas (com a flag false,
-                  // esta condição é sempre false e a linha se comporta EXATAMENTE
-                  // como antes desta tarefa: só o botão de reagendar simples).
+                  // Ação explícita "ainda sem retorno" (conta verificação — nunca o
+                  // reagendamento simples abaixo) — duas famílias elegíveis (ver
+                  // STATUS_ELEGIVEIS_VERIFICACAO_ACEITE): convite (Convite enviado/
+                  // Não aceitou) e agendamento (Em agendamento/Apresentação
+                  // enviada), nunca para "Em nutrição", e só quando a flag estiver
+                  // ativa (com a flag false, esta condição é sempre false e a linha
+                  // se comporta EXATAMENTE como antes desta tarefa: só o botão de
+                  // reagendar simples).
                   const podeVerificarAceite =
                     VERIFICACOES_ACEITE_DISPONIVEL &&
                     podeRegistrarVerificacaoAceite(a.statusCadencia) &&
@@ -636,8 +637,8 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                               size="icon"
                               variant="ghost"
                               disabled={salvandoPorContato.has(`${a.contatoId}:verificacaoAceite`)}
-                              title={`Ainda não aceitou — registra verificação ${a.verificacoesConvite + 1} de ${MAX_VERIFICACOES_ACEITE}`}
-                              aria-label={`Ainda não aceitou — registra verificação ${a.verificacoesConvite + 1} de ${MAX_VERIFICACOES_ACEITE}`}
+                              title={`${getRotuloVerificacaoAceiteComPrazo(a.statusCadencia, a.verificacoesConvite)} (verificação ${a.verificacoesConvite + 1} de ${getMaxVerificacoesAceite(a.statusCadencia)})`}
+                              aria-label={`${getRotuloVerificacaoAceiteComPrazo(a.statusCadencia, a.verificacoesConvite)} (verificação ${a.verificacoesConvite + 1} de ${getMaxVerificacoesAceite(a.statusCadencia)})`}
                               onClick={() => {
                                 const chave = `${a.contatoId}:verificacaoAceite`;
                                 salvandoPorContato.add(chave);
@@ -831,7 +832,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
         pending={alterarStatusCadenciaMut.isPending}
         entidade="contato"
         onCancel={() => setPerdaPendente(null)}
-        onConfirm={(motivos, observacao) => {
+        onConfirm={(motivos, observacao, followupData) => {
           if (!perdaPendente) return;
           // Só fecha no onSuccess (achado da auditoria global).
           alterarStatusCadenciaMut.mutate(
@@ -844,6 +845,10 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                 ),
                 perda_motivos: motivos,
                 motivo_perda: observacao,
+                // Depois de aplicarRegraFollowupPorStatus de propósito — "Perdido"
+                // não tem cadência automática, então a regra limparia o campo;
+                // "Retornar depois" precisa da data explícita sobrevivendo a isso.
+                ...(followupData !== undefined ? { proximo_followup: followupData } : {}),
               },
               historico: { statusAnterior: perdaPendente.statusAtual, empresaId: perdaPendente.empresaId },
             },

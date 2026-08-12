@@ -20,7 +20,7 @@ import {
   nivelConfianca,
   type NivelConfianca,
 } from "./areaClassifier";
-import { classificarSenioridadeContato } from "./classify";
+import { classificarSenioridadeContato, classificarContato } from "./classify";
 import type { AreaOficial } from "./constants";
 
 export type ClassificacaoCargoExplicada = {
@@ -51,6 +51,21 @@ export type ClassificacaoCargoExplicada = {
   ambiguo: boolean;
   /** Área já gravada manualmente no contato existente, quando houver. */
   areaManualExistente?: string | null;
+  /**
+   * true quando `classificarContato` (classify.ts — mesma régua usada pelo
+   * botão "Sugerir prioridade" do cadastro, fonte única, nunca duplicada
+   * aqui) classificaria este cargo/área como "Descartar" — cargo típico de
+   * função de suporte (RH, Financeiro, Jurídico, Marketing, Administrativo
+   * etc.), sem relação com a área comercial prioritária.
+   *
+   * REGRA DE NEGÓCIO PERMANENTE (2026-08-12): fit comercial NUNCA é critério
+   * de exclusão automática na importação. Este campo é usado SOMENTE para
+   * sinalizar "enviar para revisão humana" na tela de importação — nunca
+   * para bloquear, filtrar ou impedir a criação do contato. A decisão de
+   * excluir por falta de fit é sempre humana (ver PreviewImportacao/
+   * routes/importar.tsx, seção "Revisar antes de importar").
+   */
+  precisaRevisaoComercial: boolean;
 };
 
 /** Diferença de confiança abaixo da qual duas áreas são consideradas empatadas. */
@@ -92,6 +107,7 @@ export function explicarClassificacaoCargo(
     semIndicio,
     ambiguo,
     areaManualExistente: opcoes.areaManualExistente ?? null,
+    precisaRevisaoComercial: classificarContato(texto, principal) === "Descartar",
   };
 }
 
@@ -108,6 +124,8 @@ export type ResumoClassificacaoLote = {
   senioridadeIndefinida: number;
   /** Quantos contatos por área principal — nunca soma acima do total. */
   porAreaPrincipal: Record<string, number>;
+  /** Quantos cargos caem no sinal de revisão comercial (ver precisaRevisaoComercial) — nunca usado para excluir, só para contagem informativa. */
+  revisaoComercial: number;
 };
 
 export function resumirClassificacaoLote(
@@ -121,6 +139,7 @@ export function resumirClassificacaoLote(
     confiancaBaixa: 0,
     senioridadeIndefinida: 0,
     porAreaPrincipal: {},
+    revisaoComercial: 0,
   };
   for (const i of itens) {
     if (i.semIndicio) resumo.semIndicio++;
@@ -128,6 +147,7 @@ export function resumirClassificacaoLote(
     if (i.areasNaoPersistidas.length > 0) resumo.comAreasNaoPersistidas++;
     if (i.nivel === "baixa") resumo.confiancaBaixa++;
     if (!i.senioridade || i.senioridade === "Outro") resumo.senioridadeIndefinida++;
+    if (i.precisaRevisaoComercial) resumo.revisaoComercial++;
     resumo.porAreaPrincipal[i.areaPrincipal] = (resumo.porAreaPrincipal[i.areaPrincipal] ?? 0) + 1;
   }
   return resumo;

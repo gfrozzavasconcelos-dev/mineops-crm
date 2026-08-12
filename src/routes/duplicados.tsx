@@ -1,14 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DuplicadosContatosView } from "@/components/duplicados/DuplicadosContatosView";
 import { DuplicadosEmpresasView } from "@/components/duplicados/DuplicadosEmpresasView";
 import { CandidatosAliasView } from "@/components/duplicados/CandidatosAliasView";
 
-export const Route = createFileRoute("/duplicados")({ component: DuplicadosPage });
-
 type Aba = "contatos" | "empresas" | "aliases";
+const ABAS: Aba[] = ["contatos", "empresas", "aliases"];
+
+// Deep-link do BI (Indicadores Comerciais → Qualidade dos dados): o contador
+// "Empresas duplicadas" precisa abrir direto na aba certa, não sempre em
+// "contatos" — por isso a aba agora é query param (?aba=), não só useState.
+export const Route = createFileRoute("/duplicados")({
+  component: DuplicadosPage,
+  validateSearch: (search: Record<string, unknown>): { aba?: Aba } => ({
+    aba: ABAS.includes(search.aba as Aba) ? (search.aba as Aba) : undefined,
+  }),
+});
 
 /**
  * Revisão de duplicados — REVISÃO E SIMULAÇÃO, nunca mesclagem.
@@ -31,7 +39,10 @@ type Aba = "contatos" | "empresas" | "aliases";
  * depende da C. Nenhuma das três está aplicada.
  */
 function DuplicadosPage() {
-  const [aba, setAba] = useState<Aba>("contatos");
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const aba = search.aba ?? "contatos";
+  const setAba = (v: Aba) => navigate({ search: (prev) => ({ ...prev, aba: v === "contatos" ? undefined : v }) });
 
   return (
     <PageShell>

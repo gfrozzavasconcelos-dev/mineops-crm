@@ -9,7 +9,7 @@
 //
 // Estes testes NÃO reimplementam nenhuma regra de negócio — chamam exatamente
 // as mesmas funções de domínio já usadas em produção (isEmpresaComAbordagemEmAndamento,
-// isEmpresaSemAbordagemEmAndamento, isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva,
+// isEmpresaSemAbordagem, isEmpresaEmConversaAtiva, isEmpresaSemConversaAtiva,
 // isEmpresaNaoMapeada, resolverIdsPorViewAgregada, agruparContatosEmpresa). Os
 // dois helpers abaixo (calcularTotalDashboard/calcularTotalListagem) só
 // reproduzem a FORMA como cada consumidor agrega os dados (agrupar contatos por
@@ -22,7 +22,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   isEmpresaComAbordagemEmAndamento,
-  isEmpresaSemAbordagemEmAndamento,
+  isEmpresaSemAbordagem,
   isEmpresaEmConversaAtiva,
   isEmpresaSemConversaAtiva,
   isEmpresaNaoMapeada,
@@ -172,63 +172,54 @@ test("abordagem-em-andamento: empresa sem contatos NUNCA entra (isEmpresaComAbor
 });
 
 // ---------------------------------------------------------------------------
-// 2. SEM ABORDAGEM EM ANDAMENTO — card "Sem abordagem em andamento"
-//    (PriorityActionRow + KpiCard) -> to="/empresas" search={{view:"sem-abordagem"}}
-//    Total: isEmpresaSemAbordagemEmAndamento. Este é o card da divergência
-//    original corrigida (empresa sem contato ausente da listagem).
+// 2. SEM ABORDAGEM (Seção 12 da reestruturação de status/abordagem/cadência —
+//    antes "Sem abordagem em andamento") — card "Sem abordagem" (PriorityActionRow
+//    + KpiCard) -> to="/empresas" search={{view:"sem-abordagem"}}
+//    Total: isEmpresaSemAbordagem (binário canônico — empresa com contatos
+//    mapeados e nenhum com evidência de comunicação ativa).
 // ---------------------------------------------------------------------------
 
-test("Dashboard.sem-abordagem-em-andamento === listagem /empresas?view=sem-abordagem (paridade total)", () => {
-  const totalDashboard = calcularTotalDashboard(
-    EMPRESAS,
-    CONTATOS,
-    isEmpresaSemAbordagemEmAndamento,
-  );
+test("Dashboard.sem-abordagem === listagem /empresas?view=sem-abordagem (paridade total)", () => {
+  const totalDashboard = calcularTotalDashboard(EMPRESAS, CONTATOS, isEmpresaSemAbordagem);
   const totalListagemView = totalListagem("sem-abordagem", EMPRESAS, CONTATOS);
   assert.equal(totalDashboard, totalListagemView);
-  // e-sem-contatos, e-nao-abordado, e-encerrada, e-nao-mapeada-2 — e-conversa-1 e
-  // e-conversa-multi NÃO entram mais aqui (correção desta tarefa): sua Situação
-  // real é EM CONVERSA, prioridade máxima sobre SEM ABORDAGEM.
-  assert.equal(totalDashboard, 4);
+  // e-nao-abordado, e-encerrada, e-nao-mapeada-2 — e-sem-contatos NÃO entra
+  // (Seção 12: exige contatos mapeados); e-conversa-1/e-conversa-multi/e-mista/
+  // e-abordagem-1/e-abordagem-multi têm evidência de comunicação (binário
+  // canônico inclui "Em conversa"/"Respondeu"/"Reunião agendada"/"Oportunidade
+  // criada" como evidência, não só os status legados de mensagem).
+  assert.equal(totalDashboard, 3);
 });
 
-test("REGRESSÃO (bug desta tarefa): empresa EM CONVERSA (sem contato em abordagem em andamento) NUNCA entra em 'sem-abordagem'", () => {
+test("empresa SEM NENHUM contato NUNCA entra em 'sem-abordagem' (Seção 12) — diferente da régua antiga, vacuamente verdadeira para lista vazia", () => {
   const ids = resolverIdsListagem("sem-abordagem", EMPRESAS, CONTATOS);
   assert.ok(
-    !ids.includes("e-conversa-1"),
-    "e-conversa-1 (só conversa ativa) não deveria constar em 'sem-abordagem'",
-  );
-  assert.ok(
-    !ids.includes("e-conversa-multi"),
-    "e-conversa-multi (só conversa ativa) não deveria constar em 'sem-abordagem'",
+    !ids.includes("e-sem-contatos"),
+    "empresa sem contatos não deve mais constar em 'sem-abordagem'",
   );
 });
 
-test("REGRESSÃO (bug original): empresa sem NENHUM contato entra em 'sem-abordagem' — a listagem não pode mais ficar 1 empresa atrás do card", () => {
+test("empresa com QUALQUER evidência de comunicação (conversa ativa, mensagem, ou mista) NUNCA entra em 'sem-abordagem' — basta um único contato", () => {
   const ids = resolverIdsListagem("sem-abordagem", EMPRESAS, CONTATOS);
-  assert.ok(
-    ids.includes("e-sem-contatos"),
-    "empresa sem contatos deveria constar em 'sem-abordagem'",
-  );
+  for (const id of ["e-conversa-1", "e-conversa-multi", "e-mista", "e-abordagem-1", "e-abordagem-multi"]) {
+    assert.ok(!ids.includes(id), `"${id}" não deveria constar em 'sem-abordagem'`);
+  }
 });
 
-test("sem-abordagem é exatamente o complemento de (abordagem-em-andamento ∪ conversa-ativa) — nenhuma sobreposição com 'sem-abordagem', mesmo quando uma empresa 'mista' pertence às duas outras views ao mesmo tempo", () => {
+test("'sem-abordagem' (binário canônico) não é mais o complemento exato de (abordagem-em-andamento ∪ conversa-ativa) — indicadores independentes desde a reestruturação", () => {
   const emAndamento = resolverIdsListagem("abordagem-em-andamento", EMPRESAS, CONTATOS);
   const emConversa = resolverIdsListagem("conversa-ativa", EMPRESAS, CONTATOS);
-  const semAndamento = resolverIdsListagem("sem-abordagem", EMPRESAS, CONTATOS);
+  const semAbordagem = resolverIdsListagem("sem-abordagem", EMPRESAS, CONTATOS);
   const uniaoAndamentoOuConversa = new Set([...emAndamento, ...emConversa]);
-  // e-mista tem contato em abordagem em andamento E contato em conversa ativa —
-  // as duas views são predicados independentes (some(...)), não mutuamente
-  // exclusivos entre si; só 'sem-abordagem' exige ausência de AMBOS.
-  assert.ok(emAndamento.includes("e-mista") && emConversa.includes("e-mista"));
-  assert.equal(semAndamento.length + uniaoAndamentoOuConversa.size, EMPRESAS.length);
+  // e-sem-contatos fica de fora das três — não soma mais ao total de empresas.
+  assert.ok(semAbordagem.length + uniaoAndamentoOuConversa.size < EMPRESAS.length);
   assert.deepEqual(
-    emAndamento.filter((id) => semAndamento.includes(id)),
+    emAndamento.filter((id) => semAbordagem.includes(id)),
     [],
     "nenhuma empresa pode pertencer a 'abordagem-em-andamento' e 'sem-abordagem' simultaneamente",
   );
   assert.deepEqual(
-    emConversa.filter((id) => semAndamento.includes(id)),
+    emConversa.filter((id) => semAbordagem.includes(id)),
     [],
     "nenhuma empresa pode pertencer a 'conversa-ativa' e 'sem-abordagem' simultaneamente",
   );

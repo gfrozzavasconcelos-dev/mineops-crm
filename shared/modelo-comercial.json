@@ -149,47 +149,60 @@
   ],
   "statusComConexao": [
     "Conectado",
+    "Em nutrição",
+    "Apresentação enviada",
+    "Em agendamento",
+    "Agendado",
+    "Em proposta",
+    "Ganho",
+    "Abordado",
     "1º MENSAGEM ENVIADA",
     "2º MENSAGEM ENVIADA",
     "Respondeu",
     "Em conversa",
+    "Reunião agendada",
+    "Reunião realizada",
+    "Oportunidade criada",
+    "Cliente"
+  ],
+  "statusPropostaObjetiva": [
+    "Agendado",
+    "Em proposta",
+    "Ganho",
+    "Reunião agendada",
+    "Reunião realizada",
+    "Oportunidade criada",
+    "Cliente"
+  ],
+  "statusComunicacaoAtivaEnviada": [
+    "Em nutrição",
+    "Em agendamento",
+    "Agendado",
+    "Em proposta",
+    "Ganho",
     "Apresentação enviada",
-    "Reunião agendada",
-    "Reunião realizada",
-    "Oportunidade criada",
-    "Cliente"
-  ],
-  "statusAbordagemConfirmada": [
-    "Reunião agendada",
-    "Reunião realizada",
-    "Oportunidade criada",
-    "Cliente"
-  ],
-  "statusAbordagemIndeterminada": [
+    "Abordado",
+    "1º MENSAGEM ENVIADA",
     "2º MENSAGEM ENVIADA",
     "E-mail enviado",
+    "Follow-up necessário",
     "Respondeu",
     "Em conversa",
-    "Follow-up necessário",
-    "Perdido"
+    "Reunião agendada",
+    "Reunião realizada",
+    "Oportunidade criada",
+    "Cliente"
   ],
   "situacaoPorStatus": {
-    "Não abordado": "Sem abordagem comercial",
+    "Não conectado": "Sem abordagem comercial",
     "Convite enviado": "Sem abordagem comercial",
     "Conectado": "Sem abordagem comercial",
-    "Não aceitou": "Sem abordagem comercial",
-    "1º MENSAGEM ENVIADA": "Sem abordagem comercial",
-    "2º MENSAGEM ENVIADA": "Sem abordagem comercial",
-    "Respondeu": "Em conversa",
-    "Em conversa": "Em conversa",
-    "E-mail enviado": "Sem abordagem comercial",
-    "Apresentação enviada": "Sem abordagem comercial",
-    "Follow-up necessário": "Sem abordagem comercial",
-    "Reunião agendada": "Reunião agendada",
-    "Reunião realizada": "Em qualificação",
-    "Oportunidade criada": "Convertido em oportunidade",
+    "Em nutrição": "Abordado",
+    "Em agendamento": "Abordado",
+    "Agendado": "Reunião agendada",
+    "Em proposta": "Convertido em oportunidade",
     "Perdido": "Encerrado",
-    "Cliente": "Cliente"
+    "Ganho": "Cliente"
   },
   "situacoes": [
     "Sem abordagem comercial",
@@ -219,7 +232,8 @@
     "Preparar reunião",
     "Revisar oportunidade"
   ],
-  "maxVerificacoesAceite": 2,
+  "maxVerificacoesAceiteConvite": 3,
+  "maxVerificacoesAceiteAgendamento": 2,
   "senioridades": [
     "C-Level",
     "VP",

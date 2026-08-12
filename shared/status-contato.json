@@ -1,24 +1,18 @@
 {
   "statusOficiais": [
-    "Não abordado",
+    "Não conectado",
     "Convite enviado",
     "Conectado",
-    "Não aceitou",
-    "1º MENSAGEM ENVIADA",
-    "2º MENSAGEM ENVIADA",
-    "Respondeu",
-    "Em conversa",
-    "E-mail enviado",
-    "Apresentação enviada",
-    "Follow-up necessário",
-    "Reunião agendada",
-    "Reunião realizada",
-    "Oportunidade criada",
+    "Em nutrição",
+    "Em agendamento",
+    "Agendado",
+    "Em proposta",
     "Perdido",
-    "Cliente"
+    "Ganho"
   ],
   "statusAliases": {
-    "Não abordado": [
+    "Não conectado": [
+      "Não conectado",
       "Não abordado",
       "Não iniciado",
       "Iniciado",
@@ -29,7 +23,12 @@
     "Convite enviado": [
       "Convite enviado",
       "Convite enviado/conectado",
-      "Convites enviados"
+      "Convites enviados",
+      "Não aceitou",
+      "Nao aceitou",
+      "Convite não aceito",
+      "Convite recusado",
+      "Ainda não aceitou"
     ],
     "Conectado": [
       "Conectado",
@@ -37,59 +36,41 @@
       "Convite aceito",
       "Conectado aguardando mensagem"
     ],
-    "Não aceitou": [
-      "Não aceitou",
-      "Nao aceitou",
-      "Convite não aceito",
-      "Convite recusado",
-      "Ainda não aceitou"
-    ],
-    "1º MENSAGEM ENVIADA": [
+    "Em nutrição": [
+      "Em nutrição",
+      "Abordado",
       "1º MENSAGEM ENVIADA",
       "Mensagem enviada",
       "Enviado",
       "Mensagem enviada LinkedIn",
-      "Mensagens enviadas"
-    ],
-    "2º MENSAGEM ENVIADA": [
+      "Mensagens enviadas",
       "2º MENSAGEM ENVIADA",
       "Segunda mensagem enviada",
       "2a mensagem enviada",
       "Segunda mensagem",
-      "Follow-up de mensagem enviado"
-    ],
-    "Respondeu": [
-      "Respondeu",
-      "Respondido",
-      "Respondeu LinkedIn"
-    ],
-    "Em conversa": [
-      "Em conversa"
-    ],
-    "E-mail enviado": [
+      "Follow-up de mensagem enviado",
       "E-mail enviado",
-      "Email enviado"
-    ],
-    "Apresentação enviada": [
-      "Apresentação enviada",
-      "Apresentacao enviada"
-    ],
-    "Follow-up necessário": [
+      "Email enviado",
       "Follow-up necessário",
       "Follow-up necessario",
       "Follow up necessario",
       "Follow up",
       "Follow-up"
     ],
-    "Reunião agendada": [
+    "Em agendamento": [
+      "Em agendamento",
+      "Apresentação enviada",
+      "Apresentacao enviada"
+    ],
+    "Agendado": [
+      "Agendado",
       "Reunião agendada",
       "Reuniao agendada"
     ],
-    "Reunião realizada": [
+    "Em proposta": [
+      "Em proposta",
       "Reunião realizada",
-      "Reuniao realizada"
-    ],
-    "Oportunidade criada": [
+      "Reuniao realizada",
       "Oportunidade criada"
     ],
     "Perdido": [
@@ -108,9 +89,9 @@
       "Sem aderência",
       "Sem sinergia"
     ],
-    "Cliente": [
-      "Cliente",
+    "Ganho": [
       "Ganho",
+      "Cliente",
       "Fechado — Ganho",
       "Fechado - Ganho"
     ]
@@ -131,6 +112,7 @@
     "saiu_da_empresa",
     "nao_e_decisor",
     "solucao_interna",
+    "retornar_depois",
     "outro"
   ],
   "motivoPerdaLabel": {
@@ -143,6 +125,7 @@
     "saiu_da_empresa": "Contato deixou a empresa",
     "nao_e_decisor": "Não é o decisor",
     "solucao_interna": "Solução desenvolvida internamente",
+    "retornar_depois": "Retornar depois",
     "outro": "Outro"
   }
 }

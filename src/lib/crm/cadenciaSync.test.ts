@@ -141,8 +141,10 @@ function decisaoDoCrm(anterior: string | null, novo: string): string | null | un
 }
 
 test("aplicarRegraFollowupPorStatus concorda em TODA transição possível", () => {
-  // 16 x 16 transições. `hojeISO()` dos dois lados: o CRM calcula sempre a
-  // partir de hoje (não aceita data-base), então é essa a base comparável.
+  // N x N transições, N = STATUS_ABORDAGEM_OFICIAIS.length (15 desde a fusão de
+  // "1º/2º MENSAGEM ENVIADA" em "Abordado"). `hojeISO()` dos dois lados: o CRM
+  // calcula sempre a partir de hoje (não aceita data-base), então é essa a base
+  // comparável.
   const hoje = hojeISO();
   for (const anterior of STATUS_ABORDAGEM_OFICIAIS) {
     for (const novo of STATUS_ABORDAGEM_OFICIAIS) {

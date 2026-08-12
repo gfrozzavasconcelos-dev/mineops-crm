@@ -9,11 +9,25 @@ import {
   calcularHistoricoPorPeriodo,
   contarTotalPerdidosUnicos,
   contarPerdasPorMotivo,
+  contarOportunidadesPerdidasUnicas,
+  contarOportunidadesPerdidasPorMotivo,
+  contarNegociosPerdidosUnicos,
+  contarNegociosPerdidosPorMotivo,
   type TransicaoStatus,
 } from "./indicadores.ts";
 
-function t(contatoId: string, statusAnterior: string | null, statusNovo: string, data: string): TransicaoStatus {
-  return { contato_id: contatoId, status_anterior: statusAnterior, status_novo: statusNovo, data_transicao: data };
+function t(
+  contatoId: string,
+  statusAnterior: string | null,
+  statusNovo: string,
+  data: string,
+): TransicaoStatus {
+  return {
+    contato_id: contatoId,
+    status_anterior: statusAnterior,
+    status_novo: statusNovo,
+    data_transicao: data,
+  };
 }
 
 test("agruparHistoricoPorContato: ordena eventos cronologicamente e detecta o status atual (último evento)", () => {
@@ -25,7 +39,10 @@ test("agruparHistoricoPorContato: ordena eventos cronologicamente e detecta o st
   const seqs = agruparHistoricoPorContato(historico);
   assert.equal(seqs.length, 1);
   assert.equal(seqs[0].statusAtual, "Respondeu");
-  assert.deepEqual(seqs[0].eventos.map((e) => e.status), ["Não abordado", "Convite enviado", "Respondeu"]);
+  assert.deepEqual(
+    seqs[0].eventos.map((e) => e.status),
+    ["Não abordado", "Convite enviado", "Respondeu"],
+  );
 });
 
 test("agruparHistoricoPorContato: contatos diferentes nunca se misturam", () => {
@@ -70,12 +87,22 @@ test("calcularConversaoEtapa: perdas só conta quem ficou parado em 'de' E hoje 
 
 test("calcularConversaoEtapa: sem nenhum contato na etapa de origem, retorna zerado sem dividir por zero", () => {
   const r = calcularConversaoEtapa([], "Convite enviado", "Respondeu");
-  assert.deepEqual(r, { de: "Convite enviado", para: "Respondeu", origem: 0, convertidos: 0, percentual: 0, perdas: 0 });
+  assert.deepEqual(r, {
+    de: "Convite enviado",
+    para: "Respondeu",
+    origem: 0,
+    convertidos: 0,
+    percentual: 0,
+    perdas: 0,
+  });
 });
 
 test("calcularFunilCompleto: retorna 1 entrada por par de etapas informado", () => {
   const seqs = agruparHistoricoPorContato([t("c1", null, "Não abordado", "2026-01-01")]);
-  const funil = calcularFunilCompleto(seqs, [["Não abordado", "Convite enviado"], ["Convite enviado", "Respondeu"]]);
+  const funil = calcularFunilCompleto(seqs, [
+    ["Não abordado", "Convite enviado"],
+    ["Convite enviado", "Respondeu"],
+  ]);
   assert.equal(funil.length, 2);
   assert.equal(funil[0].de, "Não abordado");
   assert.equal(funil[1].para, "Respondeu");
@@ -161,7 +188,12 @@ test("calcularCicloComercialMedio: sem nenhum contato com 2+ eventos, retorna nu
 });
 
 test("calcularHistoricoPorPeriodo: sem histórico nenhum, retorna lista vazia (nunca inventa um ponto)", () => {
-  const pontos = calcularHistoricoPorPeriodo([], ["Reunião realizada"], new Date("2026-01-01"), new Date("2026-01-31"));
+  const pontos = calcularHistoricoPorPeriodo(
+    [],
+    ["Reunião realizada"],
+    new Date("2026-01-01"),
+    new Date("2026-01-31"),
+  );
   assert.deepEqual(pontos, []);
 });
 
@@ -193,7 +225,9 @@ test("contarPerdasPorMotivo: conta OCORRÊNCIAS — um contato com 2 motivos som
 });
 
 test("contarPerdasPorMotivo: soma de todas as barras pode ultrapassar o total único de perdidos (métricas diferentes por design)", () => {
-  const contatos = [{ status: "Perdido", perda_motivos: ["sem_fit", "sem_resposta", "concorrente"] }];
+  const contatos = [
+    { status: "Perdido", perda_motivos: ["sem_fit", "sem_resposta", "concorrente"] },
+  ];
   const porMotivo = contarPerdasPorMotivo(contatos);
   const somaOcorrencias = Object.values(porMotivo).reduce((a, b) => a + b, 0);
   assert.equal(contarTotalPerdidosUnicos(contatos), 1);
@@ -204,6 +238,73 @@ test("contarPerdasPorMotivo: contato sem perda_motivos (undefined/null) não que
   const contatos = [{ status: "Perdido" }, { status: "Perdido", perda_motivos: null }];
   assert.doesNotThrow(() => contarPerdasPorMotivo(contatos));
   const porMotivo = contarPerdasPorMotivo(contatos);
-  assert.equal(Object.values(porMotivo).reduce((a, b) => a + b, 0), 0);
+  assert.equal(
+    Object.values(porMotivo).reduce((a, b) => a + b, 0),
+    0,
+  );
   assert.equal(contarTotalPerdidosUnicos(contatos), 2);
+});
+
+// ---------------------------------------------------------------------------
+// Equivalentes de oportunidades/negócios (BI, 2026-08-12) — mesma régua de
+// contarTotalPerdidosUnicos/contarPerdasPorMotivo, mas NUNCA somadas com
+// contatos nem entre si (3 entidades distintas, cada uma com sua contagem).
+// ---------------------------------------------------------------------------
+
+test("contarOportunidadesPerdidasUnicas: conta só etapa 'Perdido', nunca soma com negócios/contatos", () => {
+  const oportunidades = [
+    { etapa: "Perdido", perda_motivos: ["concorrente"] },
+    { etapa: "Perdido", perda_motivos: [] },
+    { etapa: "Negociação", perda_motivos: [] },
+  ];
+  assert.equal(contarOportunidadesPerdidasUnicas(oportunidades), 2);
+});
+
+test("contarOportunidadesPerdidasPorMotivo: conta ocorrências (não únicas), mesmo padrão de contarPerdasPorMotivo", () => {
+  const oportunidades = [
+    { etapa: "Perdido", perda_motivos: ["sem_fit", "orcamento_cancelado"] },
+    { etapa: "Perdido", perda_motivos: ["sem_fit"] },
+    { etapa: "Ganho", perda_motivos: ["sem_fit"] }, // não é Perdido — nunca conta
+  ];
+  const porMotivo = contarOportunidadesPerdidasPorMotivo(oportunidades);
+  assert.equal(porMotivo.sem_fit, 2);
+  assert.equal(porMotivo.orcamento_cancelado, 1);
+  assert.equal(porMotivo.concorrente, 0);
+});
+
+test("contarNegociosPerdidosUnicas: conta só status 'Perdida' (nunca 'Perdido', literal distinto de oportunidades)", () => {
+  const negocios = [
+    { status: "Perdida", perda_motivos: ["concorrente"] },
+    { status: "Perdida", perda_motivos: [] },
+    { status: "Em negociação", perda_motivos: [] },
+  ];
+  assert.equal(contarNegociosPerdidosUnicos(negocios), 2);
+});
+
+test("contarNegociosPerdidosPorMotivo: conta ocorrências, mesmo padrão das demais entidades", () => {
+  const negocios = [
+    { status: "Perdida", perda_motivos: ["projeto_suspenso"] },
+    { status: "Perdida", perda_motivos: ["projeto_suspenso", "saiu_da_empresa"] },
+    { status: "Ganha", perda_motivos: ["projeto_suspenso"] }, // não é Perdida — nunca conta
+  ];
+  const porMotivo = contarNegociosPerdidosPorMotivo(negocios);
+  assert.equal(porMotivo.projeto_suspenso, 2);
+  assert.equal(porMotivo.saiu_da_empresa, 1);
+});
+
+test("contatos/oportunidades/negócios perdidos NUNCA se somam numa única contagem (entidades distintas)", () => {
+  const contatos = [{ status: "Perdido", perda_motivos: [] }];
+  const oportunidades = [
+    { etapa: "Perdido", perda_motivos: [] },
+    { etapa: "Perdido", perda_motivos: [] },
+  ];
+  const negocios = [
+    { status: "Perdida", perda_motivos: [] },
+    { status: "Perdida", perda_motivos: [] },
+    { status: "Perdida", perda_motivos: [] },
+  ];
+  assert.equal(contarTotalPerdidosUnicos(contatos), 1);
+  assert.equal(contarOportunidadesPerdidasUnicas(oportunidades), 2);
+  assert.equal(contarNegociosPerdidosUnicos(negocios), 3);
+  // As 3 contagens continuam distintas — nunca reduzidas a uma soma só.
 });

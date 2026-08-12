@@ -27,7 +27,15 @@
 // (área/senioridade/prioridade). Não editar à mão: rodar
 // `npm run sync:extension-simul8`. A equivalência com o CRM é provada em
 // src/lib/crm/simul8ScrSync.test.ts.
-importScripts("scraper-core.js", "simul8-filtro.js", "semantica.js", "regra-crm.js");
+//
+// SEM FILTRO COMERCIAL (removido em 2026-08-11 — decisão explícita do
+// usuário): a extensão não decide mais se um lead é "bom" para o SIMUL8.
+// `simul8-filtro.js`/`semantica.js` (veredito Incluído/Revisar/Excluído +
+// expansão semântica dos termos) foram DELETADOS — motor de classificação
+// morto sem outro uso, nunca mantido "por precaução". `regra-crm.js`
+// continua: não é filtro, só enriquece o registro com área/senioridade
+// (mesma régua do CRM), nunca decide se o contato entra ou sai do CSV.
+importScripts("scraper-core.js", "regra-crm.js");
 
 const CHAVE_ESTADO = "scr_estado_fila";
 const CHAVE_CONFIG = "scr_config";
@@ -80,14 +88,13 @@ const CONFIG_PADRAO = {
   // diferente, então já é navegação real e sem filtro herdado — e ligada ela
   // custa uma carga de página inteira por keyword, que era parte do atraso.
   recarregarAntes: false,
-  // Filtro SIMUL8. `null` = usa as listas padrão de simul8-filtro.js; o painel
-  // pode sobrepor. Centralizado aqui para manutenção sem tocar na lógica.
-  termosInclusao: null,
-  termosExclusao: null,
-  // Quem entra no CSV. Padrão inclui "Revisar" de propósito: cargo mal escrito
-  // não pode virar lead perdido em silêncio.
-  modoExportacao: "incluidos-e-revisar",
 };
+
+// Chaves de config LEGADAS do filtro comercial removido em 2026-08-11
+// (`termosInclusao`, `termosExclusao`, `modoExportacao`) — não fazem mais
+// parte de CONFIG_PADRAO nem são lidas por nenhum código. Um storage antigo
+// que ainda as tenha gravadas simplesmente é ignorado (spread de
+// CONFIG_PADRAO por cima em `lerConfig()`, mais abaixo, nunca as reintroduz).
 
 const ESTADO_VAZIO = {
   rodando: false,
@@ -249,7 +256,6 @@ async function renovarMarcaDeVida() {
  */
 async function fecharEmpresa(empresaNomeSlug, url) {
   const est = await lerEstado();
-  const config = await lerConfig();
   const acc = est.empresaEmAndamento;
   const brutos = acc && acc.url === url ? acc.leads : [];
   const quando = new Date().toISOString();
@@ -258,43 +264,17 @@ async function fecharEmpresa(empresaNomeSlug, url) {
   // slug, que é estável e seguro para sistema de arquivos.
   const empresaNome = (acc && acc.url === url && acc.empresa) || empresaNomeSlug;
 
-  // FILTRO SIMUL8 — aplicado AQUI, depois de TODAS as keywords da empresa
-  // estarem compiladas e deduplicadas, e ANTES de emitir o CSV. É a ordem
-  // especificada: raspa keyword 1, guarda; keyword 2, guarda; ...; compila;
-  // filtra; só então emite.
-  //
-  // Classifica TODOS e anexa o veredito a cada perfil — nada é descartado do
-  // acumulado. O que o modo de exportação escolhe é apenas QUEM entra no
-  // arquivo, então um cargo mal escrito nunca vira lead perdido em silêncio:
-  // ele cai em "Revisar" e continua acessível.
-  // EXPANSÃO SEMÂNTICA (semantica.js): o que o usuário digitou vira também os
-  // equivalentes conhecidos — "RH" passa a casar "Recursos Humanos", "Human
-  // Resources", "People Operations". Sem isto, cada variação que o LinkedIn
-  // escreve diferente é lead perdido, e o usuário não tem como adivinhar todas.
-  //
-  // Termo desconhecido volta ele mesmo: expandir nunca REMOVE o que foi digitado.
-  const expInclusao = semExpandirLista(config.termosInclusao || []);
-  const expExclusao = semExpandirLista(config.termosExclusao || []);
-  const { perfis: classificados, resumo } = simul8ClassificarLote(brutos, {
-    inclusao: expInclusao.termos.length ? expInclusao.termos : config.termosInclusao,
-    exclusao: expExclusao.termos.length ? expExclusao.termos : config.termosExclusao,
-  });
-  // CLASSIFICAÇÃO CRM (área/senioridade) pela régua espelhada de classify.ts —
-  // é o que faz o CSV sair pronto, com as mesmas conclusões que o CRM tiraria na
-  // importação. Roda depois do filtro SIMUL8 e antes de gravar/exportar, para
-  // que tanto o CSV quanto o estado guardado já carreguem os campos.
-  const ordenados = simul8OrdenarPorVeredito(crmEnriquecerLote(classificados));
-  const modo = config.modoExportacao || SIMUL8_MODOS_EXPORTACAO.INCLUIDOS_E_REVISAR;
-  const leads = simul8FiltrarParaExportacao(ordenados, modo);
+  // SEM FILTRO COMERCIAL (removido em 2026-08-11) — TODO contato raspado com
+  // sucesso vai para o CSV. Only enriquecimento (área/senioridade pela MESMA
+  // régua do CRM, `regra-crm.js`) acontece aqui, depois de TODAS as keywords
+  // da empresa estarem compiladas e deduplicadas — nunca decisão de quem
+  // entra ou sai do arquivo.
+  const leads = crmEnriquecerLote(brutos).sort((a, b) =>
+    String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"),
+  );
 
   if (brutos.length) {
-    registrarLog(
-      est,
-      `  filtro SIMUL8: ${resumo.total} coletado(s) -> ${resumo.incluidos} incluído(s), ` +
-        `${resumo.revisar} revisar, ${resumo.excluidos} excluído(s)` +
-        (resumo.erros ? `, ${resumo.erros} erro(s) de análise` : ""),
-    );
-    registrarLog(est, `  exportando modo "${modo}": ${leads.length} linha(s) no CSV`);
+    registrarLog(est, `  ${leads.length} contato(s) raspado(s) — todos vão para o CSV`);
   }
 
   if (leads.length) {
@@ -305,13 +285,8 @@ async function fecharEmpresa(empresaNomeSlug, url) {
         url,
         quando,
         total: leads.length,
-        totalColetado: resumo.total,
-        resumoFiltro: resumo,
         keywords: (acc && acc.keywords) || [],
-        // Guarda TODOS os classificados: o painel pode reexportar em outro modo
-        // sem precisar raspar de novo.
-        leads: ordenados,
-        leadsExportados: leads.length,
+        leads,
       },
     ];
     const dl = await baixarCsvDaEmpresa(empresaNome, leads, quando);
@@ -322,12 +297,7 @@ async function fecharEmpresa(empresaNomeSlug, url) {
         : `  "${empresaNome}" concluída, mas o CSV NÃO baixou (${dl.motivo}) — use o botão no painel`,
     );
   } else {
-    registrarLog(
-      est,
-      brutos.length
-        ? `  "${empresaNome}": ${brutos.length} coletado(s), mas nenhum passou o filtro no modo "${modo}" — nenhum CSV gerado`
-        : `  "${empresaNome}" concluída sem nenhum contato — nenhum CSV gerado`,
-    );
+    registrarLog(est, `  "${empresaNome}" concluída sem nenhum contato — nenhum CSV gerado`);
   }
   est.empresaEmAndamento = null;
   await salvarEstado(est);
@@ -502,7 +472,7 @@ async function aguardarColetorPronto(tabId, urlEsperada, keywordEsperada, timeou
       try {
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["scraper-core.js", "simul8-filtro.js", "semantica.js", "regra-crm.js", "content.js"],
+          files: ["scraper-core.js", "regra-crm.js", "content.js"],
         });
       } catch {
         /* documento ainda não aceita injeção — tenta de novo no próximo ciclo */
@@ -925,26 +895,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     /** CSV + texto de UMA empresa já concluída (por índice na lista de entregas). */
     SCR_RESULTADO_EMPRESA: async () => {
       const estado = await lerEstado();
-      const config = await lerConfig();
       const item = (estado.porEmpresa || [])[msg.indice];
       if (!item) return { ok: false, code: "NAO_ENCONTRADO", message: "Empresa não encontrada." };
-      // `item.leads` guarda TODOS os classificados de propósito (permite trocar o
-      // modo de exportação sem raspar de novo). Por isso o modo tem de ser
-      // aplicado AQUI também: sem isto, baixar de novo pelo painel dava um
-      // arquivo diferente do que baixou sozinho quando a empresa terminou.
+      // SEM FILTRO COMERCIAL: `item.leads` já é a lista completa exportada
+      // quando a empresa terminou — baixar de novo pelo painel entrega
+      // exatamente o mesmo arquivo, sem reaplicar nenhum modo.
       const todos = item.leads || [];
-      const modo = config.modoExportacao || SIMUL8_MODOS_EXPORTACAO.INCLUIDOS_E_REVISAR;
-      const paraExportar = simul8FiltrarParaExportacao(todos, modo);
       return {
         ok: true,
         empresa: item.empresa,
-        total: paraExportar.length,
-        totalClassificados: todos.length,
-        modo,
+        total: todos.length,
         nomeArquivo: nomeArquivoEmpresa(item.empresa, item.quando),
-        csv: scrGerarCsvLeads(paraExportar),
-        // Texto de conferência traz TODOS, inclusive os excluídos: é o lugar de
-        // auditar o filtro, e nada pode virar descarte invisível.
+        csv: scrGerarCsvLeads(todos),
         texto: scrGerarTextoParaCopiar(todos),
         linhas: todos.map((p) => ({
           nome: p.nome,
@@ -952,8 +914,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           area: p.area || "",
           senioridade: p.senioridade || "",
           link: p.link,
-          resultado: (p.filtro && p.filtro.resultado) || "",
-          motivo: (p.filtro && p.filtro.motivo) || "",
         })),
       };
     },

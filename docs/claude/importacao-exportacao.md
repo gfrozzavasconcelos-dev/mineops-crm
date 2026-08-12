@@ -41,6 +41,40 @@ empresa (`ImportarContatosEmpresaDialog.tsx`, `empresaFixa`) nunca cria
 empresa nova — a empresa da página sempre prevalece, a coluna "Empresa" do
 CSV só gera aviso quando diverge.
 
+## [ATUAL] Fit comercial nunca é critério de exclusão automática (2026-08-12)
+
+REGRA PERMANENTE: `/importar` (contatos) nunca descarta automaticamente um
+contato novo e tecnicamente válido por cargo, área, senioridade, prioridade
+ou aderência comercial (SIMUL8 ou qualquer serviço da EC Projetos). A única
+coisa que impede um contato de ser criado é: duplicata real (dedupe.ts,
+inalterada por esta regra), duplicata dentro do próprio CSV, linha
+tecnicamente inválida (nome vazio, empresa ambígua/inválida) ou conflito
+estrutural (mesmo LinkedIn em outra empresa).
+
+Diagnóstico desta tarefa: o código de `prepararLinhaContatoCSV`
+(`src/lib/crm/prepararContatoImportacao.ts`) e `analisarContatosParaImportar`
+(`src/lib/crm/dedupe.ts`) **já não tinha** nenhum bloqueio por fit — a régua
+`DESCARTAR` de `classify.ts` (RH, Financeiro, Jurídico, Marketing, ESG,
+estágio, administrativo…) nunca foi chamada por esse caminho; o único
+consumidor era `triagemProspeccao.ts`, fundação abandonada de um plano de
+fusão de extensões revertido em 2026-08-03 (ver `extensao-linkedin.md`),
+sem nenhuma ligação com `/importar`. O que faltava era a FUNCIONALIDADE
+pedida: enviar contatos de baixo fit para uma seção de revisão humana
+explícita em vez de tratá-los identicamente aos demais "novo", sem nenhuma
+sinalização.
+
+Implementação: `classificarContato` (`classify.ts`, régua já existente,
+nunca duplicada) alimenta `precisaRevisaoComercial`
+(`src/lib/crm/explicarClassificacaoCargo.ts`) — SÓ um sinal, nunca um filtro.
+`src/lib/crm/revisaoImportacao.ts` (domínio puro, testado) separa os "novo"
+da deduplicação em `normais` (vão automaticamente) e `revisao` (aparecem na
+seção "Revisar antes de importar" do preview, marcados por padrão; o usuário
+desmarca manualmente quem não quiser importar — decisão sempre humana).
+`routes/importar.tsx` só consome esse domínio e cuida de apresentação/
+seleção (`Set<number>` de linhas desmarcadas, nunca persistido). Duplicatas/
+existentes ganharam detalhe individual (Nome/Cargo/Empresa/critério do
+match) no preview, para auditoria — sem alterar a régua de dedupe em si.
+
 ## Importação
 
 - Usar os cabeçalhos que o importador vigente reconhece — não presumir nome

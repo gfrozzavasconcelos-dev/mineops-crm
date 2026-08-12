@@ -7,7 +7,7 @@
 //
 // Cada entidade usa a regra de ativo/encerrado do SEU PRÓPRIO modelo (nunca uma
 // régua genérica única):
-// - contato: isContatoSemAtividade (atividades.ts) — STATUS_ENCERRADO + "Cliente".
+// - contato: isContatoSemAtividade (atividades.ts) — STATUS_ENCERRADO + "Ganho"/"Cliente".
 // - empresa: isEmpresaSemAtividadeComercial (situacao.ts) — "Sem fit" + "Cliente".
 // - tarefa: isTarefaSemAtividade (atividades.ts) — "Concluída" + "Cancelada".
 //

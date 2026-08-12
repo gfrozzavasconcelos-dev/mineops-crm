@@ -41,6 +41,9 @@ export function StatusBadge({
     "Em conversa",
     "Em negociação",
     "Conectado",
+    // Novos status oficiais de contato (reestruturação de ponta a ponta, 2026-08-08).
+    "Agendado",
+    "Em proposta",
   ];
   const negative = [
     "Sem interesse",
@@ -58,6 +61,7 @@ export function StatusBadge({
     "Aguardando retorno",
     "Ajuste de proposta solicitado",
     "Não aceitou",
+    "Em agendamento",
   ];
   const cls = positive.includes(value)
     ? "bg-success/15 text-success border-success/30"

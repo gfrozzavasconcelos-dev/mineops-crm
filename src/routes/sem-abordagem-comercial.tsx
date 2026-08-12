@@ -3,20 +3,23 @@ import { ContatosDedicatedView } from "@/components/contatos/ContatosDedicatedVi
 import { STATUS_SEM_ABORDAGEM_COMERCIAL } from "@/lib/crm/situacao";
 
 /**
- * D9 — SEM abordagem comercial. Inclui deliberadamente quem já foi convidado,
- * conectado e até recebeu apresentação: nada disso é uma proposta comercial.
+ * "Controle de contatos" (Seção 6, definição corrigida): contato JÁ CONECTADO
+ * e SEM nenhuma evidência de comunicação ativa enviada pela EC. Não convidado
+ * e convite pendente de aceite NUNCA entram — só quem já está no universo de
+ * conectados.
  *
- * A lista é DERIVADA (STATUS_SEM_ABORDAGEM_COMERCIAL = oficiais menos
- * confirmada menos indeterminada), nunca escrita à mão — um status novo entra
- * aqui sozinho em vez de sumir das três telas.
+ * A lista é DERIVADA de isSemAbordagemComercial (situacao.ts), nunca escrita à
+ * mão — contador do Dashboard = filtro desta rota = lista exibida, sempre a
+ * mesma fonte. Substitui também "/conectados-sem-mensagem" (mesma população,
+ * ver redirecionamento).
  */
 export const Route = createFileRoute("/sem-abordagem-comercial")({
   component: () => (
     <ContatosDedicatedView
       title="Sem abordagem comercial"
-      description="Nenhuma proposta comercial objetiva foi feita. Convite, conexão e apresentação enviada continuam aqui — não são abordagem."
-      emptyTitle="Todos os contatos já foram abordados ou estão indeterminados."
-      emptyDescription="Nenhum contato está sem abordagem comercial."
+      description="Contatos já conectados que ainda não receberam nenhuma comunicação da EC. Convite pendente de aceite não entra aqui — só quem já está no universo de conectados."
+      emptyTitle="Nenhum conectado sem abordagem."
+      emptyDescription="Todos os contatos conectados já têm alguma comunicação registrada."
       aplicarCriterio={(q) => q.in("status", STATUS_SEM_ABORDAGEM_COMERCIAL)}
     />
   ),

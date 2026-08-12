@@ -17,7 +17,6 @@ const CHAVES_ESPERADAS: readonly (readonly unknown[])[] = [
   ["contatos"],
   ["contatos-dedicado"],
   ["contatos-sem-empresa-count"],
-  ["contatos-atividade-vencida-count"],
   ["dashboard", "contatos"],
   ["atividades", "contatos"],
   ["alta-prioridade"],
@@ -30,7 +29,7 @@ function popularQueries(qc: QueryClient, chaves: readonly (readonly unknown[])[]
   }
 }
 
-test("invalidarCacheContatos: invalida todas as 8 query keys do conjunto (nenhuma esquecida)", () => {
+test("invalidarCacheContatos: invalida todas as 7 query keys do conjunto (nenhuma esquecida)", () => {
   const qc = new QueryClient();
   popularQueries(qc, CHAVES_ESPERADAS);
   invalidarCacheContatos(qc);

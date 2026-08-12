@@ -230,23 +230,12 @@ function atualizarEntregas(estado) {
     .join("");
 }
 
-/** Classe de cor pelo veredito, sem depender do acento na comparação. */
-function classeVeredito(resultado) {
-  const v = String(resultado || "").toLowerCase();
-  if (v.startsWith("inclu")) return "v-incluido";
-  if (v.startsWith("revis")) return "v-revisar";
-  if (v.startsWith("exclu")) return "v-excluido";
-  return "";
-}
-
 /**
- * Tabela de conferência de UMA empresa: mostra o que o filtro decidiu para cada
- * pessoa, com o motivo no tooltip. Aparece só quando pedida ("Ver") — é o que
- * mantém o painel leve com 40 empresas na fila.
- *
- * Mostra TODOS os classificados, inclusive os Excluídos, porque a garantia é
- * "nada de descarte silencioso": se o filtro errou, dá para ver e trocar o modo
- * de exportação.
+ * Tabela de conferência de UMA empresa: mostra todo contato raspado, com
+ * área/senioridade (mesma régua do CRM) para conferência visual. Aparece só
+ * quando pedida ("Ver") — é o que mantém o painel leve com 40 empresas na
+ * fila. Sem filtro comercial desde 2026-08-11: esta lista é exatamente o que
+ * está no CSV, sem exceção.
  */
 function desenharTabela(resp) {
   const alvo = el("tabelaResultados");
@@ -263,17 +252,15 @@ function desenharTabela(resp) {
         <td title="${escaparHtml(l.cargo)}">${escaparHtml(l.cargo)}</td>
         <td title="${escaparHtml(l.area)}">${escaparHtml(l.area)}</td>
         <td title="${escaparHtml(l.senioridade)}">${escaparHtml(l.senioridade)}</td>
-        <td class="${classeVeredito(l.resultado)}" title="${escaparHtml(l.motivo)}">${escaparHtml(l.resultado)}</td>
       </tr>`,
     )
     .join("");
   alvo.innerHTML = `
     <div class="tabela-titulo">
-      ${escaparHtml(resp.empresa)} — ${linhas.length} analisado(s), ${resp.total} no CSV
-      (modo "${escaparHtml(resp.modo || "")}"). Passe o mouse no veredito para ver o motivo.
+      ${escaparHtml(resp.empresa)} — ${linhas.length} contato(s), todos no CSV.
     </div>
     <table class="resultados">
-      <thead><tr><th>Nome</th><th>Cargo</th><th>Área</th><th>Senioridade</th><th>Filtro</th></tr></thead>
+      <thead><tr><th>Nome</th><th>Cargo</th><th>Área</th><th>Senioridade</th></tr></thead>
       <tbody>${corpo}</tbody>
     </table>`;
 }

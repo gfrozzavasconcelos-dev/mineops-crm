@@ -8,10 +8,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
 import { PriorityBadge } from "@/components/StatusBadge";
-import { ExternalLink, Copy, Check, CheckCircle2, X, CalendarClock } from "lucide-react";
-import { isAtividadeAtrasada, podeReagendarCadencia } from "@/lib/crm/atividades";
+import { ExternalLink, Copy, Check, CheckCircle2, X, CalendarClock, UserX } from "lucide-react";
+import { isAtividadeAtrasada, isAtividadeHoje, podeReagendarCadencia } from "@/lib/crm/atividades";
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
+import { usePendingKeys } from "@/hooks/usePendingKeys";
+import { VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
+import { podeRegistrarVerificacaoAceite, getRotuloVerificacaoAceiteComPrazo, getMaxVerificacoesAceite } from "@/lib/crm/verificacoesAceite";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { TaskLink } from "@/components/tarefas/TaskLink";
@@ -68,13 +71,12 @@ const NATUREZAS: { key: Natureza; label: string }[] = [
   { key: "oportunidades", label: "Oportunidades e negociações" },
 ];
 
-type AcaoAbordagem = "todas" | "enviar_convite" | "enviar_primeira_mensagem" | "enviar_segunda_mensagem" | "ultima_verificacao";
+type AcaoAbordagem = "todas" | "enviar_convite" | "enviar_primeira_mensagem" | "verificar_resposta_apresentacao";
 const ACOES_ABORDAGEM: { key: AcaoAbordagem; label: string }[] = [
   { key: "todas", label: "Todas as ações" },
   { key: "enviar_convite", label: "Enviar convite" },
   { key: "enviar_primeira_mensagem", label: "Enviar primeira mensagem" },
-  { key: "enviar_segunda_mensagem", label: "Enviar segunda mensagem" },
-  { key: "ultima_verificacao", label: "Última verificação" },
+  { key: "verificar_resposta_apresentacao", label: "Verificar resposta da apresentação" },
 ];
 const ACAO_KEYS = new Set<string>(ACOES_ABORDAGEM.map((a) => a.key));
 
@@ -141,7 +143,9 @@ function AtividadesPage() {
     isLoading, isError, empresas, responsaveis, empresaMap, respMap,
     abordagensRows, tarefasRows, oportunidadesRows, contatoMensagem, resumoGlobal,
     reagendarContatoMut, reagendarTarefaMut, concluirTarefaMut,
+    registrarVerificacaoAceiteMut,
   } = useAtividadesData();
+  const salvandoPorContato = usePendingKeys();
 
   // Esta página (central completa) continua com seleção única de
   // responsável/empresa via URL — só adapta para o formato compartilhado de
@@ -396,6 +400,15 @@ function AtividadesPage() {
                     : a.tipo === "enviar_primeira_mensagem" ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
                     : null;
                   const podeReagendar = podeReagendarCadencia(a);
+                  // Mesma condição de AtividadesJanelaFixaView.tsx (fonte única de
+                  // comportamento — ver STATUS_ELEGIVEIS_VERIFICACAO_ACEITE): sem
+                  // isto, reagendar por aqui reagendaria a data sem nunca incrementar
+                  // `verificacoes_convite`, e a cadência nunca chegaria a "Verificações
+                  // sem aceite" para quem só usa a central completa de Atividades.
+                  const podeVerificarAceite =
+                    VERIFICACOES_ACEITE_DISPONIVEL &&
+                    podeRegistrarVerificacaoAceite(a.statusCadencia) &&
+                    (isAtividadeHoje(a) || isAtividadeAtrasada(a));
                   return (
                     <TableRow key={a.contatoId}>
                       <TableCell className="text-sm">
@@ -430,10 +443,30 @@ function AtividadesPage() {
                               <Copy className="h-4 w-4" />
                             </Button>
                           )}
-                          {podeReagendar && (
-                            <Button size="icon" variant="ghost" disabled={reagendarContatoMut.isPending} title={a.rotuloReagendar!} aria-label={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia })}>
-                              <CalendarClock className="h-4 w-4 text-warning-foreground" />
+                          {podeVerificarAceite ? (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              disabled={salvandoPorContato.has(`${a.contatoId}:verificacaoAceite`)}
+                              title={`${getRotuloVerificacaoAceiteComPrazo(a.statusCadencia, a.verificacoesConvite)} (verificação ${a.verificacoesConvite + 1} de ${getMaxVerificacoesAceite(a.statusCadencia)})`}
+                              aria-label={`${getRotuloVerificacaoAceiteComPrazo(a.statusCadencia, a.verificacoesConvite)} (verificação ${a.verificacoesConvite + 1} de ${getMaxVerificacoesAceite(a.statusCadencia)})`}
+                              onClick={() => {
+                                const chave = `${a.contatoId}:verificacaoAceite`;
+                                salvandoPorContato.add(chave);
+                                registrarVerificacaoAceiteMut.mutate(
+                                  { id: a.contatoId, contagemAtual: a.verificacoesConvite, status: a.statusCadencia },
+                                  { onSettled: () => salvandoPorContato.remove(chave) },
+                                );
+                              }}
+                            >
+                              <UserX className="h-4 w-4 text-warning-foreground" />
                             </Button>
+                          ) : (
+                            podeReagendar && (
+                              <Button size="icon" variant="ghost" disabled={reagendarContatoMut.isPending} title={a.rotuloReagendar!} aria-label={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia })}>
+                                <CalendarClock className="h-4 w-4 text-warning-foreground" />
+                              </Button>
+                            )
                           )}
                         </div>
                       </TableCell>

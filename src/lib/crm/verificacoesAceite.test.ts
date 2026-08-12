@@ -2,9 +2,14 @@
 // Testes da regra pura "Verificações sem aceite" — ver
 // src/lib/crm/verificacoesAceite.ts. Nenhuma dependência de rede/Supabase.
 //
-// Régua alterada em 2026-08-04: eram 3 verificações (+2/+2/+2 dias), passaram a
-// 2 (+2 e +7). Os testes abaixo foram reescritos para a régua nova; os antigos
-// afirmavam "MAX é 3" e "3ª verificação move para a categoria especial".
+// Régua da família CONVITE redefinida em 2026-08-11 (execução consolidada da
+// frente de cadência de verificação de aceite — REGRA COMERCIAL DEFINITIVA,
+// supersede a rodada de 2026-08-04): eram 2 verificações (+2 e +7, teto
+// compartilhado com a família agendamento), passam a 3 (+2, +7, a 3ª
+// encerra) — teto PRÓPRIO, divergente do teto da família agendamento (que
+// continua em 2, sempre +7, fora do escopo desta redefinição). Os testes
+// abaixo cobrem as duas famílias separadamente sempre que o teto ou o
+// intervalo divergir entre elas.
 //
 // Rodar: npx tsx --test src/lib/crm/verificacoesAceite.test.ts
 // ---------------------------------------------------------------------------
@@ -18,94 +23,153 @@ import {
   reiniciarVerificacaoAceite,
   podeRegistrarVerificacaoAceite,
   montarPatchVerificacaoAceite,
-  MAX_VERIFICACOES_ACEITE,
+  getMaxVerificacoesAceite,
+  getIntervaloProximaVerificacaoAceite,
+  getRotuloVerificacaoAceite,
+  getRotuloVerificacaoAceiteComPrazo,
+  MAX_VERIFICACOES_ACEITE_CONVITE,
+  MAX_VERIFICACOES_ACEITE_AGENDAMENTO,
 } from "./verificacoesAceite";
 import {
   calcularProximoFollowupPorStatus,
   getRotuloReagendarCadencia,
   DIAS_1A_VERIFICACAO_ACEITE,
   DIAS_2A_VERIFICACAO_ACEITE,
+  DIAS_CADENCIA_AGENDAMENTO,
   somarDias,
 } from "./atividades";
 
-test("MAX_VERIFICACOES_ACEITE é 2 (era 3)", () => {
-  assert.equal(MAX_VERIFICACOES_ACEITE, 2);
+const CONVITE = "Convite enviado";
+const AGENDAMENTO = "Em agendamento";
+
+test("MAX_VERIFICACOES_ACEITE_CONVITE é 3 (era 2 — regra definitiva de 2026-08-11)", () => {
+  assert.equal(MAX_VERIFICACOES_ACEITE_CONVITE, 3);
+  assert.equal(getMaxVerificacoesAceite(CONVITE), 3);
+  assert.equal(getMaxVerificacoesAceite("Não aceitou"), 3);
 });
 
-test("1ª verificação: 0 -> 1, exige nova data, permanece no fluxo normal", () => {
-  const r = registrarVerificacaoAceite(0);
+test("MAX_VERIFICACOES_ACEITE_AGENDAMENTO continua 2 — fora do escopo da redefinição de 2026-08-11", () => {
+  assert.equal(MAX_VERIFICACOES_ACEITE_AGENDAMENTO, 2);
+  assert.equal(getMaxVerificacoesAceite(AGENDAMENTO), 2);
+  assert.equal(getMaxVerificacoesAceite("Apresentação enviada"), 2);
+});
+
+// ---------------------------------------------------------------------------
+// FAMÍLIA CONVITE — 1ª sem aceite +2, 2ª sem aceite +7, 3ª sem aceite encerra.
+// ---------------------------------------------------------------------------
+
+test("1ª verificação (convite): 0 -> 1, exige nova data, permanece no fluxo normal", () => {
+  const r = registrarVerificacaoAceite(0, CONVITE);
   assert.equal(r.novaContagem, 1);
   assert.equal(r.exigeNovaData, true);
   assert.equal(r.moverParaCategoriaEspecial, false);
 });
 
-test("2ª verificação: 1 -> 2, NÃO exige nova data, encerra a cadência", () => {
-  const r = registrarVerificacaoAceite(1);
+test("2ª verificação (convite): 1 -> 2, ainda exige nova data (NÃO é mais a última — mudou com o teto 3)", () => {
+  const r = registrarVerificacaoAceite(1, CONVITE);
+  assert.equal(r.novaContagem, 2);
+  assert.equal(r.exigeNovaData, true);
+  assert.equal(r.moverParaCategoriaEspecial, false);
+});
+
+test("3ª verificação (convite): 2 -> 3, NÃO exige nova data, encerra a cadência", () => {
+  const r = registrarVerificacaoAceite(2, CONVITE);
+  assert.equal(r.novaContagem, 3);
+  assert.equal(r.exigeNovaData, false);
+  assert.equal(r.moverParaCategoriaEspecial, true);
+});
+
+test("NÃO EXISTE quarta verificação (convite): já em 3, registrar de novo continua 3 e terminal", () => {
+  const r = registrarVerificacaoAceite(3, CONVITE);
+  assert.equal(r.novaContagem, 3);
+  assert.equal(r.exigeNovaData, false);
+  assert.equal(r.moverParaCategoriaEspecial, true);
+});
+
+test("intervalo da próxima verificação (convite): 1ª +2 dias, 2ª +7 dias", () => {
+  assert.equal(getIntervaloProximaVerificacaoAceite(CONVITE, 0), DIAS_1A_VERIFICACAO_ACEITE);
+  assert.equal(getIntervaloProximaVerificacaoAceite(CONVITE, 1), DIAS_2A_VERIFICACAO_ACEITE);
+  assert.equal(DIAS_1A_VERIFICACAO_ACEITE, 2);
+  assert.equal(DIAS_2A_VERIFICACAO_ACEITE, 7);
+});
+
+// ---------------------------------------------------------------------------
+// FAMÍLIA AGENDAMENTO — inalterada: 1ª sem aceite +7, 2ª sem aceite encerra.
+// ---------------------------------------------------------------------------
+
+test("1ª verificação (agendamento): 0 -> 1, exige nova data +7 dias", () => {
+  const r = registrarVerificacaoAceite(0, AGENDAMENTO);
+  assert.equal(r.novaContagem, 1);
+  assert.equal(r.exigeNovaData, true);
+  assert.equal(r.moverParaCategoriaEspecial, false);
+  assert.equal(getIntervaloProximaVerificacaoAceite(AGENDAMENTO, 0), DIAS_CADENCIA_AGENDAMENTO);
+});
+
+test("2ª verificação (agendamento): 1 -> 2, NÃO exige nova data, encerra — continua só 2 ciclos (fora do escopo de 2026-08-11)", () => {
+  const r = registrarVerificacaoAceite(1, AGENDAMENTO);
   assert.equal(r.novaContagem, 2);
   assert.equal(r.exigeNovaData, false);
   assert.equal(r.moverParaCategoriaEspecial, true);
 });
 
-test("NÃO EXISTE terceira verificação: já em 2, registrar de novo continua 2 e terminal", () => {
-  const r = registrarVerificacaoAceite(2);
-  assert.equal(r.novaContagem, 2);
-  assert.equal(r.exigeNovaData, false);
-  assert.equal(r.moverParaCategoriaEspecial, true);
+test("'Apresentação enviada' (legada desde 2026-08-11) continua na família agendamento, mesmo teto/intervalo de 'Em agendamento'", () => {
+  assert.equal(
+    getMaxVerificacoesAceite("Apresentação enviada"),
+    getMaxVerificacoesAceite(AGENDAMENTO),
+  );
+  assert.equal(
+    getIntervaloProximaVerificacaoAceite("Apresentação enviada", 0),
+    getIntervaloProximaVerificacaoAceite(AGENDAMENTO, 0),
+  );
 });
 
-test("nenhuma contagem nunca gera uma 3ª data de verificação", () => {
-  // Trava conceitual: exigeNovaData só pode ser true na 1ª verificação.
-  for (const atual of [0, 1, 2, 3, 4, 99]) {
-    const r = registrarVerificacaoAceite(atual);
-    if (r.exigeNovaData) {
-      assert.equal(r.novaContagem, 1, `só a 1ª verificação agenda nova data (atual=${atual})`);
+test("nenhuma contagem, em nenhuma família, ultrapassa o teto da própria família", () => {
+  for (const status of [CONVITE, AGENDAMENTO]) {
+    const max = getMaxVerificacoesAceite(status);
+    for (const atual of [0, 1, 2, 3, 4, 99]) {
+      const r = registrarVerificacaoAceite(atual, status);
+      assert.ok(r.novaContagem <= max, `"${status}" atual=${atual} não pode passar de ${max}`);
     }
-    assert.ok(r.novaContagem <= MAX_VERIFICACOES_ACEITE);
   }
 });
 
-test("dado legado em 3 (régua antiga) continua terminal, sem escrita no banco", () => {
-  // D10: contatos que ficaram em 2 ou 3 pela régua antiga são terminais agora.
-  assert.equal(estaNaCategoriaEspecialVerificacao(2), true);
-  assert.equal(estaNaCategoriaEspecialVerificacao(3), true);
-  assert.equal(registrarVerificacaoAceite(3).novaContagem, MAX_VERIFICACOES_ACEITE);
+test("dado legado acima do teto da família continua terminal, sem escrita no banco", () => {
+  assert.equal(estaNaCategoriaEspecialVerificacao(3, CONVITE), true);
+  assert.equal(estaNaCategoriaEspecialVerificacao(4, CONVITE), true);
+  assert.equal(estaNaCategoriaEspecialVerificacao(2, AGENDAMENTO), true);
+  assert.equal(
+    registrarVerificacaoAceite(4, CONVITE).novaContagem,
+    MAX_VERIFICACOES_ACEITE_CONVITE,
+  );
 });
 
 test("nunca lança e nunca devolve valor inválido para entrada corrompida", () => {
-  assert.equal(registrarVerificacaoAceite(-5).novaContagem, 1);
-  assert.equal(registrarVerificacaoAceite(999).novaContagem, 2);
-  assert.equal(registrarVerificacaoAceite(Number.NaN).novaContagem, 1);
-});
-
-test("estaNaCategoriaEspecialVerificacao: só true a partir de 2", () => {
-  assert.equal(estaNaCategoriaEspecialVerificacao(0), false);
-  assert.equal(estaNaCategoriaEspecialVerificacao(1), false);
-  assert.equal(estaNaCategoriaEspecialVerificacao(2), true);
-  assert.equal(estaNaCategoriaEspecialVerificacao(3), true);
-});
-
-// ---------------------------------------------------------------------------
-// Prazos das duas verificações (2 dias, depois 7)
-// ---------------------------------------------------------------------------
-
-test("1ª verificação é 2 dias após o convite", () => {
-  assert.equal(DIAS_1A_VERIFICACAO_ACEITE, 2);
+  assert.equal(registrarVerificacaoAceite(-5, CONVITE).novaContagem, 1);
   assert.equal(
-    calcularProximoFollowupPorStatus("Convite enviado", "2026-08-04"),
-    somarDias("2026-08-04", 2),
+    registrarVerificacaoAceite(999, CONVITE).novaContagem,
+    MAX_VERIFICACOES_ACEITE_CONVITE,
+  );
+  assert.equal(registrarVerificacaoAceite(Number.NaN, CONVITE).novaContagem, 1);
+});
+
+test("estaNaCategoriaEspecialVerificacao: só true a partir do teto da PRÓPRIA família", () => {
+  assert.equal(estaNaCategoriaEspecialVerificacao(0, CONVITE), false);
+  assert.equal(
+    estaNaCategoriaEspecialVerificacao(2, CONVITE),
+    false,
+    "convite: 2 ainda é ativa, teto é 3",
+  );
+  assert.equal(estaNaCategoriaEspecialVerificacao(3, CONVITE), true);
+  assert.equal(estaNaCategoriaEspecialVerificacao(1, AGENDAMENTO), false);
+  assert.equal(
+    estaNaCategoriaEspecialVerificacao(2, AGENDAMENTO),
+    true,
+    "agendamento: teto continua 2",
   );
 });
 
-test("2ª verificação é 7 dias após a primeira (era 2)", () => {
-  assert.equal(DIAS_2A_VERIFICACAO_ACEITE, 7);
-  assert.equal(
-    calcularProximoFollowupPorStatus("Não aceitou", "2026-08-06"),
-    somarDias("2026-08-06", 7),
-  );
-});
-
-test("os rótulos de reagendamento acompanham os prazos reais", () => {
-  assert.match(getRotuloReagendarCadencia("Convite enviado") ?? "", /\+2 dias/);
+test("os rótulos de reagendamento simples (getRotuloReagendarCadencia) continuam status-only, inalterados — fallback de quando a verificação estiver indisponível", () => {
+  assert.match(getRotuloReagendarCadencia(CONVITE) ?? "", /\+2 dias/);
   assert.match(getRotuloReagendarCadencia("Não aceitou") ?? "", /\+7 dias/);
 });
 
@@ -117,8 +181,8 @@ test("reiniciarVerificacaoAceite: sempre volta a 0 (nunca decrementa parcialment
   assert.equal(reiniciarVerificacaoAceite(), 0);
 });
 
-test("podeRegistrarVerificacaoAceite: só 'Convite enviado' e 'Não aceitou' são elegíveis", () => {
-  assert.equal(podeRegistrarVerificacaoAceite("Convite enviado"), true);
+test("podeRegistrarVerificacaoAceite: 'Convite enviado' e 'Não aceitou' são elegíveis", () => {
+  assert.equal(podeRegistrarVerificacaoAceite(CONVITE), true);
   assert.equal(podeRegistrarVerificacaoAceite("Não aceitou"), true);
 });
 
@@ -134,63 +198,119 @@ test("podeRegistrarVerificacaoAceite: qualquer outro status (Conectado, Em conve
 });
 
 // ---------------------------------------------------------------------------
+// RÓTULO COM PRAZO — texto único exibido pela UI (Seções 7/8/9 da tarefa de
+// 2026-08-11): nunca "+2"/"+7" na última verificação de cada família.
+// ---------------------------------------------------------------------------
+
+test("rótulo com prazo (convite): 1ª = +2 dias, 2ª = +7 dias, 3ª = encerramento, nunca +2/+7 na última", () => {
+  assert.equal(
+    getRotuloVerificacaoAceiteComPrazo(CONVITE, 0),
+    "Ainda não aceitou — reagendar +2 dias",
+  );
+  assert.equal(
+    getRotuloVerificacaoAceiteComPrazo(CONVITE, 1),
+    "Ainda não aceitou — reagendar +7 dias",
+  );
+  const ultimo = getRotuloVerificacaoAceiteComPrazo(CONVITE, 2);
+  assert.ok(
+    !ultimo.includes("+2 dias") && !ultimo.includes("+7 dias"),
+    "a última verificação nunca promete um prazo que não existe",
+  );
+  assert.match(ultimo, /encerra/);
+});
+
+test("rótulo com prazo (agendamento): 1ª = +7 dias, 2ª = encerramento — nunca mostra +2 (família nunca teve esse intervalo)", () => {
+  assert.equal(
+    getRotuloVerificacaoAceiteComPrazo(AGENDAMENTO, 0),
+    "Ainda sem confirmação — reagendar +7 dias",
+  );
+  const ultimo = getRotuloVerificacaoAceiteComPrazo(AGENDAMENTO, 1);
+  assert.ok(!ultimo.includes("+7 dias"));
+  assert.match(ultimo, /encerra/);
+});
+
+test("getRotuloVerificacaoAceite dá um rótulo específico por família, nunca 'Ainda não aceitou' fora do contexto de convite", () => {
+  assert.equal(getRotuloVerificacaoAceite(CONVITE), "Ainda não aceitou");
+  assert.equal(getRotuloVerificacaoAceite(AGENDAMENTO), "Ainda sem confirmação");
+  assert.equal(getRotuloVerificacaoAceite("Apresentação enviada"), "Ainda sem resposta");
+  assert.equal(
+    getRotuloVerificacaoAceite("Em nutrição"),
+    null,
+    "'Em nutrição' não é elegível — não tem cadência para verificar",
+  );
+});
+
+// ---------------------------------------------------------------------------
 // PATCH ENVIADO AO BANCO — revalidação determinística da regra.
 //
 // Antes, o patch era montado dentro da mutation (useAtividadesData) e só dava
 // para conferir lendo o código. Estes testes afirmam o efeito da ação sem
 // escrever em nenhum contato real: nem no banco de produção, nem em fixture
-// nenhuma. A ação nunca foi exercida de ponta a ponta contra a base — a
-// tabela `interacoes` tem 0 linhas ligadas a contato e nenhum contato tem
-// `verificacoes_convite >= 2` (volumetria de 2026-08-05).
+// nenhuma.
 // ---------------------------------------------------------------------------
 
 const AGORA = "2026-08-05T12:00:00.000Z";
+const HOJE = "2026-08-05";
 
-test("1ª verificação: grava contagem 1, carimba a data e empurra o follow-up", () => {
-  const { resultado, patch } = montarPatchVerificacaoAceite(0, "2026-08-12", AGORA);
+test("1ª verificação (convite): grava contagem 1, carimba a data e empurra o follow-up +2 dias", () => {
+  const { resultado, patch } = montarPatchVerificacaoAceite(0, CONVITE, AGORA, HOJE);
   assert.equal(resultado.novaContagem, 1);
   assert.equal(patch.verificacoes_convite, 1);
   assert.equal(patch.verificacao_convite_em, AGORA);
-  assert.equal(patch.proximo_followup, "2026-08-12");
+  assert.equal(patch.proximo_followup, somarDias(HOJE, 2));
 });
 
-test("2ª (última) verificação NÃO empurra o follow-up", () => {
+test("2ª verificação (convite): grava contagem 2, empurra o follow-up +7 dias — NUNCA +2 de novo", () => {
+  const { resultado, patch } = montarPatchVerificacaoAceite(1, CONVITE, AGORA, HOJE);
+  assert.equal(resultado.novaContagem, 2);
+  assert.equal(resultado.exigeNovaData, true);
+  assert.equal(patch.proximo_followup, somarDias(HOJE, 7));
+});
+
+test("3ª (última) verificação (convite) NÃO empurra o follow-up", () => {
   // Empurrar aqui manteria o contato pendente para sempre — é justamente o
-  // volume de atrasadas que a régua de 2 verificações veio eliminar.
-  const { resultado, patch } = montarPatchVerificacaoAceite(1, "2026-08-12", AGORA);
-  assert.equal(resultado.novaContagem, MAX_VERIFICACOES_ACEITE);
+  // volume de atrasadas que o teto da família veio eliminar.
+  const { resultado, patch } = montarPatchVerificacaoAceite(2, CONVITE, AGORA, HOJE);
+  assert.equal(resultado.novaContagem, MAX_VERIFICACOES_ACEITE_CONVITE);
   assert.equal(resultado.moverParaCategoriaEspecial, true);
   assert.equal("proximo_followup" in patch, false, "a última verificação não reagenda nada");
 });
 
-test("já no limite: o patch não incrementa além do máximo", () => {
-  const { patch } = montarPatchVerificacaoAceite(MAX_VERIFICACOES_ACEITE, "2026-08-12", AGORA);
-  assert.equal(patch.verificacoes_convite, MAX_VERIFICACOES_ACEITE);
+test("1ª (e última) verificação (agendamento) empurra +7; 2ª não empurra nada", () => {
+  const primeira = montarPatchVerificacaoAceite(0, AGENDAMENTO, AGORA, HOJE);
+  assert.equal(primeira.patch.proximo_followup, somarDias(HOJE, 7));
+  const segunda = montarPatchVerificacaoAceite(1, AGENDAMENTO, AGORA, HOJE);
+  assert.equal("proximo_followup" in segunda.patch, false);
+  assert.equal(segunda.resultado.moverParaCategoriaEspecial, true);
+});
+
+test("já no teto da família: o patch não incrementa além do máximo", () => {
+  const { patch } = montarPatchVerificacaoAceite(
+    MAX_VERIFICACOES_ACEITE_CONVITE,
+    CONVITE,
+    AGORA,
+    HOJE,
+  );
+  assert.equal(patch.verificacoes_convite, MAX_VERIFICACOES_ACEITE_CONVITE);
   assert.equal("proximo_followup" in patch, false);
 });
 
-test("dado legado acima do limite volta ao limite, nunca cresce", () => {
-  const { patch } = montarPatchVerificacaoAceite(7, "2026-08-12", AGORA);
-  assert.equal(patch.verificacoes_convite, MAX_VERIFICACOES_ACEITE);
+test("dado legado acima do teto volta ao teto da família, nunca cresce", () => {
+  const { patch } = montarPatchVerificacaoAceite(7, CONVITE, AGORA, HOJE);
+  assert.equal(patch.verificacoes_convite, MAX_VERIFICACOES_ACEITE_CONVITE);
 });
 
 test("o patch NUNCA altera o status do contato", () => {
   // Verificação de aceite responde "ainda não aceitou", não "avançou de etapa".
   // Mexer no status aqui faria a cadência pular etapa sem ninguém pedir.
-  for (const contagem of [0, 1, 2]) {
-    const { patch } = montarPatchVerificacaoAceite(contagem, "2026-08-12", AGORA);
+  for (const contagem of [0, 1, 2, 3]) {
+    const { patch } = montarPatchVerificacaoAceite(contagem, CONVITE, AGORA, HOJE);
     assert.equal("status" in patch, false, `contagem ${contagem} não pode mexer no status`);
   }
 });
 
-test("sem próxima data calculada, o patch não inventa uma", () => {
-  // calcularProximoFollowupPorStatus devolve null para status fora da cadência.
-  const { patch } = montarPatchVerificacaoAceite(0, null, AGORA);
-  assert.equal("proximo_followup" in patch, false);
-});
-
 test("o patch só toca as três colunas previstas", () => {
-  const { patch } = montarPatchVerificacaoAceite(0, "2026-08-12", AGORA);
+  const { patch } = montarPatchVerificacaoAceite(0, CONVITE, AGORA, HOJE);
   assert.deepEqual(Object.keys(patch).sort(), [
     "proximo_followup",
     "verificacao_convite_em",
@@ -198,12 +318,10 @@ test("o patch só toca as três colunas previstas", () => {
   ]);
 });
 
-test("a data do follow-up vem de fora — a régua de prazo não é reimplementada aqui", () => {
-  // A régua real (+2 / +7 dias) é de atividades.ts e já tem teste próprio
-  // acima. Este arquivo nunca deve recalcular prazo por conta própria.
-  const proxima = calcularProximoFollowupPorStatus("Convite enviado", "2026-08-05");
-  const { patch } = montarPatchVerificacaoAceite(0, proxima, AGORA);
-  assert.equal(patch.proximo_followup, somarDias("2026-08-05", DIAS_1A_VERIFICACAO_ACEITE));
+test("hoje tem default (hojeISO()) — determinístico só quando o teste passa o 4º parâmetro", () => {
+  const { patch } = montarPatchVerificacaoAceite(0, CONVITE, AGORA);
+  assert.equal(typeof patch.proximo_followup, "string");
+  assert.match(patch.proximo_followup as string, /^\d{4}-\d{2}-\d{2}$/);
 });
 
 test("duas chamadas seguidas a partir do MESMO estado produzem o MESMO patch", () => {
@@ -211,20 +329,31 @@ test("duas chamadas seguidas a partir do MESMO estado produzem o MESMO patch", (
   // verificações. A trava real contra concorrência é o
   // `.eq("verificacoes_convite", contagemAtual)` da mutation; aqui garante-se
   // que o lado puro nunca contribui para um incremento duplo.
-  const a = montarPatchVerificacaoAceite(0, "2026-08-12", AGORA).patch;
-  const b = montarPatchVerificacaoAceite(0, "2026-08-12", AGORA).patch;
+  const a = montarPatchVerificacaoAceite(0, CONVITE, AGORA, HOJE).patch;
+  const b = montarPatchVerificacaoAceite(0, CONVITE, AGORA, HOJE).patch;
   assert.deepEqual(a, b);
 });
 
-test("a sequência completa termina em 2 e para", () => {
+test("a sequência completa (convite) termina em 3 e para", () => {
   let contagem = 0;
   const historico: number[] = [];
-  for (let i = 0; i < 5; i++) {
-    const { resultado } = montarPatchVerificacaoAceite(contagem, "2026-08-12", AGORA);
+  for (let i = 0; i < 6; i++) {
+    const { resultado } = montarPatchVerificacaoAceite(contagem, CONVITE, AGORA, HOJE);
     contagem = resultado.novaContagem;
     historico.push(contagem);
   }
-  assert.deepEqual(historico, [1, 2, 2, 2, 2], "nunca existe uma 3ª verificação");
+  assert.deepEqual(historico, [1, 2, 3, 3, 3, 3], "nunca existe uma 4ª verificação");
+});
+
+test("a sequência completa (agendamento) termina em 2 e para — inalterada", () => {
+  let contagem = 0;
+  const historico: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const { resultado } = montarPatchVerificacaoAceite(contagem, AGENDAMENTO, AGORA, HOJE);
+    contagem = resultado.novaContagem;
+    historico.push(contagem);
+  }
+  assert.deepEqual(historico, [1, 2, 2, 2, 2], "continua sem uma 3ª verificação nesta família");
 });
 
 // ---------------------------------------------------------------------------
@@ -300,8 +429,48 @@ test("o reagendamento simples NUNCA toca a contagem", () => {
 
 test("quem está na categoria especial sai da lista normal de atividades", () => {
   const hook = fs.readFileSync(path.join(RAIZ, "hooks", "useAtividadesData.ts"), "utf8");
-  assert.match(hook, /estaNaCategoriaEspecialVerificacao\(c\.verificacoes_convite \?\? 0\)/);
+  assert.match(
+    hook,
+    /estaNaCategoriaEspecialVerificacao\(c\.verificacoes_convite \?\? 0, c\.status\)/,
+  );
   // E também do Dashboard — senão o card conta quem a lista não mostra.
   const dashboard = fs.readFileSync(path.join(RAIZ, "routes", "index.tsx"), "utf8");
   assert.match(dashboard, /estaNaCategoriaEspecialVerificacao\(/);
+});
+
+// ---------------------------------------------------------------------------
+// NOME ANTIGO — "3 verificações sem aceite" não pode voltar a aparecer em
+// nenhum lugar visível ao usuário (nem em código-fonte do CRM, nem na
+// extensão, que espelha esta mesma régua). Continua válido: a régua de
+// 2026-08-11 tem 3 CICLOS na família convite, mas a CATEGORIA/rota nunca se
+// chamou por número — sempre "Verificações sem aceite".
+// ---------------------------------------------------------------------------
+
+test("o nome antigo '3 verificações sem aceite' não aparece em nenhum arquivo-fonte do CRM", () => {
+  const ofensores = arquivosFonte(RAIZ).filter((f) =>
+    fs.readFileSync(f, "utf8").includes("3 verificações sem aceite"),
+  );
+  assert.deepEqual(ofensores, [], "nome antigo encontrado — trocar por 'Verificações sem aceite'");
+});
+
+test("o nome antigo '3 verificações sem aceite' não aparece na extensão LinkedIn", () => {
+  const raizRepo = path.resolve(RAIZ, "..");
+  const pastas = ["LinkedIn Profile Extension", "LinkedIn Scr Extension"];
+  const ofensores: string[] = [];
+  for (const pasta of pastas) {
+    const dir = path.join(raizRepo, pasta);
+    if (!fs.existsSync(dir)) continue;
+    for (const nome of fs.readdirSync(dir)) {
+      if (!/\.(js|mjs)$/.test(nome)) continue;
+      const completo = path.join(dir, nome);
+      if (fs.readFileSync(completo, "utf8").includes("3 verificações sem aceite")) {
+        ofensores.push(path.join(pasta, nome));
+      }
+    }
+  }
+  assert.deepEqual(
+    ofensores,
+    [],
+    "nome antigo encontrado na extensão — trocar por 'Verificações sem aceite'",
+  );
 });

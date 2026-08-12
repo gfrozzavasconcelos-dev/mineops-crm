@@ -1,9 +1,13 @@
 import { useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, isPerdaMotivosValido, type MotivoPerda } from "@/lib/crm/situacao";
+import {
+  MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, isPerdaMotivosValido, motivoExigeFollowup, type MotivoPerda,
+} from "@/lib/crm/situacao";
 
 /**
  * Gate obrigatório antes de qualquer contato/oportunidade/negócio mudar para
@@ -13,23 +17,35 @@ import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, isPerdaMotivosValido, type MotivoPer
  * opcional. Reutilizar este componente em qualquer tela que precise desse gate, em
  * vez de duplicar a lógica de validação/seleção.
  *
+ * "Retornar depois" (motivo, não status — reestruturação de ponta a ponta,
+ * 2026-08-08) exige uma data de follow-up: a oportunidade foi encerrada agora,
+ * mas o próprio lead pediu/indicou reavaliação futura. A data reaproveita o
+ * campo `proximo_followup` já existente em contatos/oportunidades/negócios —
+ * nenhuma coluna nova. `onConfirm` recebe um 3º argumento `followupData`:
+ * `undefined` quando o motivo não exige data (não tocar o campo existente),
+ * string "YYYY-MM-DD" quando exige (sempre presente — o botão fica desabilitado
+ * até a data ser preenchida).
+ *
  * Cancelar ou fechar pelo X nunca altera o status nem salva nada — só reseta o
  * estado local do próprio diálogo.
  */
 export function MotivoPerdaDialog({ open, onCancel, onConfirm, pending, entidade = "registro" }: {
   open: boolean;
   onCancel: () => void;
-  onConfirm: (motivos: MotivoPerda[], observacao: string | null) => void;
+  onConfirm: (motivos: MotivoPerda[], observacao: string | null, followupData: string | undefined) => void;
   pending?: boolean;
   entidade?: string;
 }) {
   const [motivos, setMotivos] = useState<MotivoPerda[]>([]);
   const [observacao, setObservacao] = useState("");
-  const valido = isPerdaMotivosValido(motivos);
+  const [dataFollowup, setDataFollowup] = useState("");
+  const exigeFollowup = motivoExigeFollowup(motivos);
+  const valido = isPerdaMotivosValido(motivos) && (!exigeFollowup || !!dataFollowup);
 
   function fechar() {
     setMotivos([]);
     setObservacao("");
+    setDataFollowup("");
     onCancel();
   }
 
@@ -52,6 +68,19 @@ export function MotivoPerdaDialog({ open, onCancel, onConfirm, pending, entidade
             </label>
           ))}
         </div>
+        {exigeFollowup && (
+          <div className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-2.5">
+            <Label htmlFor="motivo-perda-followup" className="text-xs">
+              Data de follow-up (obrigatória para "Retornar depois")
+            </Label>
+            <Input
+              id="motivo-perda-followup"
+              type="date"
+              value={dataFollowup}
+              onChange={(e) => setDataFollowup(e.target.value)}
+            />
+          </div>
+        )}
         <Textarea
           rows={3}
           value={observacao}
@@ -65,9 +94,11 @@ export function MotivoPerdaDialog({ open, onCancel, onConfirm, pending, entidade
             onClick={() => {
               const obs = observacao.trim();
               const m = motivos;
+              const followup = exigeFollowup ? dataFollowup : undefined;
               setMotivos([]);
               setObservacao("");
-              onConfirm(m, obs || null);
+              setDataFollowup("");
+              onConfirm(m, obs || null, followup);
             }}
           >
             {pending ? "Salvando…" : "Confirmar perda"}

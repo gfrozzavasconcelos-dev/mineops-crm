@@ -190,21 +190,21 @@ test("'Segunda mensagem enviada' não aparece mais como opção nova em STATUS_O
   assert.ok(!STATUS_OFICIAIS.includes("Segunda mensagem enviada"));
 });
 
-test("'1º MENSAGEM ENVIADA' aparece em STATUS_OFICIAIS", () => {
+test("'Em nutrição' aparece em STATUS_OFICIAIS (substitui comercialmente 'Abordado'); '1º/2º MENSAGEM ENVIADA'/'Abordado' (extintos/legado, fundidos nele) não aparecem mais como oficiais", () => {
   const { STATUS_OFICIAIS } = carregarSandbox();
-  assert.ok(STATUS_OFICIAIS.includes("1º MENSAGEM ENVIADA"));
+  assert.ok(STATUS_OFICIAIS.includes("Em nutrição"));
+  assert.ok(!STATUS_OFICIAIS.includes("Abordado"));
+  assert.ok(!STATUS_OFICIAIS.includes("1º MENSAGEM ENVIADA"));
+  assert.ok(!STATUS_OFICIAIS.includes("2º MENSAGEM ENVIADA"));
 });
 
-test("'2º MENSAGEM ENVIADA' aparece em STATUS_OFICIAIS", () => {
-  const { STATUS_OFICIAIS } = carregarSandbox();
-  assert.ok(STATUS_OFICIAIS.includes("2º MENSAGEM ENVIADA"));
-});
-
-test("normalizarStatusParaExibicao reconhece as grafias antigas (registro salvo antes da atualização de dados)", () => {
+test("normalizarStatusParaExibicao reconhece as grafias antigas, incluindo os dois status extintos e 'Abordado' (registro salvo antes da atualização de dados)", () => {
   const { normalizarStatusParaExibicao } = carregarSandbox();
-  assert.equal(normalizarStatusParaExibicao("Mensagem enviada"), "1º MENSAGEM ENVIADA");
-  assert.equal(normalizarStatusParaExibicao("Segunda mensagem enviada"), "2º MENSAGEM ENVIADA");
-  assert.equal(normalizarStatusParaExibicao("1º MENSAGEM ENVIADA"), "1º MENSAGEM ENVIADA");
+  assert.equal(normalizarStatusParaExibicao("Mensagem enviada"), "Em nutrição");
+  assert.equal(normalizarStatusParaExibicao("Segunda mensagem enviada"), "Em nutrição");
+  assert.equal(normalizarStatusParaExibicao("1º MENSAGEM ENVIADA"), "Em nutrição");
+  assert.equal(normalizarStatusParaExibicao("2º MENSAGEM ENVIADA"), "Em nutrição");
+  assert.equal(normalizarStatusParaExibicao("Abordado"), "Em nutrição");
   assert.equal(normalizarStatusParaExibicao("Respondeu"), "Respondeu");
 });
 
@@ -215,20 +215,22 @@ test("normalizarStatusParaExibicao: valor desconhecido nunca é coagido para 'N�
   assert.equal(normalizarStatusParaExibicao(null), null);
 });
 
-test("normalizarStatusParaExibicao reconhece as variações de 'Conectado'/'Não aceitou' (aliases novos, ver situacao.ts)", () => {
+test("normalizarStatusParaExibicao reconhece as variações de 'Conectado' (aliases novos, ver situacao.ts); 'Não aceitou' funde para 'Convite enviado' desde a remoção de status obsoletos (2026-08-07)", () => {
   const { normalizarStatusParaExibicao } = carregarSandbox();
   assert.equal(normalizarStatusParaExibicao("Conexão aceita"), "Conectado");
-  assert.equal(normalizarStatusParaExibicao("Convite recusado"), "Não aceitou");
+  assert.equal(normalizarStatusParaExibicao("Convite recusado"), "Convite enviado");
 });
 
-test("normalizarStatusAbordagem: mesmo fallback de situacao.ts — valor vazio/desconhecido cai em 'Não abordado'", () => {
+test("normalizarStatusAbordagem: mesmo fallback de situacao.ts — valor vazio/desconhecido cai em 'Não conectado'", () => {
   const { normalizarStatusAbordagem } = carregarSandbox();
-  assert.equal(normalizarStatusAbordagem(""), "Não abordado");
-  assert.equal(normalizarStatusAbordagem(null), "Não abordado");
-  assert.equal(normalizarStatusAbordagem(undefined), "Não abordado");
-  assert.equal(normalizarStatusAbordagem("Status Que Não Existe"), "Não abordado");
+  assert.equal(normalizarStatusAbordagem(""), "Não conectado");
+  assert.equal(normalizarStatusAbordagem(null), "Não conectado");
+  assert.equal(normalizarStatusAbordagem(undefined), "Não conectado");
+  assert.equal(normalizarStatusAbordagem("Status Que Não Existe"), "Não conectado");
   assert.equal(normalizarStatusAbordagem("Conexão aceita"), "Conectado");
-  assert.equal(normalizarStatusAbordagem("Respondeu"), "Respondeu");
+  // "Respondeu" é AMBÍGUO (não mapeado a nenhum status novo — ver alias de
+  // "Em nutrição" em situacao.ts) — cai no fallback, nunca inventa a etapa.
+  assert.equal(normalizarStatusAbordagem("Respondeu"), "Não conectado");
 });
 
 test("STATUS_ALIASES_NORMALIZACAO cobre todos os status oficiais (mesma fonte de situacao.ts — nenhum status sem alias próprio, mesmo que só o valor oficial)", () => {
@@ -249,13 +251,18 @@ test("nenhuma grafia antiga (renomeada) aparece como valor oficial em STATUS_OFI
   }
 });
 
-test("'Conectado' e 'Não aceitou' fazem parte de STATUS_OFICIAIS (lacuna real encontrada nesta auditoria — a extensão estava sem os 2)", () => {
+test("'Conectado' faz parte de STATUS_OFICIAIS; 'Não aceitou'/'Respondeu'/'Em conversa' não são oficiais", () => {
   const { STATUS_OFICIAIS } = carregarSandbox();
   assert.ok(STATUS_OFICIAIS.includes("Conectado"));
-  assert.ok(STATUS_OFICIAIS.includes("Não aceitou"));
-  // 16 status (não mais 18): "Sem fit"/"Sem interesse" deixaram de ser status
-  // nesta tarefa — agora são motivos estruturados de "Perdido" (MOTIVOS_PERDA).
-  assert.equal(STATUS_OFICIAIS.length, 16, "régua oficial completa tem 16 status");
+  assert.ok(!STATUS_OFICIAIS.includes("Não aceitou"));
+  assert.ok(!STATUS_OFICIAIS.includes("Respondeu"));
+  assert.ok(!STATUS_OFICIAIS.includes("Em conversa"));
+  // 9 status desde a remoção de "Apresentação enviada" como opção nova
+  // (2026-08-11 — funde para "Em agendamento", mesma cadência 7+7): Não
+  // conectado, Convite enviado, Conectado, Em nutrição, Em agendamento,
+  // Agendado, Em proposta, Perdido, Ganho.
+  assert.equal(STATUS_OFICIAIS.length, 9, "régua oficial completa tem 9 status");
+  assert.ok(!STATUS_OFICIAIS.includes("Apresentação enviada"), "removida como opção nova em 2026-08-11");
 });
 
 test("'Sem fit'/'Sem interesse' não existem mais em STATUS_OFICIAIS (agora são motivos de 'Perdido', não status)", () => {
@@ -264,22 +271,26 @@ test("'Sem fit'/'Sem interesse' não existem mais em STATUS_OFICIAIS (agora são
   assert.ok(!STATUS_OFICIAIS.includes("Sem interesse"));
 });
 
-test("MOTIVOS_PERDA (extensão) tem os 10 motivos oficiais, cada um com rótulo em MOTIVO_PERDA_LABEL — mesma fonte de situacao.ts, nenhuma lista paralela", () => {
+test("MOTIVOS_PERDA (extensão) tem os 11 motivos oficiais (inclui 'retornar_depois'), cada um com rótulo em MOTIVO_PERDA_LABEL — mesma fonte de situacao.ts, nenhuma lista paralela", () => {
   const { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } = carregarSandbox();
-  assert.equal(MOTIVOS_PERDA.length, 10);
+  assert.equal(MOTIVOS_PERDA.length, 11);
   assert.ok(MOTIVOS_PERDA.includes("sem_fit"));
   assert.ok(MOTIVOS_PERDA.includes("sem_resposta"));
+  assert.ok(MOTIVOS_PERDA.includes("retornar_depois"));
   for (const m of MOTIVOS_PERDA) {
     assert.ok(typeof MOTIVO_PERDA_LABEL[m] === "string" && MOTIVO_PERDA_LABEL[m].length > 0, `motivo "${m}" sem rótulo`);
   }
 });
 
-test("STATUS_OFICIAIS inclui 'Em conversa' (mesma grafia do CRM principal, sem cadência automática)", () => {
+test("STATUS_OFICIAIS inclui 'Em nutrição'/'Em agendamento' com cadência correta ('Em nutrição' sem cadência automática, 'Em agendamento' com +7 dias)", () => {
   const { STATUS_OFICIAIS, STATUS_COM_CADENCIA_AUTOMATICA, calcularProximoFollowupPorStatus } =
     carregarSandbox();
-  assert.ok(STATUS_OFICIAIS.includes("Em conversa"));
-  assert.ok(!STATUS_COM_CADENCIA_AUTOMATICA.includes("Em conversa"));
-  assert.equal(calcularProximoFollowupPorStatus("Em conversa", "2026-01-10"), null);
+  assert.ok(STATUS_OFICIAIS.includes("Em nutrição"));
+  assert.ok(STATUS_OFICIAIS.includes("Em agendamento"));
+  assert.ok(!STATUS_COM_CADENCIA_AUTOMATICA.includes("Em nutrição"));
+  assert.ok(STATUS_COM_CADENCIA_AUTOMATICA.includes("Em agendamento"));
+  assert.equal(calcularProximoFollowupPorStatus("Em nutrição", "2026-01-10"), null);
+  assert.equal(calcularProximoFollowupPorStatus("Em agendamento", "2026-01-10"), "2026-01-17");
 });
 
 test("isStatusOficial reconhece todos os status da régua oficial", () => {
@@ -298,22 +309,23 @@ test("isStatusOficial: status desconhecido tem comportamento seguro (false, sem 
   assert.equal(isStatusOficial(null), false);
 });
 
-test("calcularProximoFollowupPorStatus bate com a regra oficial do CRM (atividades.ts: +2/+7/+7 dias)", () => {
+test("calcularProximoFollowupPorStatus bate com a regra oficial do CRM (atividades.ts: +2 Convite/+7 Apresentação enviada)", () => {
   const { calcularProximoFollowupPorStatus, somarDias } = carregarSandbox();
   const base = "2026-01-10";
   assert.equal(calcularProximoFollowupPorStatus("Convite enviado", base), somarDias(base, 2));
-  assert.equal(calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", base), somarDias(base, 7));
-  assert.equal(calcularProximoFollowupPorStatus("2º MENSAGEM ENVIADA", base), somarDias(base, 7));
+  assert.equal(calcularProximoFollowupPorStatus("Apresentação enviada", base), somarDias(base, 7));
   // Valores literais também, para não depender só de somarDias em auto-referência.
   assert.equal(calcularProximoFollowupPorStatus("Convite enviado", base), "2026-01-12");
-  assert.equal(calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", base), "2026-01-17");
-  assert.equal(calcularProximoFollowupPorStatus("2º MENSAGEM ENVIADA", base), "2026-01-17");
+  assert.equal(calcularProximoFollowupPorStatus("Apresentação enviada", base), "2026-01-17");
 });
 
-test("calcularProximoFollowupPorStatus: as grafias ANTIGAS não disparam mais cadência automática", () => {
+test("calcularProximoFollowupPorStatus: 'Abordado' e as grafias ANTIGAS/extintas não disparam cadência automática", () => {
   const { calcularProximoFollowupPorStatus } = carregarSandbox();
+  assert.equal(calcularProximoFollowupPorStatus("Abordado", "2026-01-10"), null);
   assert.equal(calcularProximoFollowupPorStatus("Mensagem enviada", "2026-01-10"), null);
   assert.equal(calcularProximoFollowupPorStatus("Segunda mensagem enviada", "2026-01-10"), null);
+  assert.equal(calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", "2026-01-10"), null);
+  assert.equal(calcularProximoFollowupPorStatus("2º MENSAGEM ENVIADA", "2026-01-10"), null);
 });
 
 test("calcularProximoFollowupPorStatus retorna null para todo status fora da cadência automática", () => {
@@ -343,17 +355,22 @@ test("aplicarRegraFollowupPorStatus: entrou na cadência automática -> retorna 
     somarDias(base, 2),
   );
   assert.equal(
-    aplicarRegraFollowupPorStatus("Convite enviado", "1º MENSAGEM ENVIADA", base),
+    aplicarRegraFollowupPorStatus("Conectado", "Apresentação enviada", base),
     somarDias(base, 7),
   );
+});
+
+test("aplicarRegraFollowupPorStatus: entrar em 'Abordado' NUNCA retorna data (sem cadência automática) — e limpa a pendência de 'Convite enviado'", () => {
+  const { aplicarRegraFollowupPorStatus } = carregarSandbox();
+  assert.equal(aplicarRegraFollowupPorStatus("Convite enviado", "Abordado", "2026-01-10"), null);
 });
 
 test("aplicarRegraFollowupPorStatus: saiu da cadência automática -> limpa o campo (null)", () => {
   const { aplicarRegraFollowupPorStatus } = carregarSandbox();
   assert.equal(aplicarRegraFollowupPorStatus("Convite enviado", "Respondeu", "2026-01-10"), null);
-  assert.equal(aplicarRegraFollowupPorStatus("2º MENSAGEM ENVIADA", "Perdido", "2026-01-10"), null);
+  assert.equal(aplicarRegraFollowupPorStatus("Apresentação enviada", "Perdido", "2026-01-10"), null);
   assert.equal(
-    aplicarRegraFollowupPorStatus("1º MENSAGEM ENVIADA", "Sem interesse", "2026-01-10"),
+    aplicarRegraFollowupPorStatus("Apresentação enviada", "Sem interesse", "2026-01-10"),
     null,
   );
 });
@@ -385,10 +402,10 @@ test("hojeISO usa fuso local, não UTC/toISOString", () => {
   assert.equal(hojeISO(), esperado);
 });
 
-test("statusIndicaAbordagem: só 'Não abordado' não indica abordagem (mesma regra de isAbordado)", () => {
+test("statusIndicaAbordagem: só 'Não conectado' não indica abordagem (mesma regra de isContatoIniciado)", () => {
   const { STATUS_OFICIAIS, statusIndicaAbordagem } = carregarSandbox();
   for (const status of STATUS_OFICIAIS) {
-    assert.equal(statusIndicaAbordagem(status), status !== "Não abordado");
+    assert.equal(statusIndicaAbordagem(status), status !== "Não conectado");
   }
 });
 
@@ -514,7 +531,7 @@ test("isPrioridadeOficial reconhece os 4 valores oficiais e rejeita qualquer out
   assert.equal(isPrioridadeOficial(undefined), false);
 });
 
-test("getRotuloReagendarCadencia retorna rótulo só para os 3 status da cadência automática", () => {
+test("getRotuloReagendarCadencia retorna rótulo só para os status da cadência automática", () => {
   const { getRotuloReagendarCadencia, STATUS_OFICIAIS, STATUS_COM_CADENCIA_AUTOMATICA } =
     carregarSandbox();
   for (const status of STATUS_COM_CADENCIA_AUTOMATICA) {

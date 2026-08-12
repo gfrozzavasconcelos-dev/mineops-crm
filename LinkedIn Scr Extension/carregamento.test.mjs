@@ -15,9 +15,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ler = (nome) => readFileSync(path.join(__dirname, nome), "utf8");
@@ -31,14 +32,16 @@ const codigoBackground = background
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace(/(^|[^:])\/\/.*$/gm, "$1");
 
-/** Ordem obrigatória: quem define vem antes de quem consome. */
-const ESPERADA = [
-  "scraper-core.js",
-  "simul8-filtro.js",
-  "semantica.js",
-  "regra-crm.js",
-  "content.js",
-];
+/**
+ * Ordem obrigatória: quem define vem antes de quem consome.
+ *
+ * "simul8-filtro.js"/"semantica.js" (motor de classificação comercial —
+ * veredito Incluído/Revisar/Excluído + expansão semântica dos termos)
+ * DELETADOS em 2026-08-11: filtro comercial removido por decisão explícita
+ * do usuário, sem outro uso. `regra-crm.js` continua — não é filtro, só
+ * enriquece o registro com área/senioridade.
+ */
+const ESPERADA = ["scraper-core.js", "regra-crm.js", "content.js"];
 
 test("o manifest carrega os scripts na ordem certa, com regra-crm.js incluído", () => {
   const js = manifest.content_scripts[0].js;
@@ -48,8 +51,14 @@ test("o manifest carrega os scripts na ordem certa, com regra-crm.js incluído",
 test("o service worker importa regra-crm.js (senão crmEnriquecerLote não existe lá)", () => {
   const m = codigoBackground.match(/importScripts\(([^)]*)\)/);
   assert.ok(m, "importScripts não encontrado em background.js");
-  for (const arquivo of ["scraper-core.js", "simul8-filtro.js", "regra-crm.js"]) {
+  for (const arquivo of ["scraper-core.js", "regra-crm.js"]) {
     assert.ok(m[1].includes(arquivo), `${arquivo} precisa estar no importScripts`);
+  }
+  for (const removido of ["simul8-filtro.js", "semantica.js"]) {
+    assert.ok(
+      !m[1].includes(removido),
+      `${removido} foi deletado em 2026-08-11 — não pode voltar ao importScripts`,
+    );
   }
 });
 
@@ -67,31 +76,52 @@ test("a injeção programática usa a MESMA lista do manifest", () => {
   );
 });
 
-test("background.js realmente aplica a classificação do CRM antes de exportar", () => {
+test("background.js enriquece com a régua do CRM, mas NUNCA filtra comercialmente antes de exportar", () => {
   assert.match(
     codigoBackground,
     /crmEnriquecerLote\(/,
     "sem esta chamada o CSV sai com Área e Senioridade vazias",
   );
-  const iFiltro = codigoBackground.indexOf("simul8ClassificarLote(");
-  const iEnriquecer = codigoBackground.indexOf("crmEnriquecerLote(");
-  assert.ok(
-    iFiltro >= 0 && iEnriquecer > iFiltro,
-    "o enriquecimento vem depois do filtro SIMUL8, sobre o lote já classificado",
+  for (const removido of [
+    "simul8ClassificarLote(",
+    "simul8OrdenarPorVeredito(",
+    "simul8FiltrarParaExportacao(",
+    "SIMUL8_MODOS_EXPORTACAO",
+    "modoExportacao",
+  ]) {
+    assert.ok(
+      !codigoBackground.includes(removido),
+      `"${removido}" foi removido em 2026-08-11 (regra comercial definitiva: sem filtro) — não pode voltar`,
+    );
+  }
+});
+
+test("fecharEmpresa exporta TODOS os contatos raspados da empresa, sem filtrar subconjunto", () => {
+  const i = codigoBackground.indexOf("async function fecharEmpresa");
+  assert.ok(i >= 0, "fecharEmpresa não encontrada");
+  const corpo = codigoBackground.slice(i, codigoBackground.indexOf("\n}", i));
+  assert.match(
+    corpo,
+    /const leads = crmEnriquecerLote\(brutos\)/,
+    "leads precisa vir direto do enriquecimento sobre TODOS os brutos coletados, sem filtro no meio",
   );
 });
 
-test("baixar de novo pelo painel respeita o modo de exportação configurado", () => {
-  // Antes o handler exportava item.leads (TODOS os classificados), então o CSV
-  // baixado pelo painel divergia do que a extensão baixou sozinha ao terminar a
-  // empresa — mesmo nome de arquivo, conteúdo diferente.
+test("baixar de novo pelo painel entrega exatamente o que já foi exportado (sem reaplicar modo)", () => {
+  // Antes o handler filtrava item.leads (TODOS os classificados) de novo pelo
+  // modo configurado. Sem filtro, item.leads JÁ É o que foi exportado — baixar
+  // de novo precisa devolver o mesmo conteúdo, nunca um subconjunto.
   const i = codigoBackground.indexOf("SCR_RESULTADO_EMPRESA:");
   assert.ok(i >= 0, "handler SCR_RESULTADO_EMPRESA não encontrado");
-  const trecho = codigoBackground.slice(i, i + 1400);
-  assert.match(trecho, /simul8FiltrarParaExportacao\(/, "o modo precisa ser aplicado aqui também");
+  const trecho = codigoBackground.slice(i, i + 900);
+  assert.match(
+    trecho,
+    /csv:\s*scrGerarCsvLeads\(todos\)/,
+    "csv precisa vir de TODOS os leads da empresa, sem filtro",
+  );
   assert.ok(
-    !/csv:\s*scrGerarCsvLeads\(item\.leads/.test(trecho),
-    "não exportar item.leads cru: ele contém até os Excluídos",
+    !trecho.includes("simul8FiltrarParaExportacao("),
+    "não pode mais reaplicar nenhum modo de exportação",
   );
 });
 
@@ -164,6 +194,30 @@ test("a prova de fim exige contagem estável, não só ausência de botão", () 
   assert.match(corpo, /SEM_PERFIL/, "página vazia nunca é fim de lista");
 });
 
+test("simul8-filtro.js foi deletado — motor de classificação comercial sem outro uso", () => {
+  const js = manifest.content_scripts[0].js;
+  assert.ok(!js.includes("simul8-filtro.js"), "não pode estar no manifest");
+  assert.ok(
+    !existsSync(path.join(__dirname, "simul8-filtro.js")),
+    "simul8-filtro.js não deveria existir mais no diretório da extensão",
+  );
+});
+
+test("nenhum contato deixa de entrar no CSV por cargo/área/senioridade/score — regra comercial definitiva de 2026-08-11", () => {
+  for (const termo of [
+    "incluidos-e-revisar",
+    "somente incluidos",
+    "lista completa",
+    "somente excluidos",
+    "o que vai para o csv",
+  ]) {
+    assert.ok(
+      !codigoBackground.toLowerCase().includes(termo),
+      `"${termo}" não pode mais existir em background.js`,
+    );
+  }
+});
+
 test("regra-crm.js mantém os marcadores do gerador (não virou arquivo editado à mão)", () => {
   assert.match(regraCrm, /\/\/ CRM_REGRA:GENERATED:START/);
   assert.match(regraCrm, /\/\/ CRM_REGRA:GENERATED:END/);
@@ -186,34 +240,63 @@ test("o bloco gerado está preenchido (o sync já rodou neste checkout)", () => 
   assert.match(bloco, /"Operações"/, "as áreas oficiais do CRM deveriam estar no bloco");
 });
 
-test("semantica.js está nos TRÊS pontos de carregamento", () => {
-  // Mesmo risco de sempre: script clássico só existe onde foi declarado.
+test("semantica.js foi deletado — não existe mais em nenhum ponto de carregamento", () => {
+  // Motor de expansão semântica existia SÓ para apoiar o filtro comercial
+  // (SIMUL8), removido em 2026-08-11. Sem outro consumidor, o arquivo virou
+  // código morto e foi deletado — não pode voltar a nenhum dos três pontos.
   const js = manifest.content_scripts[0].js;
-  assert.ok(js.includes("semantica.js"), "falta no manifest");
+  assert.ok(!js.includes("semantica.js"), "não pode estar no manifest");
   const imp = codigoBackground.match(/importScripts\(([^)]*)\)/);
-  assert.ok(imp && imp[1].includes("semantica.js"), "falta no importScripts");
+  assert.ok(imp && !imp[1].includes("semantica.js"), "não pode estar no importScripts");
   const files = codigoBackground.match(/files:\s*\[([^\]]*)\]/);
-  assert.ok(files && files[1].includes("semantica.js"), "falta na injeção programática");
-});
-
-test("semantica.js é carregado ANTES de quem o consome", () => {
-  const js = manifest.content_scripts[0].js;
-  assert.ok(js.indexOf("semantica.js") < js.indexOf("content.js"));
-});
-
-test("o filtro expande os termos antes de classificar", () => {
-  assert.match(
-    codigoBackground,
-    /semExpandirLista\([\s\S]{0,80}termosInclusao/,
-    "termos de inclusão precisam passar pela expansão semântica",
+  assert.ok(files && !files[1].includes("semantica.js"), "não pode estar na injeção programática");
+  assert.ok(
+    !existsSync(path.join(__dirname, "semantica.js")),
+    "semantica.js não deveria existir mais no diretório da extensão",
   );
-  assert.match(codigoBackground, /semExpandirLista\([\s\S]{0,80}termosExclusao/);
 });
 
-test("expansão vazia não apaga o que o usuário digitou", () => {
-  // Se semExpandirLista devolvesse [] por qualquer motivo, cair para a lista
-  // original é o que impede o filtro virar "aceita tudo" em silêncio.
-  const i = codigoBackground.indexOf("expInclusao");
-  const trecho = codigoBackground.slice(i, i + 700);
-  assert.match(trecho, /expInclusao\.termos\.length\s*\?[\s\S]{0,80}config\.termosInclusao/);
+// ---------------------------------------------------------------------------
+// crmEnriquecerLote (regra-crm.js) — prova FUNCIONAL de que enriquecimento
+// nunca descarta contato, cobrindo os cenários da regra comercial definitiva
+// de 2026-08-11 (cargo irrelevante ao SIMUL8, RH, estágio, cargo vazio, baixa
+// confiança de classificação). `.map`, nunca `.filter` — mas isso já era
+// verdade antes; o teste existe para travar contra regressão.
+// ---------------------------------------------------------------------------
+
+const sandboxCrm = vm.createContext({ console, module: { exports: {} } });
+vm.runInContext(regraCrm, sandboxCrm, { filename: "regra-crm.js" });
+const { crmEnriquecerLote } = sandboxCrm.module.exports;
+
+test("crmEnriquecerLote preserva TODOS os contatos, qualquer que seja o cargo", () => {
+  const entrada = [
+    { nome: "Ana", cargo: "Analista de Recursos Humanos" },
+    { nome: "Bruno", cargo: "Estagiário de Marketing" },
+    { nome: "Carla", cargo: "Advogada" },
+    { nome: "Diego", cargo: "" },
+    { nome: "Elis", cargo: null },
+    { nome: "Fábio", cargo: "Coordenador de Operações" },
+    { nome: "Gustavo", cargo: "Assistente Financeiro" },
+    { nome: "Helena", cargo: "xyz cargo nunca visto 123" },
+  ];
+  const saida = crmEnriquecerLote(entrada);
+  assert.equal(
+    saida.length,
+    entrada.length,
+    "nenhum contato pode ser descartado no enriquecimento",
+  );
+  assert.deepEqual(
+    saida.map((p) => p.nome),
+    entrada.map((p) => p.nome),
+    "mesma ordem, mesmas pessoas",
+  );
+});
+
+test("crmEnriquecerLote nunca lança para cargo ausente/vazio (sem e-mail/telefone não é motivo de exclusão aqui)", () => {
+  assert.doesNotThrow(() =>
+    crmEnriquecerLote([{ nome: "Sem cargo" }, { nome: "Vazio", cargo: "" }]),
+  );
+  const saida = crmEnriquecerLote([{ nome: "Sem cargo" }]);
+  assert.equal(saida.length, 1);
+  assert.equal(saida[0].nome, "Sem cargo");
 });

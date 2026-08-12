@@ -59,12 +59,17 @@ test("nenhum status válido do CRM fica ausente da extensão gerada — todos os
   const fonte = lerFonteDeStatus();
   assert.deepEqual([...fonte.statusOficiais], [...STATUS_ABORDAGEM_OFICIAIS]);
   assert.ok(fonte.statusOficiais.includes("Conectado"), "'Conectado' não pode ficar ausente");
-  assert.ok(fonte.statusOficiais.includes("Não aceitou"), "'Não aceitou' não pode ficar ausente");
+  // "Não aceitou" removido como status oficial (2026-08-07) — não deve aparecer.
+  assert.ok(!fonte.statusOficiais.includes("Não aceitou"), "'Não aceitou' não deveria estar entre os status oficiais");
 });
 
-test("nenhum status obsoleto (grafias antigas, ou 'Sem fit'/'Sem interesse' descontinuados como status) aparece como valor oficial na extensão gerada", () => {
+test("nenhum status obsoleto (grafias antigas, ou status descontinuados na remoção de status obsoletos de 2026-08-07) aparece como valor oficial na extensão gerada", () => {
   const fonte = lerFonteDeStatus();
-  for (const obsoleto of ["Mensagem enviada", "Segunda mensagem enviada", "Conversa ativa", "Sem fit", "Sem interesse"]) {
+  for (const obsoleto of [
+    "Mensagem enviada", "Segunda mensagem enviada", "Conversa ativa", "Sem fit", "Sem interesse",
+    "Não aceitou", "E-mail enviado", "Follow-up necessário", "Reunião agendada", "Reunião realizada",
+    "Oportunidade criada", "Cliente",
+  ]) {
     assert.ok(!fonte.statusOficiais.includes(obsoleto), `"${obsoleto}" não deveria estar entre os status oficiais`);
   }
 });

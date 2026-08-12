@@ -4,6 +4,332 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] Serviço/Produto habilitado + backfill global SIMUL8/Guilherme (2026-08-12)
+
+Migration `20260717090000_contatos_servicos_produtos.sql` **estava aplicada
+em produção** (documentação anterior dizia "Não" — confirmado ao vivo via
+`GET /rest/v1/contatos?select=servicos_produtos`, 200 OK). Único código
+necessário: `SERVICOS_PRODUTOS_DISPONIVEL` (`schemaFlags.ts`) virada para
+`true` — os pares `protegerPatch*`/`comSelect*` já existentes destravam
+leitura/escrita/filtro em todos os call-sites (`contatos/index.tsx`,
+`contatos/$id.tsx`, `empresas/$id.tsx`, `importar.tsx`,
+`ImportarContatosEmpresaDialog.tsx`) sem precisar tocar nenhum deles; o toast
+"migration pendente" para esse campo deixa de aparecer pela mesma flag.
+Mesma auditoria encontrou `20260719100000_contatos_linkedin_chave_nome_
+normalizado.sql` também já aplicada (colunas geradas, sem flag — nenhuma
+funcionalidade depende delas hoje, otimização futura fora de escopo). Nenhuma
+outra migration pendente encontrada cumpria os critérios (bloquear
+funcionalidade hoje existente em Contatos) para ser aplicada nesta tarefa.
+
+**Backfill executado com autorização explícita do usuário**
+(`scripts/backfill-simul8-responsavel-guilherme.ts --apply`) sobre os 3285
+contatos reais: todos passaram a ter `"SIMUL8"` em `servicos_produtos`
+(preservando qualquer outro valor existente — nenhum contato tinha, na
+prática) e `responsavel_id` = Guilherme (único match por nome em
+`responsaveis`, nunca hardcoded). Validação pós-backfill: 0 sem SIMUL8, 0
+sem responsável, 0 com responsável diferente, total inalterado (3285).
+Snapshot de rollback salvo em `imports/notion/logs/` (gitignored, contém
+dado real — nunca commitado).
+
+**Import (`/importar`, `import-contatos.ts`, `importMinimo.ts`)**: auditado,
+nenhum default automático de SIMUL8/Guilherme para contato novo foi
+adicionado — o cadastro/importação continuam com seleção manual desses dois
+campos (nenhuma política comercial existente já os pré-selecionava, então
+centralizar um default agora seria decisão de produto nova, fora do
+autorizado nesta tarefa).
+
+Testes: `test:crm` 1149/1149 (8 novos em `schemaFlags.test.ts`, cobertura
+que não existia para nenhuma das 4 flags), `test:linkedin-extension`
+339/339, `typecheck` e `build` limpos. Validação manual no navegador **não
+executada**: exigiria digitar a senha real da conta CRM como parâmetro de
+tool call, o que exporia a credencial na transcrição — vedado pela Seção 4
+do `CLAUDE.md`; roteiro escrito entregue no relatório da tarefa em vez disso.
+
+## [ATUAL] LinkedIn Scr: filtro comercial SIMUL8 removido por completo (2026-08-11)
+
+Decisão explícita do usuário: **todo contato raspado com sucesso vai para o
+CSV** — a extensão de scraping (`LinkedIn Scr Extension/`, **não confundir**
+com `LinkedIn Profile Extension/`, o conector do CRM) não decide mais
+inclusão/exclusão comercial. Detalhe completo em
+`docs/claude/extensao-linkedin.md`.
+
+- **Deletados** (sem outro uso): `simul8-filtro.js` (veredito Incluído/
+  Revisar/Excluído + modos de exportação) e `semantica.js` (expansão
+  semântica dos termos do filtro), com os respectivos arquivos de teste.
+- **UI removida** de `popup.html`: select "O que vai para o CSV" (4 opções),
+  termos de inclusão/exclusão, métricas Incluídos/Revisar/Excluídos —
+  achado da tarefa: essa UI já era **decorativa**, sem wiring em `popup.js`
+  (o modo de exportação sempre usava o default do service worker,
+  independente do que o usuário selecionasse no painel).
+- **`background.js`**: `fecharEmpresa`/`SCR_RESULTADO_EMPRESA` não filtram
+  mais — `leads` é sempre `crmEnriquecerLote(brutos)` (só área/senioridade,
+  nunca gating) ordenado por nome, sempre igual ao total coletado.
+- **Nenhuma mudança no CRM**: `SCR_CSV_CABECALHO`/`scrGerarCsvLeads` (CSV
+  real de importação) nunca tiveram coluna de classificação nem filtro
+  interno — já eram um `.map` 1:1 desde 2026-08-05; o gating vivia só em
+  `background.js`, antes de chamar essas funções. Contrato de importação
+  preservado sem qualquer alteração.
+- **Preservado**: filtro por keyword do próprio LinkedIn (controle técnico
+  de scraping), rejeição técnica de card inválido, dedupe por slug
+  canônico, CSV de descartes (falhas técnicas, nunca exclusão comercial).
+- Testes: `test:scr-extension` 108/108 (era 112 — 2 arquivos de teste
+  exclusivos do filtro/semântica deletados, testes novos de comportamento
+  cobrindo a regra "todo contato raspado vai para o CSV" compensam a queda).
+  `test:crm`/`test:linkedin-extension`/`typecheck`/`build` não rodados
+  nesta tarefa por não terem nenhum arquivo alterado (confirmado por grep —
+  mudança isolada em `LinkedIn Scr Extension/` + `eslint.config.js`).
+
+## [ATUAL] Execução consolidada: regra de execução, Dashboard, status, cadência de verificação (2026-08-11)
+
+SEM migration, SEM backfill, SEM UPDATE em dado real. Pedido único do
+usuário cobrindo 6 frentes independentes, todas concluídas no mesmo ciclo
+(nenhuma ficou de "próximo passo" por já ser executável).
+
+- **Regra permanente de execução**: `CLAUDE.md` Seção 6.1 (nova) formaliza
+  "maximizar o que é concluído por ciclo" — fluxo diagnóstico → implementação
+  → testes → validação → limpeza → relatório, sem fragmentar um mesmo
+  objetivo em vários prompts. Seção 8 (relatório final) ajustada: "próximo
+  passo" só pode ser bloqueio real. `CHATGPT.md` (arquivo do usuário, fora de
+  `docs/claude/`) ganhou uma linha equivalente na Seção 7.
+- **Dashboard — card "Retornar depois"**: removido em ciclo anterior deste
+  mesmo dia (`RetornarDepoisWidget.tsx` deletado, import/uso em
+  `routes/index.tsx` removido, queries `["dashboard","retornar-depois"]`/
+  `["dashboard","retornar-depois-total"]` eliminadas). Confirmado sem sobra
+  nesta rodada. Motivo `retornar_depois` (`MOTIVOS_PERDA`) e a seção
+  equivalente em `/perdidos` continuam intactos — conceito comercial
+  preservado fora do Dashboard.
+- **"Apresentação enviada" removida como status oficial/selecionável**:
+  `STATUS_ABORDAGEM_OFICIAIS` (situacao.ts) cai de 10 para **9**. Funde para
+  "Em agendamento" em `STATUS_ABORDAGEM_ALIASES` (sempre compartilharam a
+  cadência 7+7 e o teto de verificação da família agendamento — fundir não
+  perde regra ativa). Removida como DESTINO em `getTransicoesValidasStatus`
+  (de "Em nutrição" e dos legados "Abordado"/"1º/2º MENSAGEM ENVIADA");
+  continua como chave própria (`"Apresentação enviada": ["Em agendamento"]`)
+  para um contato legado nesse literal nunca ver o Select em branco.
+  Continua reconhecida em toda função de classificação por status atual
+  (`isConversaAtiva`, `STATUS_MENSAGEM_OU_ALEM`, `isComunicacaoAtivaEnviada`,
+  `getTipoAtividadeContato`, `getProximaAcaoContato`,
+  `calcularProximoFollowupPorStatus`, `getRotuloReagendarCadencia`,
+  `STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`, `getRotuloVerificacaoAceite`) —
+  tratamento de dado legado, nunca opção nova. **12 pontos do código**
+  precisaram de compatibilidade (contados por grep, sem consultar dado real):
+  situacao.ts (5 arrays/constantes + 1 alias), atividades.ts
+  (`getTransicoesValidasStatus`), verificacoesAceite.ts (1 comentário/família),
+  `views.ts`/`contatos/index.tsx` (filtro `apresentacao-enviada`, preservado —
+  utilidade para localizar o backlog legado), `indicadores-comerciais.tsx`
+  (KPI `apresentacoesEnviadas` e `MARCOS_HISTORICO`, preservados sem
+  alteração), extensão (`linkedin-utils.js`, regenerado via sync).
+- **Cadência de verificação de aceite — REGRA COMERCIAL DEFINITIVA da
+  família CONVITE redefinida** (decisão explícita do usuário nesta tarefa,
+  supersede o teto único de 2, fixado em 2026-08-04):
+  `MAX_VERIFICACOES_ACEITE_CONVITE = 3` (1ª +2 dias, 2ª +7 dias, 3ª ENCERRA,
+  nunca uma 4ª). A família AGENDAMENTO ficou fora do escopo do pedido e
+  mantém `MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2` (+7, encerra, sem
+  mudança) — as duas famílias têm tetos PRÓPRIOS agora, decididos por
+  `getMaxVerificacoesAceite(status)`, nunca um número fixo isolado. **Bug
+  real corrigido** na mesma tarefa: o reagendamento da verificação usava
+  `calcularProximoFollowupPorStatus(status)` sozinho (status-only) — como o
+  status nunca muda durante o fluxo de verificação, a 2ª verificação de
+  convite sempre reagendava +2 de novo, nunca o +7 documentado; corrigido com
+  `getIntervaloProximaVerificacaoAceite(status, contagemAtual)`, que decide
+  pelo status **e** pela contagem. `getRotuloVerificacaoAceiteComPrazo` (novo)
+  monta o texto completo exibido — nunca promete "+2"/"+7" na última
+  verificação de cada família. **Lacuna de persistência corrigida**: a
+  central completa de Atividades (`atividades.tsx`) não tinha o botão de
+  verificação — só reagendava sem nunca incrementar `verificacoes_convite`,
+  o que impedia a cadência de terminar para quem usava só essa tela; ganhou
+  o mesmo botão de `AtividadesJanelaFixaView.tsx`. `VerificacoesSemAceiteSection.tsx`
+  passou a filtrar por família em memória (`estaNaCategoriaEspecialVerificacao`)
+  em vez de um `.gte` fixo. Sem migration — mesma coluna
+  `verificacoes_convite`/`verificacao_convite_em` reaproveitada (a estrutura
+  atual já permitia distinguir a etapa; nenhuma impossibilidade estrutural
+  encontrada).
+- **Extensão LinkedIn sincronizada** via `npm run sync:extension-status`
+  (status/aliases), `sync:extension-cadencia` (sem mudança de valor — só
+  reconfirmado), `sync:extension-modelo` (`MC_MAX_VERIFICACOES_ACEITE_CONVITE`/
+  `MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO` substituem o antigo
+  `MC_MAX_VERIFICACOES_ACEITE` único) — `shared/*.json` e o bloco gerado de
+  `linkedin-utils.js` regenerados pelos scripts, nunca editados à mão. Fluxo
+  de controle hand-mirrored atualizado em `linkedin-utils.js`
+  (`getMaxVerificacoesAceiteExt`, `getIntervaloProximaVerificacaoAceiteExt`,
+  `registrarVerificacaoAceiteExt` — agora recebe `status` em vez de uma data
+  já calculada, mesmo bug corrigido do lado CRM), `background.js`
+  (`handleRegistrarVerificacaoAceite`) e `content.js` (painel de jornada,
+  contagem/teto exibidos por família via `c.status`).
+- Testes: `test:crm` 1119/1119 (verificacoesAceite.test.ts reescrito para
+  as duas famílias com tetos divergentes; reestruturacaoReguaComercial.test.ts,
+  modeloComercial.test.ts, situacao.test.ts, dashboard-contatos-parity.test.ts
+  e modeloComercialSync.test.ts ajustados para a nova régua/assinatura),
+  `test:linkedin-extension` 339/339 (2 testes novos cobrindo os dois tetos em
+  `background.test.mjs`; `linkedin-utils.test.mjs` ajustado para 9 status
+  oficiais), `typecheck` e `build` limpos.
+
+## [ATUAL] Reestruturação de ponta a ponta da régua comercial de Contatos (2026-08-08)
+
+SEM migration, SEM backfill, SEM UPDATE em dado real — `contatos.status` é
+TEXT livre. Substitui a régua linear de 8 status (rodada anterior) por uma
+régua de 10 status com DOIS CAMINHOS a partir de "Conectado" (nunca
+obrigatoriamente sequenciais): "Em nutrição" (comunicação passiva) e "Em
+agendamento" (abordagem direta) → "Agendado" → "Em proposta" → "Ganho"/
+"Perdido". "Apresentação enviada" continua oficial, ponte entre os dois
+caminhos, agora com a MESMA cadência (7+7 dias) de "Em agendamento".
+
+- **Status**: `STATUS_ABORDAGEM_OFICIAIS` (situacao.ts) = Não conectado,
+  Convite enviado, Conectado, Em nutrição, Apresentação enviada, Em
+  agendamento, Agendado, Em proposta, Perdido, Ganho. "Convite enviado"
+  MANTIDO (divergência deliberada da lista de 9 pedida) — arquitetura de
+  Verificações sem aceite depende dele; volumetria real: 469 contatos
+  (14,8% da base). "Abordado"→"Em nutrição" e os 7 status já removidos em
+  2026-08-07 continuam como aliases de leitura (`STATUS_ABORDAGEM_ALIASES`).
+  "Respondeu"/"Em conversa" (status oficiais da rodada anterior, 8 e 0
+  contatos reais) ficaram AMBÍGUOS — sem alias de normalização, mas
+  continuam reconhecidos literalmente nas listas de classificação em
+  runtime (conversa ativa, comunicação enviada).
+- **Cadência centralizada**: `DIAS_CADENCIA_AGENDAMENTO = 7`
+  (atividades.ts, renomeada de `DIAS_CADENCIA_APRESENTACAO`) — única fonte
+  para "Em agendamento" e "Apresentação enviada". "Em nutrição"/"Agendado"/
+  "Em proposta"/"Ganho" nunca geram cadência automática.
+- **Verificação/confirmação generalizada**: `verificacoesAceite.ts`
+  (`STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`, novo `getRotuloVerificacaoAceite`)
+  passou a cobrir 2 famílias (convite; agendamento), reaproveitando o MESMO
+  contador `verificacoes_convite`/`verificacao_convite_em` — nenhuma coluna
+  nova. Espelhado na extensão (`VA_STATUS_ELEGIVEIS`,
+  `getRotuloVerificacaoAceiteExt`, hand-mirrored).
+- **Retornar depois**: novo motivo estruturado de "Perdido"
+  (`MOTIVOS_PERDA`, nunca status), exige data de follow-up
+  (`motivoExigeFollowup`) — reaproveita `proximo_followup` já existente.
+  `MotivoPerdaDialog` (compartilhado por contato/oportunidade/negócio)
+  ganhou o campo de data condicional.
+- **Ganho**: novo status oficial de fechamento positivo — antes fundido em
+  "Abordado" por falta de destino melhor (corrigido). Conta como
+  comunicação ativa enviada, não gera atividade automática (mesmo
+  tratamento do legado "Cliente"), sincronizado com a extensão. Nenhuma
+  automação de renovação anual (sem definição comercial de gatilho/data).
+- **Rota nova `/perdidos`**: evolução da visão `/contatos?view=perdidos` —
+  paginação/filtros server-side (motivo, "Retornar depois", follow-up,
+  empresa, responsável, prioridade), "data da perda" derivada de
+  `historico_transicoes_status`. Card "Contatos perdidos" do Dashboard
+  passou a apontar para lá. Novo widget `RetornarDepoisWidget` no Dashboard
+  (top 5 mais urgentes + "Ver todos").
+- **Log unificado no contato**: card "Histórico" (`contatos/$id.tsx`)
+  mescla `interacoes` + `historico_transicoes_status` numa timeline única,
+  funciona para qualquer status; botão "Registrar" reaproveita
+  `AcoesRapidasContato`/`RegistrarInteracaoDialog` já existentes.
+- **Extensão LinkedIn**: sincronizada via `sync:extension-status`,
+  `sync:extension-cadencia`, `sync:extension-modelo` + edição manual
+  espelhada das partes de fluxo de controle (normalização, `derivarModeloComercialExt`,
+  verificação generalizada) em `linkedin-utils.js`/`background.js`.
+- Testes: `test:crm` 1108/1108 (18 novos, arquivo dedicado
+  `reestruturacaoReguaComercial.test.ts`), `test:linkedin-extension`
+  337/337, typecheck e build limpos.
+- **Pendências de saneamento de dado** (nenhuma ação automática): "Abordado"
+  (116 contatos reais) e "Respondeu" (8 contatos reais) continuam com o
+  literal antigo gravado — funcionam corretamente via alias/classificação,
+  mas um backfill futuro (dry-run, com autorização) poderia normalizar o
+  campo em si. "Respondeu" especificamente precisa de decisão humana (não
+  há mapeamento automático seguro).
+
+## [ATUAL] Remoção de status obsoletos, Atribuição Assistida e coluna Jornada Comercial (2026-08-07)
+
+Rodada seguinte à reestruturação abaixo, na mesma data. SEM migration, SEM
+backfill, SEM UPDATE em dado real — só remoção operacional (o que é
+oferecido como opção nova) e leitura de compatibilidade para dado legado.
+
+- **7 status removidos** de `STATUS_ABORDAGEM_OFICIAIS` (situacao.ts, 15→8
+  entradas): `"Não aceitou"`, `"E-mail enviado"`, `"Follow-up necessário"`,
+  `"Reunião agendada"`, `"Reunião realizada"`, `"Oportunidade criada"`,
+  `"Cliente"`. Volumetria na remoção: 0 contatos reais em todos, exceto
+  "E-mail enviado" (1). Cada um funde para "Convite enviado" ("Não
+  aceitou", sem evidência) ou "Abordado" (os outros 6, implicavam
+  evidência de comunicação) em `STATUS_ABORDAGEM_ALIASES` — leitura de dado
+  legado, nunca oferecidos como opção nova. Funcionalidade preservada nos
+  módulos próprios (follow-up/atividades, reunião/interações, oportunidade/
+  módulo Oportunidades, verificação de aceite/`verificacoes_convite`,
+  e-mail/`isComunicacaoAtivaEnviada`). Detalhe completo em
+  `docs/claude/contatos-e-cadencia.md`.
+- **"Atribuição assistida" removida por completo**: menu, rota
+  `/atribuicao-assistida`, `src/lib/crm/atribuicaoAssistida.ts` + 2 arquivos
+  de teste exclusivos deletados (nenhum outro consumidor, confirmado por
+  grep antes da remoção). Atribuição de `responsavel_id` (normal, direta em
+  Contatos/Empresas/Interações/Tarefas) **preservada e intacta**.
+- **Coluna "Jornada comercial" removida** da listagem de Contatos
+  (`contatos/index.tsx`) — header, ícone de raio (`AcoesRapidasContato`) e
+  chips (`JornadaComercial`) retirados dessa tela; `colSpanTabela` ajustado.
+  Ambos os componentes **continuam existindo e em uso** na página de
+  Empresa (`empresas/$id.tsx`) — nada foi deletado do domínio comercial, só
+  a apresentação nesta listagem específica.
+- **3 views de Contatos removidas** (`views.ts`, `ContatoView`):
+  `oportunidade-criada`, `reuniao-agendada`, `followup-necessario` — cada
+  uma filtrava por um dos 7 status removidos; sem outro consumidor
+  (confirmado por grep). Switch cases correspondentes removidas de
+  `contatos/index.tsx`.
+- **Cadência (`atividades.ts`, `getTransicoesValidasStatus`)**: mapa de
+  avanço reescrito para nunca oferecer os 7 status removidos como destino
+  (ex.: "Convite enviado" não avança mais para "Não aceitou"; "Apresentação
+  enviada" não avança mais para "Reunião agendada"/"Oportunidade
+  criada"/etc.) — `calcularProximoFollowupPorStatus`/
+  `STATUS_COM_CADENCIA_AUTOMATICA`/`getTipoAtividadeContato` mantidos
+  intactos (cadência de "Convite enviado"/"Apresentação enviada" e leitura
+  legado de "Não aceitou"/"Follow-up necessário" continuam funcionando).
+- **`indicadores-comerciais.tsx`**: card "Oportunidade criada" corrigido
+  para contar a tabela real `oportunidades` (antes lia
+  `contatos.status === "Oportunidade criada"`, que ia congelar em 0 a
+  partir desta remoção — bug pego durante a própria tarefa, não
+  pré-existente). Card "Reunião realizada" continua lendo só o literal
+  legado (interações não são buscadas nesta tela, fora de escopo).
+- **Extensão LinkedIn**: ressincronizada via `sync:extension-status`/
+  `sync:extension-cadencia`/`sync:extension-modelo` a partir de
+  `situacao.ts`/`atividades.ts`/`modeloComercial.ts` — `linkedin-utils.js`
+  e `shared/*.json` regenerados, nenhuma edição manual de fluxo necessária
+  (o binário/modelo comercial da extensão não mudou de forma, só de dados).
+- Testes: `test:crm` 1090/1090 (era 1120/1120 antes desta rodada — queda
+  de 30 vem da exclusão dos 2 arquivos de teste exclusivos de Atribuição
+  Assistida), `test:linkedin-extension` 337/337, typecheck e build limpos.
+  `test:scr-extension` não roda (extrator de empresa não referencia status
+  de contato, confirmado por grep — fora de escopo desta rodada).
+
+## [ATUAL] Reestruturação de status/abordagem/cadência (2026-08-07)
+
+SEM migration — `contatos.status` é TEXT livre. Backfill **executado** (ver
+abaixo), com autorização explícita do usuário.
+
+- **Status**: `"1º MENSAGEM ENVIADA"` renomeado para `"Abordado"`;
+  `"2º MENSAGEM ENVIADA"` removido da régua oficial, fundido em `"Abordado"`.
+  Os dois nomes antigos continuam reconhecidos na leitura
+  (`STATUS_ABORDAGEM_ALIASES`, situacao.ts) para qualquer CSV/import futuro
+  com a grafia antiga, mas **não há mais dado real** nesses dois status:
+  backfill `npx tsx scripts/normalize-status-abordagem.ts -- --apply`
+  executado em 2026-08-07 (autorização explícita do usuário) — 116 contatos
+  em "1º MENSAGEM ENVIADA" migrados para "Abordado" (0 erros); "2º MENSAGEM
+  ENVIADA" já tinha 0 contatos. Confirmado por leitura fresca pós-execução.
+- **Abordagem binária**: `isComunicacaoAtivaEnviada`/`STATUS_COMUNICACAO_ATIVA_ENVIADA`
+  (situacao.ts) substituem a régua ternária D9 (confirmada/indeterminada/sem).
+  Detalhe completo em `docs/claude/contatos-e-cadencia.md`.
+- **Cadência**: gatilho automático (+7 dias) transferido de "1º/2º MENSAGEM
+  ENVIADA" para `"Apresentação enviada"` — mesmo intervalo, nunca um número
+  novo. `"Abordado"` nunca carrega cadência.
+- **Dashboard**: seção "Abordagem comercial (D9)" renomeada para "Controle de
+  contatos"; cards "Abordagem confirmada"/"Abordagem indeterminada" removidos;
+  card "Conectados sem mensagem" removido (mesma população de "Sem abordagem
+  comercial" — rota `/conectados-sem-mensagem` agora redireciona).
+- **Rotas removidas**: `/abordagem-confirmada`, `/abordagem-indeterminada`.
+- **Extensão LinkedIn**: sincronizada via `npm run sync:extension-status`,
+  `sync:extension-cadencia`, `sync:extension-modelo` (dados) + edição manual
+  espelhada em `derivarModeloComercialExt`/jornada de `linkedin-utils.js` e
+  `content.js` (fluxo de controle, nunca gerado).
+- **Reorganização adicional do Dashboard (mesma data, rodada seguinte)**:
+  card "Em conversa ativa" (contatos) saiu de "Oportunidades e conversão" e
+  entrou em "Controle de contatos" (mesmo contador/regra/lista, só mudou de
+  seção); card empresa "Comunicação em andamento" **removido** (a função
+  `isEmpresaComAbordagemEmAndamento` continua existindo — ainda usada pela
+  coluna "Situação" de Empresas e pela página individual da Empresa, só o
+  card do Dashboard saiu); "Sem abordagem em andamento" (empresas) renomeado
+  para "Sem abordagem" com **régua nova**: `isEmpresaSemAbordagem` (binário
+  canônico, exige `length > 0` — empresa sem contato nunca entra, diferente
+  da régua ternária antiga). Detalhe em `docs/claude/empresas.md`.
+- Testes: `test:crm` 1120/1120, `test:linkedin-extension` 337/337,
+  `test:scr-extension` 150/150 (não afetado), typecheck e build limpos.
+
 ## [ATUAL] Modelo comercial novo, SEM tocar no Supabase (2026-08-05)
 
 Restrição confirmada pelo usuário: o CRM está **em produção** em
@@ -271,7 +597,9 @@ migration aplicada, nenhum dado real alterado, nenhum RLS alterado, sem push.
 - Extensão LinkedIn: autenticada (Supabase Auth própria, não mais `anon
   key`), ações manuais (nunca automáticas).
 - RBAC: **não implementado** — decisão atual, não pendência esquecida.
-- Backfill `servicos_produtos`/SIMUL8: **não executado**.
+- Backfill `servicos_produtos`/SIMUL8: **executado em 2026-08-12** — ver
+  seção "[ATUAL] Serviço/Produto habilitado + backfill global SIMUL8/
+  Guilherme" no topo deste documento.
 - CSP: `Content-Security-Policy-Report-Only` (nunca enforcing) definida em
   `vite.config.ts`, aplicada via `nitro.routeRules` — confirmada presente em
   `.output/public/_headers` após `npm run build`. Promover para enforcing
@@ -566,7 +894,7 @@ mudar depois desta data:
 - Scripts obsoletos (`test:extension`, `test:extension-extrator`) removidos
   do `package.json` — nenhuma suite roda mais contra as pastas antigas.
 
-## Ativação em produção: 3 verificações sem aceite (2026-07-15)
+## Ativação em produção: verificações sem aceite (2026-07-15)
 
 Migration `20260715130000_verificacoes_aceite_convite.sql` **aplicada** no
 projeto Supabase ativo (`biwzcyeziuggvnsvyyks`, via Management API) e
@@ -574,22 +902,29 @@ projeto Supabase ativo (`biwzcyeziuggvnsvyyks`, via Management API) e
 — a funcionalidade completa está em produção. Confirmado por leitura direta
 das colunas novas (`verificacoes_convite`/`verificacao_convite_em`, DEFAULT
 aplicado a todas as linhas existentes) e por validação manual ponta a ponta
-contra o banco real (contato sintético criado e apagado ao final — 1ª/2ª
-verificação reagendam e mantêm no fluxo normal, reagendamento simples nunca
-incrementa, clique duplo concorrente nunca duplica, 3ª verificação move para
+contra o banco real (contato sintético criado e apagado ao final — 1ª
+verificação reagenda e mantém no fluxo normal, reagendamento simples nunca
+incrementa, clique duplo concorrente nunca duplica, 2ª verificação move para
 a categoria especial e é excluída de `abordagensRows`/Dashboard). Nenhum
 dado real alterado, nenhum RLS alterado, nenhum backfill executado.
 
-## Conclusão: gatilho "Ainda não aceitou" das 3 verificações (2026-07-15)
+> **Atualização (2026-08-04, commit `a19df34`):** a régua passou de 3 para
+> **2** verificações (+2 dias, depois +7 — não existe 3ª) e a categoria foi
+> renomeada de "3 verificações sem aceite" para **"Verificações sem aceite"**.
+> Ver `src/lib/crm/verificacoesAceite.ts` e `docs/claude/tarefas-e-atividades.md`.
+> Nenhuma migration nova, nenhum backfill — mudança só de código/constante.
 
-O pacote de 3 verificações sem aceite está **funcionalmente completo no
-código** (histórico desta tarefa antes da ativação acima):
+## Conclusão: gatilho "Ainda não aceitou" da verificação de aceite (2026-07-15)
+
+O pacote de verificação de aceite (então com 3 verificações; reduzido a 2 em
+2026-08-04, ver nota acima) ficou **funcionalmente completo no código**
+(histórico desta tarefa antes da ativação abaixo):
 
 - `src/lib/crm/verificacoesAceite.ts`: `podeRegistrarVerificacaoAceite` +
   `STATUS_ELEGIVEIS_VERIFICACAO_ACEITE` (só "Convite enviado"/"Não aceitou").
-- `useAtividadesData.ts`: `registrarVerificacaoAceiteMut` — 1ª/2ª
-  verificação reagenda +2 dias e mantém no fluxo normal; 3ª não reagenda e
-  move para a categoria especial. Proteção contra concorrência/retry via
+- `useAtividadesData.ts`: `registrarVerificacaoAceiteMut` — 1ª
+  verificação reagenda +2 dias e mantém no fluxo normal; a 2ª (e última) não
+  reagenda e move para a categoria especial. Proteção contra concorrência/retry via
   compare-and-swap (`UPDATE ... WHERE verificacoes_convite = <valor lido>`).
   `abordagensRows` agora exclui a categoria especial (nunca conta como
   atraso).
@@ -627,8 +962,9 @@ Implementado nesta tarefa (ver commits — `git log --oneline` a partir de
 - **Observações**: ícone de olho na listagem de contatos e nos cards da
   empresa (`IconeObservacao`), navega até `#observacoes` no perfil do
   contato.
-- **"3 verificações sem aceite"**: lógica pura e testada
-  (`src/lib/crm/verificacoesAceite.ts`), categoria dedicada
+- **Verificação de aceite do convite** (nome atual: "Verificações sem
+  aceite" — era "3 verificações sem aceite" antes de 2026-08-04): lógica
+  pura e testada (`src/lib/crm/verificacoesAceite.ts`), categoria dedicada
   (`VerificacoesSemAceiteSection.tsx`) e gatilho explícito ("Ainda não
   aceitou", `AtividadesJanelaFixaView.tsx`). Migration e feature flag
   **já ativadas em produção** numa tarefa seguinte — ver "Ativação em

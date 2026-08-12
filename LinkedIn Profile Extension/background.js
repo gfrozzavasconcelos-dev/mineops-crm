@@ -1417,7 +1417,7 @@ async function handleCreateContactPayload(msg, normalized, slug) {
     area,
     linkedin: normalized,
     linkedin_normalizado: slug,
-    status: "Não abordado",
+    status: "Não conectado",
     prioridade,
     empresa_id: empresaResolvida.empresaId || null,
     responsavel_id: responsavelId,
@@ -1493,7 +1493,7 @@ async function handleCreateContactPayload(msg, normalized, slug) {
   await logExtensionEvent({
     action: "CREATE_CONTACT_IF_NOT_EXISTS",
     linkedin_normalizado: slug,
-    status: "Não abordado",
+    status: "Não conectado",
     result: "created",
     code: "CONTACT_CREATED",
   });
@@ -1889,16 +1889,16 @@ async function handleRegistrarVerificacaoAceite(msg) {
     return {
       ok: false,
       code: "STATUS_NAO_ELEGIVEL",
-      message: 'Só "Convite enviado" e "Não aceitou" aceitam registrar verificação de aceite.',
+      message: 'Só "Convite enviado", "Em agendamento" e "Apresentação enviada" aceitam registrar verificação.',
     };
   }
 
   const contagemAtual = Number(msg.contagemAtual) || 0;
-  const montado = registrarVerificacaoAceiteExt(
-    contagemAtual,
-    calcularProximoFollowupPorStatus(status, hojeISO()),
-    agoraISO(),
-  );
+  // status decide o teto/intervalo (família convite vs. agendamento) — nunca
+  // mais calcularProximoFollowupPorStatus sozinho, que é status-only e não
+  // distinguia a 1ª da 2ª verificação da mesma família (ver
+  // getIntervaloProximaVerificacaoAceiteExt).
+  const montado = registrarVerificacaoAceiteExt(contagemAtual, status, agoraISO());
 
   const path =
     `contatos?id=eq.${encodeURIComponent(id)}` +
@@ -1925,7 +1925,7 @@ async function handleRegistrarVerificacaoAceite(msg) {
   await logExtensionEvent({
     action: "REGISTRAR_VERIFICACAO_ACEITE",
     result: "updated",
-    code: `VERIFICACAO_${montado.resultado.novaContagem}_DE_${MC_MAX_VERIFICACOES_ACEITE}`,
+    code: `VERIFICACAO_${montado.resultado.novaContagem}_DE_${getMaxVerificacoesAceiteExt(status)}`,
   });
   return { ok: true, contact: confirmado, resultado: montado.resultado };
 }

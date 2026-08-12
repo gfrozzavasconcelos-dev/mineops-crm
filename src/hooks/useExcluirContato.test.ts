@@ -86,7 +86,6 @@ test('invalida listas e contadores relevantes, nunca o prefixo genérico ["conta
     "contatos",
     "contatos-dedicado",
     "contatos-sem-empresa-count",
-    "contatos-atividade-vencida-count",
     "dashboard",
     "atividades",
     "alta-prioridade",

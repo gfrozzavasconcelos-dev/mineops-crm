@@ -60,19 +60,60 @@ devem sempre reutilizar as funções acima (`getAtividadesVencidas`,
 `getAtividadesDoDia`, `tarefaPertenceView`) — nunca duplicar a comparação de
 data.
 
-## [ATUAL] Regra de "3 verificações sem aceite" — ativa em produção
+## [ATUAL] Regra de "Verificações sem aceite" — ativa em produção
 
-Implementada e ativa (migration `20260715130000_verificacoes_aceite_convite.sql`
+Renomeada de "3 verificações sem aceite" em 2026-08-04 (o nome antigo gerava
+volume excessivo de atividades atrasadas para convites que, na prática, não
+seriam aceitos). Migration `20260715130000_verificacoes_aceite_convite.sql`
 aplicada, `VERIFICACOES_ACEITE_DISPONIVEL = true` em
-`src/lib/crm/schemaFlags.ts`). Lógica pura em
+`src/lib/crm/schemaFlags.ts`. Lógica pura em
 `src/lib/crm/verificacoesAceite.ts` (`podeRegistrarVerificacaoAceite`,
-`STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`, só "Convite enviado"/"Não aceitou"),
-gatilho em `AtividadesJanelaFixaView.tsx` (botão "Ainda não aceitou") e em
-`useAtividadesData.ts` (`registrarVerificacaoAceiteMut`, 1ª/2ª verificação
-reagenda +2 dias e mantém no fluxo normal; 3ª não reagenda e move para a
-categoria especial, sempre excluída de `abordagensRows`/Dashboard).
-Proteção contra concorrência via compare-and-swap
-(`.eq("verificacoes_convite", contagem_lida)`).
+`STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`). **Generalizada em 2026-08-08**
+(reestruturação de ponta a ponta) para cobrir DUAS famílias, reaproveitando o
+MESMO contador `verificacoes_convite`/`verificacao_convite_em`: aceite de
+convite ("Convite enviado"/"Não aceitou") e cadência de agendamento ("Em
+agendamento"/"Apresentação enviada" — esta última removida como status
+oficial/selecionável em 2026-08-11, mantida só como leitura de compatibilidade
+— ver `contatos-e-cadencia.md`).
+
+**REGRA COMERCIAL DEFINITIVA da família CONVITE, redefinida em 2026-08-11**
+(execução consolidada da frente de cadência de verificação de aceite —
+supersede o teto único de 2, fixado em 2026-08-04, que valia para as duas
+famílias): `MAX_VERIFICACOES_ACEITE_CONVITE = 3` — 1ª verificação sem aceite
+reagenda +2 dias, 2ª reagenda +7 dias, 3ª ENCERRA (nunca uma 4ª). A família
+AGENDAMENTO ficou FORA do escopo dessa redefinição e continua com
+`MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2` (sempre +7, nos dois ciclos) — as
+duas famílias têm tetos PRÓPRIOS desde então, decididos por
+`getMaxVerificacoesAceite(status)` (nunca mais um número fixo isolado). O
+intervalo da PRÓXIMA verificação também passou a depender de QUANTAS já
+foram feitas (`getIntervaloProximaVerificacaoAceite(status, contagemAtual)`),
+corrigindo um bug real: antes, o reagendamento usava
+`calcularProximoFollowupPorStatus(status)` sozinho (status-only), que sempre
+devolvia +2 para "Convite enviado" mesmo na 2ª verificação — o +7 documentado
+nunca era de fato aplicado no fluxo de clique. `getRotuloVerificacaoAceite(status)`
+devolve o rótulo certo por família ("Ainda não aceitou" | "Ainda sem
+confirmação" | "Ainda sem resposta"); `getRotuloVerificacaoAceiteComPrazo(status,
+contagemAtual)` (novo) monta o texto completo com o prazo real da próxima
+verificação, ou o encerramento na última — nunca promete um prazo que não
+existe.
+
+Gatilho em `AtividadesJanelaFixaView.tsx` E em `atividades.tsx` (central
+completa — ganhou o mesmo botão nesta tarefa; antes só reagendava sem nunca
+incrementar o contador, o que impedia a cadência de chegar a "Verificações
+sem aceite" para quem usava só essa tela) — ícone `UserX`, rótulo dinâmico —
+e em `useAtividadesData.ts` (`registrarVerificacaoAceiteMut`). Contato move
+para a categoria dedicada "Verificações sem aceite"
+(`VerificacoesSemAceiteSection.tsx`, aba de `/atividades-atrasadas`, query
+agora busca por família e filtra em memória com
+`estaNaCategoriaEspecialVerificacao`), sempre excluída de
+`abordagensRows`/Dashboard. Proteção contra concorrência via compare-and-swap
+(`.eq("verificacoes_convite", contagem_lida)`). Mesma régua espelhada na
+extensão Chrome (`MC_MAX_VERIFICACOES_ACEITE_CONVITE`/
+`MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO`, gerados a partir de
+`MAX_VERIFICACOES_ACEITE_CONVITE`/`MAX_VERIFICACOES_ACEITE_AGENDAMENTO` por
+`npm run sync:extension-modelo`; `getIntervaloProximaVerificacaoAceiteExt`
+hand-mirrored em `linkedin-utils.js`, chamado por
+`handleRegistrarVerificacaoAceite` em `background.js`).
 
 ## [DECIDIDO] Idempotência
 

@@ -76,8 +76,37 @@ os blocos de lista.
 ## [DECIDIDO] Regras de contadores e agrupamentos
 
 Sempre reutilizar as funções centralizadas de `situacao.ts`
-(`isEmpresaEmConversaAtiva`, `isEmpresaComAbordagemEmAndamento`,
-`isEmpresaSemAbordagemEmAndamento`, `contatosStats`/`getIndicadoresEmpresa`)
-— nunca reimplementar a régua de conversa ativa/abordagem em outro
-componente ou página. Ver conflito de status "Conectado" registrado em
-`docs/claude/contatos-e-cadencia.md` — afeta diretamente esses contadores.
+(`isEmpresaEmConversaAtiva`, `isEmpresaSemConversaAtiva`, `isEmpresaSemAbordagem`,
+`contatosStats`/`getIndicadoresEmpresa`) — nunca reimplementar a régua de
+conversa ativa/abordagem em outro componente ou página. Ver definição de
+"Abordado"/binário canônico em `docs/claude/contatos-e-cadencia.md` — afeta
+diretamente esses contadores.
+
+## [ATUAL] "Sem abordagem" (reestruturação de status/abordagem/cadência,
+2026-08-07) — renomeado de "Sem abordagem em andamento"
+
+`isEmpresaSemAbordagem` (situacao.ts): empresa com PELO MENOS UM contato
+mapeado e NENHUM deles com qualquer evidência de comunicação ativa enviada
+pela EC (mesmo binário canônico de contato, `isComunicacaoAtivaEnviada` —
+nunca uma régua própria de empresa divergente). Basta um único contato
+abordado (inclusive legado "1º/2º MENSAGEM ENVIADA") para a empresa sair
+deste indicador.
+
+Empresa **sem nenhum contato mapeado NUNCA entra aqui** — fica de fora
+tanto de "Sem abordagem" quanto de "Empresas em conversa ativa"; ela é
+contabilizada em "Empresas não mapeadas" quando `mapeada !== true` (campo
+próprio, independente de ter ou não contatos).
+
+Card "Comunicação em andamento" (baseado em `isEmpresaComAbordagemEmAndamento`)
+**removido do Dashboard** nesta tarefa — a função em si permanece (ainda
+usada pela coluna "Situação" da listagem de Empresas,
+`classificarSituacaoEmpresa`, e pela página individual da Empresa,
+`agruparContatosEmpresa`), só o card foi retirado por ser redundante com o
+novo modelo binário.
+
+A régua ternária antiga (EM CONVERSA / EM ABORDAGEM / SEM ABORDAGEM,
+`classificarSituacaoEmpresa`, coluna "Situação" da listagem) **não foi
+alterada** — é um indicador independente do novo "Sem abordagem" do
+Dashboard, com semântica própria (distingue conversa ativa de abordagem em
+andamento; "Sem abordagem" do Dashboard não faz essa distinção e também
+exclui empresa sem contato, que a régua ternária inclui por vacuidade).

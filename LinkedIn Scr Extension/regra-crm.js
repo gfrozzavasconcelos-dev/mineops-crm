@@ -570,9 +570,10 @@ function crmClassificarCargoCompleto(cargo) {
  * que o CSV saia já classificado pela MESMA régua do CRM.
  *
  * Nunca lança: um perfil com campo problemático sai sem classificação em vez de
- * derrubar o lote inteiro (foi exatamente esse o bug de um getter que estourava
- * dentro de simul8ClassificarLote). Por isso a cópia é feita DENTRO do try e o
- * perfil original nunca é relido depois da falha.
+ * derrubar o lote inteiro (mesma classe de bug — getter que estoura ao copiar o
+ * objeto — já vista no extinto motor de classificação comercial, removido em
+ * 2026-08-11). Por isso a cópia é feita DENTRO do try e o perfil original nunca
+ * é relido depois da falha.
  */
 function crmEnriquecerLote(perfis) {
   return (perfis || []).map((p) => {
@@ -580,8 +581,9 @@ function crmEnriquecerLote(perfis) {
       const copia = { ...p };
       // Sem cargo não há o que deduzir. Preencher "Outro" seria afirmar uma
       // conclusão sem base — melhor deixar vazio, que é o que a especificação do
-      // CSV manda para campo sem informação. Estes perfis caem em "Revisar" no
-      // filtro SIMUL8, então continuam visíveis.
+      // CSV manda para campo sem informação. Sem filtro comercial (2026-08-11),
+      // estes perfis continuam indo para o CSV normalmente, só sem área/
+      // senioridade preenchidas.
       if (!copia.cargo || !String(copia.cargo).trim()) return copia;
       const r = crmClassificarCargoCompleto(copia.cargo);
       copia.area = r.area;

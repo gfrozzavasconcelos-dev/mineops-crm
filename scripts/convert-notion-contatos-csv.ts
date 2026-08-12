@@ -82,7 +82,7 @@ function parseCSVComDelimitador(text: string, delimitador: string): Record<strin
 // "Status da abordagem") — ver relatório, Seção 11: nenhuma das duas colunas
 // de origem pode ser usada diretamente, e colocar qualquer uma delas sob um
 // cabeçalho reconhecido faria o importador resolver *algum* status (mesmo que
-// "Não abordado" por não reconhecer o valor) sem qualquer sinal de bloqueio.
+// "Não conectado" por não reconhecer o valor) sem qualquer sinal de bloqueio.
 // Omitir a coluna é uma das 3 opções autorizadas nesta etapa.
 const RENOME_CABECALHOS: Record<string, string> = {
   nome: "Nome",

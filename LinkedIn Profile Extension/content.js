@@ -1370,12 +1370,12 @@ function renderJornada(c) {
   // de novo alguém que talvez já tenha sido abordado.
   const abordagemTexto = m.abordagem.ocorreu
     ? "Abordagem comercial confirmada"
-    : m.abordagemIndeterminada
-      ? "Abordagem indeterminada — houve comunicação, teor desconhecido"
+    : m.abordado
+      ? "Comunicação enviada"
       : "Sem abordagem comercial";
   const abordagemClasse = m.abordagem.ocorreu
     ? "mineops-crm-jornada-ok"
-    : m.abordagemIndeterminada
+    : m.abordado
       ? "mineops-crm-jornada-duvida"
       : "";
 
@@ -1383,7 +1383,7 @@ function renderJornada(c) {
   if (m.portfolio.pendente) pendencias.push("Portfólio solicitado e ainda não enviado");
   if (m.portfolio.aguardandoRetorno) pendencias.push("Portfólio enviado, aguardando retorno");
   if (m.conexao.estado === "sem_aceite_encerrado") {
-    pendencias.push(`Sem aceite após ${MC_MAX_VERIFICACOES_ACEITE} verificações — fora da cadência`);
+    pendencias.push(`Sem aceite após ${getMaxVerificacoesAceiteExt(c.status)} verificações — fora da cadência`);
   }
 
   const acoes = state.jornada.acoesSugeridas || [];
@@ -1395,7 +1395,7 @@ function renderJornada(c) {
       <span>${escapeHtml(m.situacaoOrigem === "status" ? "deduzido do status" : "por eventos registrados")}</span>
     </div>
     <div class="mineops-crm-jornada-abordagem ${abordagemClasse}">${escapeHtml(abordagemTexto)}</div>
-    ${m.conexao.verificacoes > 0 ? `<div class="mineops-crm-jornada-verif">Verificações de aceite: ${m.conexao.verificacoes} de ${MC_MAX_VERIFICACOES_ACEITE}</div>` : ""}
+    ${m.conexao.verificacoes > 0 ? `<div class="mineops-crm-jornada-verif">Verificações de aceite: ${m.conexao.verificacoes} de ${getMaxVerificacoesAceiteExt(c.status)}</div>` : ""}
     ${marcos ? `<ul class="mineops-crm-jornada-marcos">${marcos}</ul>` : ""}
     ${pendencias.length ? `<div class="mineops-crm-jornada-pendencia">${pendencias.map((t) => escapeHtml(t)).join(" · ")}</div>` : ""}
     ${m.proximaAcao.descricao || m.proximaAcao.prazo ? `<div class="mineops-crm-jornada-proxima">Próxima ação: ${escapeHtml(m.proximaAcao.descricao || "não definida")}${m.proximaAcao.prazo ? ` · até ${escapeHtml(formatarDataCurta(m.proximaAcao.prazo))}` : ""}</div>` : ""}

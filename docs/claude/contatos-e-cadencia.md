@@ -4,25 +4,166 @@
 > cadência é sempre o código (`src/lib/crm/situacao.ts`) — este documento
 > descreve o que o código faz hoje, não decide regra de negócio nova.
 
-## [ATUAL] Status oficiais de abordagem
+## [ATUAL] Status oficiais de abordagem (reestruturação de ponta a ponta, 2026-08-08)
 
-Fonte única: `STATUS_ABORDAGEM_OFICIAIS` em `src/lib/crm/situacao.ts`:
+Fonte única: `STATUS_ABORDAGEM_OFICIAIS` em `src/lib/crm/situacao.ts` — 10
+status, com **dois caminhos comerciais** a partir de "Conectado" (nunca
+obrigatoriamente sequenciais entre si):
 
-Não abordado, Convite enviado, Conectado, Não aceitou, 1º MENSAGEM ENVIADA,
-2º MENSAGEM ENVIADA, Respondeu, Em conversa, E-mail enviado, Apresentação
-enviada, Follow-up necessário, Reunião agendada, Reunião realizada,
-Oportunidade criada, Perdido, Cliente.
+```
+Não conectado → Convite enviado → Conectado
+                                     │
+                     ┌───────────────┴───────────────┐
+                     │                                │
+               Em nutrição                    Em agendamento
+                     │                                │
+                     └─→ Apresentação enviada ─┘   Agendado
+                         (cadência 7+7, igual         │
+                          a Em agendamento)       Em proposta
+                                                       │
+                                                Ganho ou Perdido
+```
 
-"Sem interesse"/"Sem fit" deixaram de ser status — hoje são **motivos
-estruturados** de "Perdido" (`MOTIVOS_PERDA`), não status próprios.
+"Em nutrição" (comunicação mais passiva — material, artigo, case, convite
+para webinar/evento) e "Em agendamento" (abordagem direta, reunião
+proposta) são dois caminhos DIFERENTES: um contato pode ir de "Conectado"
+direto para "Em agendamento" sem nunca passar por "Em nutrição".
+"Apresentação enviada" continua oficial (não foi eliminada) e passa a
+compartilhar a MESMA cadência de "Em agendamento" (7 dias, depois mais 7).
+
+"Sem interesse"/"Sem fit" continuam sendo **motivos estruturados** de
+"Perdido" (`MOTIVOS_PERDA`), não status próprios — decisão de uma tarefa
+anterior, sem mudança nesta.
+
+> **Atualização (2026-08-11):** "Apresentação enviada" **removida** de
+> `STATUS_ABORDAGEM_OFICIAIS` — não é mais selecionável no CRM nem na
+> extensão (régua oficial passa de 10 para **9** status). Funde para "Em
+> agendamento" em `STATUS_ABORDAGEM_ALIASES` (sempre compartilharam a mesma
+> cadência 7+7 e o mesmo teto de verificação de agendamento — fundir não
+> perde nenhuma regra ativa). Continua reconhecida em toda função de
+> CLASSIFICAÇÃO por status atual (`isConversaAtiva`,
+> `isComunicacaoAtivaEnviada`, `getTipoAtividadeContato`,
+> `getRotuloVerificacaoAceite`, cadência, `getTransicoesValidasStatus` como
+> ORIGEM) — um contato existente com esse literal continua funcionando sem
+> quebrar; só deixou de ser oferecida como DESTINO de uma transição nova.
+> Nenhum backfill/UPDATE em dado real. Diagrama abaixo preservado como
+> histórico da reestruturação de 2026-08-08 (a caixa "Apresentação enviada"
+> nele já não é mais um destino de transição oferecido, só leitura de dado
+> legado).
+
+**Divergência deliberada em relação ao pedido:** "Convite enviado" foi
+MANTIDO como status oficial próprio (entre "Não conectado" e "Conectado"),
+apesar de a lista pedida ter só 9 itens sem ele. Motivo arquitetural: a
+regra "Verificações sem aceite" (`verificacoesAceite.ts`,
+`contatos.verificacoes_convite`/`verificacao_convite_em`) depende de existir
+um status distinto para "convite enviado, aguardando aceite" — sem ele, essa
+verificação perderia onde operar. Volumetria real na tarefa: 469 contatos
+(14,8% da base) estavam em "Convite enviado" — eliminar o status também
+apagaria essa distinção para uma fração grande e real da base.
+
+**Removidos como status oficiais em 2026-08-08** (nesta reestruturação):
+`"Abordado"` (substituído comercialmente por "Em nutrição"). **Removidos em
+2026-08-07** (tarefa anterior, remoção de status obsoletos): `"Não
+aceitou"`, `"E-mail enviado"`, `"Follow-up necessário"`, `"Reunião
+agendada"`, `"Reunião realizada"`, `"Oportunidade criada"`, `"Cliente"`.
+Nenhum é mais oferecido em select/dropdown/filtro/importação/extensão. A
+funcionalidade continua existindo nos módulos próprios, nunca no campo
+`contatos.status`:
+
+- follow-up: continua controlado por atividades/tarefas/cadência/interações;
+- reunião: "Agendado" (marcada) e "Em agendamento" (proposta, aguardando
+  confirmação) são os equivalentes oficiais; também representável como
+  interação/evento (`interacoes.tipo` = `reuniao_agendada`/`reuniao_realizada`);
+- oportunidade/proposta: "Em proposta" é o equivalente oficial; a entidade
+  Oportunidades (`oportunidades`) continua independente, sem acoplamento
+  novo com o status do contato;
+- não aceitou: a verificação de aceite (2ª tentativa) continua funcionando
+  via `contatos.verificacoes_convite`, independente do status — ver Seção
+  "Regra de verificação de aceite/confirmação" (generalizada nesta tarefa
+  para também cobrir "Em agendamento"/"Apresentação enviada");
+- e-mail enviado: continua caracterizando comunicação/abordagem via
+  `isComunicacaoAtivaEnviada`, que ainda reconhece o literal legado;
+- cliente/fechamento positivo: "Ganho" é o novo status oficial dedicado
+  (antes fundido em "Abordado" por falta de um status positivo próprio —
+  corrigido nesta tarefa). Qualquer estrutura legítima de cliente em OUTRO
+  módulo (ex.: `empresas.status = "Cliente"`, régua própria de empresa) não
+  foi tocada.
+
+Dado legado com qualquer um desses valores continua funcionando: a tela não
+quebra, o Select não fica em branco (`getOpcoesStatusComLegado` inclui o
+valor atual mesmo fora da régua oficial), e o usuário pode trocar
+normalmente para um status oficial vigente — nunca oferecido como opção
+para OUTRO contato.
 
 ## [ATUAL] Normalização de status legado
 
 `normalizarStatusAbordagem`/`STATUS_ABORDAGEM_ALIASES` (mesmo arquivo)
 normalizam grafias antigas/variações (Notion, CSV, dado legado) para os
-status oficiais acima. Nunca lança erro; valor desconhecido cai em
-"Não abordado". "1º/2º MENSAGEM ENVIADA" tem como alias de leitura as
-grafias antigas "Mensagem enviada"/"Segunda mensagem enviada".
+status oficiais acima. Nunca lança erro; valor desconhecido cai em "Não
+conectado". Mapeamentos INEQUÍVOCOS aplicados nesta tarefa:
+
+- `"Não abordado"` (nome anterior) → `"Não conectado"`;
+- `"Abordado"`, `"1º/2º MENSAGEM ENVIADA"`, `"Mensagem enviada"` e variações
+  → `"Em nutrição"`;
+- `"Não aceitou"` → `"Convite enviado"` (convite ainda pendente, sem
+  implicar comunicação — nunca "Em nutrição", que é o oposto);
+- `"Reunião agendada"` → `"Agendado"`;
+- `"Cliente"`, `"Ganho"` (grafias antigas de fechamento positivo) → `"Ganho"`.
+
+Mapeamentos por INFERÊNCIA razoável (não confirmados explicitamente no
+pedido, 0 contatos reais nos dois — risco prático nulo): `"Reunião
+realizada"`/`"Oportunidade criada"` → `"Em proposta"` (próximo passo
+comercial típico depois de uma reunião realizada ou de uma oportunidade
+criada).
+
+**Deliberadamente AMBÍGUOS, sem alias — nunca normalizados automaticamente:**
+`"Respondeu"`/`"Em conversa"` (8 e 0 contatos reais respectivamente) — o
+status isolado não diz se o lead está sendo nutrido ou já indo para
+agendamento. `normalizarStatusAbordagem` cai no fallback ("Não conectado")
+para esses dois quando vistos isoladamente (ex.: import de CSV) — mas eles
+continuam reconhecidos LITERALMENTE nas listas de classificação em runtime
+(`STATUS_CONVERSA_ATIVA`, `STATUS_COMUNICACAO_ATIVA_ENVIADA`,
+`STATUS_MENSAGEM_OU_ALEM`), então um contato real já salvo com esses valores
+continua contando corretamente em "conversa ativa"/"comunicação enviada" —
+só não é migrado automaticamente para um status novo. Recomenda-se revisão
+manual dos 8 contatos reais em "Respondeu" (ver tabela de compatibilidade
+mais abaixo).
+
+**Backfill executado (2026-08-07, autorização explícita do usuário, tarefa
+anterior):** `npx tsx scripts/normalize-status-abordagem.ts -- --apply` —
+116 contatos em "1º MENSAGEM ENVIADA" migrados para o então "Abordado" (hoje
+"Em nutrição" via alias) — nenhum novo backfill aplicado nesta tarefa.
+
+## [ATUAL] Binário canônico de abordagem (substitui a régua ternária D9)
+
+**UM CONTATO É ABORDADO QUANDO EXISTE EVIDÊNCIA DE COMUNICAÇÃO ATIVA ENVIADA
+PELA EC AO CONTATO** — `isComunicacaoAtivaEnviada`/`STATUS_COMUNICACAO_ATIVA_ENVIADA`
+(situacao.ts): Em nutrição, Apresentação enviada, Em agendamento, Agendado,
+Em proposta, Ganho (6 status oficiais) + Abordado, 1º/2º MENSAGEM ENVIADA,
+E-mail enviado, Follow-up necessário, Respondeu, Em conversa, Reunião
+agendada, Reunião realizada, Oportunidade criada, Cliente (11 valores de
+leitura de dado legado, nenhum oficial). `"Perdido"` fica de fora de
+propósito: alcançável a partir de qualquer etapa (inclusive sem nenhuma
+comunicação), não prova nada por si só.
+
+Não é abordagem: contato ainda não trabalhado, convite enviado, ou aceite da
+conexão sem comunicação posterior (`"Conectado"` sozinho).
+
+Substitui a régua ternária anterior (confirmada/indeterminada/sem, "decisão
+D9") — não existe mais categoria "indeterminada" no modelo operacional;
+sem evidência é simplesmente "não conectado"/"sem abordagem".
+
+**Universo de conectados** (`isContatoConectadoOuAbordado`): `"Conectado"` +
+tudo que representa evidência de comunicação — todos implicam conexão aceita.
+
+**"Sem abordagem comercial"** (`isSemAbordagemComercial`,
+`STATUS_SEM_ABORDAGEM_COMERCIAL`, card "Controle de contatos" do Dashboard):
+contato JÁ CONECTADO e SEM nenhuma evidência de comunicação. Hoje equivale
+exatamente a `status === "Conectado"` (todo outro status do universo de
+conectados já é, por definição, evidência de comunicação). Não convidado e
+convite pendente de aceite NUNCA entram. Contador do Dashboard = filtro de
+`/sem-abordagem-comercial` = lista exibida — mesma constante derivada,
+nunca reescrita à mão em dois lugares.
 
 ## [PENDENTE DE VALIDAÇÃO] Conflito sobre o status "Conectado"
 
@@ -47,11 +188,17 @@ padrão. Nenhum código ou dado foi alterado para resolver este conflito.
 
 ## [ATUAL] Conversa ativa vs. abordado
 
-`STATUS_CONVERSA_ATIVA` (situacao.ts): Respondeu, Em conversa, E-mail
-enviado, Apresentação enviada, Follow-up necessário, Reunião agendada,
-Reunião realizada, Oportunidade criada. "Convite enviado"/"Conectado"/"Não
-aceitou" contam como abordado, mas **não** como conversa ativa. Fonte única
-usada por Dashboard, `/em-conversa`, indicadores de empresa e
+`STATUS_CONVERSA_ATIVA` (situacao.ts): Apresentação enviada, Em agendamento,
+Agendado, Em proposta (status oficiais que já implicam engajamento ativo) +
+Respondeu, Em conversa, E-mail enviado, Follow-up necessário, Reunião
+agendada, Reunião realizada, Oportunidade criada (leitura de dado legado —
+mantidos na lista porque um contato legado nesses status ainda deve contar
+como conversa ativa, mesmo não sendo mais oferecidos como opção nova). "Em
+nutrição" fica de fora de propósito — comunicação deliberadamente mais
+passiva, não "conversa ativa". "Convite enviado"/"Conectado" contam como
+abordado, mas **não** como conversa ativa; "Não aceitou" (removido como
+status em 2026-08-07, hoje só leitura de dado legado) também não conta.
+Fonte única usada por Dashboard, `/em-conversa`, indicadores de empresa e
 `agruparContatosEmpresa` — nunca duplicar essa lista em outro lugar.
 
 `STATUS_ENCERRADO`: Perdido (+ "Sem interesse"/"Sem fit" como rede de
@@ -113,18 +260,85 @@ explícita e da migration de schema já aplicada antes.
 
 Prazos automáticos de follow-up: `calcularProximoFollowupPorStatus` +
 `STATUS_COM_CADENCIA_AUTOMATICA` + `aplicarRegraFollowupPorStatus`
-(`src/lib/crm/atividades.ts`). Só 3 status têm follow-up automático por dias
-fixos; os demais não tocam o campo, exceto ao **saltar para fora** da
-cadência automática (nesse caso o campo é limpo, nunca recalculado
-silenciosamente). Mesma régua replicada na extensão Chrome (ver
+(`src/lib/crm/atividades.ts`). 4 status têm follow-up automático por dias
+fixos — **Convite enviado (+2 dias)**, **Não aceitou (+7 dias, legado)**,
+**Em agendamento (+7 dias)** e **Apresentação enviada (+7 dias)**. "Em
+agendamento" e "Apresentação enviada" compartilham EXATAMENTE a mesma
+configuração — `DIAS_CADENCIA_AGENDAMENTO` (fonte única, nunca duplicada;
+renomeada nesta tarefa de `DIAS_CADENCIA_APRESENTACAO`, que valia só para
+"Apresentação enviada"). "Não aceitou" deixou de ser status oficial em
+2026-08-07 — a régua continua no código só como leitura de dado legado (0
+contatos reais); nenhum contato novo chega mais a este status. Os demais
+status não tocam o campo, exceto ao **saltar para fora** da cadência
+automática (nesse caso o campo é limpo, nunca recalculado silenciosamente).
+Mesma régua replicada na extensão Chrome (ver
 `docs/claude/extensao-linkedin.md`) — nunca duas réguas divergentes.
 
-## [DECIDIDO] Regra de verificação de convite (se aplicável)
+"Em nutrição" NUNCA carrega cadência automática: representa comunicação
+deliberadamente passiva, sem criar `proximo_followup`, sem agendar
+atividade, sem reaparecer em Atividades por prazo. "Agendado"/"Em
+proposta"/"Ganho" também não geram cadência automática (decisão comercial
+manual, nunca inventada). Follow-up manual explícito continua funcionando
+normalmente para qualquer status. `getTipoAtividadeContato` (mesmo arquivo)
+distingue "Em agendamento" (`verificar_confirmacao_agendamento`) de
+"Apresentação enviada" (`verificar_resposta_apresentacao`) — mesma cadência,
+tipos de atividade diferentes porque a ação pendente é diferente (confirmar
+agenda vs. verificar resposta à apresentação).
 
-Não há, no código lido nesta reorganização, uma rotina automática de
-"3 verificações sem aceite" para convites do LinkedIn. Se essa regra já foi
-aprovada em outra conversa mas ainda não implementada, tratar como
-`[FUTURO]` e confirmar com o usuário antes de assumir que já está ativa.
+## [ATUAL] Regra de verificação/confirmação — 2 famílias com tetos PRÓPRIOS (redefinida em 2026-08-11)
+
+Nota histórica: uma versão anterior deste documento dizia não haver rotina
+automática de "3 verificações sem aceite" e recomendava tratar como
+`[FUTURO]`. Isso ficou desatualizado — a regra existe, está ativa em
+produção, mudou de nome/contagem em 2026-08-04, foi GENERALIZADA em
+2026-08-08 para cobrir uma segunda família, e teve o teto da família CONVITE
+redefinido em 2026-08-11 (execução consolidada da frente de cadência de
+verificação de aceite — decisão explícita do usuário, supersede o teto único
+de 2026-08-04).
+
+Duas famílias elegíveis (`STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`),
+**reaproveitando o MESMO contador** `contatos.verificacoes_convite`/
+`verificacao_convite_em` — nenhuma coluna nova, seguro porque um contato só
+pertence a UM status por vez — mas com **tetos e intervalos PRÓPRIOS por
+família** desde 2026-08-11, decididos por `getMaxVerificacoesAceite(status)`/
+`getIntervaloProximaVerificacaoAceite(status, contagemAtual)`
+(`src/lib/crm/verificacoesAceite.ts`), nunca mais um número fixo isolado:
+
+- **aceite de convite** ("Convite enviado", legado "Não aceitou") —
+  `MAX_VERIFICACOES_ACEITE_CONVITE = 3`: 1ª verificação sem aceite reagenda
+  +2 dias, 2ª reagenda +7 dias, 3ª **ENCERRA** (nunca uma 4ª).
+- **cadência de agendamento** ("Em agendamento", legado "Apresentação
+  enviada" desde 2026-08-11) — **fora do escopo** da redefinição de
+  2026-08-11, continua `MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2`: 1ª sem
+  retorno reagenda +7 dias, 2ª **ENCERRA** (sempre +7, nos dois ciclos, sem
+  mudança).
+
+Correção de bug real feita junto com a redefinição: o reagendamento da
+verificação usava `calcularProximoFollowupPorStatus(status)` sozinho
+(status-only) — como o status nunca muda durante o fluxo de verificação, o
+intervalo aplicado na 2ª verificação de convite era sempre +2 de novo, nunca
+o +7 documentado. Agora o intervalo depende de status **e** de quantas
+verificações já foram feitas.
+
+O rótulo da ação (`getRotuloVerificacaoAceite`) é adaptado à família — "Ainda
+não aceitou" só para convite; "Ainda sem confirmação" para Em agendamento;
+"Ainda sem resposta" para Apresentação enviada (legado).
+`getRotuloVerificacaoAceiteComPrazo(status, contagemAtual)` (novo) monta o
+texto completo exibido na UI, com o prazo real da próxima verificação — nunca
+"+2"/"+7" na última verificação de cada família, que em vez disso mostra o
+encerramento. Ao atingir o teto da própria família, o contato sai da lista/
+contagem normal de atrasadas e entra na categoria dedicada **"Verificações
+sem aceite"** (`VerificacoesSemAceiteSection.tsx`, aba de
+`/atividades-atrasadas` — nome da categoria não muda, cobre as duas famílias).
+Botão de verificação disponível tanto nas visões dedicadas
+(`AtividadesJanelaFixaView.tsx`) quanto na central completa
+(`atividades.tsx`, adicionado em 2026-08-11 — antes só reagendava sem nunca
+incrementar o contador, o que impedia a cadência de terminar para quem usava
+só essa tela). Aceite/confirmação posterior (`reiniciarVerificacaoAceite`)
+zera a contagem e devolve o contato ao fluxo comercial normal. Migration
+`20260715130000_verificacoes_aceite_convite.sql` aplicada;
+`VERIFICACOES_ACEITE_DISPONIVEL = true` em `schemaFlags.ts` — nenhuma
+migration nova para a redefinição de 2026-08-11 (mesma coluna reaproveitada).
 
 ## [ATUAL] Integração com a extensão
 
@@ -144,6 +358,70 @@ não confundir com "atividade" derivada — ver
 `proximo_followup` do contato vinculado — registrar interação é o fluxo
 manual equivalente ao que o backfill de cadência faz automaticamente para
 os 3 status com cadência fixa (ver Seção "Próxima ação e follow-up" acima).
+
+## [ATUAL] Perdido — motivo "Retornar depois" (2026-08-08)
+
+"Retornar depois" é um **motivo estruturado** de "Perdido"
+(`MOTIVOS_PERDA`), nunca um status novo — mesma coluna `perda_motivos`
+(`text[]`, já existente) usada pelos demais motivos. Quando marcado, exige
+uma **data de follow-up** (`motivoExigeFollowup`, situacao.ts) — reaproveita
+o campo `proximo_followup` já existente em contatos/oportunidades/negócios
+(o gate `MotivoPerdaDialog` é compartilhado pelas 3 entidades), nenhuma
+coluna nova. O botão de confirmar fica desabilitado até a data ser
+preenchida.
+
+Central comercial dedicada: `/perdidos` (evolução da antiga visão
+`/contatos?view=perdidos` — filtro `status = "Perdido"` continua igual, a
+página agora tem colunas/filtros próprios: motivo da perda, "Retornar
+depois", follow-up com presets, empresa, responsável, prioridade, "data da
+perda" derivada de `historico_transicoes_status`). Paginação e filtros
+sempre server-side, nunca `fetchAllRows`. "Serviço/Produto" e "última
+interação" ficaram fora de propósito: o campo `servicos_produtos` ainda não
+existe no banco real (`SERVICOS_PRODUTOS_DISPONIVEL = false`) e `interacoes`
+está vazia em produção hoje.
+
+Dashboard: widget "Retornar depois" (`RetornarDepoisWidget.tsx`) mostra os 5
+contatos mais urgentes (`proximo_followup` ascendente — vencido primeiro),
+contato + empresa + data + responsável, com "Ver todos" levando a
+`/perdidos?motivos=retornar_depois`. Card "Contatos perdidos" do Dashboard
+passou a apontar para `/perdidos` (era `/contatos?view=perdidos`).
+
+## [ATUAL] Ganho (2026-08-08)
+
+Status oficial dedicado para fechamento comercial confirmado — cliente/
+negócio efetivamente fechado, fase de pós-venda. Antes desta tarefa não
+existia um status positivo próprio: "Cliente" (legado) e o fechamento em
+geral caíam dentro de "Abordado" por falta de destino melhor. `"Ganho"`
+conta como comunicação ativa enviada (`isComunicacaoAtivaEnviada`), não gera
+atividade comercial automática (`isContatoSemAtividade`, mesmo tratamento do
+legado "Cliente"), aparece corretamente em badges/filtros e é sincronizado
+com a extensão. **Não existe** automação de renovação anual — nenhuma
+definição comercial de qual evento/data iniciaria esse prazo foi dada, então
+nada foi inventado.
+
+## [ATUAL] Log/histórico do contato — independente de status (2026-08-08)
+
+O card "Histórico" (`contatos/$id.tsx`) mescla, numa única timeline
+cronológica, `interacoes` (registradas manualmente) e
+`historico_transicoes_status` (toda mudança de status, só-acréscimo) — nunca
+uma estrutura nova, as duas tabelas já existiam. Funciona para QUALQUER
+status, nunca exclusivo de "Em nutrição" ou de qualquer etapa específica.
+Botão "Registrar" no cabeçalho do card reaproveita `AcoesRapidasContato`
+(mesmo componente já usado em Contatos/Empresa) — abre
+`RegistrarInteracaoDialog`, nunca um formulário novo.
+
+## Tabela de compatibilidade — status legados (reestruturação de ponta a ponta, 2026-08-08)
+
+| Status legado | Tratamento | Automático? | Observação |
+|---|---|---|---|
+| Não abordado | → Não conectado | Sim (alias) | Inequívoco, mesmo significado |
+| Abordado, 1º/2º MENSAGEM ENVIADA | → Em nutrição | Sim (alias) | Inequívoco |
+| Não aceitou | → Convite enviado | Sim (alias) | Inequívoco — não implica evidência |
+| Reunião agendada | → Agendado | Sim (alias) | Inequívoco, pedido explícito |
+| Reunião realizada, Oportunidade criada | → Em proposta | Sim (alias) | Inferência razoável, não confirmada explicitamente — 0 contatos reais |
+| Cliente | → Ganho | Sim (alias) | Inequívoco — mesma semântica de fechamento positivo |
+| E-mail enviado, Follow-up necessário | → Em nutrição | Sim (alias) | Implicavam evidência de comunicação (herdado de 2026-08-07) |
+| **Respondeu, Em conversa** | **Nenhum** | **Não** | **AMBÍGUO** — status isolado não decide nutrição vs. agendamento; 8 contatos reais em "Respondeu" recomendados para revisão manual |
 
 ## [DECIDIDO] Regras de qualidade de dados (validações)
 

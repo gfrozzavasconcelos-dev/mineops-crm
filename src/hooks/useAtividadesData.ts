@@ -22,7 +22,7 @@ import {
 import {
   montarPatchVerificacaoAceite,
   estaNaCategoriaEspecialVerificacao,
-  MAX_VERIFICACOES_ACEITE,
+  getMaxVerificacoesAceite,
 } from "@/lib/crm/verificacoesAceite";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
@@ -204,7 +204,7 @@ export function useAtividadesData() {
     // src/lib/crm/verificacoesAceite.ts. `verificacoes_convite` só existe
     // quando VERIFICACOES_ACEITE_DISPONIVEL for true; com a flag false,
     // `?? 0` nunca filtra ninguém.
-    if (estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0)) return acc;
+    if (estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0, c.status)) return acc;
     const tipo = getTipoAtividadeContato(c);
     if (!tipo) return acc;
     acc.push({
@@ -287,11 +287,12 @@ export function useAtividadesData() {
    * Ação explícita "Ainda não aceitou" — a ÚNICA que conta verificação (nunca
    * o reagendamento simples de reagendarContatoMut acima, que continua sem
    * contar nada). Usa a mesma lógica pura/idempotente de
-   * src/lib/crm/verificacoesAceite.ts: 1ª/2ª verificação empurram
+   * src/lib/crm/verificacoesAceite.ts: a 1ª verificação empurra
    * proximo_followup (mesma régua de calcularProximoFollowupPorStatus) e
-   * mantêm o contato no fluxo normal; a 3ª não mexe na data e move o contato
-   * para a categoria "Verificações sem aceite" (que passa a ser filtrada de
-   * abordagensRows/resumoGlobal acima assim que a query for refeita).
+   * mantém o contato no fluxo normal; a 2ª (e última — não existe 3ª) não
+   * mexe na data e move o contato para a categoria "Verificações sem aceite"
+   * (que passa a ser filtrada de abordagensRows/resumoGlobal acima assim que
+   * a query for refeita).
    *
    * Concorrência/duplicidade: o UPDATE só é aplicado
    * `.eq("verificacoes_convite", contagemAtual)` — uma segunda chamada
@@ -302,10 +303,14 @@ export function useAtividadesData() {
   const registrarVerificacaoAceiteMut = useMutation({
     mutationFn: async ({ id, contagemAtual, status }: { id: string; contagemAtual: number; status: string }) => {
       // Patch montado no domínio (verificacoesAceite.ts) para ser testável sem
-      // banco — aqui fica só a chamada e a proteção de schema.
+      // banco — aqui fica só a chamada e a proteção de schema. O intervalo da
+      // próxima verificação (2/7 dias na família convite; 7/7 na família
+      // agendamento) é decidido dentro do domínio a partir de status+contagem
+      // — nunca mais de calcularProximoFollowupPorStatus sozinho, que é
+      // status-only e não distingue a 1ª da 2ª verificação da mesma família.
       const { resultado, patch } = montarPatchVerificacaoAceite(
         contagemAtual,
-        calcularProximoFollowupPorStatus(status),
+        status,
         new Date().toISOString(),
       );
       const { data, error } = await supabase
@@ -320,7 +325,7 @@ export function useAtividadesData() {
       if (!data || data.length === 0) {
         throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
       }
-      return resultado;
+      return { ...resultado, status };
     },
     onSuccess: (resultado) => {
       qc.invalidateQueries({ queryKey: ["atividades", "contatos"] });
@@ -328,13 +333,14 @@ export function useAtividadesData() {
       qc.invalidateQueries({ queryKey: ["contatos-dedicado"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
       qc.invalidateQueries({ queryKey: ["atividades", "verificacoes-sem-aceite"] });
-      // Mensagem derivada de MAX_VERIFICACOES_ACEITE — nunca com o número
-      // escrito à mão (era "3ª verificação"/"de 3", que ficaria mentindo ao
-      // mudar a régua).
+      // Mensagem derivada de getMaxVerificacoesAceite(status) — nunca com um
+      // número escrito à mão (as duas famílias têm tetos diferentes desde
+      // 2026-08-11 — ficaria mentindo para uma delas).
+      const max = getMaxVerificacoesAceite(resultado.status);
       toast.success(
         resultado.moverParaCategoriaEspecial
-          ? `Última verificação registrada (${resultado.novaContagem} de ${MAX_VERIFICACOES_ACEITE}) — contato movido para "Verificações sem aceite".`
-          : `Verificação ${resultado.novaContagem} de ${MAX_VERIFICACOES_ACEITE} registrada — follow-up reagendado.`,
+          ? `Última verificação registrada (${resultado.novaContagem} de ${max}) — contato movido para "Verificações sem aceite".`
+          : `Verificação ${resultado.novaContagem} de ${max} registrada — follow-up reagendado.`,
       );
     },
     // O erro de concorrência lançado acima (`new Error("Este contato já foi

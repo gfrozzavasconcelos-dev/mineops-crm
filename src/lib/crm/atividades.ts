@@ -4,30 +4,34 @@
 // reuniões, propostas). Usada por Dashboard, Contatos, Empresa, Tarefas e pela
 // página /atividades. Não duplicar estas regras em outro lugar.
 //
-// Cadência oficial de abordagem (4 etapas, cada uma com prazo próprio):
-//   Convite enviado     → +2 dias  → próxima atividade: Enviar primeira mensagem
-//   1º MENSAGEM ENVIADA → +7 dias  → próxima atividade: Enviar segunda mensagem
-//   2º MENSAGEM ENVIADA → +7 dias  → próxima atividade: Última verificação
-//   Última verificação (vencida, sem resposta) → recomenda mover para "Perdido"
+// Cadência oficial de abordagem, desde a reestruturação de ponta a ponta da
+// régua comercial (2026-08-08):
+//   Convite enviado                     → +2 dias → verificar aceite
+//   Em agendamento / Apresentação enviada → +7 dias, depois +7 dias (2 ciclos,
+//     MESMA config — ver DIAS_CADENCIA_AGENDAMENTO) → verificar confirmação/resposta
+//   2ª verificação vencida sem retorno → contato sai para a categoria
+//     "Verificações sem aceite" (verificacoesAceite.ts) — NUNCA move
+//     automaticamente para "Perdido"; decisão comercial manual.
+// "Em nutrição" (comunicação mais passiva — material, artigo, case, convite
+// para webinar) NUNCA gera cadência automática — só marca que houve contato.
 //
-// Decisão de escopo (documentada por pedido explícito do usuário nesta tarefa):
-// "Conexão aceita" continua NÃO reintroduzido como status — "Convite enviado"
-// cobre convite + conexão aceita como um único estágio ("Verificar aceite da
-// conexão e enviar primeira mensagem").
+// Decisão de escopo (documentada por pedido explícito do usuário, reestruturação
+// original): "Conexão aceita" continua NÃO reintroduzido como status —
+// "Convite enviado" cobre convite + conexão aceita como um único estágio
+// ("Verificar aceite da conexão e enviar primeira mensagem").
 //
 // Decisão de nomenclatura para "Lost/Fechado/Sem resposta" (contato sem retorno
 // após a última verificação): o CRM já tem o status "Perdido" na régua oficial de
 // Contatos (STATUS_CONTATO/STATUS_ABORDAGEM_OFICIAIS), distinto de "Perdida" em
 // Negócios. Não existe "Lost" nem "Fechado Perdido" na régua atual, e criar
 // "Sem resposta" duplicaria um conceito que "Perdido" já cobre para contato. Por
-// isso a recomendação usa "Perdido" — sem criar um status novo (evita duplicar
-// valores existentes, ver Escopo 5/10 do pedido original).
+// isso a recomendação usa "Perdido" — sem criar um status novo.
 //
-// "1º MENSAGEM ENVIADA"/"2º MENSAGEM ENVIADA" (renomeados de "Mensagem enviada"/
-// "Segunda mensagem enviada" em tarefa posterior — grafias antigas continuam
-// reconhecidas como alias de leitura em situacao.ts, nunca como opção nova) fazem
-// parte da régua oficial (STATUS_CONTATO em constants.ts, STATUS_ABORDAGEM_OFICIAIS
-// em situacao.ts) sem migration — a coluna `contatos.status` é TEXT livre, sem
+// "Em nutrição" (substitui comercialmente "Abordado", que por sua vez fundia
+// "1º/2º MENSAGEM ENVIADA", extintos — grafias antigas continuam reconhecidas
+// como alias de leitura em situacao.ts, nunca como opção nova) faz parte da
+// régua oficial (STATUS_CONTATO em constants.ts, STATUS_ABORDAGEM_OFICIAIS em
+// situacao.ts) sem migration — a coluna `contatos.status` é TEXT livre, sem
 // CHECK constraint.
 // ---------------------------------------------------------------------------
 
@@ -48,11 +52,12 @@ export type ContatoParaAtividade = {
 };
 
 /**
- * Status que não geram mais atividade comercial prevista. Inclui "Cliente" além
- * dos status encerrados de situacao.ts — um cliente fechado não entra na rotina
- * diária de follow-up, mesmo não sendo "encerrado" nas demais réguas do CRM.
+ * Status que não geram mais atividade comercial prevista. Inclui "Ganho" (e o
+ * legado "Cliente") além dos status encerrados de situacao.ts — um contato
+ * fechado (ganho ou perdido) não entra na rotina diária de follow-up, mesmo
+ * não sendo "encerrado" nas demais réguas do CRM.
  */
-export const STATUS_SEM_ATIVIDADE = [...STATUS_ENCERRADO, "Cliente"] as const;
+export const STATUS_SEM_ATIVIDADE = [...STATUS_ENCERRADO, "Ganho", "Cliente"] as const;
 
 export function isContatoSemAtividade(status: string): boolean {
   return (STATUS_SEM_ATIVIDADE as readonly string[]).includes(status);
@@ -106,13 +111,35 @@ export const DIAS_1A_VERIFICACAO_ACEITE = 2;
 export const DIAS_2A_VERIFICACAO_ACEITE = 7;
 
 /**
+ * Dias por ciclo da cadência de "Em agendamento"/"Apresentação enviada" — os
+ * dois compartilham EXATAMENTE a mesma configuração (pedido explícito da
+ * reestruturação de ponta a ponta, 2026-08-08): dia 0 = entrada no status,
+ * +7 dias = 1º follow-up, +7 dias a partir do 1º (não do dia 0 — só se o 1º
+ * for de fato executado no prazo) = 2º e ÚLTIMO follow-up. Fonte única —
+ * nunca duplicar este número em outro branch/status. Mesmo valor que antes
+ * valia só para "Apresentação enviada" (era DIAS_CADENCIA_APRESENTACAO,
+ * renomeado aqui por passar a valer também para "Em agendamento").
+ */
+export const DIAS_CADENCIA_AGENDAMENTO = 7;
+
+/**
  * proximo_followup calculado a partir do novo status — null quando o status não
  * define regra automática. "Conectado" (aceitou a conexão, ainda sem mensagem)
  * NUNCA entra aqui de propósito — não inventa prazo para "enviar primeira
- * mensagem" (regra explícita desta tarefa).
+ * mensagem". "Em nutrição" também nunca entra — comunicação deliberadamente
+ * mais passiva, sem cadência agressiva (Seção 6 da tarefa).
  *
- * "Convite enviado" agenda a 1ª verificação (+2 dias); "Não aceitou" (a 1ª
- * verificação já registrada) agenda a 2ª e ÚLTIMA (+7 dias).
+ * "Convite enviado" agenda a 1ª verificação (+2 dias); "Não aceitou" (legado,
+ * removido como status oficial em 2026-08-07, mantido aqui só como leitura de
+ * dado real que ainda possa existir) agenda a 2ª e ÚLTIMA (+7 dias) — ver
+ * verificacoesAceite.ts, régua independente desta.
+ *
+ * "Em agendamento" e "Apresentação enviada" compartilham a MESMA config
+ * (DIAS_CADENCIA_AGENDAMENTO, +7 dias) — o 1º follow-up é calculado aqui, na
+ * entrada do status; o 2º ciclo (+7 dias a partir do 1º) é acionado pela
+ * mesma ação explícita "Ainda sem retorno" que já existia para convite/aceite
+ * (podeRegistrarVerificacaoAceite, verificacoesAceite.ts — reaproveita
+ * `verificacoes_convite`/`verificacao_convite_em`, nenhuma coluna nova).
  */
 export function calcularProximoFollowupPorStatus(
   status: string,
@@ -120,17 +147,28 @@ export function calcularProximoFollowupPorStatus(
 ): string | null {
   if (status === "Convite enviado") return somarDias(dataBase, DIAS_1A_VERIFICACAO_ACEITE);
   if (status === "Não aceitou") return somarDias(dataBase, DIAS_2A_VERIFICACAO_ACEITE);
-  if (status === "1º MENSAGEM ENVIADA") return somarDias(dataBase, 7);
-  if (status === "2º MENSAGEM ENVIADA") return somarDias(dataBase, 7);
+  if (status === "Em agendamento" || status === "Apresentação enviada") {
+    return somarDias(dataBase, DIAS_CADENCIA_AGENDAMENTO);
+  }
   return null;
 }
 
-/** Status que fazem parte da cadência automática de cobrança (têm proximo_followup calculado por calcularProximoFollowupPorStatus). */
+/**
+ * Status que fazem parte da cadência automática de cobrança (têm proximo_followup
+ * calculado por calcularProximoFollowupPorStatus — invariante verificada por
+ * scripts/cadenciaSync.ts, nunca incluir aqui um status sem branch correspondente).
+ *
+ * "1º/2º MENSAGEM ENVIADA" (legado, extintos, semanticamente "Em nutrição") NÃO
+ * entram aqui de propósito — nunca tiveram cadência sob o novo modelo, então
+ * não há data nova para calcular nem (na prática) data antiga para limpar: um
+ * contato legado nesses dois status não tem `tipo` em getTipoAtividadeContato,
+ * então nunca aparece em Atividades independente do valor de proximo_followup.
+ */
 export const STATUS_COM_CADENCIA_AUTOMATICA = [
   "Convite enviado",
   "Não aceitou",
-  "1º MENSAGEM ENVIADA",
-  "2º MENSAGEM ENVIADA",
+  "Em agendamento",
+  "Apresentação enviada",
 ];
 
 /**
@@ -140,10 +178,10 @@ export const STATUS_COM_CADENCIA_AUTOMATICA = [
  * de "Atividades atrasadas" sem fingir que ele avançou de etapa (Parte 4 do pedido).
  * null quando o status não pertence à cadência automática (não faz sentido reagendar).
  *
- * Repetir esta ação (mesmo status "Convite enviado"/"Não aceitou" de novo) nunca
- * cria uma verificação duplicada: não existe uma linha de "atividade" separada —
- * ela é sempre derivada de status + proximo_followup, então reagendar só recalcula
- * a mesma data a partir de hoje (idempotente por construção).
+ * Repetir esta ação (mesmo status de novo) nunca cria uma verificação duplicada:
+ * não existe uma linha de "atividade" separada — ela é sempre derivada de
+ * status + proximo_followup, então reagendar só recalcula a mesma data a
+ * partir de hoje (idempotente por construção).
  */
 export function getRotuloReagendarCadencia(status: string): string | null {
   if (status === "Convite enviado") {
@@ -152,8 +190,12 @@ export function getRotuloReagendarCadencia(status: string): string | null {
   if (status === "Não aceitou") {
     return `Ainda não aceitou — reagendar +${DIAS_2A_VERIFICACAO_ACEITE} dias`;
   }
-  if (status === "1º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
-  if (status === "2º MENSAGEM ENVIADA") return "Ainda sem resposta — reagendar +7 dias";
+  if (status === "Em agendamento") {
+    return `Ainda sem confirmação da agenda — reagendar +${DIAS_CADENCIA_AGENDAMENTO} dias`;
+  }
+  if (status === "Apresentação enviada") {
+    return `Ainda sem resposta — reagendar +${DIAS_CADENCIA_AGENDAMENTO} dias`;
+  }
   return null;
 }
 
@@ -208,16 +250,17 @@ export type PatchRegraFollowup = {
 
 /**
  * Monta o patch a salvar quando o status de um contato muda: aplica a cadência
- * automática (Convite enviado → +2 dias, 1º MENSAGEM ENVIADA → +7 dias, 2º
- * MENSAGEM ENVIADA → +7 dias) e preenche data_primeira_abordagem na primeira vez
- * que o contato deixa de ser "Não abordado".
+ * automática (Convite enviado → +2 dias; Em agendamento/Apresentação enviada →
+ * +7 dias) e preenche data_primeira_abordagem na primeira vez que o contato
+ * deixa de ser "Não conectado". "Em nutrição" NUNCA entra em
+ * calcularProximoFollowupPorStatus — não agenda nada.
  *
- * Se o novo status SAI da cadência automática (ex.: contato respondeu, virou
- * Reunião agendada, ou foi encerrado) e o status ANTERIOR estava na cadência,
- * limpa proximo_followup em vez de deixar a data herdada da etapa anterior —
- * a partir daí o follow-up passa a ser manual/por tarefa (Escopo 6 do pedido).
- * Nos demais casos (troca entre dois status fora da cadência), o campo não é
- * tocado, preservando qualquer data definida manualmente pelo usuário.
+ * Se o novo status SAI da cadência automática (ex.: contato foi agendado, ou
+ * foi encerrado) e o status ANTERIOR estava na cadência, limpa proximo_followup
+ * em vez de deixar a data herdada da etapa anterior — a partir daí o follow-up
+ * passa a ser manual/por tarefa (Escopo 6 do pedido original). Nos demais casos
+ * (troca entre dois status fora da cadência), o campo não é tocado, preservando
+ * qualquer data definida manualmente pelo usuário.
  */
 export function aplicarRegraFollowupPorStatus(
   contato: { status?: string; data_primeira_abordagem?: string | null },
@@ -233,7 +276,7 @@ export function aplicarRegraFollowupPorStatus(
     patch.proximo_followup = null;
   }
 
-  if (novoStatus !== "Não abordado" && !contato.data_primeira_abordagem) {
+  if (novoStatus !== "Não conectado" && !contato.data_primeira_abordagem) {
     patch.data_primeira_abordagem = hoje;
   }
 
@@ -242,9 +285,11 @@ export function aplicarRegraFollowupPorStatus(
 
 /**
  * Status de fechamento/descarte que qualquer etapa da cadência pode receber (escape
- * hatch). "Perdido" é o único desde esta tarefa — "Sem interesse"/"Sem fit" deixaram
- * de ser status, agora são motivos estruturados de "Perdido" (ver MOTIVOS_PERDA em
- * situacao.ts).
+ * hatch). "Perdido" é o único — alcançável a partir de QUALQUER etapa (inclusive
+ * direto de "Convite enviado", sem nenhuma comunicação). "Sem interesse"/"Sem fit"
+ * deixaram de ser status, agora são motivos estruturados de "Perdido" (ver
+ * MOTIVOS_PERDA em situacao.ts). "Ganho" NÃO é um escape hatch universal — só
+ * alcançável a partir de "Em proposta" (avanço natural, nunca um salto).
  */
 const STATUS_DESCARTE = ["Perdido"];
 
@@ -253,66 +298,46 @@ const STATUS_DESCARTE = ["Perdido"];
  * páginas de Atividades de hoje/atrasadas — nunca a lista completa de
  * STATUS_CONTATO, só o que faz sentido a partir da etapa atual (não exibir opções
  * semanticamente incompatíveis com a etapa atual). Sempre inclui o próprio status
- * atual (garante que o Select tenha um valor válido selecionado) e os status de
- * descarte (Sem interesse/Sem fit/Perdido, disponíveis em qualquer etapa).
+ * atual (garante que o Select tenha um valor válido selecionado) e "Perdido"
+ * (disponível em qualquer etapa).
+ *
+ * Régua com DOIS CAMINHOS a partir de "Conectado" (reestruturação de ponta a
+ * ponta, 2026-08-08): "Em nutrição" (comunicação passiva) e "Em agendamento"
+ * (abordagem direta) não são sequenciais entre si — um contato pode ir de
+ * "Conectado" direto para "Em agendamento" sem nunca passar por "Em nutrição".
+ *
+ * "Apresentação enviada" removida como DESTINO em 2026-08-11 (deixou de ser
+ * status oficial/selecionável — ver situacao.ts) — nenhuma linha de `avanco`
+ * abaixo oferece mais esse valor. Continua como CHAVE própria (linha
+ * "Apresentação enviada" abaixo): um contato legado que já esteja nesse
+ * literal continua vendo seu Select preenchido com o próprio valor atual +
+ * "Em agendamento" + "Perdido" — nunca em branco, nunca perde a etapa.
  */
 export function getTransicoesValidasStatus(statusAtual: string): string[] {
   const avanco: Record<string, string[]> = {
-    "Não abordado": ["Convite enviado"],
-    "Convite enviado": ["Conectado", "Não aceitou"],
+    "Não conectado": ["Convite enviado"],
+    "Convite enviado": ["Conectado"],
+    // Conectado aceita os dois caminhos comerciais, nunca obrigatoriamente
+    // sequenciais entre si (ver cabeçalho da régua em situacao.ts).
+    Conectado: ["Em nutrição", "Em agendamento"],
+    "Em nutrição": ["Em agendamento"],
+    // Legado (status próprio removido em 2026-08-11) — compartilhava a
+    // cadência 7+7 de "Em agendamento" e avança para lá quando o lead
+    // responde positivamente. Nunca oferecida como destino a partir de outro
+    // status (ver "Em nutrição"/"Abordado" acima/abaixo).
+    "Apresentação enviada": ["Em agendamento"],
+    "Em agendamento": ["Agendado"],
+    Agendado: ["Em proposta"],
+    "Em proposta": ["Ganho"],
+    // Legado — extintos como opção nova, mas o contato pode estar aqui hoje
+    // (dado real: 116 em "Abordado", 8 em "Respondeu" — nunca travar quem
+    // ainda não foi normalizado). Mesma transição de "Em nutrição".
+    Abordado: ["Em agendamento"],
+    "1º MENSAGEM ENVIADA": ["Em agendamento"],
+    "2º MENSAGEM ENVIADA": ["Em agendamento"],
     "Não aceitou": ["Conectado"],
-    Conectado: ["1º MENSAGEM ENVIADA"],
-    "1º MENSAGEM ENVIADA": ["2º MENSAGEM ENVIADA", "Respondeu", "Em conversa"],
-    "2º MENSAGEM ENVIADA": ["Respondeu", "Em conversa"],
-    "Follow-up necessário": [
-      "Respondeu",
-      "Em conversa",
-      "E-mail enviado",
-      "Apresentação enviada",
-      "Reunião agendada",
-      "Reunião realizada",
-    ],
-    Respondeu: [
-      "Em conversa",
-      "E-mail enviado",
-      "Apresentação enviada",
-      "Follow-up necessário",
-      "Reunião agendada",
-      "Reunião realizada",
-      "Oportunidade criada",
-      "Cliente",
-    ],
-    "Em conversa": [
-      "E-mail enviado",
-      "Apresentação enviada",
-      "Follow-up necessário",
-      "Reunião agendada",
-      "Reunião realizada",
-      "Oportunidade criada",
-      "Cliente",
-    ],
-    "E-mail enviado": [
-      "Follow-up necessário",
-      "Reunião agendada",
-      "Reunião realizada",
-      "Oportunidade criada",
-      "Cliente",
-    ],
-    "Apresentação enviada": [
-      "Follow-up necessário",
-      "Reunião agendada",
-      "Reunião realizada",
-      "Oportunidade criada",
-      "Cliente",
-    ],
-    "Reunião agendada": [
-      "Reunião realizada",
-      "Follow-up necessário",
-      "Oportunidade criada",
-      "Cliente",
-    ],
-    "Reunião realizada": ["Follow-up necessário", "Oportunidade criada", "Cliente"],
-    "Oportunidade criada": ["Cliente", "Follow-up necessário"],
+    Respondeu: ["Em nutrição", "Em agendamento"],
+    "Em conversa": ["Em nutrição", "Em agendamento"],
   };
   const opcoes = new Set<string>([statusAtual, ...(avanco[statusAtual] ?? []), ...STATUS_DESCARTE]);
   return Array.from(opcoes);
@@ -322,8 +347,8 @@ export type TipoAtividade =
   | "enviar_convite"
   | "verificar_aceite"
   | "enviar_primeira_mensagem"
-  | "enviar_segunda_mensagem"
-  | "ultima_verificacao"
+  | "verificar_resposta_apresentacao"
+  | "verificar_confirmacao_agendamento"
   | "dar_continuidade_conversa"
   | "reagendar_followup"
   | "tarefa_comercial"
@@ -336,8 +361,8 @@ export const DESCRICAO_ATIVIDADE: Record<TipoAtividade, string> = {
   enviar_convite: "Enviar convite",
   verificar_aceite: "Verificar aceite da conexão",
   enviar_primeira_mensagem: "Enviar primeira mensagem",
-  enviar_segunda_mensagem: "Enviar segunda mensagem",
-  ultima_verificacao: "Última verificação",
+  verificar_resposta_apresentacao: "Verificar resposta da apresentação",
+  verificar_confirmacao_agendamento: "Verificar confirmação da agenda",
   dar_continuidade_conversa: "Dar continuidade à conversa",
   reagendar_followup: "Reagendar follow-up",
   tarefa_comercial: "Tarefa comercial",
@@ -350,21 +375,29 @@ export const DESCRICAO_ATIVIDADE: Record<TipoAtividade, string> = {
  * Categoria de atividade do contato, com base SOMENTE no status atual (a data —
  * hoje/vencida — é uma propriedade ortogonal, calculada à parte por
  * isFollowupHoje/isFollowupVencido). null quando não há atividade prevista
- * (contato já encerrado/Cliente).
+ * (contato já encerrado/Ganho, ou "Em nutrição" — que nunca gera atividade
+ * automática, ver calcularProximoFollowupPorStatus).
  *
- * "Convite enviado" e "Não aceitou" caem no mesmo tipo "verificar_aceite" (a
- * ação pendente é a mesma: checar se a conexão foi aceita). "Conectado" (aceitou,
- * ainda sem mensagem) assume o tipo "enviar_primeira_mensagem", que antes desta
- * tarefa pertencia a "Convite enviado".
+ * "Convite enviado" e "Não aceitou" (legado) caem no mesmo tipo
+ * "verificar_aceite" (a ação pendente é a mesma: checar se a conexão foi
+ * aceita). "Conectado" (aceitou, ainda sem mensagem) assume o tipo
+ * "enviar_primeira_mensagem". "Apresentação enviada" e "Em agendamento"
+ * compartilham a MESMA cadência (7+7), mas geram tipos de atividade
+ * distintos — o texto da ação pendente é diferente (verificar resposta da
+ * apresentação vs. verificar confirmação da agenda). "Em nutrição" (e os
+ * legados fundidos nela) nunca aparecem aqui: sem proximo_followup
+ * automático, nunca entram em Atividades por prazo. "Agendado"/"Em
+ * proposta" também não geram atividade automática — permanecem dependentes
+ * de decisão comercial manual (Seções 9/10 da tarefa).
  */
 export function getTipoAtividadeContato(contato: ContatoParaAtividade): TipoAtividade | null {
   if (isContatoSemAtividade(contato.status)) return null;
-  if (contato.status === "Não abordado") return "enviar_convite";
+  if (contato.status === "Não conectado") return "enviar_convite";
   if (contato.status === "Convite enviado" || contato.status === "Não aceitou")
     return "verificar_aceite";
   if (contato.status === "Conectado") return "enviar_primeira_mensagem";
-  if (contato.status === "1º MENSAGEM ENVIADA") return "enviar_segunda_mensagem";
-  if (contato.status === "2º MENSAGEM ENVIADA") return "ultima_verificacao";
+  if (contato.status === "Apresentação enviada") return "verificar_resposta_apresentacao";
+  if (contato.status === "Em agendamento") return "verificar_confirmacao_agendamento";
   if (contato.status === "Follow-up necessário") return "reagendar_followup";
   if (isContatoEmConversaAtiva(contato)) return "dar_continuidade_conversa";
   return null;
@@ -377,23 +410,30 @@ export function getDescricaoAtividadeContato(contato: ContatoParaAtividade): str
 
 /**
  * Ação comercial recomendada para a página individual do contato e para a central
- * de atividades — cobre o ciclo inteiro (inclusive "Não abordado" e status
- * encerrados/Cliente), com o texto mais detalhado de cada etapa da cadência.
+ * de atividades — cobre o ciclo inteiro (inclusive "Não conectado" e status
+ * encerrados/Ganho), com o texto mais detalhado de cada etapa da cadência.
  */
 export function getProximaAcaoContato(contato: ContatoParaAtividade): string {
-  if (contato.status === "Não abordado") return "Enviar convite de conexão.";
-  if (contato.status === "Cliente")
-    return "Contato já é cliente — sem ação de prospecção pendente.";
+  if (contato.status === "Não conectado") return "Enviar convite de conexão.";
+  if (contato.status === "Ganho" || contato.status === "Cliente")
+    return "Contato já é cliente (ganho) — sem ação de prospecção pendente.";
   if (isContatoSemAtividade(contato.status)) return "Contato encerrado — sem ação pendente.";
   if (contato.status === "Convite enviado") return "Verificar se o convite de conexão foi aceito.";
   if (contato.status === "Não aceitou")
     return "Verificar novamente se o convite de conexão foi aceito.";
   if (contato.status === "Conectado") return "Enviar primeira mensagem ao contato.";
-  if (contato.status === "2º MENSAGEM ENVIADA") {
+  if (contato.status === "Apresentação enviada") {
     return isFollowupVencido(contato)
-      ? 'Verificar se respondeu à segunda mensagem. Sem retorno? Considere mover para "Perdido".'
-      : "Aguardar o prazo para a última verificação.";
+      ? 'Verificar se respondeu à apresentação. Sem retorno? Considere mover para "Perdido".'
+      : "Aguardar o prazo para verificar a resposta da apresentação.";
   }
+  if (contato.status === "Em agendamento") {
+    return isFollowupVencido(contato)
+      ? 'Verificar se a agenda foi confirmada. Sem retorno? Considere mover para "Perdido".'
+      : "Aguardar o prazo para verificar a confirmação da agenda.";
+  }
+  if (contato.status === "Agendado") return "Reunião marcada — preparar e conduzir a reunião.";
+  if (contato.status === "Em proposta") return "Acompanhar decisão da proposta enviada.";
   return `${getDescricaoAtividadeContato(contato)}.`;
 }
 
@@ -601,14 +641,14 @@ function rank(lista: string[], valor: string | null | undefined): number {
 
 /**
  * Próximo contato recomendado para abordagem numa empresa, entre os contatos ainda
- * "Não abordado". Prioriza, nesta ordem: prioridade Alta > senioridade sênior/
+ * "Não conectado". Prioriza, nesta ordem: prioridade Alta > senioridade sênior/
  * operacional > área operacional > LinkedIn preenchido > cargo preenchido. Apenas
  * recomenda — nunca altera dados automaticamente (ver item 7 do pedido original).
  */
 export function getProximoContatoParaAbordagem<T extends ContatoParaAtividade>(
   contatosDaEmpresa: T[],
 ): T | null {
-  const candidatos = contatosDaEmpresa.filter((c) => c.status === "Não abordado");
+  const candidatos = contatosDaEmpresa.filter((c) => c.status === "Não conectado");
   if (candidatos.length === 0) return null;
 
   const pontuados = candidatos.map((c) => ({

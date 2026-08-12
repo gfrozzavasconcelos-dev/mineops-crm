@@ -11,9 +11,17 @@
 // listas vazias/zeradas até o histórico real acumular, e a UI que as consome
 // deve mostrar um estado vazio explícito nesse caso (nunca inventar número).
 // ---------------------------------------------------------------------------
-import { STATUS_ABORDAGEM_OFICIAIS, isEncerrado, MOTIVOS_PERDA, type MotivoPerda } from "./situacao";
+import {
+  STATUS_ABORDAGEM_OFICIAIS,
+  isEncerrado,
+  MOTIVOS_PERDA,
+  type MotivoPerda,
+} from "./situacao";
 
-export type ContatoParaIndicadorPerda = { status: string; perda_motivos?: readonly string[] | null };
+export type ContatoParaIndicadorPerda = {
+  status: string;
+  perda_motivos?: readonly string[] | null;
+};
 
 /**
  * Total de contatos "Perdido" — SEMPRE conta contatos únicos (um contato com 2+
@@ -35,10 +43,74 @@ export function contarTotalPerdidosUnicos(contatos: ContatoParaIndicadorPerda[])
 export function contarPerdasPorMotivo(
   contatos: ContatoParaIndicadorPerda[],
 ): Record<MotivoPerda, number> {
-  const contagem = Object.fromEntries(MOTIVOS_PERDA.map((m) => [m, 0])) as Record<MotivoPerda, number>;
+  const contagem = Object.fromEntries(MOTIVOS_PERDA.map((m) => [m, 0])) as Record<
+    MotivoPerda,
+    number
+  >;
   for (const c of contatos) {
     if (c.status !== "Perdido") continue;
     for (const m of c.perda_motivos ?? []) {
+      if ((MOTIVOS_PERDA as readonly string[]).includes(m)) contagem[m as MotivoPerda]++;
+    }
+  }
+  return contagem;
+}
+
+export type OportunidadeParaIndicadorPerda = {
+  etapa: string;
+  perda_motivos?: readonly string[] | null;
+};
+export type NegocioParaIndicadorPerda = {
+  status: string;
+  perda_motivos?: readonly string[] | null;
+};
+
+/**
+ * Equivalentes de contarTotalPerdidosUnicos/contarPerdasPorMotivo para
+ * OPORTUNIDADES e NEGÓCIOS — NUNCA somadas entre si nem com contatos (BI,
+ * Objetivo 3/7 da reestruturação de 2026-08-12: contato perdido, oportunidade
+ * perdida e negócio perdido são 3 entidades distintas, cada uma com sua
+ * própria contagem). "Perdido" (etapa de oportunidade) e "Perdida" (status de
+ * negócio) são os literais reais de cada tabela — nunca unificados numa única
+ * checagem genérica, mesmo padrão já usado no resto do projeto (cada entidade
+ * usa sua própria regra).
+ */
+export function contarOportunidadesPerdidasUnicas(
+  oportunidades: OportunidadeParaIndicadorPerda[],
+): number {
+  return oportunidades.filter((o) => o.etapa === "Perdido").length;
+}
+
+export function contarOportunidadesPerdidasPorMotivo(
+  oportunidades: OportunidadeParaIndicadorPerda[],
+): Record<MotivoPerda, number> {
+  const contagem = Object.fromEntries(MOTIVOS_PERDA.map((m) => [m, 0])) as Record<
+    MotivoPerda,
+    number
+  >;
+  for (const o of oportunidades) {
+    if (o.etapa !== "Perdido") continue;
+    for (const m of o.perda_motivos ?? []) {
+      if ((MOTIVOS_PERDA as readonly string[]).includes(m)) contagem[m as MotivoPerda]++;
+    }
+  }
+  return contagem;
+}
+
+export function contarNegociosPerdidosUnicos(negocios: NegocioParaIndicadorPerda[]): number {
+  return negocios.filter((n) => n.status === "Perdida").length;
+}
+
+export function contarNegociosPerdidosPorMotivo(
+  negocios: NegocioParaIndicadorPerda[],
+): Record<MotivoPerda, number> {
+  const contagem = Object.fromEntries(MOTIVOS_PERDA.map((m) => [m, 0])) as Record<
+    MotivoPerda,
+    number
+  >;
+  for (const n of negocios) {
+    if (n.status !== "Perdida") continue;
+    for (const m of n.perda_motivos ?? []) {
       if ((MOTIVOS_PERDA as readonly string[]).includes(m)) contagem[m as MotivoPerda]++;
     }
   }
@@ -54,17 +126,26 @@ export type TransicaoStatus = {
 
 /**
  * Pares adjacentes da régua oficial de abordagem — base padrão para o funil de
- * contatos. "Perdido" e "Cliente" são estados terminais (não sequenciais entre
- * si) — excluídos tanto como origem quanto como destino de qualquer par, para
- * nunca gerar uma etapa sem sentido como "Perdido → Cliente" só porque os dois
- * aparecem adjacentes na lista de ordenação/badges de STATUS_ABORDAGEM_OFICIAIS.
+ * contatos. "Perdido" é estado terminal (não sequencial com o anterior) —
+ * excluído tanto como origem quanto como destino de qualquer par, para nunca
+ * gerar uma etapa sem sentido só porque aparece adjacente na lista de
+ * ordenação/badges de STATUS_ABORDAGEM_OFICIAIS. "Cliente" (também terminal)
+ * deixou de precisar de exclusão explícita aqui desde a remoção de status
+ * obsoletos (2026-08-07): não é mais status oficial, então nem entra em
+ * STATUS_ABORDAGEM_OFICIAIS para começar.
  */
-export const PARES_FUNIL_CONTATO: readonly [string, string][] = STATUS_ABORDAGEM_OFICIAIS
-  .slice(0, -1)
+export const PARES_FUNIL_CONTATO: readonly [string, string][] = STATUS_ABORDAGEM_OFICIAIS.slice(
+  0,
+  -1,
+)
   .map((s, i) => [s, STATUS_ABORDAGEM_OFICIAIS[i + 1]] as [string, string])
   .filter(([de, para]) => de !== "Perdido" && para !== "Perdido");
 
-export type SequenciaContato = { contatoId: string; statusAtual: string; eventos: { status: string; data: string }[] };
+export type SequenciaContato = {
+  contatoId: string;
+  statusAtual: string;
+  eventos: { status: string; data: string }[];
+};
 
 /** Agrupa transições soltas por contato, em ordem cronológica — base de todo cálculo abaixo. */
 export function agruparHistoricoPorContato(historico: TransicaoStatus[]): SequenciaContato[] {
@@ -164,7 +245,8 @@ export function calcularTempoPorEtapa(sequencias: SequenciaContato[]): TempoEtap
       const atual = seq.eventos[i];
       const proximo = seq.eventos[i + 1];
       if (proximo) {
-        const dias = (new Date(proximo.data).getTime() - new Date(atual.data).getTime()) / 86_400_000;
+        const dias =
+          (new Date(proximo.data).getTime() - new Date(atual.data).getTime()) / 86_400_000;
         const lista = duracoesPorStatus.get(atual.status) ?? [];
         lista.push(dias);
         duracoesPorStatus.set(atual.status, lista);
@@ -181,7 +263,12 @@ export function calcularTempoPorEtapa(sequencias: SequenciaContato[]): TempoEtap
     return {
       status,
       media: n > 0 ? duracoes.reduce((a, b) => a + b, 0) / n : null,
-      mediana: n > 0 ? (n % 2 === 1 ? duracoes[(n - 1) / 2] : (duracoes[n / 2 - 1] + duracoes[n / 2]) / 2) : null,
+      mediana:
+        n > 0
+          ? n % 2 === 1
+            ? duracoes[(n - 1) / 2]
+            : (duracoes[n / 2 - 1] + duracoes[n / 2]) / 2
+          : null,
       minimo: n > 0 ? duracoes[0] : null,
       maximo: n > 0 ? duracoes[n - 1] : null,
       concluidos: n,
@@ -210,7 +297,12 @@ export function calcularCicloComercialMedio(sequencias: SequenciaContato[]): Cic
   const n = duracoes.length;
   return {
     media: n > 0 ? duracoes.reduce((a, b) => a + b, 0) / n : null,
-    mediana: n > 0 ? (n % 2 === 1 ? duracoes[(n - 1) / 2] : (duracoes[n / 2 - 1] + duracoes[n / 2]) / 2) : null,
+    mediana:
+      n > 0
+        ? n % 2 === 1
+          ? duracoes[(n - 1) / 2]
+          : (duracoes[n / 2 - 1] + duracoes[n / 2]) / 2
+        : null,
     quantidade: n,
   };
 }

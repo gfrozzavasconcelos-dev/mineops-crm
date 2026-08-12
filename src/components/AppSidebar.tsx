@@ -1,11 +1,27 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
-  LayoutDashboard, TrendingUp, Building2, Users, MessageSquare, CheckSquare,
-  Target, Briefcase, FileText, Upload, Settings, CopyCheck, UserPlus,
+  LayoutDashboard,
+  TrendingUp,
+  Building2,
+  Users,
+  MessageSquare,
+  CheckSquare,
+  Target,
+  Briefcase,
+  FileText,
+  Upload,
+  Settings,
 } from "lucide-react";
 import {
-  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
-  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarHeader,
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarHeader,
 } from "@/components/ui/sidebar";
 
 const items = [
@@ -13,8 +29,6 @@ const items = [
   { title: "Indicadores Comerciais", url: "/indicadores-comerciais", icon: TrendingUp },
   { title: "Empresas", url: "/empresas", icon: Building2 },
   { title: "Contatos", url: "/contatos", icon: Users },
-  { title: "Duplicados", url: "/duplicados", icon: CopyCheck },
-  { title: "Atribuição assistida", url: "/atribuicao-assistida", icon: UserPlus },
   { title: "Interações", url: "/interacoes", icon: MessageSquare },
   { title: "Tarefas", url: "/tarefas", icon: CheckSquare },
   { title: "Oportunidades", url: "/oportunidades", icon: Target },
@@ -26,8 +40,7 @@ const items = [
 
 export function AppSidebar() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
-  const isActive = (url: string) =>
-    url === "/" ? pathname === "/" : pathname.startsWith(url);
+  const isActive = (url: string) => (url === "/" ? pathname === "/" : pathname.startsWith(url));
 
   return (
     <Sidebar collapsible="icon">
@@ -44,13 +57,16 @@ export function AppSidebar() {
               height={32}
               className="h-8 w-auto object-contain"
               onError={(e) => {
-                if (import.meta.env.DEV) console.warn("[AppSidebar] falha ao carregar logo horizontal");
+                if (import.meta.env.DEV)
+                  console.warn("[AppSidebar] falha ao carregar logo horizontal");
                 e.currentTarget.style.display = "none";
                 const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
                 if (fallback) fallback.style.display = "inline";
               }}
             />
-            <span className="hidden text-sm font-semibold text-sidebar-foreground">EC Projetos</span>
+            <span className="hidden text-sm font-semibold text-sidebar-foreground">
+              EC Projetos
+            </span>
           </div>
 
           {/* Recolhida: só o símbolo, centralizado, sem texto ao lado — o alt já

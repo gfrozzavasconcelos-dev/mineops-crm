@@ -36,12 +36,12 @@ import { toast } from "sonner";
 import {
   STATUS_EMPRESA,
   PRIORIDADE_EMPRESA,
-  STATUS_CONTATO,
   PRIORIDADE_CONTATO,
   CANAIS_CONVERSA,
   AREAS,
   SERVICOS_PRODUTOS_CONTATO,
   normalizarArrayServicosProduto,
+  getOpcoesStatusComLegado,
   formatarServicosProdutoCSV,
 } from "@/lib/crm/constants";
 import {
@@ -66,10 +66,8 @@ import {
   isContatoConectado,
   isContatoJaAbordado,
   STATUS_MENSAGEM_OU_ALEM,
-  STATUS_SEM_ABORDAGEM_COMERCIAL,
-  STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA,
-  STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
-  isContatoAbordagemIndeterminada,
+  STATUS_COMUNICACAO_ATIVA_ENVIADA,
+  STATUS_SEM_COMUNICACAO_ATIVA_ENVIADA,
 } from "@/lib/crm/situacao";
 import {
   protegerPatchPerdaMotivos, comSelectPerdaMotivos,
@@ -282,10 +280,6 @@ function EmpresaDetailPage() {
   );
   const cardJaAbordados = useMemo(
     () => contatos.filter((c) => isContatoJaAbordado(c)).length,
-    [contatos],
-  );
-  const cardIndeterminados = useMemo(
-    () => contatos.filter((c) => isContatoAbordagemIndeterminada(c)).length,
     [contatos],
   );
 
@@ -814,9 +808,9 @@ function EmpresaDetailPage() {
             divergir, o card mostra um número e o link abre outro conjunto (foi
             exatamente o que aconteceu quando a régua de abordagem mudou). */}
         <Indicator
-          label="Sem abordagem comercial"
+          label="Ainda não abordados"
           value={cardAindaNaoAbordados}
-          search={{ empresaId: id, status: STATUS_SEM_ABORDAGEM_COMERCIAL.join(",") }}
+          search={{ empresaId: id, status: STATUS_SEM_COMUNICACAO_ATIVA_ENVIADA.join(",") }}
         />
         <Indicator
           label="Conectados"
@@ -825,18 +819,9 @@ function EmpresaDetailPage() {
           search={{ empresaId: id, status: "Conectado" }}
         />
         <Indicator
-          label="Abordados (confirmado)"
+          label="Abordados"
           value={cardJaAbordados}
-          search={{ empresaId: id, status: STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA.join(",") }}
-        />
-        {/* Nunca esconder o que o dado não permite afirmar: sem este card, os
-            indeterminados desapareceriam da tela (não estão em nenhum dos dois
-            acima, por decisão D2/D3). */}
-        <Indicator
-          label="Abordagem indeterminada"
-          value={cardIndeterminados}
-          tone={cardIndeterminados > 0 ? "destructive" : "default"}
-          search={{ empresaId: id, status: STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA.join(",") }}
+          search={{ empresaId: id, status: STATUS_COMUNICACAO_ATIVA_ENVIADA.join(",") }}
         />
         <Indicator
           label="Em conversa ativa"
@@ -1211,13 +1196,18 @@ function EmpresaDetailPage() {
         pending={fieldMutContato.isPending}
         entidade="contato"
         onCancel={() => setPerdaPendenteContato(null)}
-        onConfirm={(motivos, observacao) => {
+        onConfirm={(motivos, observacao, followupData) => {
           if (!perdaPendenteContato) return;
           // Só fecha no onSuccess (achado da auditoria global).
           fieldMutContato.mutate(
             {
               id: perdaPendenteContato.id,
-              patch: { ...perdaPendenteContato.patch, perda_motivos: motivos, motivo_perda: observacao },
+              patch: {
+                ...perdaPendenteContato.patch,
+                perda_motivos: motivos,
+                motivo_perda: observacao,
+                ...(followupData !== undefined ? { proximo_followup: followupData } : {}),
+              },
               historicoStatusAnterior: perdaPendenteContato.statusAnterior,
             },
             { onSuccess: () => setPerdaPendenteContato(null) },
@@ -1529,7 +1519,7 @@ function ContatoSection({
                   {podeEditar ? (
                     <InlineBadgeSelect
                       value={c.status}
-                      options={STATUS_CONTATO}
+                      options={getOpcoesStatusComLegado(c.status)}
                       renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
                       disabled={isSalvando(c.id, "status")}
                       ariaLabel={`Alterar status de ${c.nome}`}

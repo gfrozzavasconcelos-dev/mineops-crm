@@ -14,6 +14,7 @@ import { Route as SemResponsavelRouteImport } from './routes/sem-responsavel'
 import { Route as SemAbordagemComercialRouteImport } from './routes/sem-abordagem-comercial'
 import { Route as ResponderamRouteImport } from './routes/responderam'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
+import { Route as PerdidosRouteImport } from './routes/perdidos'
 import { Route as OrigemPrmRouteImport } from './routes/origem-prm'
 import { Route as OportunidadesRouteImport } from './routes/oportunidades'
 import { Route as ModelosRouteImport } from './routes/modelos'
@@ -28,14 +29,11 @@ import { Route as DuplicadosRouteImport } from './routes/duplicados'
 import { Route as ConvitesEnviadosRouteImport } from './routes/convites-enviados'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ConectadosSemMensagemRouteImport } from './routes/conectados-sem-mensagem'
-import { Route as AtribuicaoAssistidaRouteImport } from './routes/atribuicao-assistida'
 import { Route as AtividadesHojeRouteImport } from './routes/atividades-hoje'
 import { Route as AtividadesAtrasadasRouteImport } from './routes/atividades-atrasadas'
 import { Route as AtividadesRouteImport } from './routes/atividades'
 import { Route as AltaPrioridadeSemAbordagemRouteImport } from './routes/alta-prioridade-sem-abordagem'
 import { Route as AltaPrioridadeRouteImport } from './routes/alta-prioridade'
-import { Route as AbordagemIndeterminadaRouteImport } from './routes/abordagem-indeterminada'
-import { Route as AbordagemConfirmadaRouteImport } from './routes/abordagem-confirmada'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as NegociosIndexRouteImport } from './routes/negocios/index'
 import { Route as EmpresasIndexRouteImport } from './routes/empresas/index'
@@ -68,6 +66,11 @@ const ResponderamRoute = ResponderamRouteImport.update({
 const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
   id: '/redefinir-senha',
   path: '/redefinir-senha',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PerdidosRoute = PerdidosRouteImport.update({
+  id: '/perdidos',
+  path: '/perdidos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrigemPrmRoute = OrigemPrmRouteImport.update({
@@ -140,11 +143,6 @@ const ConectadosSemMensagemRoute = ConectadosSemMensagemRouteImport.update({
   path: '/conectados-sem-mensagem',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AtribuicaoAssistidaRoute = AtribuicaoAssistidaRouteImport.update({
-  id: '/atribuicao-assistida',
-  path: '/atribuicao-assistida',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AtividadesHojeRoute = AtividadesHojeRouteImport.update({
   id: '/atividades-hoje',
   path: '/atividades-hoje',
@@ -169,16 +167,6 @@ const AltaPrioridadeSemAbordagemRoute =
 const AltaPrioridadeRoute = AltaPrioridadeRouteImport.update({
   id: '/alta-prioridade',
   path: '/alta-prioridade',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AbordagemIndeterminadaRoute = AbordagemIndeterminadaRouteImport.update({
-  id: '/abordagem-indeterminada',
-  path: '/abordagem-indeterminada',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AbordagemConfirmadaRoute = AbordagemConfirmadaRouteImport.update({
-  id: '/abordagem-confirmada',
-  path: '/abordagem-confirmada',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndexRoute = IndexRouteImport.update({
@@ -224,14 +212,11 @@ const ContatosIdRoute = ContatosIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/abordagem-confirmada': typeof AbordagemConfirmadaRoute
-  '/abordagem-indeterminada': typeof AbordagemIndeterminadaRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
   '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
   '/atividades-hoje': typeof AtividadesHojeRoute
-  '/atribuicao-assistida': typeof AtribuicaoAssistidaRoute
   '/conectados-sem-mensagem': typeof ConectadosSemMensagemRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
@@ -246,6 +231,7 @@ export interface FileRoutesByFullPath {
   '/modelos': typeof ModelosRoute
   '/oportunidades': typeof OportunidadesRoute
   '/origem-prm': typeof OrigemPrmRoute
+  '/perdidos': typeof PerdidosRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
@@ -261,14 +247,11 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/abordagem-confirmada': typeof AbordagemConfirmadaRoute
-  '/abordagem-indeterminada': typeof AbordagemIndeterminadaRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
   '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
   '/atividades-hoje': typeof AtividadesHojeRoute
-  '/atribuicao-assistida': typeof AtribuicaoAssistidaRoute
   '/conectados-sem-mensagem': typeof ConectadosSemMensagemRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
@@ -283,6 +266,7 @@ export interface FileRoutesByTo {
   '/modelos': typeof ModelosRoute
   '/oportunidades': typeof OportunidadesRoute
   '/origem-prm': typeof OrigemPrmRoute
+  '/perdidos': typeof PerdidosRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
@@ -299,14 +283,11 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/abordagem-confirmada': typeof AbordagemConfirmadaRoute
-  '/abordagem-indeterminada': typeof AbordagemIndeterminadaRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
   '/atividades-atrasadas': typeof AtividadesAtrasadasRoute
   '/atividades-hoje': typeof AtividadesHojeRoute
-  '/atribuicao-assistida': typeof AtribuicaoAssistidaRoute
   '/conectados-sem-mensagem': typeof ConectadosSemMensagemRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/convites-enviados': typeof ConvitesEnviadosRoute
@@ -321,6 +302,7 @@ export interface FileRoutesById {
   '/modelos': typeof ModelosRoute
   '/oportunidades': typeof OportunidadesRoute
   '/origem-prm': typeof OrigemPrmRoute
+  '/perdidos': typeof PerdidosRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
@@ -338,14 +320,11 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/abordagem-confirmada'
-    | '/abordagem-indeterminada'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
     | '/atividades-atrasadas'
     | '/atividades-hoje'
-    | '/atribuicao-assistida'
     | '/conectados-sem-mensagem'
     | '/configuracoes'
     | '/convites-enviados'
@@ -360,6 +339,7 @@ export interface FileRouteTypes {
     | '/modelos'
     | '/oportunidades'
     | '/origem-prm'
+    | '/perdidos'
     | '/redefinir-senha'
     | '/responderam'
     | '/sem-abordagem-comercial'
@@ -375,14 +355,11 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/abordagem-confirmada'
-    | '/abordagem-indeterminada'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
     | '/atividades-atrasadas'
     | '/atividades-hoje'
-    | '/atribuicao-assistida'
     | '/conectados-sem-mensagem'
     | '/configuracoes'
     | '/convites-enviados'
@@ -397,6 +374,7 @@ export interface FileRouteTypes {
     | '/modelos'
     | '/oportunidades'
     | '/origem-prm'
+    | '/perdidos'
     | '/redefinir-senha'
     | '/responderam'
     | '/sem-abordagem-comercial'
@@ -412,14 +390,11 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/abordagem-confirmada'
-    | '/abordagem-indeterminada'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
     | '/atividades-atrasadas'
     | '/atividades-hoje'
-    | '/atribuicao-assistida'
     | '/conectados-sem-mensagem'
     | '/configuracoes'
     | '/convites-enviados'
@@ -434,6 +409,7 @@ export interface FileRouteTypes {
     | '/modelos'
     | '/oportunidades'
     | '/origem-prm'
+    | '/perdidos'
     | '/redefinir-senha'
     | '/responderam'
     | '/sem-abordagem-comercial'
@@ -450,14 +426,11 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AbordagemConfirmadaRoute: typeof AbordagemConfirmadaRoute
-  AbordagemIndeterminadaRoute: typeof AbordagemIndeterminadaRoute
   AltaPrioridadeRoute: typeof AltaPrioridadeRoute
   AltaPrioridadeSemAbordagemRoute: typeof AltaPrioridadeSemAbordagemRoute
   AtividadesRoute: typeof AtividadesRoute
   AtividadesAtrasadasRoute: typeof AtividadesAtrasadasRoute
   AtividadesHojeRoute: typeof AtividadesHojeRoute
-  AtribuicaoAssistidaRoute: typeof AtribuicaoAssistidaRoute
   ConectadosSemMensagemRoute: typeof ConectadosSemMensagemRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   ConvitesEnviadosRoute: typeof ConvitesEnviadosRoute
@@ -472,6 +445,7 @@ export interface RootRouteChildren {
   ModelosRoute: typeof ModelosRoute
   OportunidadesRoute: typeof OportunidadesRoute
   OrigemPrmRoute: typeof OrigemPrmRoute
+  PerdidosRoute: typeof PerdidosRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   ResponderamRoute: typeof ResponderamRoute
   SemAbordagemComercialRoute: typeof SemAbordagemComercialRoute
@@ -520,6 +494,13 @@ declare module '@tanstack/react-router' {
       path: '/redefinir-senha'
       fullPath: '/redefinir-senha'
       preLoaderRoute: typeof RedefinirSenhaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/perdidos': {
+      id: '/perdidos'
+      path: '/perdidos'
+      fullPath: '/perdidos'
+      preLoaderRoute: typeof PerdidosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/origem-prm': {
@@ -620,13 +601,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConectadosSemMensagemRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/atribuicao-assistida': {
-      id: '/atribuicao-assistida'
-      path: '/atribuicao-assistida'
-      fullPath: '/atribuicao-assistida'
-      preLoaderRoute: typeof AtribuicaoAssistidaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/atividades-hoje': {
       id: '/atividades-hoje'
       path: '/atividades-hoje'
@@ -660,20 +634,6 @@ declare module '@tanstack/react-router' {
       path: '/alta-prioridade'
       fullPath: '/alta-prioridade'
       preLoaderRoute: typeof AltaPrioridadeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/abordagem-indeterminada': {
-      id: '/abordagem-indeterminada'
-      path: '/abordagem-indeterminada'
-      fullPath: '/abordagem-indeterminada'
-      preLoaderRoute: typeof AbordagemIndeterminadaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/abordagem-confirmada': {
-      id: '/abordagem-confirmada'
-      path: '/abordagem-confirmada'
-      fullPath: '/abordagem-confirmada'
-      preLoaderRoute: typeof AbordagemConfirmadaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/': {
@@ -748,14 +708,11 @@ const TarefasRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AbordagemConfirmadaRoute: AbordagemConfirmadaRoute,
-  AbordagemIndeterminadaRoute: AbordagemIndeterminadaRoute,
   AltaPrioridadeRoute: AltaPrioridadeRoute,
   AltaPrioridadeSemAbordagemRoute: AltaPrioridadeSemAbordagemRoute,
   AtividadesRoute: AtividadesRoute,
   AtividadesAtrasadasRoute: AtividadesAtrasadasRoute,
   AtividadesHojeRoute: AtividadesHojeRoute,
-  AtribuicaoAssistidaRoute: AtribuicaoAssistidaRoute,
   ConectadosSemMensagemRoute: ConectadosSemMensagemRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   ConvitesEnviadosRoute: ConvitesEnviadosRoute,
@@ -770,6 +727,7 @@ const rootRouteChildren: RootRouteChildren = {
   ModelosRoute: ModelosRoute,
   OportunidadesRoute: OportunidadesRoute,
   OrigemPrmRoute: OrigemPrmRoute,
+  PerdidosRoute: PerdidosRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
   ResponderamRoute: ResponderamRoute,
   SemAbordagemComercialRoute: SemAbordagemComercialRoute,

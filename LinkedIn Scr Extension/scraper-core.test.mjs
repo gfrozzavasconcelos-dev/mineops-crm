@@ -641,7 +641,7 @@ test("texto para copiar é separado por TAB (cola em colunas no Excel/Sheets)", 
   );
 });
 
-test("texto para copiar traz a auditoria do filtro: normalizado, termos e motivo", () => {
+test("texto para copiar traz área/senioridade (régua do CRM), sem nenhuma coluna de filtro comercial", () => {
   const texto = scrGerarTextoParaCopiar([
     {
       nome: "João",
@@ -651,23 +651,70 @@ test("texto para copiar traz a auditoria do filtro: normalizado, termos e motivo
       empresa: "Vale",
       link: "l",
       keyword: "gerente",
-      filtro: {
-        resultado: "Incluído",
-        cargoNormalizado: "gerente de operacoes",
-        inclusao: ["gerente de operacoes"],
-        exclusao: [],
-        motivo: "termo de inclusão encontrado — gerente de operacoes",
-      },
     },
   ]);
   const col = texto.split("\n")[1].split("\t");
   const em = (nome) => col[SCR_COPIAR_CABECALHO.indexOf(nome)];
-  assert.equal(em("Cargo normalizado"), "gerente de operacoes");
   assert.equal(em("Área"), "Operações");
   assert.equal(em("Senioridade"), "Gerente");
-  assert.equal(em("Filtro SIMUL8"), "Incluído");
-  assert.equal(em("Termos"), "gerente de operacoes");
-  assert.match(em("Motivo"), /termo de inclusão/);
+  for (const removida of ["Cargo normalizado", "Filtro SIMUL8", "Termos", "Motivo"]) {
+    assert.ok(
+      !SCR_COPIAR_CABECALHO.includes(removida),
+      `"${removida}" era exclusiva do filtro comercial removido em 2026-08-11 — não pode voltar ao cabeçalho`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// REGRA COMERCIAL DEFINITIVA (2026-08-11): todo contato raspado com sucesso
+// vai para o CSV — nenhum cargo, ausência de e-mail/telefone ou "confiança"
+// de classificação pode tirar alguém da lista. scrGerarCsvLeads nunca filtra
+// (sempre foi um .map, nunca um .filter) — estes testes travam contra
+// regressão futura.
+// ---------------------------------------------------------------------------
+
+test("todo perfil da lista aparece no CSV, qualquer que seja o cargo (RH, Marketing, Jurídico, estágio, cargo vazio)", () => {
+  const perfis = [
+    { nome: "Ana", cargo: "Analista de RH", empresa: "X", link: "l1" },
+    { nome: "Bruno", cargo: "Estagiário de Marketing", empresa: "X", link: "l2" },
+    { nome: "Carla", cargo: "Advogada", empresa: "X", link: "l3" },
+    { nome: "Diego", cargo: "", empresa: "X", link: "l4" },
+    { nome: "Elis", cargo: null, empresa: "X", link: "l5" },
+    { nome: "Fábio", cargo: "cargo nunca visto em lugar nenhum", empresa: "X", link: "l6" },
+  ];
+  const csv = scrGerarCsvLeads(perfis);
+  const linhas = csv.trim().split("\r\n");
+  assert.equal(
+    linhas.length,
+    perfis.length + 1,
+    "cabeçalho + uma linha por perfil, nenhum descartado",
+  );
+  for (const p of perfis) {
+    assert.ok(csv.includes(p.nome), `"${p.nome}" precisa aparecer no CSV`);
+  }
+});
+
+test("ausência de e-mail/telefone não exclui o contato do CSV", () => {
+  const csv = scrGerarCsvLeads([
+    { nome: "Sem contato", cargo: "Analista", empresa: "X", link: "l" },
+  ]);
+  assert.ok(csv.includes("Sem contato"));
+});
+
+test("scrGerarCsvLeads não tem nenhum caminho de filtro/gating — é sempre um map 1:1", () => {
+  const n = 25;
+  const perfis = Array.from({ length: n }, (_, i) => ({
+    nome: `Pessoa ${i}`,
+    cargo: i % 2 === 0 ? "Diretor de Operações" : "Recursos Humanos",
+    empresa: "X",
+    link: `l${i}`,
+  }));
+  const linhas = scrGerarCsvLeads(perfis).trim().split("\r\n");
+  assert.equal(
+    linhas.length,
+    n + 1,
+    "cabeçalho + N linhas, mesmo com cargos comercialmente divergentes",
+  );
 });
 
 test("texto para copiar neutraliza TAB/quebra dentro de um campo (nunca desalinha colunas)", () => {

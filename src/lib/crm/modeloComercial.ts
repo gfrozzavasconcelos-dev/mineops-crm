@@ -31,8 +31,8 @@ import {
 } from "./constants";
 import { estaNaCategoriaEspecialVerificacao } from "./verificacoesAceite";
 import {
-  isAbordagemComercialConfirmada,
-  isAbordagemComercialIndeterminada,
+  isPropostaComercialObjetiva,
+  isComunicacaoAtivaEnviada,
   situacaoComercialPorStatus,
   type SituacaoComercial,
 } from "./situacao";
@@ -99,8 +99,13 @@ export type ModeloComercialContato = {
   abordagem: MarcoComercial;
   followUpAbordagem: MarcoComercial;
   resposta: MarcoComercial;
-  /** true quando NÃO é possível afirmar se houve abordagem comercial. */
-  abordagemIndeterminada: boolean;
+  /**
+   * Binário canônico (reestruturação de status/abordagem/cadência): existe
+   * evidência de comunicação ativa enviada pela EC — apresentação, abordagem
+   * direta, follow-up, e-mail, ligação, ou status que comprove. Não existe
+   * mais uma terceira categoria "indeterminada": sem evidência é `false`.
+   */
+  abordado: boolean;
   situacao: SituacaoComercial;
   situacaoOrigem: OrigemConclusao;
   ultimaInteracao: { tipo: string | null; em: string; origem: OrigemConclusao } | null;
@@ -238,8 +243,10 @@ export function rotuloTipoInteracao(tipo: string | null | undefined): string {
 
 /**
  * Tipos genéricos/legados que indicam ALGUMA comunicação sem dizer o teor.
- * Nunca viram apresentação nem abordagem — só sustentam "houve contato" e
- * mantêm a abordagem como indeterminada.
+ * Nunca viram especificamente apresentação nem abordagem direta (os marcos
+ * ricos ficam MARCO_AUSENTE) — mas contam para o binário `abordado`
+ * (isComunicacaoAtivaEnviada): "não sei qual foi a mensagem" ainda é
+ * evidência objetiva de que uma mensagem foi enviada pela EC.
  */
 export const TIPOS_COMUNICACAO_AMBIGUA = new Set(
   ["Mensagem LinkedIn", "E-mail", "Ligação", "Follow-up", "Outro"].map(normalizar),
@@ -272,21 +279,41 @@ function marcoDeStatus(): MarcoComercial {
   return { ocorreu: true, em: null, responsavelId: null, canal: null, origem: "status" };
 }
 
-/** Status legados que implicam apresentação já enviada. */
+/**
+ * Status legados que implicam apresentação já enviada. "1º/2º MENSAGEM
+ * ENVIADA" são os dois status extintos (fundidos em "Abordado") — mantidos
+ * aqui só para o dado LEGADO real continuar mostrando o marco de apresentação
+ * que ele sempre significou. "Abordado" (o status novo, sem essa história) não
+ * entra: passa a ser genérico, sem assumir que a mensagem enviada foi
+ * necessariamente uma apresentação — quem quer marcar apresentação usa o
+ * status "Apresentação enviada" ou a interação canônica correspondente.
+ */
 export const STATUS_COM_APRESENTACAO = new Set([
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
   "Apresentação enviada",
 ]);
 
-/** Status legados que implicam conexão aceita (não só convite enviado). */
+/**
+ * Status que implicam conexão aceita (não só convite enviado). Todo status
+ * oficial a partir de "Conectado" na régua nova (reestruturação de ponta a
+ * ponta, 2026-08-08) implica conexão — os dois caminhos comerciais (nutrição/
+ * agendamento) só existem depois de conectar.
+ */
 export const STATUS_COM_CONEXAO = new Set([
   "Conectado",
+  "Em nutrição",
+  "Apresentação enviada",
+  "Em agendamento",
+  "Agendado",
+  "Em proposta",
+  "Ganho",
+  // Legado.
+  "Abordado",
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
   "Respondeu",
   "Em conversa",
-  "Apresentação enviada",
   "Reunião agendada",
   "Reunião realizada",
   "Oportunidade criada",
@@ -395,7 +422,7 @@ export function derivarModeloComercial(
   const verificacoes = Math.max(0, Number(contato.verificacoes_convite ?? 0) || 0);
   const marcoConvite = convite
     ? marcoDeInteracao(convite)
-    : status === "Não abordado"
+    : status === "Não conectado"
       ? MARCO_AUSENTE
       : marcoDeStatus();
   const conexaoPorStatus = STATUS_COM_CONEXAO.has(status);
@@ -408,9 +435,10 @@ export function derivarModeloComercial(
   let estado: EstadoConexao;
   if (marcoAceite.ocorreu) estado = "conectado";
   else if (status === "Não aceitou")
-    // Derivado de MAX_VERIFICACOES_ACEITE, nunca de um literal: a régua já mudou
-    // de 3 para 2 e um número escrito aqui divergiria em silêncio na próxima vez.
-    estado = estaNaCategoriaEspecialVerificacao(verificacoes)
+    // Derivado de getMaxVerificacoesAceite(status), nunca de um literal: a
+    // régua da família convite já mudou (2->3 em 2026-08-11) e divergiria em
+    // silêncio se o teto fosse escrito aqui.
+    estado = estaNaCategoriaEspecialVerificacao(verificacoes, status)
       ? "sem_aceite_encerrado"
       : "nao_aceitou";
   else if (marcoConvite.ocorreu) estado = "convite_enviado";
@@ -439,7 +467,7 @@ export function derivarModeloComercial(
     ? marcoDeInteracao(abordagem)
     : posAbordagem
       ? marcoDeInteracao(posAbordagem)
-      : isAbordagemComercialConfirmada(status)
+      : isPropostaComercialObjetiva(status)
         ? marcoDeStatus()
         : MARCO_AUSENTE;
 
@@ -451,19 +479,20 @@ export function derivarModeloComercial(
       ? marcoDeStatus()
       : MARCO_AUSENTE;
 
-  // Indeterminado = não há abordagem confirmada, MAS existe indício que poderia
-  // ser abordagem: uma comunicação de teor desconhecido, ou um status legado
-  // ambíguo.
-  //
-  // A ambiguidade do STATUS é resolvida quando um evento explícito diz o que a
-  // mensagem era. Na prática isso só acontece em "2º MENSAGEM ENVIADA" com um
-  // "Follow-up da apresentação enviado" registrado — aí a 2ª mensagem está
-  // explicada e não era abordagem. Nos outros status ambíguos, o único evento
-  // que resolveria é o de abordagem, e esse caso já sai por marcoAbordagem.
-  const statusAmbiguoResolvido = status === "2º MENSAGEM ENVIADA" && followApresentacao !== null;
-  const abordagemIndeterminada =
-    !marcoAbordagem.ocorreu &&
-    (Boolean(ambigua) || (isAbordagemComercialIndeterminada(status) && !statusAmbiguoResolvido));
+  // "abordado" (binário canônico, Seção 3) = existe QUALQUER evidência objetiva
+  // de comunicação ativa enviada pela EC: marco explícito (apresentação,
+  // abordagem direta, resposta do contato — que só existe se a EC mandou algo
+  // antes), interação genérica de teor ambíguo (e-mail/ligação/material/
+  // "Outro" — comunicação aconteceu, mesmo sem saber o teor exato) ou status
+  // legado que já comprova por si só (isComunicacaoAtivaEnviada). Não existe
+  // mais categoria "indeterminada": sem nenhuma dessas evidências, é `false`.
+  const abordado =
+    marcoAbordagem.ocorreu ||
+    marcoApresentacao.ocorreu ||
+    marcoResposta.ocorreu ||
+    Boolean(ambigua) ||
+    Boolean(portfolioEnviado) ||
+    isComunicacaoAtivaEnviada(status);
 
   // --- SITUAÇÃO ------------------------------------------------------------
   let situacao: SituacaoComercial;
@@ -501,7 +530,7 @@ export function derivarModeloComercial(
       aceite: marcoAceite,
       verificacoes,
       verificacaoEm: contato.verificacao_convite_em ?? null,
-      origem: aceite || convite ? "evento" : status === "Não abordado" ? "ausente" : "status",
+      origem: aceite || convite ? "evento" : status === "Não conectado" ? "ausente" : "status",
     },
     apresentacao: marcoApresentacao,
     followUpApresentacao: marcoFollowApresentacao,
@@ -518,7 +547,7 @@ export function derivarModeloComercial(
     abordagem: marcoAbordagem,
     followUpAbordagem: marcoFollowAbordagem,
     resposta: marcoResposta,
-    abordagemIndeterminada,
+    abordado,
     situacao,
     situacaoOrigem,
     ultimaInteracao: ultima ? { tipo: ultima.tipo, em: ultima.data, origem: "evento" } : null,
@@ -532,14 +561,14 @@ export function derivarModeloComercial(
 }
 
 // ---------------------------------------------------------------------------
-// PRÓXIMA AÇÃO SUGERIDA — os dois caminhos comerciais aprovados
+// PRÓXIMA AÇÃO SUGERIDA — os dois caminhos comerciais da régua (situacao.ts)
 //
-// CAMINHO PADRÃO: conectado -> apresentação -> verificar resposta -> follow-up
-//                 -> avaliar abordagem -> abordagem -> follow-up
-// CAMINHO DIRETO: conectado -> abordagem -> follow-up
+// CAMINHO NUTRIÇÃO: conectado -> em nutrição -> apresentação -> verificar
+//                    resposta -> follow-up -> em agendamento -> agendado
+// CAMINHO DIRETO (agendamento): conectado -> em agendamento -> agendado
 //
-// O CRM NUNCA obriga passar pela apresentação: com o contato conectado e sem
-// apresentação, as duas opções são oferecidas.
+// O CRM NUNCA obriga passar pela nutrição/apresentação: com o contato
+// conectado, as duas opções (nutrir ou agendar direto) são oferecidas.
 // ---------------------------------------------------------------------------
 
 export const ACOES_COMERCIAIS = [
@@ -635,7 +664,6 @@ export const VISOES_CONECTADOS = [
   "aguardando-retorno-portfolio",
   "em-conversa",
   "sem-proxima-acao",
-  "abordagem-indeterminada",
 ] as const;
 export type VisaoConectados = (typeof VISOES_CONECTADOS)[number];
 
@@ -668,7 +696,5 @@ export function contatoPertenceVisao(m: ModeloComercialContato, visao: VisaoCone
       return m.situacao === "Em conversa";
     case "sem-proxima-acao":
       return !m.proximaAcao.descricao && !m.proximaAcao.prazo;
-    case "abordagem-indeterminada":
-      return m.abordagemIndeterminada;
   }
 }

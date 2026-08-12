@@ -87,7 +87,41 @@ tarefa atual.
 
 ## 6. Implementação
 
-- Alterações pequenas e testáveis; não refatorar área não relacionada à
+### 6.1 Execução: maximizar o que é concluído por ciclo
+
+Regra permanente (formalizada em 2026-08-11, a pedido explícito do
+usuário): maximizar o desenvolvimento concluído em um único prompt/tarefa,
+sempre que os itens pertencerem ao mesmo objetivo funcional e puderem ser
+executados com segurança no mesmo ciclo.
+
+Fluxo preferencial: diagnóstico → implementação completa → ajustes
+relacionados → testes → typecheck/build → validação → limpeza → relatório.
+Não fragmentar artificialmente um mesmo objetivo em sucessivos "próximos
+passos" — se o Claude Code já tem informação e autorização suficientes para
+concluir um subitem dentro do mesmo ciclo, conclui-lo, não reportá-lo como
+pendência.
+
+"Mudanças pequenas e testáveis" (bullet abaixo) significa limitar o
+**escopo** ao objetivo pedido — não recortar esse objetivo num prompt por
+subitem. Dentro de um mesmo objetivo, rodar testes e validações no mesmo
+ciclo faz parte de concluir a tarefa, não é uma etapa separada a adiar.
+
+Só dividir em mais de um ciclo quando houver bloqueio real: autorização
+sensível pendente (Seção 4), decisão de produto/negócio ainda não definida
+pelo usuário, dependência externa indisponível, contradição grave no estado
+real do repositório, ou risco técnico que torne a execução conjunta
+insegura. "Próximo passo", no relatório final (Seção 8), só pode conter um
+desses bloqueios reais ou algo explicitamente fora do escopo pedido — nunca
+um subitem que já poderia ter sido executado neste mesmo ciclo.
+
+Qualidade, segurança, testes, reversibilidade e evidência continuam
+obrigatórios — esta regra maximiza escopo concluído por ciclo, nunca abre
+exceção para pular validação (Seção 7) ou para os limites da Seção 4.
+
+### 6.2 Padrões de código
+
+- Alterações pequenas e testáveis (ver 6.1 — "pequenas" é sobre escopo, não
+  sobre fragmentar em vários prompts); não refatorar área não relacionada à
   tarefa.
 - Reutilizar componente, hook, helper, constante e mutation já existentes
   antes de criar algo novo — verificar `src/lib/crm/` primeiro.
@@ -143,7 +177,9 @@ Ao final de uma tarefa, informar apenas:
 3. Testes executados e resultado.
 4. Riscos ou pendências.
 5. `git status`.
-6. Próximo passo.
+6. Próximo passo — só preencher com um bloqueio real (ver Seção 6.1); se
+   todo o escopo pedido foi concluído neste ciclo, dizer isso em vez de
+   inventar uma continuação.
 
 Relatório detalhado (mais seções, respostas objetivas SIM/NÃO, etc.) só
 quando: solicitado pelo usuário; houver migration; houver risco de perda de

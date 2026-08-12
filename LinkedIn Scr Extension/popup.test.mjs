@@ -125,14 +125,7 @@ test("a tabela escapa TODO conteúdo vindo do LinkedIn", () => {
   // dentro do próprio painel.
   const corpo = corpoDaFuncao("desenharTabela");
   const interpolacoes = corpo.match(/\$\{[^}]*\}/g) || [];
-  const brutas = interpolacoes.filter(
-    (i) =>
-      /\bl\.[a-z]/i.test(i) &&
-      !i.includes("escaparHtml") &&
-      // classeVeredito devolve nome de classe de uma lista fechada, nunca texto
-      // do LinkedIn — é sanitização por construção.
-      !i.includes("classeVeredito"),
-  );
+  const brutas = interpolacoes.filter((i) => /\bl\.[a-z]/i.test(i) && !i.includes("escaparHtml"));
   assert.deepEqual(brutas, [], "todo campo do lead precisa passar por escaparHtml");
 });
 

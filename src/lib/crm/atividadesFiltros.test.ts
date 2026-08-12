@@ -168,7 +168,7 @@ test("aplicarFiltrosAbordagem: status[] e acoes[] cumulativos (OU dentro do camp
   const linhas = [
     abordagem({ contatoId: "c1", statusCadencia: "Convite enviado", tipo: "enviar_convite" }),
     abordagem({ contatoId: "c2", statusCadencia: "Não aceitou", tipo: "verificar_aceite" }),
-    abordagem({ contatoId: "c3", statusCadencia: "Em conversa", tipo: "ultima_verificacao" }),
+    abordagem({ contatoId: "c3", statusCadencia: "Em conversa", tipo: "verificar_resposta_apresentacao" }),
   ];
   const f: FiltrosAbordagem = { ...FILTROS_ABORDAGEM_VAZIO, status: ["Convite enviado", "Não aceitou"] };
   assert.deepEqual(aplicarFiltrosAbordagem(linhas, f).map((l) => l.contatoId), ["c1", "c2"]);

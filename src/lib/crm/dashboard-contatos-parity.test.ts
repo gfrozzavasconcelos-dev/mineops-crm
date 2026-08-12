@@ -27,11 +27,14 @@ import path from "node:path";
 import {
   STATUS_ABORDAGEM_OFICIAIS,
   STATUS_CONVERSA_ATIVA,
+  STATUS_EM_CONVERSA,
   STATUS_MENSAGEM_OU_ALEM,
-  STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA,
-  STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
+  STATUS_COMUNICACAO_ATIVA_ENVIADA,
   STATUS_SEM_ABORDAGEM_COMERCIAL,
   isConversaAtiva,
+  isEmConversa,
+  isComunicacaoAtivaEnviada,
+  isSemAbordagemComercial,
 } from "./situacao";
 
 const ROTAS = path.join(process.cwd(), "src", "routes");
@@ -44,14 +47,23 @@ const TODOS: readonly string[] = STATUS_ABORDAGEM_OFICIAIS;
 // 1. Equivalência de régua
 // ---------------------------------------------------------------------------
 
-test('card "Responderam" e "Em conversa ativa" usam a MESMA régua de /em-conversa', () => {
-  // Dashboard: contatos.filter((c) => isConversaAtiva(c.status))
-  // /em-conversa: q.in("status", STATUS_CONVERSA_ATIVA)
+test('card "Em conversa" usa a MESMA régua ESTRITA de /em-conversa (2026-08-12 — não mais isConversaAtiva/STATUS_CONVERSA_ATIVA)', () => {
+  // Dashboard: contatos.filter((c) => isEmConversa(c.status))
+  // /em-conversa: q.in("status", STATUS_EM_CONVERSA)
   for (const status of TODOS) {
     assert.equal(
-      isConversaAtiva(status),
-      (STATUS_CONVERSA_ATIVA as readonly string[]).includes(status),
+      isEmConversa(status),
+      (STATUS_EM_CONVERSA as readonly string[]).includes(status),
       `divergência em "${status}": o card contaria diferente da lista`,
+    );
+  }
+});
+
+test("STATUS_EM_CONVERSA (régua do card 'Em conversa') é sempre subconjunto de STATUS_CONVERSA_ATIVA (régua ampla de isConversaAtiva, ainda usada por /responderam)", () => {
+  for (const status of STATUS_EM_CONVERSA) {
+    assert.ok(
+      isConversaAtiva(status),
+      `"${status}" está em STATUS_EM_CONVERSA mas isConversaAtiva não reconhece`,
     );
   }
 });
@@ -59,11 +71,36 @@ test('card "Responderam" e "Em conversa ativa" usam a MESMA régua de /em-conver
 /**
  * "Sem interesse"/"Sem fit" deixaram de ser status e viraram motivos de
  * "Perdido"; continuam nas listas só como rede de segurança até o backfill
- * (ver STATUS_ENCERRADO e scripts/backfill-perdidos-contatos.ts). São os ÚNICOS
- * valores legados tolerados — a lista fechada aqui impede que um status novo
- * entre por engano como se fosse legado.
+ * (ver STATUS_ENCERRADO e scripts/backfill-perdidos-contatos.ts). Os demais
+ * deixaram de ser status oficiais na remoção de status obsoletos (2026-08-07)
+ * ou na reestruturação de ponta a ponta da régua comercial (2026-08-08) —
+ * "Abordado" (substituído por "Em nutrição") e os extintos "1º/2º MENSAGEM
+ * ENVIADA", "E-mail enviado", "Follow-up necessário", "Respondeu", "Em
+ * conversa" (ambíguos), "Reunião agendada", "Reunião realizada",
+ * "Oportunidade criada", "Cliente" implicavam evidência de comunicação, por
+ * isso continuam em STATUS_MENSAGEM_OU_ALEM como leitura de dado legado. São
+ * os ÚNICOS valores legados tolerados — a lista fechada aqui impede que um
+ * status novo entre por engano como se fosse legado.
  */
-const LEGADOS_TOLERADOS = ["Sem interesse", "Sem fit"];
+const LEGADOS_TOLERADOS = [
+  "Sem interesse",
+  "Sem fit",
+  // Removida como status oficial/selecionável em 2026-08-11 — funde para "Em
+  // agendamento" (mesma cadência 7+7), continua tolerada aqui como leitura de
+  // compatibilidade.
+  "Apresentação enviada",
+  "Abordado",
+  "1º MENSAGEM ENVIADA",
+  "2º MENSAGEM ENVIADA",
+  "E-mail enviado",
+  "Follow-up necessário",
+  "Respondeu",
+  "Em conversa",
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente",
+];
 
 test('card "Mensagens enviadas" bate com /mensagens-enviadas em todo status', () => {
   // As duas pontas já usam STATUS_MENSAGEM_OU_ALEM; o teste trava que a lista
@@ -105,10 +142,10 @@ test("conversa ativa e mensagem-ou-além não se contradizem", () => {
 // 2. Amarração estática — a rota usa a constante, não uma cópia
 // ---------------------------------------------------------------------------
 
-test("/em-conversa filtra por STATUS_CONVERSA_ATIVA, não por lista própria", () => {
+test("/em-conversa filtra por STATUS_EM_CONVERSA (régua estrita do card), não por lista própria", () => {
   const fonte = ler("em-conversa.tsx");
-  assert.match(fonte, /STATUS_CONVERSA_ATIVA/);
-  assert.match(fonte, /q\.in\("status", STATUS_CONVERSA_ATIVA\)/);
+  assert.match(fonte, /STATUS_EM_CONVERSA/);
+  assert.match(fonte, /q\.in\("status", STATUS_EM_CONVERSA\)/);
 });
 
 test("/mensagens-enviadas filtra por STATUS_MENSAGEM_OU_ALEM", () => {
@@ -126,75 +163,73 @@ test("/convites-enviados filtra pelo status exato do card", () => {
   assert.match(fonte, /q\.eq\("status", "Convite enviado"\)/);
 });
 
-test("o Dashboard não reescreve a régua de conversa ativa à mão", () => {
-  // Um `["Respondeu", "Em conversa"]` solto aqui foi exatamente a divergência
-  // corrigida antes: o card usava uma régua mais estreita que a página.
+test("o Dashboard não reescreve a régua de 'Em conversa' à mão", () => {
+  // Um `["Em agendamento", "Agendado", "Em proposta"]` solto aqui reintroduziria
+  // exatamente a classe de divergência já corrigida antes (card com régua
+  // própria, diferente da página de destino).
   const fonte = ler("index.tsx");
-  assert.match(fonte, /isConversaAtiva\(c\.status\)/);
+  assert.match(fonte, /isEmConversa\(c\.status\)/);
   assert.ok(
     !/status\s*===\s*"Respondeu"/.test(fonte),
     "comparação literal de status no Dashboard — use a régua de situacao.ts",
   );
 });
 
+test("o card 'Responderam' foi removido do Dashboard (métrica preservada em /responderam, isConversaAtiva inalterada)", () => {
+  const fonte = ler("index.tsx");
+  assert.doesNotMatch(fonte, /label="Responderam"/);
+  // Chamada de função, não a menção em comentário explicando a distinção
+  // (legítima) — o que importa é o Dashboard não CALCULAR mais nada com ela.
+  assert.doesNotMatch(
+    fonte,
+    /isConversaAtiva\(/,
+    "o Dashboard não deve mais chamar isConversaAtiva — só isEmConversa",
+  );
+});
+
 // ---------------------------------------------------------------------------
-// D9 — os três conjuntos de abordagem comercial
+// CONTROLE DE CONTATOS — binário canônico de abordagem (reestruturação de
+// status/abordagem/cadência; substitui a régua ternária D9 anterior).
 //
-// A regra mais fácil de quebrar de todo o produto: apresentação enviada NÃO é
-// abordagem. Cada card tem uma rota de destino que aplica a mesma lista no
-// servidor; se as duas se soltarem, o card diz um número e a lista mostra
-// outro, e o operador para de confiar nos dois.
+// A regra mais fácil de quebrar: convite/conexão sem comunicação posterior
+// NUNCA é abordagem. Cada card tem uma rota de destino que aplica a mesma
+// lista no servidor; se as duas se soltarem, o card diz um número e a lista
+// mostra outro, e o operador para de confiar nos dois.
 // ---------------------------------------------------------------------------
 
-test("os três conjuntos de abordagem PARTICIONAM os status oficiais", () => {
-  // Sem sobra e sem sobreposição: todo status cai em exatamente um. Um status
-  // novo que não entrasse em nenhum sumiria das três telas ao mesmo tempo.
+test("isComunicacaoAtivaEnviada e isSemAbordagemComercial nunca concordam ao mesmo tempo", () => {
+  // Binário: um status nunca é as duas coisas — ter evidência de comunicação
+  // e estar "sem abordagem comercial" ao mesmo tempo seria contraditório.
   for (const status of TODOS) {
-    const em = [
-      (STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(status),
-      (STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA as readonly string[]).includes(status),
-      (STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string[]).includes(status),
-    ].filter(Boolean).length;
-    assert.equal(
-      em,
-      1,
-      `"${status}" pertence a ${em} conjuntos de abordagem — deveria ser exatamente 1`,
+    assert.ok(
+      !(isComunicacaoAtivaEnviada(status) && isSemAbordagemComercial(status)),
+      `"${status}" não pode ser comunicação enviada E sem abordagem comercial`,
     );
   }
 });
 
-test("apresentação, convite e conexão NUNCA contam como abordagem confirmada", () => {
-  // Critério de aceitação explícito do produto.
+test("convite, aceite e conexão sem mensagem NUNCA contam como comunicação ativa enviada", () => {
+  // Critério de aceitação explícito do produto (Seção 3).
+  for (const status of ["Não abordado", "Convite enviado", "Conectado", "Não aceitou"]) {
+    assert.ok(
+      !(STATUS_COMUNICACAO_ATIVA_ENVIADA as readonly string[]).includes(status),
+      `"${status}" não pode contar como comunicação ativa enviada`,
+    );
+  }
+});
+
+test("Abordado e Apresentação enviada contam como comunicação ativa enviada", () => {
   for (const status of [
-    "Não abordado",
-    "Convite enviado",
-    "Conectado",
-    "Não aceitou",
-    "1º MENSAGEM ENVIADA",
+    "Abordado",
     "Apresentação enviada",
+    "E-mail enviado",
+    "Follow-up necessário",
   ]) {
     assert.ok(
-      !(STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(status),
-      `"${status}" não pode contar como abordagem confirmada`,
+      (STATUS_COMUNICACAO_ATIVA_ENVIADA as readonly string[]).includes(status),
+      `"${status}" deveria contar como comunicação ativa enviada`,
     );
   }
-});
-
-test("indeterminada nunca é somada a confirmada nem a sem-abordagem", () => {
-  for (const status of STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA) {
-    assert.ok(!(STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string[]).includes(status));
-    assert.ok(!(STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string[]).includes(status));
-  }
-});
-
-test("/abordagem-confirmada filtra pela constante, não por lista própria", () => {
-  const fonte = ler("abordagem-confirmada.tsx");
-  assert.match(fonte, /q\.in\("status", STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA\)/);
-});
-
-test("/abordagem-indeterminada filtra pela constante", () => {
-  const fonte = ler("abordagem-indeterminada.tsx");
-  assert.match(fonte, /q\.in\("status", STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA\)/);
 });
 
 test("/sem-abordagem-comercial filtra pela constante DERIVADA", () => {
@@ -203,9 +238,14 @@ test("/sem-abordagem-comercial filtra pela constante DERIVADA", () => {
   assert.match(fonte, /q\.in\("status", STATUS_SEM_ABORDAGEM_COMERCIAL\)/);
 });
 
-test("/conectados-sem-mensagem usa o status exato do card", () => {
+test("/conectados-sem-mensagem redireciona para /sem-abordagem-comercial (mesma população, sem duplicar card)", () => {
   const fonte = ler("conectados-sem-mensagem.tsx");
-  assert.match(fonte, /q\.eq\("status", "Conectado"\)/);
+  assert.match(fonte, /redirect\(\{\s*to:\s*"\/sem-abordagem-comercial"/);
+});
+
+test("/abordagem-confirmada e /abordagem-indeterminada foram removidas (modelo ternário retirado)", () => {
+  assert.ok(!fs.existsSync(path.join(ROTAS, "abordagem-confirmada.tsx")));
+  assert.ok(!fs.existsSync(path.join(ROTAS, "abordagem-indeterminada.tsx")));
 });
 
 test("/sem-responsavel filtra por responsavel_id nulo no SERVIDOR", () => {
@@ -220,10 +260,8 @@ test("/origem-prm usa a constante canônica da fonte, não a string solta", () =
   assert.match(fonte, /q\.eq\("fonte", FONTE_PRM_MINITAB\)/);
 });
 
-test("o Dashboard conta os conjuntos de abordagem pelas mesmas constantes", () => {
+test("o Dashboard conta 'sem abordagem comercial' pela mesma constante DERIVADA", () => {
   const fonte = ler("index.tsx");
-  assert.match(fonte, /STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA as readonly string\[\]/);
-  assert.match(fonte, /STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA as readonly string\[\]/);
   assert.match(fonte, /STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string\[\]/);
   assert.match(fonte, /c\.fonte === FONTE_PRM_MINITAB/);
 });
@@ -235,14 +273,7 @@ test("o Dashboard busca responsavel_id e fonte — sem isso os cards contariam z
 
 test("cada card novo aponta para uma rota que existe", () => {
   const fonte = ler("index.tsx");
-  const rotas = [
-    "/abordagem-confirmada",
-    "/abordagem-indeterminada",
-    "/sem-abordagem-comercial",
-    "/conectados-sem-mensagem",
-    "/sem-responsavel",
-    "/origem-prm",
-  ];
+  const rotas = ["/sem-abordagem-comercial", "/sem-responsavel", "/origem-prm"];
   for (const rota of rotas) {
     assert.match(fonte, new RegExp(`to="${rota}"`), `nenhum card aponta para ${rota}`);
     // O arquivo de rota precisa existir de fato — um `to` para rota inexistente
@@ -258,5 +289,54 @@ test("verificações sem aceite continua fora da contagem normal de atividades",
   // A categoria especial sai da cadência ativa; contá-la de novo no card de
   // atrasadas duplicaria o mesmo contato em duas filas.
   const fonte = ler("index.tsx");
-  assert.match(fonte, /estaNaCategoriaEspecialVerificacao\(c\.verificacoes_convite \?\? 0\)/);
+  assert.match(
+    fonte,
+    /estaNaCategoriaEspecialVerificacao\(c\.verificacoes_convite \?\? 0, c\.status\)/,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Reorganização do Dashboard (2026-08-07): "Em conversa ativa" (contatos) sai
+// de "Oportunidades e conversão" e entra em "Controle de contatos";
+// "Comunicação em andamento" (empresas) removido do Dashboard.
+// ---------------------------------------------------------------------------
+
+test("'Em conversa' (contatos) está na seção 'Controle de contatos', não em 'Oportunidades e conversão'", () => {
+  const fonte = ler("index.tsx");
+  const secaoControle = fonte.slice(
+    fonte.indexOf('title="Controle de contatos"'),
+    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Controle de contatos"')),
+  );
+  const secaoOportunidades = fonte.slice(
+    fonte.indexOf('title="Oportunidades e conversão"'),
+    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Oportunidades e conversão"')),
+  );
+  assert.match(secaoControle, /label="Em conversa"/);
+  assert.doesNotMatch(secaoOportunidades, /label="Em conversa"/);
+});
+
+test("'Oportunidades abertas' permanece em 'Oportunidades e conversão'", () => {
+  const fonte = ler("index.tsx");
+  const secaoOportunidades = fonte.slice(
+    fonte.indexOf('title="Oportunidades e conversão"'),
+    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Oportunidades e conversão"')),
+  );
+  assert.match(secaoOportunidades, /label="Oportunidades abertas"/);
+});
+
+test("'Comunicação em andamento' foi removido do Dashboard", () => {
+  const fonte = ler("index.tsx");
+  assert.doesNotMatch(fonte, /Comunicação em andamento/);
+});
+
+test("'Sem abordagem em andamento' não aparece mais; 'Sem abordagem' (empresas) aparece", () => {
+  const fonte = ler("index.tsx");
+  assert.doesNotMatch(fonte, /Sem abordagem em andamento/);
+  assert.match(fonte, /label="Sem abordagem"/);
+});
+
+test("'Abordagem confirmada'/'Abordagem indeterminada' continuam ausentes do Dashboard", () => {
+  const fonte = ler("index.tsx");
+  assert.doesNotMatch(fonte, /Abordagem confirmada/);
+  assert.doesNotMatch(fonte, /Abordagem indeterminada/);
 });

@@ -739,22 +739,15 @@ function rcVinculoAutomaticoPermitido(res) {
 // (PRIORIDADE_CONTATO), a fonte única real do CRM. Para atualizar, edite
 // esses arquivos e rode: npm run sync:extension-status
 const STATUS_OFICIAIS = [
-  "Não abordado",
+  "Não conectado",
   "Convite enviado",
   "Conectado",
-  "Não aceitou",
-  "1º MENSAGEM ENVIADA",
-  "2º MENSAGEM ENVIADA",
-  "Respondeu",
-  "Em conversa",
-  "E-mail enviado",
-  "Apresentação enviada",
-  "Follow-up necessário",
-  "Reunião agendada",
-  "Reunião realizada",
-  "Oportunidade criada",
+  "Em nutrição",
+  "Em agendamento",
+  "Agendado",
+  "Em proposta",
   "Perdido",
-  "Cliente",
+  "Ganho",
 ];
 const PRIORIDADE_OFICIAIS = [
   "Alta",
@@ -763,22 +756,15 @@ const PRIORIDADE_OFICIAIS = [
   "Descartar",
 ];
 const STATUS_ALIASES_NORMALIZACAO = {
-  "Não abordado": ["Não abordado","Não iniciado","Iniciado","A iniciar","Sem abordagem","Não abordado/iniciado"],
-  "Convite enviado": ["Convite enviado","Convite enviado/conectado","Convites enviados"],
+  "Não conectado": ["Não conectado","Não abordado","Não iniciado","Iniciado","A iniciar","Sem abordagem","Não abordado/iniciado"],
+  "Convite enviado": ["Convite enviado","Convite enviado/conectado","Convites enviados","Não aceitou","Nao aceitou","Convite não aceito","Convite recusado","Ainda não aceitou"],
   "Conectado": ["Conectado","Conexão aceita","Convite aceito","Conectado aguardando mensagem"],
-  "Não aceitou": ["Não aceitou","Nao aceitou","Convite não aceito","Convite recusado","Ainda não aceitou"],
-  "1º MENSAGEM ENVIADA": ["1º MENSAGEM ENVIADA","Mensagem enviada","Enviado","Mensagem enviada LinkedIn","Mensagens enviadas"],
-  "2º MENSAGEM ENVIADA": ["2º MENSAGEM ENVIADA","Segunda mensagem enviada","2a mensagem enviada","Segunda mensagem","Follow-up de mensagem enviado"],
-  "Respondeu": ["Respondeu","Respondido","Respondeu LinkedIn"],
-  "Em conversa": ["Em conversa"],
-  "E-mail enviado": ["E-mail enviado","Email enviado"],
-  "Apresentação enviada": ["Apresentação enviada","Apresentacao enviada"],
-  "Follow-up necessário": ["Follow-up necessário","Follow-up necessario","Follow up necessario","Follow up","Follow-up"],
-  "Reunião agendada": ["Reunião agendada","Reuniao agendada"],
-  "Reunião realizada": ["Reunião realizada","Reuniao realizada"],
-  "Oportunidade criada": ["Oportunidade criada"],
+  "Em nutrição": ["Em nutrição","Abordado","1º MENSAGEM ENVIADA","Mensagem enviada","Enviado","Mensagem enviada LinkedIn","Mensagens enviadas","2º MENSAGEM ENVIADA","Segunda mensagem enviada","2a mensagem enviada","Segunda mensagem","Follow-up de mensagem enviado","E-mail enviado","Email enviado","Follow-up necessário","Follow-up necessario","Follow up necessario","Follow up","Follow-up"],
+  "Em agendamento": ["Em agendamento","Apresentação enviada","Apresentacao enviada"],
+  "Agendado": ["Agendado","Reunião agendada","Reuniao agendada"],
+  "Em proposta": ["Em proposta","Reunião realizada","Reuniao realizada","Oportunidade criada"],
   "Perdido": ["Perdido","Fechado — Perdido","Fechado - Perdido","Cliente recusou","Oportunidade perdida","Sem interesse","Não tem interesse","Não têm interesse","Não possui interesse","Não demonstrou interesse","Sem fit","Fora do perfil","Sem aderência","Sem sinergia"],
-  "Cliente": ["Cliente","Ganho","Fechado — Ganho","Fechado - Ganho"],
+  "Ganho": ["Ganho","Cliente","Fechado — Ganho","Fechado - Ganho"],
 };
 const MOTIVOS_PERDA = [
   "sem_fit",
@@ -790,6 +776,7 @@ const MOTIVOS_PERDA = [
   "saiu_da_empresa",
   "nao_e_decisor",
   "solucao_interna",
+  "retornar_depois",
   "outro",
 ];
 const MOTIVO_PERDA_LABEL = {
@@ -802,6 +789,7 @@ const MOTIVO_PERDA_LABEL = {
   "saiu_da_empresa": "Contato deixou a empresa",
   "nao_e_decisor": "Não é o decisor",
   "solucao_interna": "Solução desenvolvida internamente",
+  "retornar_depois": "Retornar depois",
   "outro": "Outro",
 };
 // STATUS_CONTATO:GENERATED:END
@@ -914,23 +902,23 @@ for (const oficial of Object.keys(STATUS_ALIASES_NORMALIZACAO)) {
 /**
  * Normaliza um status de contato (qualquer grafia/variação conhecida) para o
  * valor oficial — mesma régua e mesmo fallback de situacao.ts:
- * normalizarStatusAbordagem (valor vazio/desconhecido cai em "Não abordado").
+ * normalizarStatusAbordagem (valor vazio/desconhecido cai em "Não conectado").
  * Usar quando o valor ainda não é garantidamente um status já validado (ex.:
  * dado importado) — para status já salvo no CRM, ver normalizarStatusParaExibicao.
  */
 function normalizarStatusAbordagem(status) {
-  if (!status) return "Não abordado";
+  if (!status) return "Não conectado";
   const chave = normalizarChaveStatus(status);
-  if (!chave) return "Não abordado";
-  return STATUS_ALIASES_MAP.get(chave) || "Não abordado";
+  if (!chave) return "Não conectado";
+  return STATUS_ALIASES_MAP.get(chave) || "Não conectado";
 }
 
 /** Resolve o status ATUAL de exibição de um contato JÁ CADASTRADO no CRM — se vier
  * uma grafia antiga/variação conhecida (banco ainda não migrado), mostra/realça
  * como o nome novo equivalente, SEM alterar o dado salvo. Diferente de
  * normalizarStatusAbordagem: nunca coage um valor desconhecido para "Não
- * abordado" (um status real, só não reconhecido pela lista de aliases, deve
- * continuar aparecendo como está — nunca mentir que o contato "não foi abordado"). */
+ * conectado" (um status real, só não reconhecido pela lista de aliases, deve
+ * continuar aparecendo como está — nunca mentir que o contato "não foi conectado"). */
 function normalizarStatusParaExibicao(status) {
   if (!status) return status;
   const chave = normalizarChaveStatus(status);
@@ -938,11 +926,11 @@ function normalizarStatusParaExibicao(status) {
 }
 
 /**
- * Mesma regra do CRM principal (situacao.ts: isAbordado) — qualquer status
- * diferente de "Não abordado" conta como abordagem comercial já iniciada.
+ * Mesma regra do CRM principal (situacao.ts: isContatoIniciado) — qualquer
+ * status diferente de "Não conectado" conta como abordagem comercial já iniciada.
  */
 function statusIndicaAbordagem(status) {
-  return status !== "Não abordado";
+  return status !== "Não conectado";
 }
 
 /** "YYYY-MM-DD" de hoje em fuso LOCAL — mesma implementação de atividades.ts (hojeISO).
@@ -970,20 +958,20 @@ function somarDias(dataISO, dias) {
 const STATUS_COM_CADENCIA_AUTOMATICA = [
   "Convite enviado",
   "Não aceitou",
-  "1º MENSAGEM ENVIADA",
-  "2º MENSAGEM ENVIADA",
+  "Em agendamento",
+  "Apresentação enviada",
 ];
 const DIAS_CADENCIA_POR_STATUS = {
   "Convite enviado": 2,
   "Não aceitou": 7,
-  "1º MENSAGEM ENVIADA": 7,
-  "2º MENSAGEM ENVIADA": 7,
+  "Em agendamento": 7,
+  "Apresentação enviada": 7,
 };
 const ROTULO_REAGENDAR_POR_STATUS = {
   "Convite enviado": "Ainda não aceitou — reagendar +2 dias",
   "Não aceitou": "Ainda não aceitou — reagendar +7 dias",
-  "1º MENSAGEM ENVIADA": "Ainda sem resposta — reagendar +7 dias",
-  "2º MENSAGEM ENVIADA": "Ainda sem resposta — reagendar +7 dias",
+  "Em agendamento": "Ainda sem confirmação da agenda — reagendar +7 dias",
+  "Apresentação enviada": "Ainda sem resposta — reagendar +7 dias",
 };
 // CADENCIA_CONTATO:GENERATED:END
 
@@ -1161,47 +1149,60 @@ const MC_STATUS_COM_APRESENTACAO = [
 ];
 const MC_STATUS_COM_CONEXAO = [
   "Conectado",
+  "Em nutrição",
+  "Apresentação enviada",
+  "Em agendamento",
+  "Agendado",
+  "Em proposta",
+  "Ganho",
+  "Abordado",
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
   "Respondeu",
   "Em conversa",
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente"
+];
+const MC_STATUS_PROPOSTA_OBJETIVA = [
+  "Agendado",
+  "Em proposta",
+  "Ganho",
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente"
+];
+const MC_STATUS_COMUNICACAO_ATIVA_ENVIADA = [
+  "Em nutrição",
+  "Em agendamento",
+  "Agendado",
+  "Em proposta",
+  "Ganho",
   "Apresentação enviada",
-  "Reunião agendada",
-  "Reunião realizada",
-  "Oportunidade criada",
-  "Cliente"
-];
-const MC_STATUS_ABORDAGEM_CONFIRMADA = [
-  "Reunião agendada",
-  "Reunião realizada",
-  "Oportunidade criada",
-  "Cliente"
-];
-const MC_STATUS_ABORDAGEM_INDETERMINADA = [
+  "Abordado",
+  "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
   "E-mail enviado",
+  "Follow-up necessário",
   "Respondeu",
   "Em conversa",
-  "Follow-up necessário",
-  "Perdido"
+  "Reunião agendada",
+  "Reunião realizada",
+  "Oportunidade criada",
+  "Cliente"
 ];
 const MC_SITUACAO_POR_STATUS = {
-  "Não abordado": "Sem abordagem comercial",
+  "Não conectado": "Sem abordagem comercial",
   "Convite enviado": "Sem abordagem comercial",
   "Conectado": "Sem abordagem comercial",
-  "Não aceitou": "Sem abordagem comercial",
-  "1º MENSAGEM ENVIADA": "Sem abordagem comercial",
-  "2º MENSAGEM ENVIADA": "Sem abordagem comercial",
-  "Respondeu": "Em conversa",
-  "Em conversa": "Em conversa",
-  "E-mail enviado": "Sem abordagem comercial",
-  "Apresentação enviada": "Sem abordagem comercial",
-  "Follow-up necessário": "Sem abordagem comercial",
-  "Reunião agendada": "Reunião agendada",
-  "Reunião realizada": "Em qualificação",
-  "Oportunidade criada": "Convertido em oportunidade",
+  "Em nutrição": "Abordado",
+  "Em agendamento": "Abordado",
+  "Agendado": "Reunião agendada",
+  "Em proposta": "Convertido em oportunidade",
   "Perdido": "Encerrado",
-  "Cliente": "Cliente"
+  "Ganho": "Cliente"
 };
 const MC_SITUACOES = [
   "Sem abordagem comercial",
@@ -1231,7 +1232,8 @@ const MC_ACOES_COMERCIAIS = [
   "Preparar reunião",
   "Revisar oportunidade"
 ];
-const MC_MAX_VERIFICACOES_ACEITE = 2;
+const MC_MAX_VERIFICACOES_ACEITE_CONVITE = 3;
+const MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2;
 const MC_SENIORIDADES = [
   "C-Level",
   "VP",
@@ -1432,7 +1434,7 @@ function derivarModeloComercialExt(contato, interacoes) {
   const verificacoes = Math.max(0, Number.isNaN(bruto) ? 0 : bruto);
   const marcoConvite = convite
     ? mcMarcoDeInteracao(convite)
-    : status === "Não abordado"
+    : status === "Não conectado"
       ? MC_MARCO_AUSENTE
       : mcMarcoDeStatus();
   const marcoAceite = aceite
@@ -1444,9 +1446,10 @@ function derivarModeloComercialExt(contato, interacoes) {
   let estado;
   if (marcoAceite.ocorreu) estado = "conectado";
   else if (status === "Não aceitou")
-    // Derivado de MC_MAX_VERIFICACOES_ACEITE, nunca de um literal: a régua já
-    // mudou de 3 para 2 e um número escrito aqui divergiria em silêncio.
-    estado = verificacoes >= MC_MAX_VERIFICACOES_ACEITE ? "sem_aceite_encerrado" : "nao_aceitou";
+    // Derivado de MC_MAX_VERIFICACOES_ACEITE_CONVITE ("Não aceitou" é sempre
+    // família convite), nunca de um literal: o teto já mudou (2->3 em
+    // 2026-08-11) e um número escrito aqui divergiria em silêncio.
+    estado = verificacoes >= MC_MAX_VERIFICACOES_ACEITE_CONVITE ? "sem_aceite_encerrado" : "nao_aceitou";
   else if (marcoConvite.ocorreu) estado = "convite_enviado";
   else estado = "nao_convidado";
 
@@ -1470,7 +1473,7 @@ function derivarModeloComercialExt(contato, interacoes) {
     ? mcMarcoDeInteracao(abordagem)
     : posAbordagem
       ? mcMarcoDeInteracao(posAbordagem)
-      : MC_STATUS_ABORDAGEM_CONFIRMADA.indexOf(status) !== -1
+      : MC_STATUS_PROPOSTA_OBJETIVA.indexOf(status) !== -1
         ? mcMarcoDeStatus()
         : MC_MARCO_AUSENTE;
 
@@ -1482,15 +1485,16 @@ function derivarModeloComercialExt(contato, interacoes) {
       ? mcMarcoDeStatus()
       : MC_MARCO_AUSENTE;
 
-  // Indeterminado = sem abordagem confirmada, MAS com indício de que poderia
-  // ser abordagem. A ambiguidade do STATUS é resolvida quando um evento
-  // explícito diz o que a mensagem era — na prática, só em "2º MENSAGEM
-  // ENVIADA" com follow-up da apresentação registrado.
-  const statusAmbiguoResolvido = status === "2º MENSAGEM ENVIADA" && followApresentacao !== null;
-  const abordagemIndeterminada =
-    !marcoAbordagem.ocorreu &&
-    (Boolean(ambigua) ||
-      (MC_STATUS_ABORDAGEM_INDETERMINADA.indexOf(status) !== -1 && !statusAmbiguoResolvido));
+  // "abordado" (binário canônico) = existe QUALQUER evidência objetiva de
+  // comunicação ativa enviada pela EC. Não existe mais categoria
+  // "indeterminada" — mesma régua de src/lib/crm/modeloComercial.ts.
+  const abordado =
+    marcoAbordagem.ocorreu ||
+    marcoApresentacao.ocorreu ||
+    marcoResposta.ocorreu ||
+    Boolean(ambigua) ||
+    Boolean(portfolioEnviado) ||
+    MC_STATUS_COMUNICACAO_ATIVA_ENVIADA.indexOf(status) !== -1;
 
   // --- SITUAÇÃO ------------------------------------------------------------
   let situacao;
@@ -1524,7 +1528,7 @@ function derivarModeloComercialExt(contato, interacoes) {
       aceite: marcoAceite,
       verificacoes,
       verificacaoEm: contato.verificacao_convite_em == null ? null : contato.verificacao_convite_em,
-      origem: aceite || convite ? "evento" : status === "Não abordado" ? "ausente" : "status",
+      origem: aceite || convite ? "evento" : status === "Não conectado" ? "ausente" : "status",
     },
     apresentacao: marcoApresentacao,
     followUpApresentacao: marcoFollowApresentacao,
@@ -1539,7 +1543,7 @@ function derivarModeloComercialExt(contato, interacoes) {
     abordagem: marcoAbordagem,
     followUpAbordagem: marcoFollowAbordagem,
     resposta: marcoResposta,
-    abordagemIndeterminada,
+    abordado,
     situacao,
     situacaoOrigem,
     ultimaInteracao: ultima ? { tipo: ultima.tipo, em: ultima.data, origem: "evento" } : null,
@@ -1714,32 +1718,82 @@ function prepararRegistroInteracaoExt(entrada) {
   };
 }
 
-/** STATUS_ELEGIVEIS_VERIFICACAO_ACEITE — só os dois de aceite de CONVITE. */
-const VA_STATUS_ELEGIVEIS = ["Convite enviado", "Não aceitou"];
+/**
+ * STATUS_ELEGIVEIS_VERIFICACAO_ACEITE — mesma generalização de
+ * verificacoesAceite.ts (reestruturação de ponta a ponta, 2026-08-08): duas
+ * famílias, aceite de convite ("Convite enviado"/"Não aceitou" legado) e
+ * cadência de agendamento ("Em agendamento"/"Apresentação enviada"),
+ * reaproveitando o MESMO contador `verificacoes_convite`.
+ */
+const VA_STATUS_ELEGIVEIS = ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"];
+
+/**
+ * Família "cadência de agendamento" — mesmo intervalo (7 dias) em todo ciclo,
+ * teto próprio (MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO). Espelho de
+ * FAMILIA_AGENDAMENTO em verificacoesAceite.ts.
+ */
+const VA_FAMILIA_AGENDAMENTO = ["Em agendamento", "Apresentação enviada"];
+
+/** getMaxVerificacoesAceite — mesma generalização de verificacoesAceite.ts: teto por família, nunca um número flat único. */
+function getMaxVerificacoesAceiteExt(status) {
+  return VA_FAMILIA_AGENDAMENTO.indexOf(status) !== -1
+    ? MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO
+    : MC_MAX_VERIFICACOES_ACEITE_CONVITE;
+}
 
 function podeRegistrarVerificacaoAceiteExt(status) {
   return VA_STATUS_ELEGIVEIS.indexOf(status) !== -1;
 }
 
+/** getRotuloVerificacaoAceite — mesma generalização de verificacoesAceite.ts. */
+function getRotuloVerificacaoAceiteExt(status) {
+  if (status === "Convite enviado" || status === "Não aceitou") return "Ainda não aceitou";
+  if (status === "Em agendamento") return "Ainda sem confirmação";
+  if (status === "Apresentação enviada") return "Ainda sem resposta";
+  return null;
+}
+
+/**
+ * getIntervaloProximaVerificacaoAceite — mesma generalização de
+ * verificacoesAceite.ts: o intervalo da PRÓXIMA verificação depende de
+ * QUANTAS já foram registradas, nunca só do status. Família convite: 1ª sem
+ * aceite (contagemAtual 0) +2 dias, 2ª sem aceite (contagemAtual 1) +7 dias —
+ * reaproveita DIAS_CADENCIA_POR_STATUS (gerado), nenhum número redigitado.
+ * Família agendamento: sempre +7, nos dois ciclos.
+ */
+function getIntervaloProximaVerificacaoAceiteExt(status, contagemAtual) {
+  if (VA_FAMILIA_AGENDAMENTO.indexOf(status) !== -1) return DIAS_CADENCIA_POR_STATUS["Em agendamento"];
+  return contagemAtual <= 0 ? DIAS_CADENCIA_POR_STATUS["Convite enviado"] : DIAS_CADENCIA_POR_STATUS["Não aceitou"];
+}
+
 /**
  * montarPatchVerificacaoAceite — patch exato de uma confirmação de "Ainda não
- * aceitou". Idempotente: já no limite, devolve o limite de novo.
+ * aceitou"/"Ainda sem confirmação"/"Ainda sem resposta". Idempotente: já no
+ * limite, devolve o limite de novo.
  *
- * A última verificação NÃO empurra o follow-up: empurrar manteria o contato
- * pendente para sempre, que é o volume de atrasadas que a régua de 2
- * verificações veio eliminar. E o patch NUNCA altera `status`.
+ * REGRA COMERCIAL DEFINITIVA da família convite (2026-08-11, supersede o teto
+ * único de 2026-08-04): 1ª sem aceite reagenda +2 dias, 2ª sem aceite reagenda
+ * +7 dias, 3ª sem aceite ENCERRA (nunca uma 4ª). Família agendamento
+ * inalterada: 2 verificações, sempre +7. A última verificação de cada família
+ * NÃO empurra o follow-up: empurrar manteria o contato pendente para sempre,
+ * que é o volume de atrasadas que o teto existe para eliminar. E o patch
+ * NUNCA altera `status`.
  */
-function registrarVerificacaoAceiteExt(contagemAtual, proximaData, agoraISO) {
+function registrarVerificacaoAceiteExt(contagemAtual, status, agoraISO, hoje) {
+  const max = getMaxVerificacoesAceiteExt(status);
   const bruto = Math.trunc(Number(contagemAtual)) || 0;
-  const atual = Math.max(0, Math.min(bruto, MC_MAX_VERIFICACOES_ACEITE));
-  const nova = atual >= MC_MAX_VERIFICACOES_ACEITE ? MC_MAX_VERIFICACOES_ACEITE : atual + 1;
+  const atual = Math.max(0, Math.min(bruto, max));
+  const nova = atual >= max ? max : atual + 1;
   const resultado = {
     novaContagem: nova,
-    exigeNovaData: nova < MC_MAX_VERIFICACOES_ACEITE,
-    moverParaCategoriaEspecial: nova >= MC_MAX_VERIFICACOES_ACEITE,
+    exigeNovaData: nova < max,
+    moverParaCategoriaEspecial: nova >= max,
   };
   const patch = { verificacoes_convite: nova, verificacao_convite_em: agoraISO };
-  if (resultado.exigeNovaData && proximaData) patch.proximo_followup = proximaData;
+  if (resultado.exigeNovaData) {
+    const dataBase = hoje || hojeISO();
+    patch.proximo_followup = somarDias(dataBase, getIntervaloProximaVerificacaoAceiteExt(status, contagemAtual));
+  }
   return { resultado, patch };
 }
 

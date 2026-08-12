@@ -66,7 +66,6 @@ sentido para o negócio e se a tela é agradável de usar. Falta olho humano:
 
 - [ ] Dashboard — os 6 indicadores novos fazem sentido com os números reais;
 - [ ] `/duplicados` — os grupos detectados são plausíveis;
-- [ ] `/atribuicao-assistida` — os filtros pegam o que se espera;
 - [ ] página do contato — o aviso de área não salva está claro;
 - [ ] Atividades e Tarefas — a coluna Jornada não polui a tabela.
 
@@ -98,7 +97,6 @@ Logo após o deploy, com dado real, **sem escrever nada**:
 - [ ] abrir um contato: jornada aparece, área e senioridade corretas;
 - [ ] `/atividades-hoje` e `/atividades-atrasadas` carregam;
 - [ ] `/duplicados` carrega (é a tela mais pesada: lê a base inteira);
-- [ ] `/atribuicao-assistida` carrega e o botão continua desabilitado;
 - [ ] `/interacoes` carrega.
 
 **Sinal de parada:** qualquer tela que mostre "0" onde antes havia número, ou
@@ -121,14 +119,17 @@ migration → verificar → só depois publicar código que dependa dela.
 
 - [ ] Vercel → Logs: erros 5xx;
 - [ ] Supabase → Logs: picos de erro de RLS ou 401;
-- [ ] `/duplicados` e `/atribuicao-assistida` leem a base inteira — observar o
-      tempo de carregamento com 3.165 contatos.
+- [ ] `/duplicados` lê a base inteira — observar o tempo de carregamento com
+      3.165 contatos.
 
 **Limite conhecido, agora MEDIDO (2026-08-06, base de 3.165 contatos):**
-`/atribuicao-assistida` faz 4 consultas, transfere **561 KB** e usa **88 MB** de
-heap. Extrapolando linearmente para 10 mil contatos: ~1,7 MB e ~12 consultas —
-o limite documentado continua bem calibrado. `/duplicados` tem custo semelhante
-por aba, e as abas Empresas e Aliases agora compartilham uma consulta só.
+`/duplicados` faz 4 consultas por aba, transfere **561 KB** e usa **88 MB** de
+heap (medido quando a funcionalidade "Atribuição assistida", removida em
+2026-08-07, ainda existia — mesma ordem de grandeza esperada para qualquer
+tela que leia a base inteira de contatos). Extrapolando linearmente para 10
+mil contatos: ~1,7 MB e ~12 consultas — o limite documentado continua bem
+calibrado. As abas Empresas e Aliases de `/duplicados` compartilham uma
+consulta só.
 
 O fluxo mais lento do sistema é o **preview da importação: 12–30 s** com a base
 real, porque lê contatos e empresas inteiros para deduplicar. Avisar o operador
@@ -141,13 +142,15 @@ escala indefinidamente. Reavaliar por volta de **10 mil contatos**.
 
 - [ ] avisar os 3 responsáveis ativos antes do deploy;
 - [ ] explicar o que muda na prática:
-  - abordagem agora tem três estados (confirmada, indeterminada, sem) — e
-    **apresentação não é abordagem**;
+  - abordagem agora é binária (existe comunicação ativa da EC → abordado;
+    senão → não abordado) — **convite/conexão sem comunicação não é
+    abordagem**;
   - área adicional aparece marcada com `*` porque não está salva;
   - a extensão mostra a jornada do contato, mas ainda **não registra
     interação**;
-  - `/duplicados` e `/atribuicao-assistida` são telas de **revisão**: nada é
-    executado por elas;
+  - `/duplicados` é tela de **revisão**: nada é executado por ela;
+  - "Atribuição assistida" foi **removida** (2026-08-07) — a atribuição de
+    responsável continua normal, edição direta em Contatos/Empresas;
 - [ ] combinar quem começa a registrar interação pelo CRM — hoje a tabela está
       vazia, e o modelo comercial inteiro depende dela para sair do fallback de
       status.

@@ -35,10 +35,13 @@ import {
   STATUS_ABORDAGEM_OFICIAIS,
   SITUACOES_COMERCIAIS,
   situacaoComercialPorStatus,
-  STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA,
-  STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
+  STATUS_PROPOSTA_COMERCIAL_OBJETIVA,
+  STATUS_COMUNICACAO_ATIVA_ENVIADA,
 } from "../src/lib/crm/situacao";
-import { MAX_VERIFICACOES_ACEITE } from "../src/lib/crm/verificacoesAceite";
+import {
+  MAX_VERIFICACOES_ACEITE_CONVITE,
+  MAX_VERIFICACOES_ACEITE_AGENDAMENTO,
+} from "../src/lib/crm/verificacoesAceite";
 
 export const MARCADOR_INICIO = "// MODELO_COMERCIAL:GENERATED:START";
 export const MARCADOR_FIM = "// MODELO_COMERCIAL:GENERATED:END";
@@ -51,13 +54,15 @@ export type FonteDoModelo = {
   tiposPosAbordagem: string[];
   statusComApresentacao: string[];
   statusComConexao: string[];
-  statusAbordagemConfirmada: readonly string[];
-  statusAbordagemIndeterminada: readonly string[];
+  statusPropostaObjetiva: readonly string[];
+  statusComunicacaoAtivaEnviada: readonly string[];
   /** status legado -> situação comercial (D9), tabelado a partir da função real. */
   situacaoPorStatus: Record<string, string>;
   situacoes: readonly string[];
   acoesComerciais: readonly string[];
-  maxVerificacoesAceite: number;
+  /** Tetos por família — divergem desde 2026-08-11 (convite=3, agendamento=2 — ver verificacoesAceite.ts). Nunca um número flat único. */
+  maxVerificacoesAceiteConvite: number;
+  maxVerificacoesAceiteAgendamento: number;
   senioridades: readonly string[];
   fontes: readonly string[];
   /** Valor canônico da origem "lead recebido pelo PRM da Minitab". */
@@ -80,12 +85,13 @@ export function lerFonteDoModelo(): FonteDoModelo {
     tiposPosAbordagem: [...TIPOS_POS_ABORDAGEM],
     statusComApresentacao: [...STATUS_COM_APRESENTACAO],
     statusComConexao: [...STATUS_COM_CONEXAO],
-    statusAbordagemConfirmada: STATUS_ABORDAGEM_COMERCIAL_CONFIRMADA,
-    statusAbordagemIndeterminada: STATUS_ABORDAGEM_COMERCIAL_INDETERMINADA,
+    statusPropostaObjetiva: STATUS_PROPOSTA_COMERCIAL_OBJETIVA,
+    statusComunicacaoAtivaEnviada: STATUS_COMUNICACAO_ATIVA_ENVIADA,
     situacaoPorStatus,
     situacoes: SITUACOES_COMERCIAIS,
     acoesComerciais: ACOES_COMERCIAIS,
-    maxVerificacoesAceite: MAX_VERIFICACOES_ACEITE,
+    maxVerificacoesAceiteConvite: MAX_VERIFICACOES_ACEITE_CONVITE,
+    maxVerificacoesAceiteAgendamento: MAX_VERIFICACOES_ACEITE_AGENDAMENTO,
     senioridades: SENIORIDADES,
     fontes: FONTES,
     fontePrmMinitab: FONTE_PRM_MINITAB,
@@ -111,12 +117,13 @@ export function gerarBlocoLinkedinUtils(fonte: FonteDoModelo): string {
     `const MC_TIPOS_POS_ABORDAGEM = ${lit(fonte.tiposPosAbordagem)};`,
     `const MC_STATUS_COM_APRESENTACAO = ${lit(fonte.statusComApresentacao)};`,
     `const MC_STATUS_COM_CONEXAO = ${lit(fonte.statusComConexao)};`,
-    `const MC_STATUS_ABORDAGEM_CONFIRMADA = ${lit(fonte.statusAbordagemConfirmada)};`,
-    `const MC_STATUS_ABORDAGEM_INDETERMINADA = ${lit(fonte.statusAbordagemIndeterminada)};`,
+    `const MC_STATUS_PROPOSTA_OBJETIVA = ${lit(fonte.statusPropostaObjetiva)};`,
+    `const MC_STATUS_COMUNICACAO_ATIVA_ENVIADA = ${lit(fonte.statusComunicacaoAtivaEnviada)};`,
     `const MC_SITUACAO_POR_STATUS = ${lit(fonte.situacaoPorStatus)};`,
     `const MC_SITUACOES = ${lit(fonte.situacoes)};`,
     `const MC_ACOES_COMERCIAIS = ${lit(fonte.acoesComerciais)};`,
-    `const MC_MAX_VERIFICACOES_ACEITE = ${fonte.maxVerificacoesAceite};`,
+    `const MC_MAX_VERIFICACOES_ACEITE_CONVITE = ${fonte.maxVerificacoesAceiteConvite};`,
+    `const MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO = ${fonte.maxVerificacoesAceiteAgendamento};`,
     `const MC_SENIORIDADES = ${lit(fonte.senioridades)};`,
     `const MC_FONTES = ${lit(fonte.fontes)};`,
     `const MC_FONTE_PRM_MINITAB = ${lit(fonte.fontePrmMinitab)};`,

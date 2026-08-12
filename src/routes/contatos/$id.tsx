@@ -20,22 +20,22 @@ import {
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineTextarea, InlineMultiSelect } from "@/components/InlineEdit";
 import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
+import { AcoesRapidasContato } from "@/components/comercial/AcoesRapidasContato";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { TaskLink } from "@/components/tarefas/TaskLink";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Pencil, Copy, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  STATUS_CONTATO, PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA,
-  SERVICOS_PRODUTOS_CONTATO, normalizarArrayServicosProduto,
+  PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA,
+  SERVICOS_PRODUTOS_CONTATO, normalizarArrayServicosProduto, getOpcoesStatusComLegado,
 } from "@/lib/crm/constants";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { rotuloTipoInteracao } from "@/lib/crm/modeloComercial";
 import { inferirAreaPorCargo, areasEfetivasContato } from "@/lib/crm/areaClassifier";
 import { explicarClassificacaoCargo } from "@/lib/crm/explicarClassificacaoCargo";
 import {
-  isAbordagemComercialConfirmada,
-  isAbordagemComercialIndeterminada,
+  isComunicacaoAtivaEnviada,
   situacaoComercialPorStatus,
   isConversaAtiva,
   isPerdaMotivosValido,
@@ -167,28 +167,34 @@ function ContatoDetailPage() {
     queryKey: ["responsaveis"],
     queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
   });
-  // "Perda comercial" (Seção 8) — data e responsável vêm do histórico de
-  // transições (historico_transicoes_status, só-acréscimo), não de colunas
-  // novas em contatos: a trilha já registra data_transicao/responsavel_id
-  // toda vez que o status muda para "Perdido", sem exigir migration nem
-  // campo redundante. Só busca quando o contato já está Perdido — nas
-  // demais situações a seção nem aparece.
-  const { data: ultimaPerda } = useQuery({
-    queryKey: ["contato", id, "ultima-perda"],
-    enabled: contato?.status === "Perdido",
+  // Histórico de transições de status (historico_transicoes_status, só-
+  // acréscimo) — trilha completa do contato, reaproveitada para DUAS coisas:
+  // (1) "Perda comercial" (Seção 8), que só precisa da transição para
+  // "Perdido" mais recente; (2) o log/timeline unificado da Seção 16 (log
+  // do lead, independente de status), que mescla estas transições com as
+  // interações registradas manualmente. Nenhuma coluna nova em contatos:
+  // a trilha já registra data_transicao/responsavel_id/origem_alteracao a
+  // cada mudança de status. Busca sempre (não só quando Perdido) — o log
+  // precisa da trilha completa, não só do desfecho de perda.
+  const { data: historicoTransicoes = [] } = useQuery({
+    queryKey: ["contato", id, "historico-transicoes"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("historico_transicoes_status")
-        .select("data_transicao,responsavel_id")
+        .select("id,status_anterior,status_novo,data_transicao,responsavel_id,origem_alteracao")
         .eq("contato_id", id)
-        .eq("status_novo", "Perdido")
-        .order("data_transicao", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .order("data_transicao", { ascending: false });
       if (error) throw error;
-      return data as { data_transicao: string; responsavel_id: string | null } | null;
+      return data as {
+        id: string; status_anterior: string | null; status_novo: string;
+        data_transicao: string; responsavel_id: string | null; origem_alteracao: string;
+      }[];
     },
   });
+  const ultimaPerda = useMemo(
+    () => historicoTransicoes.find((t) => t.status_novo === "Perdido") ?? null,
+    [historicoTransicoes],
+  );
   const { data: interacoes = [] } = useQuery({
     queryKey: ["interacoes-por-contato", id],
     queryFn: async () => {
@@ -237,6 +243,31 @@ function ContatoDetailPage() {
     () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
     [responsaveis],
   );
+  /**
+   * Log/timeline unificado (Seção 16 da reestruturação de ponta a ponta,
+   * 2026-08-08) — mescla interações registradas manualmente e transições de
+   * status em UMA lista cronológica, funcionando para QUALQUER status
+   * (nunca exclusivo de "Em nutrição" ou de qualquer outra etapa). Nenhuma
+   * estrutura nova: reaproveita `interacoes` e `historico_transicoes_status`,
+   * já buscados acima — nunca um estado só de frontend.
+   */
+  const eventosHistorico = useMemo(() => {
+    const deInteracoes = interacoes.map((i) => ({
+      chave: `interacao:${i.id}`,
+      data: i.data,
+      titulo: `${i.canal ? `${i.canal} · ` : ""}${rotuloTipoInteracao(i.tipo)}`,
+      detalhe: [i.resumo, i.resultado ? `Resultado: ${i.resultado}` : null].filter(Boolean).join(" — ") || null,
+    }));
+    const deTransicoes = historicoTransicoes.map((t) => ({
+      chave: `transicao:${t.id}`,
+      data: t.data_transicao,
+      titulo: t.status_anterior
+        ? `Status: "${t.status_anterior}" → "${t.status_novo}"`
+        : `Status definido: "${t.status_novo}"`,
+      detalhe: respMap[t.responsavel_id ?? ""] ? `Por ${respMap[t.responsavel_id ?? ""]}` : null,
+    }));
+    return [...deInteracoes, ...deTransicoes].sort((a, b) => (a.data < b.data ? 1 : -1));
+  }, [interacoes, historicoTransicoes, respMap]);
 
   const saveMut = useMutation({
     mutationFn: async (payload: Partial<Contato>) => {
@@ -378,7 +409,7 @@ function ContatoDetailPage() {
   const vencido = isFollowupVencido(contato);
   const atraso = contato.proximo_followup && vencido ? diasDeAtraso(contato.proximo_followup) : null;
   const proximaAcao = getProximaAcaoContato(contato);
-  const acaoRapidaMensagem = contato.status === "Não abordado"
+  const acaoRapidaMensagem = contato.status === "Não conectado"
     ? { label: "Copiar mensagem de conexão", texto: textoConexaoVisivel }
     : contato.status === "Convite enviado"
     ? { label: "Copiar primeira mensagem", texto: textoPrimeiroContatoVisivel }
@@ -392,28 +423,21 @@ function ContatoDetailPage() {
           <h1 className="text-xl font-semibold">{contato.nome}</h1>
           <StatusBadge value={contato.status} />
           <PriorityBadge value={contato.prioridade} />
-          {/* Situação COMERCIAL (régua D9), não "saiu de Não abordado". O badge
-              antigo usava isAbordado e por isso mostrava "Abordado" para quem só
-              tinha recebido convite de conexão. */}
+          {/* Situação COMERCIAL, não "saiu de Não conectado". O badge antigo usava
+              isAbordado e por isso mostrava "Em nutrição" para quem só tinha
+              recebido convite de conexão. Binário canônico desde a
+              reestruturação de status/abordagem/cadência: sem categoria
+              "indeterminada" — existe evidência de comunicação ou não existe. */}
           <Badge
             variant="outline"
             className={
-              isAbordagemComercialConfirmada(contato.status)
+              isComunicacaoAtivaEnviada(contato.status)
                 ? "bg-success/15 text-success border-success/30"
                 : "bg-secondary text-secondary-foreground"
             }
           >
             {situacaoComercialPorStatus(contato.status)}
           </Badge>
-          {isAbordagemComercialIndeterminada(contato.status) && (
-            <Badge
-              variant="outline"
-              className="bg-warning/15 text-warning-foreground border-warning/40"
-              title="O status legado não registra o teor da mensagem — não é possível afirmar se houve abordagem comercial. Precisa de revisão manual."
-            >
-              Abordagem indeterminada
-            </Badge>
-          )}
           {isConversaAtiva(contato.status) && (
             <Badge variant="outline" className="bg-warning/15 text-warning-foreground border-warning/40">Em conversa ativa</Badge>
           )}
@@ -429,7 +453,7 @@ function ContatoDetailPage() {
                     <Label id="editar-abordagem-status-label">Status da abordagem</Label>
                     <Select value={edit.status ?? ""} onValueChange={(v) => setEdit({ ...edit, status: v })}>
                       <SelectTrigger aria-labelledby="editar-abordagem-status-label"><SelectValue /></SelectTrigger>
-                      <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                      <SelectContent>{getOpcoesStatusComLegado(edit.status).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
                   <div>
@@ -716,7 +740,7 @@ function ContatoDetailPage() {
               <Field label="Status da abordagem">
                 <InlineSelect
                   value={contato.status}
-                  options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
+                  options={getOpcoesStatusComLegado(contato.status).map((s) => ({ value: s, label: s }))}
                   disabled={salvandoCampo.has("status")}
                   ariaLabel="Alterar status da abordagem"
                   onSave={(v) => {
@@ -899,20 +923,36 @@ function ContatoDetailPage() {
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base flex items-center justify-between">
-                <span>Interações registradas</span>
-                <span className="text-xs text-muted-foreground font-normal">{interacoes.length}</span>
+                <span>Histórico</span>
+                <span className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground font-normal">{eventosHistorico.length}</span>
+                  <AcoesRapidasContato
+                    contatoId={contato.id}
+                    empresaId={contato.empresa_id}
+                    nomeContato={contato.nome}
+                    compacto={false}
+                  />
+                </span>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              {interacoes.length === 0 && <div className="text-xs text-muted-foreground">Nenhuma interação registrada.</div>}
-              {interacoes.map((i) => (
-                <div key={i.id} className="border rounded-md p-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="font-medium">{i.canal} · {rotuloTipoInteracao(i.tipo)}</span>
-                    <span className="text-muted-foreground text-xs">{new Date(i.data).toLocaleDateString("pt-BR")}</span>
+              {/* Log cronológico independente de status (Seção 16) — mescla
+                  interações registradas manualmente e transições de status
+                  (historico_transicoes_status), fonte única de cada uma
+                  (interacoes.ts/historico.ts), nenhum estado só de frontend. */}
+              {eventosHistorico.length === 0 && (
+                <div className="text-xs text-muted-foreground">Nenhum evento registrado.</div>
+              )}
+              {eventosHistorico.map((ev) => (
+                <div key={ev.chave} className="border rounded-md p-2 text-sm">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-medium">{ev.titulo}</span>
+                    <span className="text-muted-foreground text-xs shrink-0">
+                      {new Date(ev.data).toLocaleDateString("pt-BR")}{" "}
+                      {new Date(ev.data).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                    </span>
                   </div>
-                  {i.resumo && <div className="text-muted-foreground mt-1 text-xs">{i.resumo}</div>}
-                  {i.resultado && <div className="text-xs text-muted-foreground mt-1">Resultado: {i.resultado}</div>}
+                  {ev.detalhe && <div className="text-muted-foreground mt-1 text-xs">{ev.detalhe}</div>}
                 </div>
               ))}
             </CardContent>
@@ -967,7 +1007,7 @@ function ContatoDetailPage() {
         pending={fieldMut.isPending}
         entidade="contato"
         onCancel={() => setPerdaPendente(null)}
-        onConfirm={(motivos, observacao) => {
+        onConfirm={(motivos, observacao, followupData) => {
           if (!perdaPendente) return;
           // Só fecha no onSuccess (achado da auditoria global).
           fieldMut.mutate(
@@ -975,6 +1015,7 @@ function ContatoDetailPage() {
               ...perdaPendente.patch,
               perda_motivos: motivos,
               motivo_perda: observacao,
+              ...(followupData !== undefined ? { proximo_followup: followupData } : {}),
               historicoStatusAnterior: perdaPendente.statusAnterior,
             },
             { onSuccess: () => setPerdaPendente(null) },

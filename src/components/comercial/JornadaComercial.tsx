@@ -147,6 +147,19 @@ export function JornadaComercial({
     marcos.push({ chave: "resposta", rotulo: "Respondeu", marco: modelo.resposta, tom: "avanco" });
   }
 
+  // Evidência de comunicação sem marco específico (ex.: e-mail/ligação de teor
+  // ambíguo, ou status "Abordado" genérico sem apresentação/abordagem/resposta
+  // registrada) — nunca esconder que houve abordagem só porque não sabemos o
+  // teor exato (Seção 13: indicar de forma objetiva quando existir evidência).
+  if (modelo.abordado && !modelo.apresentacao.ocorreu && !modelo.abordagem.ocorreu && !modelo.resposta.ocorreu) {
+    marcos.push({
+      chave: "comunicacao",
+      rotulo: "Comunicação enviada",
+      marco: { ocorreu: true, em: null, responsavelId: null, canal: null, origem: "status" },
+      tom: "neutro",
+    });
+  }
+
   // PORTFÓLIO: a pendência é o sinal mais acionável do fluxo — nunca esconder.
   if (modelo.portfolio.pendente) {
     marcos.push({
@@ -181,14 +194,6 @@ export function JornadaComercial({
       marco: modelo.abordagem,
       tom: "avanco",
     });
-  } else if (modelo.abordagemIndeterminada) {
-    // NUNCA esconder: este contato não está em "abordado" nem em "não abordado".
-    marcos.push({
-      chave: "indeterminada",
-      rotulo: "Abordagem indeterminada",
-      marco: modelo.abordagem,
-      tom: "pendencia",
-    });
   }
 
   if (modelo.situacao === "Reunião agendada" || modelo.situacao === "Em qualificação") {
@@ -208,7 +213,10 @@ export function JornadaComercial({
     });
   }
   if (modelo.situacao === "Cliente") {
-    marcos.push({ chave: "cliente", rotulo: "Cliente", marco: modelo.abordagem, tom: "avanco" });
+    // Rótulo "Ganho" (reestruturação de ponta a ponta, 2026-08-08) — cobre
+    // tanto o status oficial novo "Ganho" quanto o legado "Cliente" (mesma
+    // situação D9, ver situacaoComercialPorStatus em situacao.ts).
+    marcos.push({ chave: "cliente", rotulo: "Ganho", marco: modelo.abordagem, tom: "avanco" });
   }
   if (modelo.situacao === "Encerrado") {
     marcos.push({

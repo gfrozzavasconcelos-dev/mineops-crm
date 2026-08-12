@@ -8,8 +8,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Wand2 } from "lucide-react";
 import {
-  AREAS, SENIORIDADES, PRIORIDADE_CONTATO, STATUS_CONTATO, CANAIS, FONTES,
+  AREAS, SENIORIDADES, PRIORIDADE_CONTATO, CANAIS, FONTES,
   SERVICOS_PRODUTOS_CONTATO, alternarServicoProduto, normalizarArrayServicosProduto,
+  getOpcoesStatusComLegado,
 } from "@/lib/crm/constants";
 import { classificarContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
@@ -104,9 +105,9 @@ export function ContatoDialog({
         <div><Label htmlFor="contato-idioma">Idioma</Label><Input id="contato-idioma" value={value.idioma ?? ""} onChange={(e) => set("idioma", e.target.value)} /></div>
         <div>
           <Label id="contato-status-label">Status</Label>
-          <Select value={value.status ?? "Não abordado"} onValueChange={(v) => set("status", v)}>
+          <Select value={value.status ?? "Não conectado"} onValueChange={(v) => set("status", v)}>
             <SelectTrigger aria-labelledby="contato-status-label"><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            <SelectContent>{getOpcoesStatusComLegado(value.status).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>

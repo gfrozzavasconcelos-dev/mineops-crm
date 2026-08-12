@@ -8,7 +8,12 @@ import { ExternalLink, CheckCircle2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { formatDateBR, getLinkedinHref, mensagemErroAmigavel } from "@/lib/crm/format";
 import { registrarTransicaoStatus } from "@/lib/crm/historico";
-import { reiniciarVerificacaoAceite, MAX_VERIFICACOES_ACEITE } from "@/lib/crm/verificacoesAceite";
+import {
+  reiniciarVerificacaoAceite,
+  estaNaCategoriaEspecialVerificacao,
+  getMaxVerificacoesAceite,
+  STATUS_ELEGIVEIS_VERIFICACAO_ACEITE,
+} from "@/lib/crm/verificacoesAceite";
 import { comSelectVerificacoesAceite, VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
 
 /**
@@ -16,11 +21,12 @@ import { comSelectVerificacoesAceite, VERIFICACOES_ACEITE_DISPONIVEL } from "@/l
  * entra na lista/contagem/badge normal de Atividades atrasadas nem no
  * Dashboard (consulta própria, isolada da consulta geral de atividades).
  *
- * Protegida por VERIFICACOES_ACEITE_DISPONIVEL (schemaFlags.ts) — hoje
- * `false` (migration 20260715130000_verificacoes_aceite_convite.sql criada,
- * ainda NÃO aplicada). Quem renderiza este componente (atividades-atrasadas.tsx)
+ * Protegida por VERIFICACOES_ACEITE_DISPONIVEL (schemaFlags.ts) — `true`
+ * desde a aplicação da migration 20260715130000_verificacoes_aceite_convite.sql
+ * (2026-07-15). Quem renderiza este componente (atividades-atrasadas.tsx)
  * já só o faz quando a flag é `true`; o guard abaixo é defesa em profundidade
- * (nunca consulta a coluna inexistente mesmo se montado por engano).
+ * (nunca consulta a coluna inexistente se este componente for montado antes
+ * de a flag existir, ex.: rollback).
  */
 export function VerificacoesSemAceiteSection() {
   const qc = useQueryClient();
@@ -32,13 +38,20 @@ export function VerificacoesSemAceiteSection() {
       const select = comSelectVerificacoesAceite(
         "id,nome,cargo,status,linkedin,empresa_id,responsavel_id,empresas(nome),responsaveis(nome)",
       );
+      // O teto (MAX) depende da família do status desde 2026-08-11 (convite=3,
+      // agendamento=2) — nunca mais um `.gte` fixo. Busca só o universo elegível
+      // (`verificacoes_convite > 0` já descarta quem nunca teve verificação
+      // registrada, população pequena) e decide o corte real em memória com a
+      // MESMA função pura usada pelo resto do CRM (estaNaCategoriaEspecialVerificacao).
       const { data, error } = await supabase
         .from("contatos")
         .select(select)
-        .gte("verificacoes_convite", MAX_VERIFICACOES_ACEITE)
+        .in("status", STATUS_ELEGIVEIS_VERIFICACAO_ACEITE)
+        .gt("verificacoes_convite", 0)
         .order("nome");
       if (error) throw error;
-      return data as unknown as ContatoVerificacaoEspecial[];
+      const todos = data as unknown as ContatoVerificacaoEspecial[];
+      return todos.filter((c) => estaNaCategoriaEspecialVerificacao(c.verificacoes_convite, c.status));
     },
   });
 
@@ -149,7 +162,7 @@ export function VerificacoesSemAceiteSection() {
                       {/* Data visível no texto, não só no title (achado da auditoria de
                           acessibilidade) — antes era a única fonte da data da última verificação,
                           inacessível por teclado/toque/leitor de tela. */}
-                      {c.verificacoes_convite}/{MAX_VERIFICACOES_ACEITE}
+                      {c.verificacoes_convite}/{getMaxVerificacoesAceite(c.status)}
                       {c.verificacao_convite_em && (
                         <span className="text-muted-foreground"> · {formatDateBR(c.verificacao_convite_em)}</span>
                       )}

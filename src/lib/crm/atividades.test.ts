@@ -115,19 +115,22 @@ test("Atividades de hoje/atrasadas: tarefa concluída ou cancelada nunca entra n
 });
 
 // ---------------------------------------------------------------------------
-// Revisão de status: "Mensagem enviada" → "1º MENSAGEM ENVIADA" e "Segunda
-// mensagem enviada" → "2º MENSAGEM ENVIADA" — a cadência (+7 dias os dois,
-// preservada de tarefa anterior) deve continuar idêntica com os nomes novos, e
-// os nomes ANTIGOS não devem mais disparar cadência (a normalização de leitura
-// fica em situacao.ts, não aqui).
+// Reestruturação de status/abordagem/cadência: "1º/2º MENSAGEM ENVIADA"
+// extintos, fundidos em "Abordado" — que NUNCA carrega cadência automática. O
+// gatilho (+7 dias, mesmo prazo de sempre) passou para "Apresentação enviada".
 // ---------------------------------------------------------------------------
 
-test("cadência: '1º MENSAGEM ENVIADA' calcula +7 dias, mesmo prazo já validado", () => {
-  assert.equal(calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", "2026-01-10"), "2026-01-17");
+test("cadência: 'Abordado' NUNCA calcula data automática (sem cadência)", () => {
+  assert.equal(calcularProximoFollowupPorStatus("Abordado", "2026-01-10"), null);
 });
 
-test("cadência: '2º MENSAGEM ENVIADA' calcula +7 dias, mesmo prazo já validado", () => {
-  assert.equal(calcularProximoFollowupPorStatus("2º MENSAGEM ENVIADA", "2026-01-10"), "2026-01-17");
+test("cadência: legado '1º/2º MENSAGEM ENVIADA' também não calcula data (semanticamente 'Abordado', sem cadência)", () => {
+  assert.equal(calcularProximoFollowupPorStatus("1º MENSAGEM ENVIADA", "2026-01-10"), null);
+  assert.equal(calcularProximoFollowupPorStatus("2º MENSAGEM ENVIADA", "2026-01-10"), null);
+});
+
+test("cadência: 'Apresentação enviada' calcula +7 dias (gatilho transferido de '1º/2º MENSAGEM ENVIADA')", () => {
+  assert.equal(calcularProximoFollowupPorStatus("Apresentação enviada", "2026-01-10"), "2026-01-17");
 });
 
 test("cadência: 'Convite enviado' continua +2 dias (não alterado nesta revisão)", () => {
@@ -139,25 +142,36 @@ test("os nomes ANTIGOS não disparam cadência automática (calcularProximoFollo
   assert.equal(calcularProximoFollowupPorStatus("Segunda mensagem enviada", "2026-01-10"), null);
 });
 
-test("STATUS_COM_CADENCIA_AUTOMATICA usa os nomes novos, não os antigos", () => {
-  assert.ok(STATUS_COM_CADENCIA_AUTOMATICA.includes("1º MENSAGEM ENVIADA"));
-  assert.ok(STATUS_COM_CADENCIA_AUTOMATICA.includes("2º MENSAGEM ENVIADA"));
+test("STATUS_COM_CADENCIA_AUTOMATICA usa 'Apresentação enviada', nunca 'Abordado' nem os extintos", () => {
+  assert.ok(STATUS_COM_CADENCIA_AUTOMATICA.includes("Apresentação enviada"));
+  assert.ok(!(STATUS_COM_CADENCIA_AUTOMATICA as readonly string[]).includes("Abordado"));
+  assert.ok(!(STATUS_COM_CADENCIA_AUTOMATICA as readonly string[]).includes("1º MENSAGEM ENVIADA"));
+  assert.ok(!(STATUS_COM_CADENCIA_AUTOMATICA as readonly string[]).includes("2º MENSAGEM ENVIADA"));
   assert.ok(!STATUS_COM_CADENCIA_AUTOMATICA.includes("Mensagem enviada"));
   assert.ok(!STATUS_COM_CADENCIA_AUTOMATICA.includes("Segunda mensagem enviada"));
 });
 
-test("getRotuloReagendarCadencia reconhece os nomes novos", () => {
-  assert.ok(getRotuloReagendarCadencia("1º MENSAGEM ENVIADA"));
-  assert.ok(getRotuloReagendarCadencia("2º MENSAGEM ENVIADA"));
+test("getRotuloReagendarCadencia reconhece 'Apresentação enviada'; 'Abordado' nunca tem rótulo (sem cadência)", () => {
+  assert.ok(getRotuloReagendarCadencia("Apresentação enviada"));
+  assert.equal(getRotuloReagendarCadencia("Abordado"), null);
   assert.equal(getRotuloReagendarCadencia("Mensagem enviada"), null);
 });
 
-test("aplicarRegraFollowupPorStatus: entrar em '1º MENSAGEM ENVIADA' calcula a nova data (+7 dias)", () => {
+test("aplicarRegraFollowupPorStatus: entrar em 'Abordado' NÃO calcula data nova, e LIMPA a data pendente da etapa anterior", () => {
   const patch = aplicarRegraFollowupPorStatus(
     { status: "Convite enviado", data_primeira_abordagem: "2026-01-01" },
-    "1º MENSAGEM ENVIADA",
+    "Abordado",
   );
-  assert.equal(patch.status, "1º MENSAGEM ENVIADA");
+  assert.equal(patch.status, "Abordado");
+  assert.equal(patch.proximo_followup, null, "Abordado nunca agenda cadência automática");
+});
+
+test("aplicarRegraFollowupPorStatus: entrar em 'Apresentação enviada' calcula a nova data (+7 dias) — gatilho transferido", () => {
+  const patch = aplicarRegraFollowupPorStatus(
+    { status: "Conectado", data_primeira_abordagem: "2026-01-01" },
+    "Apresentação enviada",
+  );
+  assert.equal(patch.status, "Apresentação enviada");
   assert.ok(patch.proximo_followup);
 });
 
@@ -327,6 +341,16 @@ test("(3) ao mudar de 'Convite enviado' (cadência) para 'Conectado', proximo_fo
   assert.equal(patch.proximo_followup, null);
 });
 
+test("aceite NA 2ª verificação ('Não aceitou' -> 'Conectado') também limpa proximo_followup e encerra a cadência", () => {
+  // Mesma regra genérica de saída da cadência (STATUS_COM_CADENCIA_AUTOMATICA
+  // inclui 'Não aceitou'), mas vale a prova explícita: aceite depois da 1ª
+  // verificação (já em 'Não aceitou', aguardando a 2ª) precisa encerrar a
+  // cadência do mesmo jeito que aceite antes da 1ª — nenhum resíduo de +7 dias.
+  const patch = aplicarRegraFollowupPorStatus({ status: "Não aceitou", data_primeira_abordagem: "2026-01-01" }, "Conectado");
+  assert.equal(patch.status, "Conectado");
+  assert.equal(patch.proximo_followup, null);
+});
+
 test("(6) 'Não aceitou' reagenda para exatamente 7 dias corridos (a 2ª e última verificação; era 2)", () => {
   // Régua alterada em 2026-08-04: a 2ª verificação passou de +2 para +7 dias.
   // Com +2/+2/+2 a mesma verificação voltava para "atrasadas" três vezes em seis
@@ -355,10 +379,34 @@ test("'Convite enviado' e 'Não aceitou' mapeiam para o mesmo tipo de atividade 
   assert.equal(getTipoAtividadeContato({ status: "Conectado" }), "enviar_primeira_mensagem");
 });
 
+test("'Apresentação enviada' mapeia para 'verificar_resposta_apresentacao'; 'Abordado' nunca gera tipo de atividade (sem cadência automática)", () => {
+  assert.equal(getTipoAtividadeContato({ status: "Apresentação enviada" }), "verificar_resposta_apresentacao");
+  assert.equal(getTipoAtividadeContato({ status: "Abordado" }), null);
+  // Legado — mesmo tratamento de "Abordado": nunca reaparece em Atividades.
+  assert.equal(getTipoAtividadeContato({ status: "1º MENSAGEM ENVIADA" }), null);
+  assert.equal(getTipoAtividadeContato({ status: "2º MENSAGEM ENVIADA" }), null);
+});
+
+test("idempotência: reagendar 'Apresentação enviada' duas vezes seguidas produz o MESMO patch (nunca duplica follow-up)", () => {
+  const contato = { status: "Conectado", data_primeira_abordagem: "2026-01-01" };
+  const patch1 = aplicarRegraFollowupPorStatus(contato, "Apresentação enviada");
+  const patch2 = aplicarRegraFollowupPorStatus(contato, "Apresentação enviada");
+  assert.deepEqual(patch1, patch2);
+});
+
+test("vencimento da cadência de 'Apresentação enviada' entra em Atividades corretamente (data vencida = atrasada, com tipo definido)", () => {
+  const prazo = calcularProximoFollowupPorStatus("Apresentação enviada", "2020-01-01");
+  const contato = { status: "Apresentação enviada", proximo_followup: prazo };
+  assert.equal(isAtividadeAtrasada({ dataPrevista: contato.proximo_followup }), true);
+  assert.equal(getTipoAtividadeContato(contato), "verificar_resposta_apresentacao");
+});
+
 test("getTransicoesValidasStatus: nunca oferece a lista completa de STATUS_CONTATO, só transições coerentes com a etapa atual", () => {
   const opcoes = getTransicoesValidasStatus("Convite enviado");
   assert.ok(opcoes.includes("Conectado"));
-  assert.ok(opcoes.includes("Não aceitou"));
+  // "Não aceitou" deixou de ser oferecido como destino nesta tarefa (remoção de
+  // status obsoletos, 2026-08-07) — status removido nunca é opção nova.
+  assert.ok(!opcoes.includes("Não aceitou"));
   assert.ok(opcoes.includes("Convite enviado")); // valor atual sempre presente
   assert.ok(!opcoes.includes("Reunião agendada")); // salto incoerente com a etapa atual
 });
@@ -426,11 +474,11 @@ test("(13) botão NÃO aparece: sem dataPrevista (nunca é Hoje nem Atrasada)", 
   assert.equal(podeReagendarCadencia(a), false);
 });
 
-test("(15) a exibição depende da ETAPA DA CADÊNCIA, não apenas da janela — '1º/2º MENSAGEM ENVIADA' também habilitam o botão em Hoje", () => {
-  const primeiraMsgHoje = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("1º MENSAGEM ENVIADA") };
-  const segundaMsgHoje = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("2º MENSAGEM ENVIADA") };
-  assert.equal(podeReagendarCadencia(primeiraMsgHoje), true);
-  assert.equal(podeReagendarCadencia(segundaMsgHoje), true);
+test("(15) a exibição depende da ETAPA DA CADÊNCIA, não apenas da janela — 'Apresentação enviada' habilita o botão em Hoje; 'Abordado' nunca (sem cadência)", () => {
+  const apresentacaoHoje = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("Apresentação enviada") };
+  const abordadoHoje = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("Abordado") };
+  assert.equal(podeReagendarCadencia(apresentacaoHoje), true);
+  assert.equal(podeReagendarCadencia(abordadoHoje), false);
 });
 
 test("(16) ao reagendar 'Convite enviado' HOJE, o novo proximo_followup (+2 dias) sai da janela 'hoje' e entra em 'futuras' — a atividade some de Hoje/Atrasadas", () => {

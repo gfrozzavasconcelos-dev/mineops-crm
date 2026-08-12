@@ -428,10 +428,16 @@ function OpsPage() {
         pending={moveMut.isPending}
         entidade="oportunidade"
         onCancel={() => setPerdaPendente(null)}
-        onConfirm={(motivos, observacao) => {
+        onConfirm={(motivos, observacao, followupData) => {
           if (!perdaPendente) return;
           moveMut.mutate(
-            { id: perdaPendente, etapa: "Perdido", perda_motivos: motivos, motivo_perda: observacao },
+            {
+              id: perdaPendente,
+              etapa: "Perdido",
+              perda_motivos: motivos,
+              motivo_perda: observacao,
+              ...(followupData !== undefined ? { proximo_followup: followupData } : {}),
+            },
             { onSuccess: () => setPerdaPendente(null) },
           );
         }}

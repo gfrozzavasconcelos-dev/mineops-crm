@@ -33,8 +33,6 @@ que prestava da `extension-v3` e da `eexxx`, com os bugs conhecidos corrigidos.
 - `scraper-core.js` — regras PURAS (sem `chrome.*`, sem DOM global): canonização
   de URL, rejeição de lixo, fronteira de card, escolha de cargo, dedupe,
   validação de página, CSV. Testável em node (`npm run test:scr-extension`).
-- `simul8-filtro.js` — filtro de cargo-alvo SIMUL8 (Incluído/Revisar/Excluído),
-  listas de inclusão/exclusão configuráveis, modos de exportação.
 - `regra-crm.js` — **[ATUAL, 2026-08-03]** mesma inteligência do CRM para
   deduzir **área e senioridade** pelo cargo. Bloco de dados GERADO da fonte
   única TypeScript por `npm run sync:extension-simul8` (marcadores
@@ -105,14 +103,61 @@ aplicado aparecem como aviso destacado na UI, não só no log — do contrário 
 usuário acha que a empresa foi coberta inteira.
 
 **CSV por empresa** — ordem e nomes de coluna EXATOS exigidos pelo CRM:
-`index, Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone,
-Status abordagem, Prioridade, Canal, Canais de conversa, Fonte, Serviço/Produto`.
-Sem `Observações`; `Prioridade` = `Média`; `Serviço/Produto` = `SIMUL8`;
-`Status abordagem` = `Não abordado`; UTF-8 com BOM. `Área` e `Senioridade` saem
-**preenchidas** por `regra-crm.js`; se vierem vazias (perfil de estado antigo), o
-CRM deduz na importação e chega ao mesmo resultado. As colunas de auditoria do
-filtro NÃO entram no CSV do CRM — ficam no texto de conferência (TAB, com cargo
-normalizado, termos e motivo) e na tabela do painel ("👁 Ver").
+`index, Nome, Empresa, Cargo, LinkedIn, Email, Telefone, Status abordagem,
+Prioridade, Canal, Canais de conversa, Fonte, Serviço/Produto`. Sem
+`Observações`; SEM `Área`/`Senioridade` (decisão de 2026-08-05 — quem
+classifica é o CRM, na importação, sempre com a régua viva); `Prioridade` =
+`Média`; `Serviço/Produto` = `SIMUL8`; `Status abordagem` = `Não abordado`;
+UTF-8 com BOM. Nenhuma coluna de classificação/decisão comercial entra aqui —
+o texto de conferência (TAB) e a tabela do painel ("👁 Ver") trazem
+área/senioridade só como informação visual (`regra-crm.js`), nunca decisão de
+quem entra ou sai do CSV.
+
+## [ATUAL] Filtro comercial SIMUL8 removido por completo (2026-08-11)
+
+Decisão explícita do usuário: **todo contato raspado com sucesso vai para o
+CSV**. Não existe mais filtro de inclusão/exclusão comercial na LinkedIn Scr —
+quem classifica, prioriza e decide relevância é o CRM, depois da importação.
+
+- **Deletados** (motor de classificação sem outro uso, nunca mantido "por
+  precaução"): `simul8-filtro.js` (veredito Incluído/Revisar/Excluído, listas
+  de termos de inclusão/exclusão, modos de exportação) e `semantica.js`
+  (expansão semântica dos termos do filtro — existia só para apoiar o
+  primeiro). Junto: `simul8-filtro.test.mjs`, `semantica.test.mjs`.
+- **UI removida** de `popup.html`: seção "Filtros de cargos para SIMUL8"
+  (select "O que vai para o CSV" com as 4 opções — Incluídos + Revisar,
+  Somente Incluídos, Lista completa, Somente Excluídos —, textareas de
+  termos de inclusão/exclusão, botão "Restaurar listas padrão") e as
+  métricas "Incluídos/Revisar/Excluídos". Nenhuma delas tinha wiring em
+  `popup.js` antes da remoção (achado desta tarefa: a UI já era decorativa —
+  `lerConfigDaUI()`/`hidratarCampos()` nunca liam nem escreviam esses campos;
+  o modo de exportação sempre usava o default do service worker).
+- **`background.js`** (`fecharEmpresa`, `SCR_RESULTADO_EMPRESA`): não chama
+  mais `simul8ClassificarLote`/`simul8OrdenarPorVeredito`/
+  `simul8FiltrarParaExportacao`. `leads` passa a ser
+  `crmEnriquecerLote(brutos)` (só enriquecimento de área/senioridade, nunca
+  filtro) ordenado por nome — sempre igual ao total coletado da empresa.
+  `CONFIG_PADRAO` perdeu `termosInclusao`/`termosExclusao`/`modoExportacao`;
+  um storage antigo que ainda tenha essas chaves é ignorado (nunca lido por
+  nenhum código), sem quebrar a inicialização.
+- **`scraper-core.js`** (`SCR_COPIAR_CABECALHO`/`scrGerarTextoParaCopiar`,
+  texto de conferência — NUNCA o CSV do CRM, que já não tinha essas colunas):
+  perdeu "Cargo normalizado", "Filtro SIMUL8", "Termos" e "Motivo".
+  `SCR_CSV_CABECALHO`/`scrGerarCsvLeads` (CSV real) não mudaram — nunca
+  tiveram filtro dentro, sempre foram `.map` 1:1 sobre o que recebem; o
+  gating vivia inteiramente em `background.js`, antes de chamar essas
+  funções.
+- **Preservado** (controle TÉCNICO de scraping/deduplicação, não filtro
+  comercial): filtro por keyword delegado ao LinkedIn (`content.js`,
+  `aplicarFiltroKeyword`), rejeição técnica de card inválido (`SEM_NOME`,
+  `URL_INVALIDA`, `NOME_PLACEHOLDER`, `NOME_NAO_PESSOA`, `FORA_DA_LISTA`),
+  dedupe por slug canônico (`scrDedupePorSlug`), CSV de descartes (falhas
+  técnicas de extração, nunca contato comercialmente excluído).
+- Testes: `test:scr-extension` 108/108 (era 112 antes da remoção — queda de
+  4 vem da exclusão dos 2 arquivos de teste exclusivos do filtro/semântica;
+  ganho de testes novos de comportamento cobre a diferença). Nenhuma
+  alteração no CRM — `SCR_CSV_CABECALHO` já não carregava classificação
+  desde 2026-08-05, então o contrato de importação nunca precisou mudar.
 
 **Três pontos de carregamento** de script clássico (manifest `content_scripts`,
 `importScripts` do service worker, lista de `chrome.scripting.executeScript`)
@@ -368,9 +413,40 @@ Existia por escrito à mão nos dois lados e **já tinha divergido**: `"Não
 aceitou"` fazia parte da cadência do CRM (+7 dias) e faltava na da extensão.
 Mudar o status por lá não agendava follow-up nenhum e, quando o status anterior
 estava na cadência, ainda LIMPAVA o campo — o contato sumia de Atividades. Além
-do bloco gerado, o teste compara as 16×16 transições de
-`aplicarRegraFollowupPorStatus` entre CRM e extensão, distinguindo os três
-resultados possíveis (data, `null` = limpar, `undefined` = não mexer).
+do bloco gerado, o teste compara as N×N transições (N = status oficiais —
+9 desde a remoção de "Apresentação enviada" como opção nova em 2026-08-11;
+era 10 desde a reestruturação de ponta a ponta de 2026-08-08; 8 desde a
+remoção de status obsoletos de 2026-08-07; antes 15, desde a fusão de
+"1º/2º MENSAGEM ENVIADA" em "Abordado") de `aplicarRegraFollowupPorStatus`
+entre CRM e extensão, distinguindo os três resultados possíveis (data,
+`null` = limpar, `undefined` = não mexer).
+
+**Verificação/confirmação generalizada (2026-08-08), tetos por família desde
+2026-08-11** — a regra "ainda sem retorno" (`verificacoesAceite.ts`, mesmo
+contador `verificacoes_convite`/`verificacao_convite_em`) cobre DUAS
+famílias: aceite de convite ("Convite enviado"/"Não aceitou") e cadência de
+agendamento ("Em agendamento"/legado "Apresentação enviada"). Desde
+2026-08-11 as duas têm TETOS PRÓPRIOS — convite `MAX_VERIFICACOES_ACEITE_CONVITE
+= 3` (+2, +7, encerra), agendamento `MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2`
+(+7, encerra, inalterado) — decididos por `getMaxVerificacoesAceite(status)`/
+`getIntervaloProximaVerificacaoAceite(status, contagemAtual)`, nunca um
+número fixo isolado. `npm run sync:extension-modelo` agora gera
+`MC_MAX_VERIFICACOES_ACEITE_CONVITE`/`MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO`
+(substituem o antigo `MC_MAX_VERIFICACOES_ACEITE` único). O espelho na
+extensão (`VA_STATUS_ELEGIVEIS`, `VA_FAMILIA_AGENDAMENTO`,
+`getRotuloVerificacaoAceiteExt`, `getMaxVerificacoesAceiteExt`,
+`getIntervaloProximaVerificacaoAceiteExt` em `linkedin-utils.js`, fluxo de
+controle escrito à mão — não é gerado) generalizado junto, mesmo padrão de
+risco de divergência do parágrafo acima: se alguém editar só um lado, o
+teste `linkedin-utils.test.mjs`/`modeloComercialSync.test.ts` não pega
+automaticamente por si só (é fluxo de controle, comparado caso a caso, não
+100% coberto por geração) — revisar manualmente sempre que
+`STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`/tetos/intervalos mudarem no CRM.
+`background.js` (`handleRegistrarVerificacaoAceite`) parou de calcular a
+próxima data via `calcularProximoFollowupPorStatus(status)` sozinho (bug:
+sempre devolvia o intervalo da 1ª verificação, nunca avançava para o da 2ª) —
+agora usa `registrarVerificacaoAceiteExt(contagemAtual, status, agoraISO)`,
+que decide o intervalo certo internamente.
 
 ## [DECIDIDO] Limites de automação no LinkedIn (revisado em 2026-07-29)
 

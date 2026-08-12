@@ -32,12 +32,16 @@ import {
   isStatusAbordagemReconhecido,
   normalizarStatusAbordagem,
   situacaoComercialPorStatus,
-  isAbordagemComercialConfirmada,
-  isAbordagemComercialIndeterminada,
+  isComunicacaoAtivaEnviada,
+  isPropostaComercialObjetiva,
   isSemAbordagemComercial,
   isMensagemEnviadaOuAlem,
 } from "../src/lib/crm/situacao";
-import { MAX_VERIFICACOES_ACEITE } from "../src/lib/crm/verificacoesAceite";
+import {
+  estaNaCategoriaEspecialVerificacao,
+  MAX_VERIFICACOES_ACEITE_CONVITE,
+  MAX_VERIFICACOES_ACEITE_AGENDAMENTO,
+} from "../src/lib/crm/verificacoesAceite";
 import { derivarModeloComercial, reconhecerEventoComercial } from "../src/lib/crm/modeloComercial";
 
 const SAIDA_JSON = process.argv.slice(2).includes("--json");
@@ -193,19 +197,19 @@ async function main() {
     com_interacao_relacionada: contatos.filter((c) => comInteracao.has(c.id)).length,
     em_1a_mensagem: porStatus["1º MENSAGEM ENVIADA"] ?? 0,
     em_2a_mensagem: porStatus["2º MENSAGEM ENVIADA"] ?? 0,
+    // Teto por família desde 2026-08-11 (convite=3, agendamento=2) — nunca
+    // mais um `.gte` fixo (ver estaNaCategoriaEspecialVerificacao).
     verificacoes_convite_terminal: contatos.filter(
-      (c) => (c.verificacoes_convite ?? 0) >= MAX_VERIFICACOES_ACEITE,
+      (c) => estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0, c.status),
     ).length,
     verificacoes_convite_distribuicao: contar(contatos, (c) => String(c.verificacoes_convite ?? 0)),
   };
 
-  // Impacto da correção conceitual: antes vs. depois, com a MESMA base.
+  // Impacto do binário canônico de abordagem (substitui a régua ternária D9).
   const antes_ja_abordados = contatos.filter((c) => isMensagemEnviadaOuAlem(c.status)).length;
   const impacto = {
     ja_abordados_antes: antes_ja_abordados,
-    ja_abordados_depois: contatos.filter((c) => isAbordagemComercialConfirmada(c.status)).length,
-    abordagem_indeterminada: contatos.filter((c) => isAbordagemComercialIndeterminada(c.status))
-      .length,
+    ja_abordados_depois: contatos.filter((c) => isComunicacaoAtivaEnviada(c.status)).length,
     sem_abordagem_comercial: contatos.filter((c) => isSemAbordagemComercial(c.status)).length,
     por_situacao_comercial: contar(contatos, (c) => situacaoComercialPorStatus(c.status)),
   };
@@ -253,10 +257,11 @@ async function main() {
     );
     origens[m.situacaoOrigem] += 1;
 
-    // CONFLITO: a interação afirma abordagem e o status legado nega (ou o
-    // contrário). Não é erro do dado nem do modelo — é exatamente a lista que
-    // precisa de revisão manual antes de qualquer backfill.
-    const statusAfirmaAbordagem = isAbordagemComercialConfirmada(c.status);
+    // CONFLITO: a interação afirma abordagem DIRETA (proposta objetiva) e o
+    // status legado nega (ou o contrário). Não é erro do dado nem do modelo —
+    // é exatamente a lista que precisa de revisão manual antes de qualquer
+    // backfill.
+    const statusAfirmaAbordagem = isPropostaComercialObjetiva(c.status);
     if (m.abordagem.origem === "evento" && !statusAfirmaAbordagem) {
       conflitoAbordagem++;
       exemploAbordagem = exemploAbordagem ?? c.id;
@@ -265,7 +270,7 @@ async function main() {
       conflitoAbordagem++;
       exemploAbordagem = exemploAbordagem ?? c.id;
     }
-    if (m.apresentacao.origem === "evento" && c.status === "Não abordado") {
+    if (m.apresentacao.origem === "evento" && c.status === "Não conectado") {
       conflitoApresentacao++;
       exemploApresentacao = exemploApresentacao ?? c.id;
     }
@@ -283,7 +288,7 @@ async function main() {
   }
   if (conflitoApresentacao) {
     conflitos.push({
-      tipo: 'apresentação registrada com status "Não abordado"',
+      tipo: 'apresentação registrada com status "Não conectado"',
       quantidade: conflitoApresentacao,
       exemplo_contato_id: exemploApresentacao,
     });
@@ -323,7 +328,7 @@ async function main() {
     (s) => !(STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes(s),
   );
   if (fora.length) {
-    console.log("\n--- Status FORA da régua oficial (hoje viram 'Não abordado' em silêncio) ---");
+    console.log("\n--- Status FORA da régua oficial (hoje normalizam para o alias correspondente, ou 'Não conectado' em silêncio se desconhecido) ---");
     for (const s of fora) {
       console.log(
         `  ${String(porStatus[s]).padStart(6)}  "${s}"  -> normalizaria para "${normalizarStatusAbordagem(s)}"` +
@@ -345,7 +350,7 @@ async function main() {
     `  em "2º MENSAGEM ENVIADA":        ${metricas.em_2a_mensagem}  [maioria vai para revisão manual]`,
   );
   console.log(
-    `  verificacoes_convite >= ${MAX_VERIFICACOES_ACEITE} (terminal): ${metricas.verificacoes_convite_terminal}`,
+    `  verificacoes_convite terminal (>= ${MAX_VERIFICACOES_ACEITE_CONVITE} convite / >= ${MAX_VERIFICACOES_ACEITE_AGENDAMENTO} agendamento): ${metricas.verificacoes_convite_terminal}`,
   );
   console.log(
     `  distribuição de verificacoes_convite: ${JSON.stringify(metricas.verificacoes_convite_distribuicao)}`,
@@ -353,7 +358,7 @@ async function main() {
 
   console.log("\n--- Impacto da correção conceitual de abordagem ---");
   console.log(`  "Já abordados" ANTES (mensagem ou além): ${impacto.ja_abordados_antes}`);
-  console.log(`  "Já abordados" DEPOIS (confirmada):      ${impacto.ja_abordados_depois}`);
+  console.log(`  "Já abordados" DEPOIS (binário canônico): ${impacto.ja_abordados_depois}`);
   const queda = impacto.ja_abordados_antes - impacto.ja_abordados_depois;
   console.log(
     `  queda:                                  ${queda}` +
@@ -361,7 +366,6 @@ async function main() {
         ? ` (${((queda / impacto.ja_abordados_antes) * 100).toFixed(1)}%)`
         : ""),
   );
-  console.log(`  abordagem indeterminada (revisão):      ${impacto.abordagem_indeterminada}`);
   console.log(`  sem abordagem comercial:                ${impacto.sem_abordagem_comercial}`);
 
   console.log("\n--- Situação comercial (régua D9) ---");

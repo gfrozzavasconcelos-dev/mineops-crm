@@ -50,6 +50,7 @@ import {
 } from "@/lib/crm/dedupe";
 import { normalizarEmpresaChaveComparacao } from "@/lib/crm/identidadeEmpresa";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
+import { separarNovosParaRevisao, filtrarRevisaoMarcados } from "@/lib/crm/revisaoImportacao";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
@@ -81,6 +82,13 @@ function ImportPage() {
   const [previewContatos, setPreviewContatos] = useState<PreviewContatos | null>(null);
   const [previewEmpresas, setPreviewEmpresas] = useState<PreviewEmpresas | null>(null);
   const [importando, setImportando] = useState(false);
+  // Seção 3/9 do pedido de 2026-08-12 — "Revisar antes de importar": linhas
+  // (chave estável = número da linha do CSV) que o usuário DESMARCOU
+  // manualmente. Vazio por padrão = todo contato em revisão vem marcado para
+  // importar (a máquina recomenda, a exclusão por falta de fit é humana).
+  // Reiniciado a cada novo dry-run (analisarContatos) — nunca persiste entre
+  // arquivos diferentes nem grava preferência em lugar algum.
+  const [revisaoDesmarcados, setRevisaoDesmarcados] = useState<Set<number>>(new Set());
 
   // `empresas`/`contatos` continuam eager: quase toda ação desta página (analisar
   // qualquer CSV, exportar empresas/contatos, "Copiar por empresa") depende do
@@ -226,6 +234,96 @@ function ImportPage() {
       ),
     [contatos],
   );
+
+  /**
+   * REGRA COMERCIAL PERMANENTE (2026-08-12): fit comercial nunca exclui
+   * automaticamente um contato novo e tecnicamente válido da importação.
+   * Cargo/área/senioridade/prioridade só podem SINALIZAR revisão humana —
+   * reaproveita `precisaRevisaoComercial` (explicarClassificacaoCargo.ts,
+   * por sua vez reaproveitando `classificarContato` de classify.ts; nenhuma
+   * régua nova é criada aqui). Cada "novo" da deduplicação (dedupe.ts, nunca
+   * alterada nesta tarefa) cai em exatamente um dos dois grupos abaixo —
+   * nunca nos dois, nunca em nenhum.
+   */
+  const analiseNovos = useMemo(() => {
+    const porLinhaClassificacao = new Map<number, ClassificacaoCargoExplicada>(
+      (previewContatos?.classificacoes ?? []).map((c, idx) => [idx + 2, c]),
+    );
+    const porLinhaPreparada = new Map<number, LinhaContatoPreparada>(
+      (previewContatos?.linhas ?? []).map((l) => [l.linha, l]),
+    );
+    const { normais, revisao } = separarNovosParaRevisao(
+      previewContatos?.resultados ?? [],
+      porLinhaClassificacao,
+    );
+    return { normais, revisao, porLinhaClassificacao, porLinhaPreparada };
+  }, [previewContatos]);
+
+  const revisaoMarcados = useMemo(
+    () => filtrarRevisaoMarcados(analiseNovos.revisao, revisaoDesmarcados),
+    [analiseNovos.revisao, revisaoDesmarcados],
+  );
+
+  /** Itens exibidos na seção "Revisar antes de importar" — Nome/Cargo/Empresa/motivo, nunca truncado (o usuário precisa poder marcar/desmarcar cada um). */
+  const revisaoItensUI = useMemo(
+    () =>
+      analiseNovos.revisao.map((r) => {
+        const prep = analiseNovos.porLinhaPreparada.get(r.linha);
+        const cargo = prep?.payload ? String(prep.payload.cargo ?? "—") : "—";
+        const empresaId = prep?.payload ? (prep.payload.empresa_id as string | null) : null;
+        const empresa = empresaId ? empMap[empresaId] : prep?.empresaNovaPendente?.nomeExibicao;
+        return {
+          linha: r.linha,
+          nome: r.nome,
+          cargo,
+          empresa,
+          motivo:
+            "Cargo sugere função de suporte (RH, Financeiro, Jurídico, Marketing, Administrativo ou similar) — baixa aderência comercial aparente. Revise e decida.",
+        };
+      }),
+    [analiseNovos, empMap],
+  );
+
+  /** Amostra de "já existentes" (Seção 5) — Nome/Cargo/Empresa/critério, truncada para não pesar o preview com centenas de linhas. */
+  const LIMITE_AMOSTRA_EXISTENTES = 15;
+  const existentesResultados = useMemo(
+    () => (previewContatos?.resultados ?? []).filter((r) => r.acao === "existente"),
+    [previewContatos],
+  );
+  const existentesDetalheUI = useMemo(
+    () =>
+      existentesResultados.slice(0, LIMITE_AMOSTRA_EXISTENTES).map((r) => {
+        const prep = analiseNovos.porLinhaPreparada.get(r.linha);
+        const cargo = prep?.payload ? String(prep.payload.cargo ?? "") || undefined : undefined;
+        const empresaId = prep?.payload ? (prep.payload.empresa_id as string | null) : null;
+        const empresa = empresaId ? empMap[empresaId] : undefined;
+        const criterio =
+          r.metodo === "linkedin"
+            ? "LinkedIn já cadastrado"
+            : r.metodo === "email"
+              ? "E-mail já cadastrado"
+              : r.metodo === "nome+empresa"
+                ? "Nome + Empresa já cadastrados"
+                : "Correspondência encontrada";
+        return { linha: r.linha, nome: r.nome, cargo, empresa, criterio };
+      }),
+    [existentesResultados, analiseNovos, empMap],
+  );
+
+  function alternarRevisaoLinha(linha: number) {
+    setRevisaoDesmarcados((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(linha)) novo.delete(linha);
+      else novo.add(linha);
+      return novo;
+    });
+  }
+  function selecionarTodosRevisao() {
+    setRevisaoDesmarcados(new Set());
+  }
+  function desmarcarTodosRevisao() {
+    setRevisaoDesmarcados(new Set(analiseNovos.revisao.map((r) => r.linha)));
+  }
 
   /**
    * Guarda comum de exportação: nunca gera um CSV parcial/vazio se a consulta ainda
@@ -509,6 +607,10 @@ function ImportPage() {
       classificacoes,
       resumoClassificacao,
     });
+    // Novo dry-run — nenhuma decisão humana anterior deve sobreviver a um
+    // arquivo diferente (Seção 3 do pedido: nunca salvar preferência negativa
+    // permanentemente).
+    setRevisaoDesmarcados(new Set());
     setResults((prev) => ({
       ...prev,
       contatosAvisos:
@@ -519,7 +621,7 @@ function ImportPage() {
           ? `${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo. `
           : "") +
         (statusNaoReconhecido > 0
-          ? `${statusNaoReconhecido} contato(s) com status desconhecido — cairiam em "Não abordado" (revisar manualmente). `
+          ? `${statusNaoReconhecido} contato(s) com status desconhecido — cairiam em "Não conectado" (revisar manualmente). `
           : "") +
         (servicosProdutoInvalidos > 0
           ? `${servicosProdutoInvalidos} contato(s) com algum valor de Serviço/Produto não reconhecido — só o(s) valor(es) reconhecido(s) da célula é(são) aplicado(s) (revisar manualmente).`
@@ -618,7 +720,13 @@ function ImportPage() {
     // (5) Atribui empresa_id final a cada contato — nunca cria um contato
     // cuja empresa dependente falhou (Seção 15: nunca vincula à empresa
     // errada, nunca deixa "sem empresa" por acidente/silêncio).
-    const novos = previewContatos.resultados.filter((r) => r.acao === "novo");
+    //
+    // REGRA DE 2026-08-12: "novo" sozinho não decide mais quem é gravado —
+    // um "novo" sinalizado para revisão comercial (RH/Financeiro/Jurídico/
+    // Marketing/Administrativo…) só entra se o usuário o manteve marcado na
+    // seção "Revisar antes de importar". Todo "novo" SEM esse sinal continua
+    // indo automaticamente, sem exigir revisão individual (Seção 4).
+    const novos = [...analiseNovos.normais, ...revisaoMarcados];
     const porLinha = new Map(previewContatos.linhas.map((l) => [l.linha, l]));
     const linhasBloqueadasPorEmpresa: number[] = [];
     const payloads: Record<string, unknown>[] = [];
@@ -647,6 +755,11 @@ function ImportPage() {
       (r) => r.status === "ambiguous",
     ).length;
 
+    // Excluídos manualmente da revisão (Seção 10) — nunca contados como
+    // "inválido"/"ignorado": foi decisão humana explícita, não falta de fit
+    // detectada pela máquina nem problema técnico.
+    const revisaoExcluidosManualmente = analiseNovos.revisao.length - revisaoMarcados.length;
+
     // (8) Relatório detalhado (Seção 18) — nunca mostra sucesso antes do fim.
     setResults((prev) => ({
       ...prev,
@@ -661,6 +774,9 @@ function ImportPage() {
         (fail > 0 ? `, ${fail} falharam ao gravar` : "") +
         (linhasBloqueadasPorEmpresa.length > 0
           ? `, ${linhasBloqueadasPorEmpresa.length} não criado(s) por falha na empresa dependente (linhas ${linhasBloqueadasPorEmpresa.join(", ")})`
+          : "") +
+        (revisaoExcluidosManualmente > 0
+          ? `, ${revisaoExcluidosManualmente} excluído(s) manualmente na revisão`
           : "") +
         `, ${previewContatos.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados)` +
         `, ${previewContatos.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados)` +
@@ -891,13 +1007,36 @@ function ImportPage() {
             titulo="Prévia da importação de contatos"
             itens={[
               {
-                label: "Novos (serão importados)",
-                qtd: previewContatos.resultados.filter((r) => r.acao === "novo").length,
+                label: "Analisados",
+                qtd: previewContatos.resultados.length,
+              },
+              {
+                // Novo SEM sinal de revisão comercial — vai automaticamente,
+                // sem exigir seleção individual (Seção 4 do pedido).
+                label: "Novos sem revisão (serão importados)",
+                qtd: analiseNovos.normais.length,
+                tone: "success",
+              },
+              {
+                // Regra permanente: fit comercial NUNCA exclui automaticamente
+                // — só sinaliza revisão humana. Ver "Revisar antes de
+                // importar" abaixo para a lista individual.
+                label: "Em revisão comercial (nenhum descartado)",
+                qtd: analiseNovos.revisao.length,
+                tone: analiseNovos.revisao.length > 0 ? "warning" : undefined,
+              },
+              {
+                label: "Em revisão — marcados para importar",
+                qtd: revisaoMarcados.length,
+              },
+              {
+                label: "Serão criados ao confirmar",
+                qtd: analiseNovos.normais.length + revisaoMarcados.length,
                 tone: "success",
               },
               {
                 label: "Já existentes (ignorados)",
-                qtd: previewContatos.resultados.filter((r) => r.acao === "existente").length,
+                qtd: existentesResultados.length,
               },
               {
                 label: "Empresas novas",
@@ -988,12 +1127,25 @@ function ImportPage() {
                     : undefined,
                 };
               })}
+            revisao={{
+              itens: revisaoItensUI,
+              selecionados: new Set(revisaoMarcados.map((r) => r.linha)),
+              onToggle: alternarRevisaoLinha,
+              onSelecionarTodos: selecionarTodosRevisao,
+              onDesmarcarTodos: desmarcarTodosRevisao,
+            }}
+            existentesDetalhe={existentesDetalheUI}
+            existentesTotal={existentesResultados.length}
             amostraProblemas={previewContatos.resultados
               .filter((r) => r.acao === "ambiguo" || r.acao === "invalido" || r.acao === "conflito")
               .slice(0, 8)
-              .map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`)}
+              .map((r) => {
+                const cargo = analiseNovos.porLinhaPreparada.get(r.linha)?.payload?.cargo;
+                const identificacao = cargo ? `${r.nome || "—"} — ${cargo}` : r.nome || "—";
+                return `Linha ${r.linha} (${identificacao}): ${r.motivo ?? r.acao}`;
+              })}
             avisoExtra={results.contatosAvisos}
-            podeConfirmar={previewContatos.resultados.some((r) => r.acao === "novo")}
+            podeConfirmar={analiseNovos.normais.length > 0 || revisaoMarcados.length > 0}
             importando={importando}
             onConfirmar={confirmarImportarContatos}
             onCancelar={() => setPreviewContatos(null)}

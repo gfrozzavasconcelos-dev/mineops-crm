@@ -114,16 +114,20 @@ export function comSelectVerificacoesAceite(colunas: string): string {
 
 /**
  * `contatos.servicos_produtos` (`text[]`) — migration
- * 20260717090000_contatos_servicos_produtos.sql (criada, NÃO aplicada). Vira
- * `true` só depois da migration ser aplicada. Substitui a flag
- * `SERVICO_PRODUTO_DISPONIVEL` (campo singular `servico_produto`, migration
- * 20260716120000) — aquela migration nunca foi aplicada e o campo nunca
- * funcionou de fato (a coluna nunca existiu no banco real, então toda edição
- * era descartada em silêncio pelo protegerPatch correspondente antes de
- * chegar ao Supabase — ver diagnóstico desta tarefa). Não reintroduzir
+ * 20260717090000_contatos_servicos_produtos.sql aplicada (confirmada em
+ * 2026-08-12 via leitura direta da coluna no banco real — 200 OK,
+ * `select=servicos_produtos` retorna array em toda linha; documentação
+ * anterior dizia "Não aplicada", estava desatualizada). Flag virada para
+ * `true` nesta mesma tarefa — única alteração de código necessária para
+ * destravar a funcionalidade. Substitui a flag `SERVICO_PRODUTO_DISPONIVEL`
+ * (campo singular `servico_produto`, migration 20260716120000) — aquela
+ * migration nunca foi aplicada e o campo nunca funcionou de fato (a coluna
+ * nunca existiu no banco real, então toda edição era descartada em silêncio
+ * pelo protegerPatch correspondente antes de chegar ao Supabase — ver
+ * diagnóstico desta tarefa). Não reintroduzir
  * `servico_produto`/`SERVICO_PRODUTO_DISPONIVEL`: uma única fonte de verdade.
  */
-export const SERVICOS_PRODUTOS_DISPONIVEL = false;
+export const SERVICOS_PRODUTOS_DISPONIVEL = true;
 
 /**
  * Remove `servicos_produtos` de um patch/insert antes de enviar ao Supabase,

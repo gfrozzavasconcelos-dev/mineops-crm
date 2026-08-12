@@ -829,9 +829,9 @@ function scrCampoCsv(valor) {
  * Especificação do usuário, literal: não renomear, não reordenar, não incluir
  * "Observações". Qualquer alteração aqui quebra a importação.
  *
- * As colunas de auditoria do filtro (resultado, termos, motivo) NÃO entram aqui
- * de propósito — elas não fazem parte do formato do CRM. Ficam no CSV de
- * descartes e no texto de copiar/colar, onde servem para conferência.
+ * Nenhuma coluna de classificação/decisão comercial entra aqui — não fazem
+ * parte do formato do CRM. Desde 2026-08-11 a extensão não filtra mais nada:
+ * todo perfil raspado com sucesso vira uma linha aqui, sem exceção.
  */
 const SCR_CSV_CABECALHO = [
   "index",
@@ -901,50 +901,32 @@ function scrGerarCsvLeads(perfis) {
  * colunas no Excel/Google Sheets a partir da área de transferência (CSV colado
  * como texto cai todo numa coluna só).
  *
- * Vai além do CSV de propósito: traz o cargo normalizado, o veredito do filtro,
- * os termos que bateram e o motivo. É aqui que se audita "por que este lead
- * entrou/ficou de fora" sem poluir o arquivo de importação do CRM.
+ * Vai além do CSV de propósito: traz área/senioridade (mesma régua do CRM,
+ * `regra-crm.js`) para conferência visual — nunca filtro comercial. Desde
+ * 2026-08-11 (filtro removido) não existe mais veredito/termos/motivo: todo
+ * contato raspado está aqui, sem exceção.
  */
 const SCR_COPIAR_CABECALHO = [
   "Nome",
   "Cargo",
-  "Cargo normalizado",
   "Área",
   "Senioridade",
   "Empresa",
   "LinkedIn",
   "Status abordagem",
-  "Filtro SIMUL8",
-  "Termos",
-  "Motivo",
   "Keyword",
 ];
 
 function scrGerarTextoParaCopiar(perfis) {
-  const linhas = (perfis || []).map((p) => {
-    const f = p.filtro || {};
-    const termos = [...(f.inclusao || []), ...(f.exclusao || [])].join("; ");
-    return [
-      p.nome,
-      p.cargo,
-      f.cargoNormalizado,
-      p.area,
-      p.senioridade,
-      p.empresa,
-      p.link,
-      SCR_STATUS_INICIAL,
-      f.resultado,
-      termos,
-      f.motivo,
-      p.keyword,
-    ]
+  const linhas = (perfis || []).map((p) =>
+    [p.nome, p.cargo, p.area, p.senioridade, p.empresa, p.link, SCR_STATUS_INICIAL, p.keyword]
       .map((v) =>
         String(v == null ? "" : v)
           .replace(/[\t\r\n]+/g, " ")
           .trim(),
       )
-      .join("\t");
-  });
+      .join("\t"),
+  );
   return [SCR_COPIAR_CABECALHO.join("\t"), ...linhas].join("\n");
 }
 

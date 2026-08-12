@@ -45,9 +45,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
-import { JornadaComercial } from "@/components/comercial/JornadaComercial";
-import { AcoesRapidasContato } from "@/components/comercial/AcoesRapidasContato";
-import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import {
   InlineText,
   InlineSelect,
@@ -227,7 +224,7 @@ export type Responsavel = { id: string; nome: string };
 const EMPTY: Partial<Contato> = {
   nome: "",
   cargo: "",
-  status: "Não abordado",
+  status: "Não conectado",
   prioridade: "Média",
   pais: "Brasil",
   idioma: "Português",
@@ -519,31 +516,22 @@ function ContatosPage() {
         q = q.eq("prioridade", "Alta");
         break;
       case "alta-prioridade-sem-abordagem":
-        q = q.eq("prioridade", "Alta").eq("status", "Não abordado");
+        q = q.eq("prioridade", "Alta").eq("status", "Não conectado");
         break;
       case "nao-abordados":
-        q = q.eq("status", "Não abordado");
+        q = q.eq("status", "Não conectado");
         break;
       case "convite-enviado":
         q = q.eq("status", "Convite enviado");
         break;
       case "abordados":
-        q = q.neq("status", "Não abordado");
+        q = q.neq("status", "Não conectado");
         break;
       case "conversa-ativa":
         q = q.in("status", STATUS_CONVERSA_ATIVA);
         break;
-      case "oportunidade-criada":
-        q = q.eq("status", "Oportunidade criada");
-        break;
-      case "reuniao-agendada":
-        q = q.eq("status", "Reunião agendada");
-        break;
       case "apresentacao-enviada":
         q = q.eq("status", "Apresentação enviada");
-        break;
-      case "followup-necessario":
-        q = q.eq("status", "Follow-up necessário");
         break;
       case "encerrados":
         q = q.in("status", STATUS_ENCERRADO);
@@ -623,10 +611,6 @@ function ContatosPage() {
     },
   });
 
-  // Modelo comercial derivado da PAGINA ATUAL — 1 consulta de interacoes para
-  // todos os ids da pagina, nunca uma por linha. Ver o limite documentado no
-  // hook: serve para EXIBIR, nunca para filtrar a base inteira.
-  const { modeloPorContato } = useModeloComercialPagina(contatosPage);
   const isLoading = rowsLoading || totalLoading;
   const isError = rowsError || totalError;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -636,7 +620,7 @@ function ContatosPage() {
     if (page > totalPages) setPage(totalPages);
   }, [totalPages, page]);
 
-  // "Próximo contato sugerido" (item 7): só busca contatos "Não abordado" das empresas
+  // "Próximo contato sugerido" (item 7): só busca contatos "Não conectado" das empresas
   // que aparecem na página atual de "Atividades de hoje" — nunca a base inteira.
   const empresaIdsPagina = useMemo(
     () =>
@@ -650,7 +634,7 @@ function ContatosPage() {
       const { data, error } = await supabase
         .from("contatos")
         .select("id,nome,empresa_id,status,prioridade,senioridade,area,linkedin,cargo")
-        .eq("status", "Não abordado")
+        .eq("status", "Não conectado")
         .in("empresa_id", empresaIdsPagina);
       if (error) throw error;
       const porEmpresa: Record<string, typeof data> = {};
@@ -673,23 +657,6 @@ function ContatosPage() {
       return count ?? 0;
     },
   });
-  const { data: atividadeVencidaCount = 0 } = useQuery({
-    queryKey: ["contatos-atividade-vencida-count"],
-    queryFn: async () => {
-      // Mesma régua de getAtividadesVencidas() (atividades.ts): proximo_followup
-      // no passado, excluindo status sem atividade prevista (Sem interesse, Sem
-      // fit, Perdido, Cliente) — bate com a aba "Vencidas" da central de atividades.
-      const { count, error } = await supabase
-        .from("contatos")
-        .select("id", { count: "exact", head: true })
-        .not("proximo_followup", "is", null)
-        .lt("proximo_followup", hojeISO())
-        .not("status", "in", `(${STATUS_SEM_ATIVIDADE.map((s) => `"${s}"`).join(",")})`);
-      if (error) throw error;
-      return count ?? 0;
-    },
-  });
-
   const pagedIds = useMemo(() => contatosPage.map((c) => c.id), [contatosPage]);
   const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
   const toggleAll = () =>
@@ -839,7 +806,7 @@ function ContatosPage() {
   });
 
   const isAtividadesView = view === "atividades-hoje";
-  const colSpanTabela = isAtividadesView ? 12 : 10;
+  const colSpanTabela = isAtividadesView ? 11 : 9;
 
   // Chips de filtro ativo — uma única lista derivada da MESMA fonte de verdade
   // (search/URL) usada pelos cabeçalhos e pelo Card do topo. Substitui os dois
@@ -1034,25 +1001,17 @@ function ContatosPage() {
         </div>
       )}
 
-      {(semEmpresaCount > 0 || atividadeVencidaCount > 0) && (
+      {semEmpresaCount > 0 && (
         <div className="flex flex-wrap gap-2 mb-3">
-          {semEmpresaCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setFiltro({ semEmpresa: "1" })}
-              aria-pressed={fSemEmpresa}
-              className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40 hover:bg-warning/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
-            >
-              <AlertTriangle className="h-4 w-4" /> {semEmpresaCount} contato(s) sem empresa
-              vinculada — clique para filtrar
-            </button>
-          )}
-          {atividadeVencidaCount > 0 && (
-            <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30">
-              <AlertTriangle className="h-4 w-4" /> {atividadeVencidaCount} contato(s) com atividade
-              atrasada
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setFiltro({ semEmpresa: "1" })}
+            aria-pressed={fSemEmpresa}
+            className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40 hover:bg-warning/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+          >
+            <AlertTriangle className="h-4 w-4" /> {semEmpresaCount} contato(s) sem empresa
+            vinculada — clique para filtrar
+          </button>
         </div>
       )}
 
@@ -1230,7 +1189,6 @@ function ContatosPage() {
                   )}
                 </FilterableColumnHeader>
               </TableHead>
-              <TableHead>Jornada comercial</TableHead>
               {isAtividadesView && <TableHead>Atividade</TableHead>}
               <TableHead>
                 <FilterableColumnHeader
@@ -1457,30 +1415,10 @@ function ContatosPage() {
                       />
                     </div>
                   </TableCell>
-                  {/* JORNADA COMERCIAL — responde "em que estagio esta?" sem abrir
-                      o contato. Derivada em src/lib/crm (nenhuma regra aqui). */}
-                  <TableCell className="max-w-[260px]">
-                    <span className="inline-flex items-start gap-1">
-                      <AcoesRapidasContato
-                        contatoId={c.id}
-                        empresaId={c.empresa_id}
-                        nomeContato={c.nome}
-                      />
-                    </span>
-                    {modeloPorContato[c.id] ? (
-                      <JornadaComercial
-                        modelo={modeloPorContato[c.id]}
-                        nomePorResponsavel={respMap}
-                        compacto
-                      />
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
                   {isAtividadesView && (
                     <TableCell className="text-sm max-w-[220px]">
                       <div>{getDescricaoAtividadeContato(c)}</div>
-                      {getTipoAtividadeContato(c) === "ultima_verificacao" &&
+                      {getTipoAtividadeContato(c) === "verificar_resposta_apresentacao" &&
                         isFollowupVencido(c) &&
                         (() => {
                           const proximo = getProximoContatoParaAbordagem(
@@ -1670,14 +1608,19 @@ function ContatosPage() {
         pending={fieldMut.isPending}
         entidade="contato"
         onCancel={() => setPerdaPendente(null)}
-        onConfirm={(motivos, observacao) => {
+        onConfirm={(motivos, observacao, followupData) => {
           if (!perdaPendente) return;
           // Só fecha no onSuccess (achado da auditoria global) — antes fechava no
           // mesmo clique, antes de saber se a gravação teve sucesso.
           fieldMut.mutate(
             {
               id: perdaPendente.id,
-              patch: { ...perdaPendente.patch, perda_motivos: motivos, motivo_perda: observacao },
+              patch: {
+                ...perdaPendente.patch,
+                perda_motivos: motivos,
+                motivo_perda: observacao,
+                ...(followupData !== undefined ? { proximo_followup: followupData } : {}),
+              },
               historicoStatusAnterior: perdaPendente.statusAnterior,
               empresaId: perdaPendente.empresaId,
             },

@@ -191,10 +191,15 @@ function NegocioDetailPage() {
         pending={fieldMut.isPending}
         entidade="negócio"
         onCancel={() => setPerdaPendente(false)}
-        onConfirm={(motivos, observacao) => {
+        onConfirm={(motivos, observacao, followupData) => {
           // Só fecha no onSuccess (achado da auditoria global).
           fieldMut.mutate(
-            { status: "Perdida", perda_motivos: motivos, motivo_perda: observacao },
+            {
+              status: "Perdida",
+              perda_motivos: motivos,
+              motivo_perda: observacao,
+              ...(followupData !== undefined ? { proximo_followup: followupData } : {}),
+            },
             { onSuccess: () => setPerdaPendente(false) },
           );
         }}
