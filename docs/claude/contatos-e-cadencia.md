@@ -285,60 +285,70 @@ distingue "Em agendamento" (`verificar_confirmacao_agendamento`) de
 tipos de atividade diferentes porque a ação pendente é diferente (confirmar
 agenda vs. verificar resposta à apresentação).
 
-## [ATUAL] Regra de verificação/confirmação — 2 famílias com tetos PRÓPRIOS (redefinida em 2026-08-11)
+## [ATUAL] Regra de verificação/confirmação — 2 famílias, MESMO teto (2 verificações, desde 2026-08-14)
 
 Nota histórica: uma versão anterior deste documento dizia não haver rotina
 automática de "3 verificações sem aceite" e recomendava tratar como
-`[FUTURO]`. Isso ficou desatualizado — a regra existe, está ativa em
-produção, mudou de nome/contagem em 2026-08-04, foi GENERALIZADA em
-2026-08-08 para cobrir uma segunda família, e teve o teto da família CONVITE
-redefinido em 2026-08-11 (execução consolidada da frente de cadência de
-verificação de aceite — decisão explícita do usuário, supersede o teto único
-de 2026-08-04).
+`[FUTURO]`. Isso ficou desatualizado — a regra existe e está ativa em
+produção desde 2026-08-04. Passou por duas redefinições depois disso: em
+2026-08-11, o teto da família CONVITE subiu para 3; em 2026-08-14 (pedido
+explícito do usuário, cobrindo CRM + extensão de ponta a ponta) voltou a 2 —
+a rodada de 3 nunca foi propagada aos comentários de `atividades.ts`/
+`useAtividadesData.ts`, que sempre continuaram descrevendo "2ª e última — não
+existe 3ª": divergência interna real encontrada e corrigida junto com a volta
+ao teto único.
 
 Duas famílias elegíveis (`STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`),
 **reaproveitando o MESMO contador** `contatos.verificacoes_convite`/
 `verificacao_convite_em` — nenhuma coluna nova, seguro porque um contato só
-pertence a UM status por vez — mas com **tetos e intervalos PRÓPRIOS por
-família** desde 2026-08-11, decididos por `getMaxVerificacoesAceite(status)`/
-`getIntervaloProximaVerificacaoAceite(status, contagemAtual)`
-(`src/lib/crm/verificacoesAceite.ts`), nunca mais um número fixo isolado:
+pertence a UM status por vez — com **tetos e intervalos decididos por
+`getMaxVerificacoesAceite(status)`/`getIntervaloProximaVerificacaoAceite(status,
+contagemAtual)`** (`src/lib/crm/verificacoesAceite.ts`), nunca um número fixo
+isolado — hoje as duas famílias têm o MESMO valor, mas continuam com
+constantes PRÓPRIAS para poderem divergir de novo sem precisar caçar todo
+lugar que hoje assume o mesmo número:
 
 - **aceite de convite** ("Convite enviado", legado "Não aceitou") —
-  `MAX_VERIFICACOES_ACEITE_CONVITE = 3`: 1ª verificação sem aceite reagenda
-  +2 dias, 2ª reagenda +7 dias, 3ª **ENCERRA** (nunca uma 4ª).
+  `MAX_VERIFICACOES_ACEITE_CONVITE = 2`: 1ª verificação (+2 dias, agendada na
+  entrada do status) sem aceite reagenda +7 dias (2ª e ÚLTIMA), sem aceite de
+  novo **ENCERRA** (nunca uma 3ª).
 - **cadência de agendamento** ("Em agendamento", legado "Apresentação
-  enviada" desde 2026-08-11) — **fora do escopo** da redefinição de
-  2026-08-11, continua `MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2`: 1ª sem
-  retorno reagenda +7 dias, 2ª **ENCERRA** (sempre +7, nos dois ciclos, sem
-  mudança).
+  enviada" desde 2026-08-11) — sempre teve exatamente esta mesma forma:
+  `MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2`, 1ª sem retorno reagenda +7 dias,
+  2ª **ENCERRA** (sempre +7, nos dois ciclos).
 
-Correção de bug real feita junto com a redefinição: o reagendamento da
-verificação usava `calcularProximoFollowupPorStatus(status)` sozinho
-(status-only) — como o status nunca muda durante o fluxo de verificação, o
-intervalo aplicado na 2ª verificação de convite era sempre +2 de novo, nunca
-o +7 documentado. Agora o intervalo depende de status **e** de quantas
-verificações já foram feitas.
+**Bug real corrigido em 2026-08-14** (`src/lib/crm/modeloComercial.ts` e
+espelho `derivarModeloComercialExt`): a verificação de aceite NUNCA muda o
+status do contato, então quem esgota as verificações continua "Convite
+enviado" para sempre — nunca passa a "Não aceitou" (legado, só existe em
+dado antigo pré-contador). `conexao.estado` só checava o teto quando
+`status === "Não aceitou"`, deixando "sem_aceite_encerrado" inalcançável pelo
+fluxo real; `acoesSugeridas` continuava sugerindo "Verificar aceite" para um
+contato já encerrado. Corrigido para checar o teto nas duas grafias da
+família convite.
 
 O rótulo da ação (`getRotuloVerificacaoAceite`) é adaptado à família — "Ainda
 não aceitou" só para convite; "Ainda sem confirmação" para Em agendamento;
 "Ainda sem resposta" para Apresentação enviada (legado).
-`getRotuloVerificacaoAceiteComPrazo(status, contagemAtual)` (novo) monta o
-texto completo exibido na UI, com o prazo real da próxima verificação — nunca
-"+2"/"+7" na última verificação de cada família, que em vez disso mostra o
+`getRotuloVerificacaoAceiteComPrazo(status, contagemAtual)` monta o texto
+completo exibido na UI, com o prazo real da próxima verificação — nunca "+7"
+na última verificação de cada família, que em vez disso mostra o
 encerramento. Ao atingir o teto da própria família, o contato sai da lista/
 contagem normal de atrasadas e entra na categoria dedicada **"Verificações
 sem aceite"** (`VerificacoesSemAceiteSection.tsx`, aba de
 `/atividades-atrasadas` — nome da categoria não muda, cobre as duas famílias).
 Botão de verificação disponível tanto nas visões dedicadas
-(`AtividadesJanelaFixaView.tsx`) quanto na central completa
-(`atividades.tsx`, adicionado em 2026-08-11 — antes só reagendava sem nunca
-incrementar o contador, o que impedia a cadência de terminar para quem usava
-só essa tela). Aceite/confirmação posterior (`reiniciarVerificacaoAceite`)
-zera a contagem e devolve o contato ao fluxo comercial normal. Migration
-`20260715130000_verificacoes_aceite_convite.sql` aplicada;
-`VERIFICACOES_ACEITE_DISPONIVEL = true` em `schemaFlags.ts` — nenhuma
-migration nova para a redefinição de 2026-08-11 (mesma coluna reaproveitada).
+(`AtividadesJanelaFixaView.tsx`) quanto na central completa (`atividades.tsx`)
+**e, desde 2026-08-14, no painel da extensão Chrome** (`content.js` —
+gap real corrigido: o painel só tinha o botão de reagendamento simples,
+nunca chamava `REGISTRAR_VERIFICACAO_ACEITE`, que já existia em
+`background.js` desde 2026-08-11 mas nunca era invocado pelo content script —
+a extensão nunca usava o contador na prática). Aceite/confirmação posterior
+(`reiniciarVerificacaoAceite`) zera a contagem e devolve o contato ao fluxo
+comercial normal. Migration `20260715130000_verificacoes_aceite_convite.sql`
+aplicada; `VERIFICACOES_ACEITE_DISPONIVEL = true` em `schemaFlags.ts` —
+nenhuma migration nova em nenhuma das redefinições (mesma coluna
+reaproveitada).
 
 ## [ATUAL] Integração com a extensão
 

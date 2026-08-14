@@ -17,45 +17,53 @@
 // MESMA coluna/contador de "Convite enviado" (família convite) em vez de criar
 // uma coluna nova.
 //
-// REGRA COMERCIAL DEFINITIVA da família CONVITE, redefinida em 2026-08-11
-// (execução consolidada da frente de cadência de verificação de aceite —
-// supersede a rodada de 2026-08-04, que tinha fixado 2 verificações iguais
-// para as duas famílias):
-//   Convite enviado → 1ª verificação → sem aceite: reagendar +2 dias
-//                    → 2ª verificação → sem aceite: reagendar +7 dias
-//                    → 3ª verificação → sem aceite: ENCERRA (nunca uma 4ª)
+// REGRA COMERCIAL DEFINITIVA da família CONVITE (redefinida em 2026-08-14,
+// pedido explícito do usuário cobrindo CRM + extensão de ponta a ponta —
+// supersede a rodada de 2026-08-11, que tinha introduzido uma 3ª verificação
+// só para esta família; volta ao teto único de 2 já usado pela família
+// agendamento, e que já era a única leitura consistente com os comentários
+// de atividades.ts/useAtividadesData.ts, nunca atualizados quando a rodada de
+// 2026-08-11 introduziu a 3ª verificação — divergência interna encontrada e
+// corrigida nesta tarefa):
+//   Convite enviado → 1ª verificação (+2 dias, agendada na entrada do status)
+//                    → sem aceite: reagendar +7 dias (2ª e ÚLTIMA verificação)
+//                    → sem aceite: ENCERRA — move para "Verificações sem
+//                      aceite" (nunca uma 3ª)
 // A família AGENDAMENTO ("Em agendamento"/"Apresentação enviada", esta última
-// legada desde 2026-08-11 — ver situacao.ts) NÃO faz parte desta redefinição
-// (fora do escopo do pedido, que trata só de aceite de convite) — continua
-// com o teto e o intervalo antigos: 2 verificações, sempre +7 dias. Por isso
-// as duas famílias passam a ter TETOS DIFERENTES
-// (MAX_VERIFICACOES_ACEITE_CONVITE=3, MAX_VERIFICACOES_ACEITE_AGENDAMENTO=2),
-// ainda reaproveitando a MESMA coluna — seguro porque um contato só pertence
-// a UM status por vez, e toda função abaixo decide o teto/intervalo a partir
-// do status atual (nunca de um número fixo isolado).
+// legada desde 2026-08-11 — ver situacao.ts) sempre teve exatamente esta
+// mesma forma (teto 2, sempre +7) — as duas famílias voltam a ter o MESMO
+// teto (MAX_VERIFICACOES_ACEITE_CONVITE = MAX_VERIFICACOES_ACEITE_AGENDAMENTO
+// = 2), mantidas como constantes PRÓPRIAS (nunca uma só, fixa) para as duas
+// poderem voltar a divergir no futuro sem procurar todo lugar que hoje
+// assume o mesmo número. Reaproveitam a MESMA coluna — seguro porque um
+// contato só pertence a UM status por vez, e toda função abaixo decide o
+// teto/intervalo a partir do status atual (nunca de um número fixo isolado).
 // ---------------------------------------------------------------------------
 
 import {
-  DIAS_1A_VERIFICACAO_ACEITE,
   DIAS_2A_VERIFICACAO_ACEITE,
   DIAS_CADENCIA_AGENDAMENTO,
   somarDias,
   hojeISO,
+  getTipoAtividadeContato,
+  isFollowupHoje,
+  isFollowupVencido,
+  type ContatoParaAtividade,
 } from "./atividades";
 
 /**
  * Família "cadência de agendamento" — mesmo intervalo (7 dias) em todo ciclo,
- * teto próprio (2), inalterada pela regra definitiva de 2026-08-11 (que trata
- * só da família convite). "Apresentação enviada" é legada (status oficial só
- * até 2026-08-11 — ver situacao.ts) mas continua elegível: um contato
- * existente nesse literal não pode perder a régua de verificação que já tinha.
+ * teto próprio (2), nunca alterada por nenhuma redefinição da família
+ * convite. "Apresentação enviada" é legada (status oficial só até 2026-08-11
+ * — ver situacao.ts) mas continua elegível: um contato existente nesse
+ * literal não pode perder a régua de verificação que já tinha.
  */
 const FAMILIA_AGENDAMENTO = ["Em agendamento", "Apresentação enviada"];
 
-/** Teto de verificações da família CONVITE ("Convite enviado"/"Não aceitou") — 3 desde 2026-08-11: 1ª +2 dias, 2ª +7 dias, 3ª encerra. */
-export const MAX_VERIFICACOES_ACEITE_CONVITE = 3;
+/** Teto de verificações da família CONVITE ("Convite enviado"/"Não aceitou") — 2 desde 2026-08-14: 1ª +2 dias (auto), 2ª (e última) +7 dias, depois encerra. */
+export const MAX_VERIFICACOES_ACEITE_CONVITE = 2;
 
-/** Teto da família AGENDAMENTO ("Em agendamento"/"Apresentação enviada") — 2, inalterado, sempre +7 dias por ciclo. */
+/** Teto da família AGENDAMENTO ("Em agendamento"/"Apresentação enviada") — 2, sempre +7 dias por ciclo. */
 export const MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2;
 
 /** Teto de verificações aplicável ao status atual — nunca um número fixo isolado, sempre derivado da família do status. */
@@ -99,20 +107,25 @@ export function getRotuloVerificacaoAceite(status: string): string | null {
 }
 
 /**
- * Quantos dias a próxima verificação (se houver) fica no futuro, a partir de
- * QUANTAS já foram registradas — nunca do texto/status sozinho (a etapa real
- * é o contador persistido, não o rótulo). Família convite: 1ª sem aceite (
- * `contagemAtual` 0) reagenda +2 dias; 2ª sem aceite (`contagemAtual` 1)
- * reagenda +7 dias — a 3ª (`contagemAtual` 2 = MAX-1) não chama esta função
- * porque `registrarVerificacaoAceite` já devolve `exigeNovaData: false`
- * nesse ponto. Família agendamento: sempre +7, nos dois ciclos.
+ * Quantos dias a próxima verificação (se houver) fica no futuro — nunca do
+ * texto/status sozinho (a etapa real é o contador persistido, não o rótulo).
+ * Com MAX=2 nas duas famílias, só existe UM ponto de reagendamento possível
+ * (`contagemAtual` 0, completando a 1ª verificação e agendando a 2ª/última) —
+ * a 2ª (`contagemAtual` 1 = MAX-1) não chama esta função porque
+ * `registrarVerificacaoAceite` já devolve `exigeNovaData: false` nesse ponto.
+ * Família convite: sempre +7 dias (DIAS_2A_VERIFICACAO_ACEITE — a 1ª
+ * verificação em si já foi agendada com DIAS_1A_VERIFICACAO_ACEITE na
+ * ENTRADA do status "Convite enviado", ver calcularProximoFollowupPorStatus
+ * em atividades.ts; esta função só decide o reagendamento APÓS a 1ª
+ * confirmação explícita de "ainda sem retorno"). Família agendamento: sempre
+ * +7, nos dois ciclos. `contagemAtual` recebido por compatibilidade de
+ * assinatura (uso futuro caso uma família volte a ter mais de um intervalo).
  */
 export function getIntervaloProximaVerificacaoAceite(
   status: string,
   contagemAtual: number,
 ): number {
-  if (FAMILIA_AGENDAMENTO.includes(status)) return DIAS_CADENCIA_AGENDAMENTO;
-  return contagemAtual <= 0 ? DIAS_1A_VERIFICACAO_ACEITE : DIAS_2A_VERIFICACAO_ACEITE;
+  return FAMILIA_AGENDAMENTO.includes(status) ? DIAS_CADENCIA_AGENDAMENTO : DIAS_2A_VERIFICACAO_ACEITE;
 }
 
 export type ResultadoVerificacaoAceite = {
@@ -212,9 +225,9 @@ export function montarPatchVerificacaoAceite(
 /**
  * Rótulo completo do botão de verificação — família + prazo real da PRÓXIMA
  * verificação, ou o encerramento quando esta é a última (nunca "+2"/"+7" na
- * última: ver Seção 9 da tarefa de 2026-08-11 — a última nunca promete um
- * prazo que não existe). Único texto que a UI deve exibir para esta ação —
- * nunca montar "Ainda não aceitou" e o prazo em lugares separados.
+ * última — a última nunca promete um prazo que não existe). Único texto que
+ * a UI deve exibir para esta ação — nunca montar "Ainda não aceitou" e o
+ * prazo em lugares separados.
  */
 export function getRotuloVerificacaoAceiteComPrazo(status: string, contagemAtual: number): string {
   const base = getRotuloVerificacaoAceite(status) ?? "Ainda sem retorno";
@@ -224,4 +237,107 @@ export function getRotuloVerificacaoAceiteComPrazo(status: string, contagemAtual
     return `${base} — reagendar +${dias} dias`;
   }
   return `${base} — última verificação, encerra a cadência`;
+}
+
+// ---------------------------------------------------------------------------
+// "Tem ação pendente de verdade" — combina getTipoAtividadeContato
+// (atividades.ts, não sabe nada sobre verificações) com o teto de
+// verificações (só este módulo sabe). Movidas de atividades.ts em
+// 2026-08-14: aquele módulo não pode importar daqui (este arquivo já importa
+// de atividades.ts — ciclo), e a régua "há ação pendente" agora depende dos
+// dois lados.
+//
+// Bug real corrigido na mudança: a verificação de aceite NUNCA muda o status
+// do contato (ver cabeçalho acima) — um contato já em "Verificações sem
+// aceite" continua com status "Convite enviado"/"Em agendamento", que
+// getTipoAtividadeContato isoladamente sempre trata como "tem ação
+// pendente". Como a ÚLTIMA verificação de propósito NÃO reagenda
+// `proximo_followup` (empurrar manteria o contato pendente para sempre — a
+// razão de existir do teto), a data antiga que sobra ali reaparecia como
+// "Hoje"/"Atrasado" em Contatos e na ficha da Empresa, exatamente a
+// inconsistência que este módulo existe para eliminar.
+// ---------------------------------------------------------------------------
+
+/** Contato mínimo aceito por estas funções — mesmo tipo de atividades.ts, mais o contador de verificações. */
+type ContatoParaVerificacao = ContatoParaAtividade & { verificacoes_convite?: number | null };
+
+/**
+ * Contato tem uma ação comercial automática pendente — MESMA régua que
+ * decide o que entra em /atividades (getTipoAtividadeContato), estendida
+ * para também excluir quem já esgotou o teto de verificações da própria
+ * família (estaNaCategoriaEspecialVerificacao). Fonte única para qualquer
+ * tela decidir se um `proximo_followup` ainda representa pendência real —
+ * nunca comparar a data isoladamente, nem checar só o status.
+ */
+export function contatoTemAcaoPendente(contato: ContatoParaVerificacao): boolean {
+  if (estaNaCategoriaEspecialVerificacao(contato.verificacoes_convite ?? 0, contato.status)) return false;
+  return getTipoAtividadeContato(contato) !== null;
+}
+
+/** Contato tem ação pendente E o prazo é HOJE — ver contatoTemAcaoPendente. */
+export function contatoTemFollowupHoje(contato: ContatoParaVerificacao): boolean {
+  return contatoTemAcaoPendente(contato) && isFollowupHoje(contato);
+}
+
+/** Contato tem ação pendente E o prazo já VENCEU — ver contatoTemAcaoPendente. */
+export function contatoTemFollowupVencido(contato: ContatoParaVerificacao): boolean {
+  return contatoTemAcaoPendente(contato) && isFollowupVencido(contato);
+}
+
+/** Contatos com atividade prevista para hoje (exclui status sem atividade e "Verificações sem aceite"). */
+export function getAtividadesDoDia<T extends ContatoParaVerificacao>(contatos: T[]): T[] {
+  return contatos.filter(contatoTemFollowupHoje);
+}
+
+/** Contatos com atividade vencida (exclui status sem atividade e "Verificações sem aceite"). */
+export function getAtividadesVencidas<T extends ContatoParaVerificacao>(contatos: T[]): T[] {
+  return contatos.filter(contatoTemFollowupVencido);
+}
+
+// ---------------------------------------------------------------------------
+// "Verificação de aceite de conexão" ≠ "Follow-up comercial" (regra de
+// negócio obrigatória, auditoria de BI de 2026-08-14): a cadência de aceite
+// (família convite/agendamento — ver getTipoAtividadeContato === "verificar_aceite")
+// é prospecção/pré-relacionamento, NUNCA disciplina de relacionamento. Um
+// atraso nessa cadência é "verificação de aceite vencida" — nunca "follow-up
+// comercial vencido". `getAtividadesVencidas`/`getAtividadesDoDia` acima
+// continuam existindo (uso geral, ex.: Dashboard/Central de Atividades que
+// tratam qualquer pendência do mesmo jeito), mas o BI (Indicadores
+// Comerciais) e qualquer métrica de "cumprimento de follow-up" precisam da
+// distinção abaixo — nunca somar as duas categorias numa métrica só.
+// ---------------------------------------------------------------------------
+
+/** true quando a pendência do contato é de VERIFICAÇÃO DE ACEITE (família convite/agendamento) — nunca follow-up comercial. */
+export function contatoEhVerificacaoAceite(contato: ContatoParaVerificacao): boolean {
+  return getTipoAtividadeContato(contato) === "verificar_aceite";
+}
+
+/** Contato tem VERIFICAÇÃO DE ACEITE vencida (nunca follow-up comercial) — ver contatoTemFollowupVencido. */
+export function contatoTemVerificacaoAceiteVencida(contato: ContatoParaVerificacao): boolean {
+  return contatoTemFollowupVencido(contato) && contatoEhVerificacaoAceite(contato);
+}
+
+/** Contato tem FOLLOW-UP COMERCIAL vencido (relacionamento pós-conexão — nunca verificação de aceite). */
+export function contatoTemFollowupComercialVencido(contato: ContatoParaVerificacao): boolean {
+  return contatoTemFollowupVencido(contato) && !contatoEhVerificacaoAceite(contato);
+}
+
+/** Contato tem VERIFICAÇÃO DE ACEITE prevista para hoje (nunca follow-up comercial). */
+export function contatoTemVerificacaoAceiteHoje(contato: ContatoParaVerificacao): boolean {
+  return contatoTemFollowupHoje(contato) && contatoEhVerificacaoAceite(contato);
+}
+
+/** Contato tem FOLLOW-UP COMERCIAL previsto para hoje (nunca verificação de aceite). */
+export function contatoTemFollowupComercialHoje(contato: ContatoParaVerificacao): boolean {
+  return contatoTemFollowupHoje(contato) && !contatoEhVerificacaoAceite(contato);
+}
+
+/** Contatos com verificação de aceite vencida — nunca inclui follow-up comercial (ver cabeçalho da seção). */
+export function getVerificacoesAceiteVencidas<T extends ContatoParaVerificacao>(contatos: T[]): T[] {
+  return contatos.filter(contatoTemVerificacaoAceiteVencida);
+}
+
+/** Contatos com follow-up comercial vencido — nunca inclui verificação de aceite (ver cabeçalho da seção). */
+export function getFollowupsComerciaisVencidos<T extends ContatoParaVerificacao>(contatos: T[]): T[] {
+  return contatos.filter(contatoTemFollowupComercialVencido);
 }

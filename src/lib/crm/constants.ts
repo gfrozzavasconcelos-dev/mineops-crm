@@ -311,7 +311,7 @@ export type TipoEventoComercial = (typeof TIPOS_EVENTO_COMERCIAL)[number];
 
 /** Rótulo humano de cada evento — só para exibir; nunca gravado no banco. */
 export const LABEL_EVENTO_COMERCIAL: Record<TipoEventoComercial, string> = {
-  convite_enviado: "Convite enviado",
+  convite_enviado: "Convite de conexão",
   conexao_aceita: "Conexão aceita",
   apresentacao_enviada: "Mensagem de apresentação enviada",
   follow_up_apresentacao_enviado: "Follow-up da apresentação enviado",
@@ -320,11 +320,11 @@ export const LABEL_EVENTO_COMERCIAL: Record<TipoEventoComercial, string> = {
   portfolio_enviado: "Portfólio enviado",
   follow_up_portfolio_enviado: "Follow-up do portfólio enviado",
   retorno_portfolio_recebido: "Retorno do portfólio recebido",
-  abordagem_comercial_enviada: "Abordagem comercial enviada",
+  abordagem_comercial_enviada: "Abordagem inicial",
   follow_up_abordagem_enviado: "Follow-up da abordagem enviado",
-  material_enviado: "Material enviado",
+  material_enviado: "Envio de material",
   email_enviado: "E-mail enviado",
-  ligacao_realizada: "Ligação realizada",
+  ligacao_realizada: "Ligação",
   reuniao_agendada: "Reunião agendada",
   reuniao_realizada: "Reunião realizada",
 };
@@ -338,15 +338,45 @@ export const LABEL_EVENTO_COMERCIAL: Record<TipoEventoComercial, string> = {
 export const TIPOS_INTERACAO_GENERICOS = [
   "Mensagem LinkedIn","E-mail","Ligação","Reunião","Follow-up",
   "Envio de apresentação","Demonstração","Proposta","Outro",
+  "Negociação","Contato de relacionamento",
 ] as const;
 
 /** Todos os valores aceitos em `interacoes.tipo` (canônicos + genéricos legados). */
 export const TIPO_INTERACAO = [...TIPOS_EVENTO_COMERCIAL, ...TIPOS_INTERACAO_GENERICOS] as const;
 
 /**
- * Opções para os seletores: `value` é o que vai para o banco (canônico), `label`
- * é o que o usuário lê. Os eventos do modelo vêm primeiro; os genéricos ficam
- * disponíveis para registro livre, agrupados como legado.
+ * Lista OFICIAL de Tipo para o seletor de nova interação (reformulação de
+ * 2026-08-13): 12 valores, cada um representando exclusivamente "o que
+ * aconteceu comercialmente" — nunca o canal (LinkedIn/E-mail vivem em
+ * `CANAIS`) nem o desfecho (vive em `RESULTADO_INTERACAO`/`RESULTADOS_POR_TIPO`).
+ * Consolida rótulos antigos redundantes (ex.: "Reunião agendada/realizada",
+ * "Portfólio enviado"/"apresentação enviada"/"material enviado") num único
+ * Tipo, diferenciado por Resultado. Reaproveita, sem alterar, os canônicos já
+ * usados por `modeloComercial.ts` (`convite_enviado`, `abordagem_comercial_enviada`,
+ * `resposta_recebida`, `material_enviado`, `ligacao_realizada`) e os genéricos
+ * já reconhecidos por `TIPOS_COMUNICACAO_AMBIGUA`/`TIPOS_POS_ABORDAGEM` — dado
+ * antigo com esses mesmos valores continua sendo lido do mesmo jeito.
+ */
+export const TIPOS_INTERACAO_OFICIAIS: { value: string; label: string }[] = [
+  { value: "convite_enviado", label: LABEL_EVENTO_COMERCIAL.convite_enviado },
+  { value: "abordagem_comercial_enviada", label: LABEL_EVENTO_COMERCIAL.abordagem_comercial_enviada },
+  { value: "Follow-up", label: "Follow-up" },
+  { value: "resposta_recebida", label: LABEL_EVENTO_COMERCIAL.resposta_recebida },
+  { value: "material_enviado", label: LABEL_EVENTO_COMERCIAL.material_enviado },
+  { value: "ligacao_realizada", label: LABEL_EVENTO_COMERCIAL.ligacao_realizada },
+  { value: "Reunião", label: "Reunião" },
+  { value: "Demonstração", label: "Demonstração" },
+  { value: "Proposta", label: "Proposta" },
+  { value: "Negociação", label: "Negociação" },
+  { value: "Contato de relacionamento", label: "Contato de relacionamento" },
+  { value: "Outro", label: "Outro" },
+];
+
+/**
+ * Opções LEGADAS para os seletores: `value` é o que vai para o banco
+ * (canônico), `label` é o que o usuário lê. Mantida só para telas que ainda
+ * precisem oferecer o vocabulário antigo completo (compatibilidade de
+ * leitura) — o seletor de NOVA interação usa `TIPOS_INTERACAO_OFICIAIS`.
  */
 export const OPCOES_TIPO_INTERACAO: { value: string; label: string; legado?: boolean }[] = [
   ...TIPOS_EVENTO_COMERCIAL.map((v) => ({ value: v, label: LABEL_EVENTO_COMERCIAL[v] })),
@@ -356,7 +386,26 @@ export const OPCOES_TIPO_INTERACAO: { value: string; label: string; legado?: boo
 export const RESULTADO_INTERACAO = [
   "Sem resposta","Respondeu","Pediu material","Pediu reunião",
   "Encaminhou para outra pessoa","Sem interesse","Aguardando retorno","Oportunidade criada",
+  "Conexão aceita","Portfólio solicitado",
 ] as const;
+
+/**
+ * Resultado contextual por Tipo (chave = `value` de `TIPOS_INTERACAO_OFICIAIS`).
+ * Só os Tipos com desfecho claramente diferente do genérico têm lista própria;
+ * os demais caem no fallback `RESULTADO_INTERACAO` — evita overengineering
+ * (reforço explícito do próprio pedido) para Tipos sem um desfecho especial.
+ */
+export const RESULTADOS_POR_TIPO: Record<string, readonly string[]> = {
+  ligacao_realizada: ["Atendeu", "Não atendeu", "Retornar depois", "Interesse demonstrado", "Sem interesse"],
+  "Reunião": ["Agendada", "Realizada", "Cancelada", "Reagendada", "Não compareceu"],
+  abordagem_comercial_enviada: ["Enviado", "Sem resposta", "Respondeu", "Interesse demonstrado", "Sem interesse"],
+  "Follow-up": ["Enviado", "Sem resposta", "Respondeu", "Interesse demonstrado", "Sem interesse"],
+};
+
+/** Lista de Resultado a oferecer para um Tipo — contextual quando existir, senão o fallback geral. */
+export function resultadosParaTipo(tipo: string | null | undefined): readonly string[] {
+  return RESULTADOS_POR_TIPO[tipo ?? ""] ?? RESULTADO_INTERACAO;
+}
 
 export const TIPO_TAREFA = [
   "Enviar mensagem","Enviar e-mail","Fazer follow-up","Agendar reunião",

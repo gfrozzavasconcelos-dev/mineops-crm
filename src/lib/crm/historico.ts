@@ -61,6 +61,41 @@ export async function registrarTransicaoStatus(
   }
 }
 
+/**
+ * Registra VÁRIAS transições num único INSERT — usada pela importação em
+ * lote (Seção 1 da auditoria de 2026-08-14), que cria N contatos por vez e
+ * não pode fazer N round-trips sequenciais só para o histórico. Mesmo
+ * contrato best-effort de `registrarTransicaoStatus`: nunca lança, só loga;
+ * uma falha aqui NUNCA desfaz nem bloqueia os contatos já criados. Descarta
+ * silenciosamente entradas onde `statusAnterior === statusNovo` (mesma regra
+ * da versão singular) — nunca grava "mudança" que não mudou nada.
+ */
+export async function registrarTransicoesStatusEmLote(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any>,
+  transicoes: ParametrosRegistrarTransicao[],
+): Promise<void> {
+  const linhas = transicoes
+    .filter((t) => t.statusAnterior !== t.statusNovo)
+    .map((t) => ({
+      contato_id: t.contatoId,
+      empresa_id: t.empresaId ?? null,
+      status_anterior: t.statusAnterior,
+      status_novo: t.statusNovo,
+      responsavel_id: t.responsavelId ?? null,
+      origem_alteracao: t.origemAlteracao,
+      observacao: t.observacao ?? null,
+    }));
+  if (linhas.length === 0) return;
+  const { error } = await supabase.from("historico_transicoes_status").insert(linhas);
+  if (error) {
+    console.error(
+      "[historico_transicoes_status] falha ao registrar lote de transições (não bloqueante)",
+      error,
+    );
+  }
+}
+
 export type ParametrosAtualizarContatoComStatus = {
   id: string;
   /** Patch já protegido pelo chamador (schemaFlags — protegerPatchServicosProduto/protegerPatchPerdaMotivos). */

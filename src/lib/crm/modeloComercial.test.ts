@@ -269,18 +269,45 @@ test("aceite registrado responde QUANDO aceitou", () => {
   assert.equal(m.conexao.aceite.em, "2026-06-04");
 });
 
-test("três verificações sem aceite encerram a cadência (sem ação automática) — teto da família convite é 3 desde 2026-08-11", () => {
-  const m = derivarModeloComercial({ status: "Não aceitou", verificacoes_convite: 3 }, []);
+test("duas verificações sem aceite encerram a cadência (sem ação automática) — teto da família convite é 2 desde 2026-08-14", () => {
+  const m = derivarModeloComercial({ status: "Não aceitou", verificacoes_convite: 2 }, []);
   assert.equal(m.conexao.estado, "sem_aceite_encerrado");
   assert.deepEqual(acoesSugeridas(m), [], "não pode gerar nova atividade automática");
 });
 
-test("uma ou duas verificações ainda mantêm a cadência ativa (família convite, teto 3)", () => {
-  for (const verificacoes of [1, 2]) {
-    const m = derivarModeloComercial({ status: "Não aceitou", verificacoes_convite: verificacoes }, []);
-    assert.equal(m.conexao.estado, "nao_aceitou", `verificacoes=${verificacoes}`);
-    assert.deepEqual(acoesSugeridas(m), ["Verificar aceite"], `verificacoes=${verificacoes}`);
-  }
+test("uma verificação ainda mantém a cadência ativa (família convite, teto 2)", () => {
+  const m = derivarModeloComercial({ status: "Não aceitou", verificacoes_convite: 1 }, []);
+  assert.equal(m.conexao.estado, "nao_aceitou");
+  assert.deepEqual(acoesSugeridas(m), ["Verificar aceite"]);
+});
+
+// Bug real corrigido nesta tarefa: a verificação de aceite NUNCA muda o
+// status do contato (montarPatchVerificacaoAceite) — no fluxo real, quem
+// esgota as verificações continua com status "Convite enviado", nunca passa
+// a "Não aceitou" (legado, só existe em dado antigo pré-contador). Antes
+// desta correção, `estado` só checava o teto quando status === "Não
+// aceitou", então um contato "Convite enviado" com verificacoes >= teto
+// ficava para sempre como "convite_enviado" — acoesSugeridas continuava
+// sugerindo "Verificar aceite" para um contato já em "Verificações sem
+// aceite".
+test("'Convite enviado' com verificações no teto também reconhece sem_aceite_encerrado (bug real corrigido)", () => {
+  const m = derivarModeloComercial({ status: "Convite enviado", verificacoes_convite: 2 }, []);
+  assert.equal(m.conexao.estado, "sem_aceite_encerrado");
+  assert.deepEqual(acoesSugeridas(m), []);
+});
+
+test("'Convite enviado' com 1 verificação (ainda ativa) continua 'convite_enviado', nunca 'sem_aceite_encerrado'", () => {
+  const m = derivarModeloComercial(
+    { status: "Convite enviado", verificacoes_convite: 1 },
+    [ev("convite_enviado", "2026-08-01")],
+  );
+  assert.equal(m.conexao.estado, "convite_enviado");
+  assert.deepEqual(acoesSugeridas(m), ["Verificar aceite"]);
+});
+
+test("uma contagem alta de verificações não vaza para outros status (ex.: 'Perdido' nunca fica 'sem_aceite_encerrado')", () => {
+  const m = derivarModeloComercial({ status: "Perdido", verificacoes_convite: 5 }, []);
+  assert.notEqual(m.conexao.estado, "sem_aceite_encerrado");
 });
 
 test("aceite posterior tira o contato de 'sem aceite' e abre os dois caminhos", () => {

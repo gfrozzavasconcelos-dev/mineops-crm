@@ -31,6 +31,7 @@ type ContatoPerdido = {
   id: string; nome: string; empresa_id: string | null; cargo: string;
   prioridade: string; proximo_followup: string | null; responsavel_id: string | null;
   linkedin: string | null; motivo_perda: string | null; perda_motivos: string[] | null;
+  fonte: string | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -132,7 +133,7 @@ function PerdidosPage() {
       let q = supabase
         .from("contatos")
         .select(
-          "id,nome,empresa_id,cargo,prioridade,proximo_followup,responsavel_id,linkedin,motivo_perda,perda_motivos",
+          "id,nome,empresa_id,cargo,prioridade,proximo_followup,responsavel_id,linkedin,motivo_perda,perda_motivos,fonte",
           { count: "exact" },
         )
         .abortSignal(signal)
@@ -242,21 +243,21 @@ function PerdidosPage() {
             placeholder="Buscar por nome ou cargo…"
           />
           <Select value={search.empresaId ?? "all"} onValueChange={(v) => setFiltro({ empresaId: v === "all" ? undefined : v })}>
-            <SelectTrigger><SelectValue placeholder="Empresa" /></SelectTrigger>
+            <SelectTrigger aria-label="Filtrar por empresa"><SelectValue placeholder="Empresa" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todas as empresas</SelectItem>
               {empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={search.responsavelId ?? "all"} onValueChange={(v) => setFiltro({ responsavelId: v === "all" ? undefined : v })}>
-            <SelectTrigger><SelectValue placeholder="Responsável" /></SelectTrigger>
+            <SelectTrigger aria-label="Filtrar por responsável"><SelectValue placeholder="Responsável" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos os responsáveis</SelectItem>
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={search.prioridade ?? "all"} onValueChange={(v) => setFiltro({ prioridade: v === "all" ? undefined : v })}>
-            <SelectTrigger><SelectValue placeholder="Prioridade" /></SelectTrigger>
+            <SelectTrigger aria-label="Filtrar por prioridade"><SelectValue placeholder="Prioridade" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todas as prioridades</SelectItem>
               {PRIORIDADE_CONTATO.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
@@ -301,7 +302,7 @@ function PerdidosPage() {
               followupAte: undefined,
             })}
           >
-            <SelectTrigger className="w-48"><SelectValue placeholder="Follow-up" /></SelectTrigger>
+            <SelectTrigger className="w-48" aria-label="Filtrar por follow-up"><SelectValue placeholder="Follow-up" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Follow-up: todos</SelectItem>
               {FOLLOWUP_PRESETS.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
@@ -367,7 +368,7 @@ function PerdidosPage() {
               return (
                 <TableRow key={c.id}>
                   <TableCell className="text-sm">
-                    <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} />
+                    <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} fonte={c.fonte} />
                   </TableCell>
                   <TableCell className="text-sm">
                     {c.empresa_id && empresaMap[c.empresa_id]

@@ -93,3 +93,25 @@ test("substituirVinculosNegocioContato: falha no insert lança erro que deixa cl
     /Vínculos antigos foram removidos, mas os novos contatos não puderam ser gravados/,
   );
 });
+
+// ---------------------------------------------------------------------------
+// Achado da auditoria de 2026-08-13: a mensagem lançada interpolava
+// erroDelete.message/erroInsert.message CRU — como mensagemErroAmigavel
+// (format.ts) só filtra erro com `.code` (Postgres), um Error sem `.code`
+// vazava esse texto técnico direto pro toast do usuário (ex.: nome de
+// constraint do banco). Corrigido: a mensagem lançada nunca mais inclui o
+// texto original do driver.
+// ---------------------------------------------------------------------------
+
+test("substituirVinculosNegocioContato: a mensagem de erro NUNCA inclui o texto cru do driver Postgres (nunca vaza pro toast do usuário)", async () => {
+  const textoTecnicoDoDriver = "violates foreign key constraint \"negocios_contatos_contato_id_fkey\"";
+  const { client } = supabaseFake({ erroDelete: { message: textoTecnicoDoDriver } });
+  try {
+    await substituirVinculosNegocioContato(client, "n1", ["c1"]);
+    assert.fail("deveria ter lançado");
+  } catch (e) {
+    const mensagem = (e as Error).message;
+    assert.ok(!mensagem.includes(textoTecnicoDoDriver), "a mensagem de erro não pode conter o texto cru do Postgres");
+    assert.ok(!("code" in (e as Error)), "o erro lançado precisa ser um Error puro (sem .code) — senão mensagemErroAmigavel mudaria de comportamento");
+  }
+});

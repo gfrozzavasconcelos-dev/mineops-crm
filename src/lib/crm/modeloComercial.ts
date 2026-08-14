@@ -27,6 +27,7 @@
 import {
   TIPOS_EVENTO_COMERCIAL,
   LABEL_EVENTO_COMERCIAL,
+  TIPOS_INTERACAO_OFICIAIS,
   type TipoEventoComercial,
 } from "./constants";
 import { estaNaCategoriaEspecialVerificacao } from "./verificacoesAceite";
@@ -242,6 +243,22 @@ export function rotuloTipoInteracao(tipo: string | null | undefined): string {
 }
 
 /**
+ * Igual a `getOpcoesStatusComLegado` (situacao.ts), para o Tipo de interação:
+ * evita Select em branco ao EDITAR um registro cujo `tipo` não está na lista
+ * oficial nova de 12 valores (reformulação de 2026-08-13) — grafia legada
+ * ("Mensagem LinkedIn", "portfolio_enviado" etc.) continua existindo no
+ * histórico e precisa aparecer com rótulo legível, nunca em branco.
+ */
+export function getOpcoesTipoInteracaoComLegado(
+  valorAtual: string | null | undefined,
+): { value: string; label: string }[] {
+  if (!valorAtual || TIPOS_INTERACAO_OFICIAIS.some((o) => o.value === valorAtual)) {
+    return TIPOS_INTERACAO_OFICIAIS;
+  }
+  return [...TIPOS_INTERACAO_OFICIAIS, { value: valorAtual, label: rotuloTipoInteracao(valorAtual) }];
+}
+
+/**
  * Tipos genéricos/legados que indicam ALGUMA comunicação sem dizer o teor.
  * Nunca viram especificamente apresentação nem abordagem direta (os marcos
  * ricos ficam MARCO_AUSENTE) — mas contam para o binário `abordado`
@@ -249,11 +266,11 @@ export function rotuloTipoInteracao(tipo: string | null | undefined): string {
  * evidência objetiva de que uma mensagem foi enviada pela EC.
  */
 export const TIPOS_COMUNICACAO_AMBIGUA = new Set(
-  ["Mensagem LinkedIn", "E-mail", "Ligação", "Follow-up", "Outro"].map(normalizar),
+  ["Mensagem LinkedIn", "E-mail", "Ligação", "Follow-up", "Outro", "Contato de relacionamento"].map(normalizar),
 );
 
 /** Tipos genéricos que só podem ter acontecido depois de uma abordagem comercial. */
-export const TIPOS_POS_ABORDAGEM = new Set(["Reunião", "Demonstração", "Proposta"].map(normalizar));
+export const TIPOS_POS_ABORDAGEM = new Set(["Reunião", "Demonstração", "Proposta", "Negociação"].map(normalizar));
 
 function maisRecente(a: InteracaoModelo | null, b: InteracaoModelo): InteracaoModelo {
   if (!a) return b;
@@ -432,15 +449,25 @@ export function derivarModeloComercial(
       ? marcoDeStatus()
       : MARCO_AUSENTE;
 
+  // Bug real corrigido: o fluxo de verificação de aceite NUNCA muda o status
+  // do contato (montarPatchVerificacaoAceite, verificacoesAceite.ts —
+  // "mexer no status aqui faria a cadência pular etapa") — um contato que
+  // esgota as verificações continua com status "Convite enviado", nunca
+  // passa a "Não aceitou" (legado, só existe em dado antigo pré-contador).
+  // Checar o teto só quando status === "Não aceitou" deixava "sem_aceite_
+  // encerrado" inalcançável pelo fluxo real: o estado ficava "convite_
+  // enviado" para sempre, e acoesSugeridas continuava sugerindo "Verificar
+  // aceite" para um contato já encerrado. Escopado às duas grafias da
+  // família convite (nunca a "Perdido"/outro status com contagem legada
+  // parada em número alto por acaso).
   let estado: EstadoConexao;
   if (marcoAceite.ocorreu) estado = "conectado";
-  else if (status === "Não aceitou")
-    // Derivado de getMaxVerificacoesAceite(status), nunca de um literal: a
-    // régua da família convite já mudou (2->3 em 2026-08-11) e divergiria em
-    // silêncio se o teto fosse escrito aqui.
-    estado = estaNaCategoriaEspecialVerificacao(verificacoes, status)
-      ? "sem_aceite_encerrado"
-      : "nao_aceitou";
+  else if (
+    (status === "Convite enviado" || status === "Não aceitou") &&
+    estaNaCategoriaEspecialVerificacao(verificacoes, status)
+  )
+    estado = "sem_aceite_encerrado";
+  else if (status === "Não aceitou") estado = "nao_aceitou";
   else if (marcoConvite.ocorreu) estado = "convite_enviado";
   else estado = "nao_convidado";
 

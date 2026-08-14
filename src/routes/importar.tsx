@@ -17,8 +17,10 @@ import {
   validarLinhasCSV,
 } from "@/lib/crm/csv";
 import { normalizarEtapaOportunidade } from "@/lib/crm/oportunidades";
+import { hojeISO } from "@/lib/crm/atividades";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
+import { registrarTransicoesStatusEmLote } from "@/lib/crm/historico";
 import {
   prepararLinhaContatoCSV,
   type LinhaContatoPreparada,
@@ -747,8 +749,32 @@ function ImportPage() {
 
     // (6) Só agora cria os contatos — todo empresa_id necessário já é conhecido.
     const contatosSemEmpresa = payloads.filter((p) => p.empresa_id === null).length;
-    const { ok, fail } = await inserirEmLotes("contatos", payloads);
+    // `retornarLinhas: true` — precisa do `id` gerado por linha para gravar
+    // exatamente 1 evento inicial de histórico por contato REALMENTE criado
+    // (Seção 1 da auditoria de 2026-08-14). Nunca grava histórico a partir de
+    // `payloads` (que inclui linhas que podem falhar no INSERT) — só a partir
+    // do que o próprio banco confirmou ter inserido.
+    const { ok, fail, linhas: contatosCriados } = await inserirEmLotes("contatos", payloads, {
+      retornarLinhas: true,
+    });
     setImportando(false);
+    // Best-effort, em lote (1 INSERT, não N) — `origem_alteracao: "importacao"`
+    // é o único valor deste enum já reservado para este fluxo (historico.ts)
+    // e nunca usado antes. `statusAnterior: null` é o próprio fato: contato
+    // não existia no CRM antes desta importação, nunca inventa uma etapa
+    // anterior que ele não teve.
+    await registrarTransicoesStatusEmLote(
+      supabase,
+      contatosCriados
+        .filter((c) => c.id && c.status)
+        .map((c) => ({
+          contatoId: String(c.id),
+          empresaId: (c.empresa_id as string | null) ?? null,
+          statusAnterior: null,
+          statusNovo: String(c.status),
+          origemAlteracao: "importacao" as const,
+        })),
+    );
 
     const empresasReaproveitadas = resolucoesFrescas.filter((r) => r.status === "existing").length;
     const empresasAmbiguas = previewContatos.resolucoesEmpresa.filter(
@@ -963,7 +989,10 @@ function ImportPage() {
         etapa: normalizarEtapaOportunidade(r["Etapa"]),
         valor_estimado: r["Valor estimado"] ? Number(r["Valor estimado"]) : null,
         probabilidade: r["Probabilidade %"] ? Number(r["Probabilidade %"]) : null,
-        data_abertura: r["Abertura"] ?? new Date().toISOString().slice(0, 10),
+        // hojeISO() — nunca new Date().toISOString().slice(0,10) (dia em UTC,
+        // adianta a data perto da meia-noite em fuso negativo). Achado da
+        // auditoria de 2026-08-13.
+        data_abertura: r["Abertura"] ?? hojeISO(),
         data_prevista_fechamento: r["Previsão fechamento"] ?? null,
         proxima_acao: r["Próxima ação"] ?? r["Proxima acao"] ?? null,
         observacoes: r["Observações"] ?? null,
@@ -1066,18 +1095,6 @@ function ImportPage() {
               {
                 label: 'Cargos sem indício de área (ficam em "Outro")',
                 qtd: previewContatos.resumoClassificacao.semIndicio,
-                tone: "warning",
-              },
-              {
-                // Honestidade obrigatória: `contatos.area` é singular, então a
-                // área adicional aparece no preview e NÃO é gravada.
-                label: "Cargos com área adicional que NÃO será salva",
-                qtd: previewContatos.resumoClassificacao.comAreasNaoPersistidas,
-                tone: "warning",
-              },
-              {
-                label: "Classificação de área com baixa confiança",
-                qtd: previewContatos.resumoClassificacao.confiancaBaixa,
                 tone: "warning",
               },
               {

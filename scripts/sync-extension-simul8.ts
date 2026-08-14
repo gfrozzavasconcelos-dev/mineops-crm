@@ -44,6 +44,11 @@ export function gerarBloco(): string {
     "// (a primeira que bater vence). Não reordenar aqui — reordene na fonte.",
     `const CRM_AREAS_OFICIAIS = ${jsLista(area.areasOficiais)};`,
     `const CRM_AREA_TERMOS = ${JSON.stringify(area.areaTermos, null, 2)};`,
+    // Auditoria de 2026-08-13: siglas curtas mas inequívocas (PMO/S&OP/LSS/
+    // SCM/CAPEX/PCP) pesam como termo composto — precisa estar nos dois lados
+    // (ver PESO_SIGLA_FORTE, areaClassifier.ts), senão o mesmo cargo pesa
+    // diferente dependendo de ter vindo do CSV ou da extensão.
+    `const CRM_AREA_PESO_SIGLA_FORTE = ${JSON.stringify(area.pesoSiglaForte, null, 2)};`,
     "const CRM_SENIORIDADE_PRECEDENCIA = [",
     senioridade,
     "];",
@@ -52,6 +57,10 @@ export function gerarBloco(): string {
     `const CRM_SENIORIDADES_LIDERANCA = ${jsLista(cls.lideranca)};`,
     `const CRM_PRESIDENTE = ${jsLista(cls.presidente)};`,
     `const CRM_VICE_PRESIDENTE_REGEX_FONTE = ${JSON.stringify(cls.vicePresidenteRegex)};`,
+    // "Engineer"/"Engenheiro" no tier Especialista, com fronteira de palavra
+    // explícita — nunca por containsAny (bateria substring dentro de
+    // "Engineering" e quebraria "Engineering Analyst").
+    `const CRM_ESPECIALISTA_ENGENHEIRO_REGEX_FONTE = ${JSON.stringify(cls.especialistaEngenheiroRegex)};`,
     MARCADOR_FIM,
   ].join("\n");
 }

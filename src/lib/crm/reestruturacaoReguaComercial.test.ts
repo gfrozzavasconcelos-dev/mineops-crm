@@ -128,9 +128,9 @@ test("getTipoAtividadeContato distingue 'Em agendamento' (verificar_confirmacao_
 // as duas famílias (convite e agendamento), nenhuma coluna nova.
 // ---------------------------------------------------------------------------
 
-test("'Em agendamento'/'Apresentação enviada' são elegíveis para a verificação explícita, reaproveitando a MESMA coluna do convite — mas com teto PRÓPRIO (2), divergente do convite (3) desde 2026-08-11", () => {
+test("'Em agendamento'/'Apresentação enviada' são elegíveis para a verificação explícita, reaproveitando a MESMA coluna do convite — mesmo teto (2) das duas famílias desde 2026-08-14, cada uma com constante própria", () => {
   assert.equal(MAX_VERIFICACOES_ACEITE_AGENDAMENTO, 2);
-  assert.equal(MAX_VERIFICACOES_ACEITE_CONVITE, 3);
+  assert.equal(MAX_VERIFICACOES_ACEITE_CONVITE, 2);
   for (const status of ["Em agendamento", "Apresentação enviada"]) {
     assert.ok(STATUS_ELEGIVEIS_VERIFICACAO_ACEITE.includes(status));
     assert.ok(podeRegistrarVerificacaoAceite(status));

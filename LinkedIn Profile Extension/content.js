@@ -49,6 +49,9 @@ const FEEDBACK = {
   statusConfirmado: "Status atualizado e confirmado no CRM.",
   prioridadeConfirmada: "Prioridade atualizada e confirmada no CRM.",
   followupConfirmado: "Follow-up reagendado e confirmado no CRM.",
+  verificacaoAceiteConfirmada: "Verificação registrada — follow-up reagendado e confirmado no CRM.",
+  verificacaoAceiteSemAceite:
+    "Última verificação registrada — contato movido para \"Verificações sem aceite\" no CRM.",
   campoConfirmado: "Contato atualizado e confirmado no CRM.",
   observacoesSalvas: "Observações salvas e confirmadas no CRM.",
   // 403 do Supabase. Desde que a RLS passou a exigir autenticação
@@ -797,6 +800,10 @@ function onPanelBodyClick(evento) {
   }
   if (acao === "reagendar") {
     reagendarFollowupContatoAtual();
+    return;
+  }
+  if (acao === "verificar-aceite") {
+    registrarVerificacaoAceiteContatoAtual();
     return;
   }
   if (acao === "recarregar-jornada") {
@@ -1558,7 +1565,20 @@ function renderPanel() {
 
   if (state.phase === "found" && state.contact) {
     const c = state.contact;
-    const rotuloReagendar = getRotuloReagendarCadencia(c.status);
+    // Ação explícita "ainda sem retorno" (conta verificação — nunca o
+    // reagendamento simples abaixo), mesma régua/mesma etapa que o CRM
+    // reconhece automaticamente a partir de status + verificacoes_convite
+    // (nunca escolhida manualmente pelo usuário nem inferida por texto de
+    // botão) — espelho de AtividadesJanelaFixaView.tsx: as duas ações nunca
+    // aparecem juntas. Uma vez em "Verificações sem aceite"
+    // (estaNaCategoriaEspecialVerificacaoExt), nenhum botão de verificação/
+    // reagendamento pendente aparece — a cadência normal já encerrou.
+    const emCategoriaEspecial = estaNaCategoriaEspecialVerificacaoExt(c.verificacoes_convite || 0, c.status);
+    const podeVerificarAceite = podeRegistrarVerificacaoAceiteExt(c.status) && !emCategoriaEspecial;
+    const rotuloVerificacaoAceite = podeVerificarAceite
+      ? getRotuloVerificacaoAceiteComPrazoExt(c.status, c.verificacoes_convite || 0)
+      : null;
+    const rotuloReagendar = podeVerificarAceite || emCategoriaEspecial ? null : getRotuloReagendarCadencia(c.status);
     corpo.innerHTML = `
       ${msgHtml}
       <div class="mineops-crm-titulo">Contato já cadastrado</div>
@@ -1591,6 +1611,7 @@ function renderPanel() {
       ${state.sincronizarPendente ? renderSincronizarPendente() : ""}
       <div class="mineops-crm-acoes">
         <button type="button" class="mineops-crm-btn-primario" data-action="salvar-observacoes" ${state.busy ? "disabled" : ""}>Salvar</button>
+        ${rotuloVerificacaoAceite ? `<button type="button" class="mineops-crm-btn-secundario" data-action="verificar-aceite" ${state.busy ? "disabled" : ""}>${escapeHtml(rotuloVerificacaoAceite)}</button>` : ""}
         ${rotuloReagendar ? `<button type="button" class="mineops-crm-btn-secundario" data-action="reagendar" ${state.busy ? "disabled" : ""}>${escapeHtml(rotuloReagendar)}</button>` : ""}
         ${renderBotaoSincronizar(c)}
         <button type="button" class="mineops-crm-btn-secundario" data-action="consultar-novamente" ${state.busy ? "disabled" : ""}>Atualizar verificação</button>
@@ -2117,6 +2138,52 @@ async function reagendarFollowupContatoAtual() {
   state.contact = resp.contact;
   state.message = FEEDBACK.followupConfirmado;
   renderPanel();
+}
+
+/**
+ * "Ainda não aceitou"/"Ainda sem confirmação"/"Ainda sem resposta" — a ÚNICA
+ * ação que conta verificação de aceite (nunca reagendarFollowupContatoAtual,
+ * que continua sem contar nada). Mesma régua/mesmo contador do CRM
+ * (registrarVerificacaoAceiteMut, useAtividadesData.ts) — a etapa (1ª, 2ª/
+ * última, ou já em "Verificações sem aceite") é sempre reconhecida a partir
+ * de status + verificacoes_convite, nunca escolhida pelo usuário.
+ */
+async function registrarVerificacaoAceiteContatoAtual() {
+  if (state.busy || !state.contact) return;
+
+  const minhaGeracao = requestGeneration;
+  const contagemAtual = state.contact.verificacoes_convite || 0;
+  state.busy = true;
+  state.message = FEEDBACK.atualizando;
+  renderPanel();
+
+  const resp = await enviarMensagem({
+    type: "REGISTRAR_VERIFICACAO_ACEITE",
+    id: state.contact.id,
+    status: state.contact.status,
+    contagemAtual,
+  });
+  state.busy = false;
+
+  if (minhaGeracao !== requestGeneration) return;
+
+  if (!resp.ok) {
+    aplicarErro(resp);
+    if (resp.contact) state.contact = resp.contact;
+    renderPanel();
+    return;
+  }
+
+  state.phase = "found";
+  state.contact = resp.contact;
+  state.message = resp.resultado && resp.resultado.moverParaCategoriaEspecial
+    ? FEEDBACK.verificacaoAceiteSemAceite
+    : FEEDBACK.verificacaoAceiteConfirmada;
+  renderPanel();
+  // Jornada (marcos/verificações/estado) depende de verificacoes_convite —
+  // mesmo padrão de "recarregar-jornada": busca de novo em vez de deixar o
+  // painel informativo desatualizado até o usuário abrir outro perfil.
+  carregarJornada();
 }
 
 /**

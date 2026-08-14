@@ -809,12 +809,21 @@ const AREAS_OFICIAIS = [
   "Outro",
 ];
 const AREA_TERMOS = {
-  "Operações": ["gerente operacional","gerente de operações","gerente de operacoes","diretor de operações","diretor de operacoes","diretora de operações","superintendente de operações","superintendente de operacoes","supervisor operacional","supervisora operacional","gerente de operaciones","director de operaciones","directora de operaciones","supervisor de operaciones","supervisora de operaciones","operations manager","chief operating officer","production manager","plant manager","operações","operacoes","operação","operacao","operations","operaciones","produção","producao","producción","produccion","production","mina","minas","mine","mining","planta","plant","beneficiamento","processing","coo","manutenção","manutencao","confiabilidade","logística","logistica","suprimentos","cadeia de suprimentos","serviços técnicos","servicos tecnicos","compras","supply","mantenimiento","confiabilidad","logística de","abastecimiento","cadena de suministro","servicios técnicos","servicios tecnicos","maintenance","reliability","logistics","supply chain","procurement","technical services"],
-  "Planejamento": ["planejamento estratégico","planejamento estrategico","planejamento operacional","planejamento integrado","planificación estratégica","planificacion estrategica","planificación operacional","planificacion operacional","planeamiento estratégico","planeamiento estrategico","strategic planning","operational planning","business planning","integrated planning","capacity planning","demand planning","planejamento","planificación","planificacion","planeamiento","planning","planner","s&op","sop","pcp","programação","programacao","scheduling","forecast"],
-  "Engenharia": ["engenharia industrial","engenharia de processos","engenharia mecânica","engenharia mecanica","engenharia elétrica","engenharia eletrica","ingeniería industrial","ingenieria industrial","ingeniería de procesos","ingenieria de procesos","process engineer","mechanical engineer","electrical engineer","industrial engineer","engenharia","ingeniería","ingenieria","engineering","engenheiro","engenheira","ingeniero","ingeniera","engineer","geotecnia","geologia","metalurgia","metallurgical","metallurgy","mecânica","mecanica","elétrica","eletrica","civil"],
-  "Projetos": ["gerente de projetos","gestão de projetos","gestao de projetos","diretor de projetos","diretora de projetos","coordenador de projetos","coordenadora de projetos","engenheiro de projetos","engenheira de projetos","implantação","implantacao","planejamento de projetos","controle de projetos","escritório de projetos","escritorio de projetos","gerente de proyectos","gestión de proyectos","gestion de proyectos","director de proyectos","directora de proyectos","jefe de proyectos","jefa de proyectos","coordinador de proyectos","coordinadora de proyectos","ingeniero de proyectos","ingeniera de proyectos","control de proyectos","oficina de proyectos","project manager","project management","project director","head of projects","project coordinator","project engineer","project controls","program manager","programme manager","project controls manager","pmo","capex","portfolio","portfólio","expansao","expansão","ramp-up","rampup","capital projects","projeto","proyecto","project","projects","proyectos"],
+  "Operações": ["gerente operacional","gerente de operações","gerente de operacoes","diretor de operações","diretor de operacoes","diretora de operações","superintendente de operações","superintendente de operacoes","supervisor operacional","supervisora operacional","gerente de operaciones","director de operaciones","directora de operaciones","supervisor de operaciones","supervisora de operaciones","operations manager","chief operating officer","production manager","plant manager","operações","operacoes","operação","operacao","operations","operaciones","produção","producao","producción","produccion","production","mina","minas","mine","mining","planta","plant","beneficiamento","processing","coo","manutenção","manutencao","confiabilidade","logística","logistica","suprimentos","cadeia de suprimentos","serviços técnicos","servicos tecnicos","compras","supply","gerente de produção","gerente de producao","coordenador de manutenção","coordenador de manutencao","coordenadora de manutenção","coordenadora de manutencao","mantenimiento","confiabilidad","logística de","abastecimiento","cadena de suministro","servicios técnicos","servicios tecnicos","maintenance","reliability","logistics","supply chain","procurement","technical services","operational","manufacturing","mine operations","industrial operations","reliability engineering","reliability engineer","asset management","asset integrity","maintenance planning","distribution","transportation","warehousing","materials management","scm","head of operations","maintenance coordinator","maintenance manager"],
+  "Planejamento": ["planejamento estratégico","planejamento estrategico","planejamento operacional","planejamento integrado","planificación estratégica","planificacion estrategica","planificación operacional","planificacion operacional","planeamiento estratégico","planeamiento estrategico","strategic planning","operational planning","business planning","integrated planning","capacity planning","demand planning","production planning","operations planning","sales & operations planning","supply planning","planejamento","planificación","planificacion","planeamiento","planning","planner","s&op","sop","pcp","programação","programacao","scheduling","forecast"],
+  "Engenharia": ["engenharia industrial","engenharia de processos","engenharia mecânica","engenharia mecanica","engenharia elétrica","engenharia eletrica","engenheiro de processos","engenheira de processos","diretor de engenharia","diretora de engenharia","ingeniería industrial","ingenieria industrial","ingeniería de procesos","ingenieria de procesos","process engineer","mechanical engineer","electrical engineer","industrial engineer","industrial engineering","mechanical engineering","electrical engineering","civil engineering","automation engineering","automation engineer","production engineering","manufacturing engineer","manufacturing engineering","metallurgy manager","gerente de metalurgia","engenharia","ingeniería","ingenieria","engineering","engenheiro","engenheira","ingeniero","ingeniera","engineer","geotecnia","geologia","metalurgia","metallurgical","metallurgy","mecânica","mecanica","elétrica","eletrica","civil"],
+  "Projetos": ["gerente de projetos","gestão de projetos","gestao de projetos","diretor de projetos","diretora de projetos","coordenador de projetos","coordenadora de projetos","engenheiro de projetos","engenheira de projetos","implantação","implantacao","planejamento de projetos","controle de projetos","escritório de projetos","escritorio de projetos","gerente de proyectos","gestión de proyectos","gestion de proyectos","director de proyectos","directora de proyectos","jefe de proyectos","jefa de proyectos","coordinador de proyectos","coordinadora de proyectos","ingeniero de proyectos","ingeniera de proyectos","control de proyectos","oficina de proyectos","project manager","project management","project director","head of projects","project coordinator","project engineer","project controls","program manager","programme manager","project controls manager","project engineering manager","program management","portfolio management","capex projects","pmo","capex","portfolio","portfólio","expansao","expansão","ramp-up","rampup","capital projects","projeto","proyecto","project","projects","proyectos"],
   "TI/Inovação": ["tecnologia da informação","tecnologia da informacao","transformação digital","transformacao digital","tecnología de la información","tecnologia de la informacion","transformación digital","transformacion digital","information technology","it manager","digital transformation","ti","it","tecnologia","tecnología","technology","inovação","inovacao","innovación","innovacion","innovation","dados","datos","data","analytics","sistemas","systems","software","informática","informatica","bi","erp","sap","inteligência artificial","inteligencia artificial","artificial intelligence","automação","automacao","automatización","automatizacion","automation","cibersegurança","ciberseguranca","ciberseguridad","cybersecurity"],
-  "Melhoria Contínua/Excelência Operacional": ["melhoria contínua","melhoria continua","excelência operacional","excelencia operacional","processos de melhoria","mejora continua","excelencia operativa","continuous improvement","operational excellence","business excellence","process improvement","lean","six sigma","kaizen","produtividade","productividad","productivity","otimização","otimizacao","optimización","optimizacion","optimization","eficiência operacional","eficiencia operacional","efficiency","qualidade","quality","processos","procesos","performance operacional","performance operativa","operational performance"],
+  "Melhoria Contínua/Excelência Operacional": ["melhoria contínua","melhoria continua","excelência operacional","excelencia operacional","processos de melhoria","especialista em melhoria contínua","especialista em melhoria continua","mejora continua","excelencia operativa","especialista en mejora continua","continuous improvement","operational excellence","business excellence","process improvement","lean six sigma","lean manufacturing","black belt","master black belt","lss","lean","six sigma","kaizen","produtividade","productividad","productivity","otimização","otimizacao","optimización","optimizacion","optimization","eficiência operacional","eficiencia operacional","efficiency","qualidade","quality","processos","procesos","performance operacional","performance operativa","operational performance"],
+};
+const AREA_PESO_SIGLA_FORTE = {
+  "pmo": 0.75,
+  "s&op": 0.75,
+  "sop": 0.75,
+  "lss": 0.75,
+  "scm": 0.75,
+  "capex": 0.75,
+  "pcp": 0.75,
 };
 // AREA_CONTATO:GENERATED:END
 
@@ -845,7 +854,14 @@ function normalizarTextoProfissionalExt(texto) {
     .trim();
 }
 
+/**
+ * Siglas curtas mas inequívocas (AREA_PESO_SIGLA_FORTE — PMO/S&OP/LSS/SCM/
+ * CAPEX/PCP) pesam como termo composto, não como palavra isolada — auditoria
+ * de 2026-08-13, espelho de PESO_SIGLA_FORTE em areaClassifier.ts.
+ */
 function pesoPorTamanhoExt(termo) {
+  const chave = termo.trim().toLowerCase();
+  if (chave in AREA_PESO_SIGLA_FORTE) return AREA_PESO_SIGLA_FORTE[chave];
   const palavras = termo.trim().split(/\s+/).length;
   if (palavras >= 3) return 0.95;
   if (palavras === 2) return 0.75;
@@ -1018,7 +1034,7 @@ const MC_TIPOS_EVENTO = [
   "reuniao_realizada"
 ];
 const MC_LABEL_EVENTO = {
-  "convite_enviado": "Convite enviado",
+  "convite_enviado": "Convite de conexão",
   "conexao_aceita": "Conexão aceita",
   "apresentacao_enviada": "Mensagem de apresentação enviada",
   "follow_up_apresentacao_enviado": "Follow-up da apresentação enviado",
@@ -1027,11 +1043,11 @@ const MC_LABEL_EVENTO = {
   "portfolio_enviado": "Portfólio enviado",
   "follow_up_portfolio_enviado": "Follow-up do portfólio enviado",
   "retorno_portfolio_recebido": "Retorno do portfólio recebido",
-  "abordagem_comercial_enviada": "Abordagem comercial enviada",
+  "abordagem_comercial_enviada": "Abordagem inicial",
   "follow_up_abordagem_enviado": "Follow-up da abordagem enviado",
-  "material_enviado": "Material enviado",
+  "material_enviado": "Envio de material",
   "email_enviado": "E-mail enviado",
-  "ligacao_realizada": "Ligação realizada",
+  "ligacao_realizada": "Ligação",
   "reuniao_agendada": "Reunião agendada",
   "reuniao_realizada": "Reunião realizada"
 };
@@ -1135,12 +1151,14 @@ const MC_TIPOS_COMUNICACAO_AMBIGUA = [
   "e-mail",
   "ligacao",
   "follow-up",
-  "outro"
+  "outro",
+  "contato de relacionamento"
 ];
 const MC_TIPOS_POS_ABORDAGEM = [
   "reuniao",
   "demonstracao",
-  "proposta"
+  "proposta",
+  "negociacao"
 ];
 const MC_STATUS_COM_APRESENTACAO = [
   "1º MENSAGEM ENVIADA",
@@ -1232,7 +1250,7 @@ const MC_ACOES_COMERCIAIS = [
   "Preparar reunião",
   "Revisar oportunidade"
 ];
-const MC_MAX_VERIFICACOES_ACEITE_CONVITE = 3;
+const MC_MAX_VERIFICACOES_ACEITE_CONVITE = 2;
 const MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2;
 const MC_SENIORIDADES = [
   "C-Level",
@@ -1443,13 +1461,22 @@ function derivarModeloComercialExt(contato, interacoes) {
       ? mcMarcoDeStatus()
       : MC_MARCO_AUSENTE;
 
+  // Bug real corrigido (espelho de modeloComercial.ts): a verificação de
+  // aceite NUNCA muda o status do contato — no fluxo real, quem esgota as
+  // verificações continua "Convite enviado", nunca passa a "Não aceitou"
+  // (legado, só existe em dado antigo pré-contador). Checar o teto só
+  // quando status === "Não aceitou" deixava "sem_aceite_encerrado"
+  // inalcançável pelo fluxo real. Escopado às duas grafias da família
+  // convite (nunca a "Perdido"/outro status com contagem legada parada em
+  // número alto por acaso).
   let estado;
   if (marcoAceite.ocorreu) estado = "conectado";
-  else if (status === "Não aceitou")
-    // Derivado de MC_MAX_VERIFICACOES_ACEITE_CONVITE ("Não aceitou" é sempre
-    // família convite), nunca de um literal: o teto já mudou (2->3 em
-    // 2026-08-11) e um número escrito aqui divergiria em silêncio.
-    estado = verificacoes >= MC_MAX_VERIFICACOES_ACEITE_CONVITE ? "sem_aceite_encerrado" : "nao_aceitou";
+  else if (
+    (status === "Convite enviado" || status === "Não aceitou") &&
+    estaNaCategoriaEspecialVerificacaoExt(verificacoes, status)
+  )
+    estado = "sem_aceite_encerrado";
+  else if (status === "Não aceitou") estado = "nao_aceitou";
   else if (marcoConvite.ocorreu) estado = "convite_enviado";
   else estado = "nao_convidado";
 
@@ -1755,15 +1782,48 @@ function getRotuloVerificacaoAceiteExt(status) {
 
 /**
  * getIntervaloProximaVerificacaoAceite — mesma generalização de
- * verificacoesAceite.ts: o intervalo da PRÓXIMA verificação depende de
- * QUANTAS já foram registradas, nunca só do status. Família convite: 1ª sem
- * aceite (contagemAtual 0) +2 dias, 2ª sem aceite (contagemAtual 1) +7 dias —
- * reaproveita DIAS_CADENCIA_POR_STATUS (gerado), nenhum número redigitado.
- * Família agendamento: sempre +7, nos dois ciclos.
+ * verificacoesAceite.ts. Com MAX=2 nas duas famílias, só existe UM ponto de
+ * reagendamento possível (contagemAtual 0, completando a 1ª verificação e
+ * agendando a 2ª/última) — a 2ª não chama esta função porque
+ * registrarVerificacaoAceiteExt já devolve exigeNovaData:false nesse ponto.
+ * Família convite: sempre +7 dias (DIAS_CADENCIA_POR_STATUS["Não aceitou"] —
+ * a 1ª verificação em si já foi agendada com +2 na ENTRADA do status
+ * "Convite enviado", ver calcularProximoFollowupPorStatus abaixo). Família
+ * agendamento: sempre +7, nos dois ciclos. `contagemAtual` recebido por
+ * compatibilidade de assinatura com o lado CRM.
  */
 function getIntervaloProximaVerificacaoAceiteExt(status, contagemAtual) {
   if (VA_FAMILIA_AGENDAMENTO.indexOf(status) !== -1) return DIAS_CADENCIA_POR_STATUS["Em agendamento"];
-  return contagemAtual <= 0 ? DIAS_CADENCIA_POR_STATUS["Convite enviado"] : DIAS_CADENCIA_POR_STATUS["Não aceitou"];
+  return DIAS_CADENCIA_POR_STATUS["Não aceitou"];
+}
+
+/**
+ * estaNaCategoriaEspecialVerificacao — mesma generalização de
+ * verificacoesAceite.ts: true quando o contato já esgotou o teto de
+ * verificações da PRÓPRIA família (nunca um número fixo isolado).
+ */
+function estaNaCategoriaEspecialVerificacaoExt(contagemAtual, status) {
+  return contagemAtual >= getMaxVerificacoesAceiteExt(status);
+}
+
+/**
+ * getRotuloVerificacaoAceiteComPrazo — mesma generalização de
+ * verificacoesAceite.ts: texto único do botão, família + prazo real da
+ * PRÓXIMA verificação, ou o encerramento quando esta é a última (nunca "+7"
+ * na última — a última nunca promete um prazo que não existe).
+ */
+function getRotuloVerificacaoAceiteComPrazoExt(status, contagemAtual) {
+  const base = getRotuloVerificacaoAceiteExt(status) || "Ainda sem retorno";
+  // Reusa registrarVerificacaoAceiteExt (não recalcula nova/max aqui) — a
+  // decisão "ainda exige nova data" depende da PRÓXIMA contagem (nova),
+  // nunca da atual: comparar a atual contra o teto rotularia a ÚLTIMA
+  // verificação como se ainda houvesse uma seguinte.
+  const resultado = registrarVerificacaoAceiteExt(contagemAtual, status, null, null).resultado;
+  if (resultado.exigeNovaData) {
+    const dias = getIntervaloProximaVerificacaoAceiteExt(status, contagemAtual);
+    return `${base} — reagendar +${dias} dias`;
+  }
+  return `${base} — última verificação, encerra a cadência`;
 }
 
 /**
@@ -1771,13 +1831,14 @@ function getIntervaloProximaVerificacaoAceiteExt(status, contagemAtual) {
  * aceitou"/"Ainda sem confirmação"/"Ainda sem resposta". Idempotente: já no
  * limite, devolve o limite de novo.
  *
- * REGRA COMERCIAL DEFINITIVA da família convite (2026-08-11, supersede o teto
- * único de 2026-08-04): 1ª sem aceite reagenda +2 dias, 2ª sem aceite reagenda
- * +7 dias, 3ª sem aceite ENCERRA (nunca uma 4ª). Família agendamento
- * inalterada: 2 verificações, sempre +7. A última verificação de cada família
- * NÃO empurra o follow-up: empurrar manteria o contato pendente para sempre,
- * que é o volume de atrasadas que o teto existe para eliminar. E o patch
- * NUNCA altera `status`.
+ * REGRA COMERCIAL DEFINITIVA da família convite (2026-08-14, pedido explícito
+ * do usuário — supersede a 3ª verificação introduzida em 2026-08-11): 1ª
+ * verificação sem aceite reagenda +7 dias (2ª e ÚLTIMA), 2ª sem aceite
+ * ENCERRA (nunca uma 3ª). Família agendamento: sempre teve exatamente esta
+ * mesma forma (2 verificações, sempre +7). A última verificação de cada
+ * família NÃO empurra o follow-up: empurrar manteria o contato pendente para
+ * sempre, que é o volume de atrasadas que o teto existe para eliminar. E o
+ * patch NUNCA altera `status`.
  */
 function registrarVerificacaoAceiteExt(contagemAtual, status, agoraISO, hoje) {
   const max = getMaxVerificacoesAceiteExt(status);

@@ -169,7 +169,6 @@ function LoginPage() {
                 onClick={() => setMostrarSenha((v) => !v)}
                 className="login-toggle-senha"
                 aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
-                tabIndex={-1}
               >
                 <span
                   className={mostrarSenha ? "login-icon-eye-off" : "login-icon-eye"}

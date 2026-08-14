@@ -1338,6 +1338,107 @@ test("reagendarFollowupContatoAtual: envia statusAtual (elimina o SELECT prévio
   assert.equal(msgRecebida.statusAtual, "1º MENSAGEM ENVIADA");
 });
 
+// ---------------------------------------------------------------------------
+// registrarVerificacaoAceiteContatoAtual — a ÚNICA ação que conta verificação
+// de aceite (nunca reagendarFollowupContatoAtual, testado acima). Gap real
+// corrigido nesta tarefa: o painel só tinha o botão de reagendamento simples
+// (REAGENDAR_FOLLOWUP); REGISTRAR_VERIFICACAO_ACEITE já existia no
+// background.js mas nunca era chamado pelo content.js — a extensão nunca
+// usava o contador de verificações na prática.
+// ---------------------------------------------------------------------------
+
+// registrarVerificacaoAceiteContatoAtual dispara GET_CONTACT_JOURNEY em
+// seguida (sem esperar — mesmo padrão de "recarregar-jornada", para o painel
+// informativo nunca ficar desatualizado após a ação) — os testes abaixo
+// filtram por tipo em vez de assumir "a última mensagem enviada", já que o
+// mock genérico responde a QUALQUER tipo com o mesmo payload.
+function ultimaMensagemDoTipo(mensagens, tipo) {
+  return mensagens.filter((m) => m.type === tipo).pop() || null;
+}
+
+test("registrarVerificacaoAceiteContatoAtual: envia status/contagemAtual (mesmo contador do CRM)", async () => {
+  const mensagens = [];
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      mensagens.push(msg);
+      cb({
+        ok: true,
+        contact: { id: "c1", status: "Convite enviado", verificacoes_convite: 1 },
+        resultado: { novaContagem: 1, exigeNovaData: true, moverParaCategoriaEspecial: false },
+      });
+    },
+  });
+  sandbox.state.contact = { id: "c1", status: "Convite enviado", verificacoes_convite: 0 };
+  await sandbox.registrarVerificacaoAceiteContatoAtual();
+
+  const msgRecebida = ultimaMensagemDoTipo(mensagens, "REGISTRAR_VERIFICACAO_ACEITE");
+  assert.ok(msgRecebida, "REGISTRAR_VERIFICACAO_ACEITE não foi enviada");
+  assert.equal(msgRecebida.id, "c1");
+  assert.equal(msgRecebida.status, "Convite enviado");
+  assert.equal(msgRecebida.contagemAtual, 0);
+  assert.equal(sandbox.state.contact.verificacoes_convite, 1);
+  assert.equal(sandbox.state.message, "Verificação registrada — follow-up reagendado e confirmado no CRM.");
+});
+
+test("registrarVerificacaoAceiteContatoAtual: contato sem verificacoes_convite ainda envia contagemAtual 0 (nunca undefined/NaN)", async () => {
+  const mensagens = [];
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      mensagens.push(msg);
+      cb({ ok: true, contact: { id: "c1" }, resultado: { novaContagem: 1, exigeNovaData: true, moverParaCategoriaEspecial: false } });
+    },
+  });
+  sandbox.state.contact = { id: "c1", status: "Convite enviado" };
+  await sandbox.registrarVerificacaoAceiteContatoAtual();
+  assert.equal(ultimaMensagemDoTipo(mensagens, "REGISTRAR_VERIFICACAO_ACEITE").contagemAtual, 0);
+});
+
+test("registrarVerificacaoAceiteContatoAtual: última verificação (moverParaCategoriaEspecial) usa a mensagem de \"Verificações sem aceite\", nunca a de reagendamento", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) =>
+      cb({
+        ok: true,
+        contact: { id: "c1", status: "Convite enviado", verificacoes_convite: 2 },
+        resultado: { novaContagem: 2, exigeNovaData: false, moverParaCategoriaEspecial: true },
+      }),
+  });
+  sandbox.state.contact = { id: "c1", status: "Convite enviado", verificacoes_convite: 1 };
+  await sandbox.registrarVerificacaoAceiteContatoAtual();
+  assert.match(sandbox.state.message, /Verificações sem aceite/);
+});
+
+test("registrarVerificacaoAceiteContatoAtual: erro (ex.: concorrência) aplica o erro e preserva o contato devolvido, igual aos outros campos", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) =>
+      cb({ ok: false, code: "CONCORRENCIA", message: "Este contato já foi atualizado por outra ação." }),
+  });
+  sandbox.state.contact = { id: "c1", status: "Convite enviado", verificacoes_convite: 0 };
+  await sandbox.registrarVerificacaoAceiteContatoAtual();
+  assert.equal(sandbox.state.phase, "error");
+  assert.equal(sandbox.state.errorCode, "CONCORRENCIA");
+});
+
+test("registrarVerificacaoAceiteContatoAtual: clique duplo imediato gera só 1 REGISTRAR_VERIFICACAO_ACEITE (mesmo guard de state.busy dos outros campos)", async () => {
+  const mensagens = [];
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      mensagens.push(msg);
+      cb({
+        ok: true,
+        contact: { id: "c1", verificacoes_convite: 1 },
+        resultado: { novaContagem: 1, exigeNovaData: true, moverParaCategoriaEspecial: false },
+      });
+    },
+  });
+  sandbox.state.contact = { id: "c1", status: "Convite enviado", verificacoes_convite: 0 };
+
+  const p1 = sandbox.registrarVerificacaoAceiteContatoAtual();
+  const p2 = sandbox.registrarVerificacaoAceiteContatoAtual();
+  await Promise.all([p1, p2]);
+
+  assert.equal(mensagens.filter((m) => m.type === "REGISTRAR_VERIFICACAO_ACEITE").length, 1);
+});
+
 test("atualizarCampoContatoAtual: envia UPDATE_CONTACT_FIELDS com o id do contato e o patch informado, atualiza state.contact com a confirmação", async () => {
   let msgRecebida = null;
   const sandbox = carregarSandbox({

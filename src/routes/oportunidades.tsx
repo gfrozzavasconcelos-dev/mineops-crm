@@ -26,6 +26,7 @@ import {
   isOportunidadeAtiva, validarPrazoOportunidade,
 } from "@/lib/crm/oportunidades";
 import { isPerdaMotivosValido, MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import { hojeISO } from "@/lib/crm/atividades";
 import {
   protegerPatchPerdaMotivos, protegerPatchPrazoOportunidades, PRAZO_OPORTUNIDADES_DISPONIVEL,
 } from "@/lib/crm/schemaFlags";
@@ -63,7 +64,11 @@ type Responsavel = { id: string; nome: string };
 
 const EMPTY: Partial<Op> = {
   nome: "", etapa: "Interesse confirmado", probabilidade: 20,
-  data_abertura: new Date().toISOString().slice(0, 10),
+  // hojeISO() — nunca new Date().toISOString().slice(0,10): essa conversão
+  // passa pelo dia em UTC, adiantando a data perto da meia-noite em fuso
+  // negativo (Brasil, UTC-3). Achado da auditoria de 2026-08-13, mesma classe
+  // do bug já corrigido em data_ultima_interacao.
+  data_abertura: hojeISO(),
   // "Média" por padrão (mesmo default da coluna no banco) — removido pelo
   // protegerPatchPrazoOportunidades enquanto a flag for false, sem efeito.
   prioridade: "Média",

@@ -22,9 +22,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, MessageSquareText } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
-import { CANAIS, OPCOES_TIPO_INTERACAO, RESULTADO_INTERACAO } from "@/lib/crm/constants";
-import { rotuloTipoInteracao as rotulo } from "@/lib/crm/modeloComercial";
-import { temMarcaDataManual, resumoSemMarcaDataManual } from "@/lib/crm/registrarInteracao";
+import { CANAIS, resultadosParaTipo } from "@/lib/crm/constants";
+import { rotuloTipoInteracao as rotulo, getOpcoesTipoInteracaoComLegado } from "@/lib/crm/modeloComercial";
+import {
+  temMarcaDataManual,
+  resumoSemMarcaDataManual,
+  prepararRegistroInteracao,
+  normalizarParaData,
+  agoraParaDatetimeLocal,
+} from "@/lib/crm/registrarInteracao";
+import { useResponsavelAtual } from "@/hooks/useRegistrarInteracao";
 import { Badge } from "@/components/ui/badge";
 import { formatDateBR, sanitizeSearchText, escapeIlike, mensagemErroAmigavel } from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
@@ -33,7 +40,17 @@ import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 
-export const Route = createFileRoute("/interacoes")({ component: InteracoesPage });
+export const Route = createFileRoute("/interacoes")({
+  component: InteracoesPage,
+  // Suporta o raio ("Registrar interação") de /contatos/$id, /empresas/$id e do
+  // Dashboard: chega em /interacoes?novo=1&contatoId=... e a própria página abre
+  // "Nova interação" já com o contato pré-selecionado — nunca um formulário
+  // paralelo, sempre este mesmo diálogo oficial.
+  validateSearch: (search: Record<string, unknown>): { novo?: string; contatoId?: string } => ({
+    novo: typeof search.novo === "string" ? search.novo : undefined,
+    contatoId: typeof search.contatoId === "string" ? search.contatoId : undefined,
+  }),
+});
 
 const PAGE_SIZE = 20;
 
@@ -44,15 +61,27 @@ type Interacao = {
   responsavel_id: string | null;
   /** Embed via FK interacoes.contato_id -> contatos.id — evita carregar a base inteira
    * de contatos só para exibir/buscar o nome na listagem (Rodada 4, Parte 1). */
-  contato: { id: string; nome: string; linkedin: string | null } | null;
+  contato: { id: string; nome: string; linkedin: string | null; fonte: string | null } | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
 
-const EMPTY: Partial<Interacao> = { data: new Date().toISOString().slice(0, 16), canal: "LinkedIn", tipo: "apresentacao_enviada" };
+// Sem Tipo padrão de propósito (reformulação de 2026-08-13): Tipo passou a
+// representar exclusivamente "o que aconteceu comercialmente" — um valor
+// pré-selecionado seria adivinhar isso por quem ainda nem abriu o formulário.
+//
+// "Agora" via agoraParaDatetimeLocal() — NUNCA new Date().toISOString(): o
+// input é datetime-local (texto local, sem fuso) e toISOString() devolve o
+// instante em UTC, adiantando o relógio (e, perto da meia-noite, o DIA) em
+// qualquer fuso negativo — Brasil (UTC-3) sempre adiantava 3h (bug real
+// encontrado em 2026-08-13, corrigido nesta tarefa).
+const EMPTY: Partial<Interacao> = { data: agoraParaDatetimeLocal(), canal: "LinkedIn" };
 
 function InteracoesPage() {
   const qc = useQueryClient();
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { responsavelAtual, responsaveis } = useResponsavelAtual();
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Interacao> | null>(null);
   const [toDelete, setToDelete] = useState<Interacao | null>(null);
@@ -83,17 +112,12 @@ function InteracoesPage() {
       return data as Empresa[];
     },
   });
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () => {
-      // "id,nome" — mesmo select das demais páginas que compartilham a chave
-      // ["responsaveis"] (achado da auditoria de performance: 3 shapes de select
-      // diferentes sob a mesma chave; "ativo" nunca era lido aqui).
-      const { data, error } = await supabase.from("responsaveis").select("id,nome").order("nome");
-      if (error) throw error;
-      return data as Responsavel[];
-    },
-  });
+  // `responsaveis` agora vem de useResponsavelAtual() (acima) — que já consulta
+  // ["responsaveis"] com id/nome/email/ativo. Ter uma segunda query PRÓPRIA
+  // aqui com select mais estreito ("id,nome") sob a MESMA chave seria a exata
+  // colisão que a auditoria de performance já apontou (3 shapes divergentes
+  // competindo pelo mesmo cache) — agora que esta página também precisa do
+  // responsável do usuário logado (para o raio), a fonte tem de ser uma só.
   // Só id+nome, para resolver a busca por nome de contato num filtro server-side
   // (contato_id.in.(...)) — mesma técnica já usada para empresaIdsDaBusca em
   // contatos/index.tsx. Nunca usado para exibir linhas (isso continua vindo do
@@ -114,6 +138,45 @@ function InteracoesPage() {
   });
   const empMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
+
+  // Dados do contato pré-selecionado pelo raio ("Registrar interação"), só
+  // para pré-preencher Empresa/Responsável do contato — nunca para bloquear a
+  // abertura do formulário (ver useEffect abaixo).
+  const { data: contatoPreSelecionado } = useQuery({
+    queryKey: ["contato-prefill-interacao", search.contatoId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("contatos")
+        .select("id,nome,empresa_id,responsavel_id")
+        .eq("id", search.contatoId as string)
+        .maybeSingle();
+      if (error) throw error;
+      return data as { id: string; nome: string; empresa_id: string | null; responsavel_id: string | null } | null;
+    },
+    enabled: !!search.contatoId && search.novo === "1",
+  });
+
+  // Abre "Nova interação" automaticamente ao chegar via raio, com o contato já
+  // selecionado. Responsável: prioridade para QUEM está registrando agora
+  // (responsavelAtual); só cai para o responsável do contato quando o usuário
+  // logado não tem correspondência em `responsaveis` — nunca bloqueia a
+  // abertura do formulário por causa disso (a validação de responsável só
+  // acontece ao SALVAR, em saveMut, com mensagem clara).
+  useEffect(() => {
+    if (search.novo !== "1") return;
+    if (search.contatoId && contatoPreSelecionado === undefined) return; // aguarda o contato carregar
+    setEditing({
+      ...EMPTY,
+      contato_id: search.contatoId ?? null,
+      empresa_id: contatoPreSelecionado?.empresa_id ?? null,
+      responsavel_id: responsavelAtual?.id ?? contatoPreSelecionado?.responsavel_id ?? null,
+    });
+    setOpenDlg(true);
+    // Limpa a URL — evita reabrir o diálogo num refresh/voltar e mantém o link
+    // do raio "consumível" uma única vez, como qualquer outra navegação.
+    navigate({ search: (prev) => ({ ...prev, novo: undefined, contatoId: undefined }), replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search.novo, search.contatoId, contatoPreSelecionado, responsavelAtual]);
 
   const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
   const empresaIdsDaBusca = useMemo(() => {
@@ -187,7 +250,7 @@ function InteracoesPage() {
       const q = aplicarFiltrosInteracoes(
         supabase
           .from("interacoes")
-          .select("*, contato:contatos(id,nome,linkedin)")
+          .select("*, contato:contatos(id,nome,linkedin,fonte)")
           .abortSignal(signal),
       );
 
@@ -230,15 +293,41 @@ function InteracoesPage() {
         const { error } = await supabase.from("interacoes").update(payload as never).eq("id", p.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("interacoes").insert(payload as never);
+        // Validação centralizada — MESMA regra de negócio do raio/ações rápidas
+        // (src/lib/crm/registrarInteracao.ts), nunca uma segunda régua. Só no
+        // CREATE: editar um registro já existente não pode passar a travar por
+        // uma regra que não existia quando ele foi gravado. O bloqueio nunca
+        // acontece ao ABRIR o formulário (raio sempre navega e pré-preenche) —
+        // só aqui, ao SALVAR, com mensagem clara sobre qual campo falta.
+        const validado = prepararRegistroInteracao({
+          contatoId: String(payload.contato_id ?? ""),
+          empresaId: payload.empresa_id,
+          tipo: String(payload.tipo ?? ""),
+          data: String(payload.data ?? ""),
+          responsavelId: payload.responsavel_id,
+          canal: payload.canal,
+          resultado: payload.resultado,
+          resumo: payload.resumo,
+          proximaAcao: payload.proxima_acao,
+          proximoFollowup: payload.proximo_followup,
+        });
+        if (!validado.ok) throw new Error(validado.erro);
+
+        const { error } = await supabase.from("interacoes").insert(validado.payload as never);
         if (error) throw error;
         // atualiza data_ultima_interacao / proximo_followup do contato
-        if (payload.contato_id) {
-          await supabase.from("contatos").update({
-            data_ultima_interacao: new Date(payload.data ?? new Date()).toISOString().slice(0, 10),
-            proximo_followup: payload.proximo_followup ?? null,
-          }).eq("id", payload.contato_id);
-        }
+        //
+        // normalizarParaData corta a string (nunca passa por Date/toISOString)
+        // — o dia de calendário gravado é sempre o LOCAL da interação, nunca
+        // o dia em UTC. `new Date(validado.payload.data).toISOString()`
+        // (versão anterior) reinterpretava o texto local como instante e
+        // devolvia o dia em UTC — adiantava 1 dia perto da meia-noite em
+        // fuso negativo (Brasil, UTC-3). Bug real encontrado e corrigido em
+        // 2026-08-13.
+        await supabase.from("contatos").update({
+          data_ultima_interacao: normalizarParaData(validado.payload.data),
+          proximo_followup: validado.payload.proximo_followup,
+        }).eq("id", validado.payload.contato_id);
       }
     },
     onSuccess: () => {
@@ -424,7 +513,7 @@ function InteracoesPage() {
                   )}
                 </TableCell>
                 <TableCell className="text-sm">
-                  {i.contato ? <ContatoNomeLinkedin id={i.contato.id} nome={i.contato.nome} linkedin={i.contato.linkedin} /> : "—"}
+                  {i.contato ? <ContatoNomeLinkedin id={i.contato.id} nome={i.contato.nome} linkedin={i.contato.linkedin} fonte={i.contato.fonte} /> : "—"}
                 </TableCell>
                 <TableCell className="text-sm">
                   {i.empresa_id && empMap[i.empresa_id]
@@ -551,13 +640,26 @@ function InteracaoDialog({
         </div>
         <div>
           <Label id="interacao-tipo-label">Tipo</Label>
-          <Select value={value.tipo ?? ""} onValueChange={(v) => set("tipo", v)}>
-            <SelectTrigger aria-labelledby="interacao-tipo-label"><SelectValue /></SelectTrigger>
+          <Select
+            value={value.tipo ?? ""}
+            onValueChange={(v) => {
+              // Troca de Tipo pode invalidar o Resultado atual (lista contextual
+              // diferente) — nunca deixa um Resultado que não faz mais sentido
+              // gravado em silêncio.
+              const resultadosDoNovoTipo = resultadosParaTipo(v);
+              const resultadoAindaValido = !!value.resultado && (resultadosDoNovoTipo as readonly string[]).includes(value.resultado);
+              onChange({ ...value, tipo: v, resultado: resultadoAindaValido ? value.resultado : null });
+            }}
+          >
+            <SelectTrigger aria-labelledby="interacao-tipo-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
             <SelectContent>
-              {/* value = canônico gravado no banco; label = rótulo humano.
-                  Antes o rótulo ERA o valor, então qualquer variação de acento
-                  ou caixa criava um tipo novo em silêncio. */}
-              {OPCOES_TIPO_INTERACAO.map((o) => (
+              {/* value = canônico gravado no banco; label = rótulo humano. Tipo
+                  representa exclusivamente O QUE ACONTECEU comercialmente — canal
+                  (LinkedIn/E-mail/…) e desfecho (Resultado) vivem nos campos ao
+                  lado, nunca aqui (reformulação de 2026-08-13). Legado (edição de
+                  registro antigo fora da lista oficial) aparece via
+                  getOpcoesTipoInteracaoComLegado, nunca em branco. */}
+              {getOpcoesTipoInteracaoComLegado(value.tipo).map((o) => (
                 <SelectItem key={o.value} value={o.value}>
                   {o.label}
                 </SelectItem>
@@ -569,7 +671,7 @@ function InteracaoDialog({
           <Label id="interacao-resultado-label">Resultado</Label>
           <Select value={value.resultado ?? ""} onValueChange={(v) => set("resultado", v)}>
             <SelectTrigger aria-labelledby="interacao-resultado-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{RESULTADO_INTERACAO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            <SelectContent>{resultadosParaTipo(value.tipo).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div>

@@ -21,6 +21,11 @@ const CHAVES_ESPERADAS: readonly (readonly unknown[])[] = [
   ["atividades", "contatos"],
   ["alta-prioridade"],
   ["contatos-min-nome"],
+  // Achado da auditoria de 2026-08-13: faltavam aqui — editar/importar contato
+  // deixava "Indicadores Comerciais" (Visão geral e Evolução comercial) com
+  // número desatualizado até o staleTime expirar sozinho.
+  ["indicadores-contatos"],
+  ["indicadores-historico"],
 ];
 
 function popularQueries(qc: QueryClient, chaves: readonly (readonly unknown[])[]) {
@@ -29,7 +34,7 @@ function popularQueries(qc: QueryClient, chaves: readonly (readonly unknown[])[]
   }
 }
 
-test("invalidarCacheContatos: invalida todas as 7 query keys do conjunto (nenhuma esquecida)", () => {
+test("invalidarCacheContatos: invalida todas as 9 query keys do conjunto (nenhuma esquecida)", () => {
   const qc = new QueryClient();
   popularQueries(qc, CHAVES_ESPERADAS);
   invalidarCacheContatos(qc);
@@ -44,7 +49,14 @@ test("invalidarCacheContatos: nunca invalida uma query fora do conjunto (nunca �
   popularQueries(qc, CHAVES_ESPERADAS);
   qc.setQueryData(["negocio-contatos", "n1"], { fake: true });
   qc.setQueryData(["empresas-min"], { fake: true });
+  // Near-miss deliberado: as OUTRAS 2 chaves de Indicadores Comerciais
+  // (oportunidades/negócios) não dependem da tabela contatos — não podem
+  // virar invalidação por acidente só por soarem parecidas com as 2 novas.
+  qc.setQueryData(["indicadores-oportunidades"], { fake: true });
+  qc.setQueryData(["indicadores-negocios"], { fake: true });
   invalidarCacheContatos(qc);
   assert.equal(qc.getQueryState(["negocio-contatos", "n1"])?.isInvalidated, false);
   assert.equal(qc.getQueryState(["empresas-min"])?.isInvalidated, false);
+  assert.equal(qc.getQueryState(["indicadores-oportunidades"])?.isInvalidated, false);
+  assert.equal(qc.getQueryState(["indicadores-negocios"])?.isInvalidated, false);
 });

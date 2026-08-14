@@ -49,6 +49,10 @@ export type ContatoParaAtividade = {
   cargo?: string | null;
   nome?: string | null;
   empresa_id?: string | null;
+  /** Verificações de aceite de convite já registradas — este módulo não decide
+   * nada a partir dela (é conceito de verificacoesAceite.ts), só carrega o
+   * campo para quem monta o objeto não precisar de dois tipos divergentes. */
+  verificacoes_convite?: number | null;
 };
 
 /**
@@ -63,10 +67,23 @@ export function isContatoSemAtividade(status: string): boolean {
   return (STATUS_SEM_ATIVIDADE as readonly string[]).includes(status);
 }
 
+/**
+ * Dia de calendário LOCAL de um instante (`Date`), em "YYYY-MM-DD" — getters
+ * locais (`getFullYear`/`getMonth`/`getDate`), nunca `toISOString()`: converter
+ * um instante real para UTC antes de extrair o dia desloca a data perto da
+ * meia-noite em fuso negativo (Brasil, UTC-3) — mesma classe de bug corrigida
+ * em `data_ultima_interacao` (2026-08-13), aqui generalizada para qualquer
+ * timestamp real (ex.: `historico_transicoes_status.data_transicao`) que
+ * precise ser agrupado pelo dia em que aconteceu NO FUSO DE QUEM OPERA o CRM,
+ * não pelo dia em UTC.
+ */
+export function diaLocalDeData(data: Date): string {
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`;
+}
+
 /** Data de hoje em "YYYY-MM-DD" (fuso local) — mesmo formato das colunas DATE do Supabase. */
 export function hojeISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return diaLocalDeData(new Date());
 }
 
 export function apenasData(v: string): string {
@@ -437,15 +454,17 @@ export function getProximaAcaoContato(contato: ContatoParaAtividade): string {
   return `${getDescricaoAtividadeContato(contato)}.`;
 }
 
-/** Contatos com atividade prevista para hoje (exclui status sem atividade, ex.: Cliente). */
-export function getAtividadesDoDia<T extends ContatoParaAtividade>(contatos: T[]): T[] {
-  return contatos.filter((c) => !isContatoSemAtividade(c.status) && isFollowupHoje(c));
-}
-
-/** Contatos com atividade vencida (exclui status sem atividade). */
-export function getAtividadesVencidas<T extends ContatoParaAtividade>(contatos: T[]): T[] {
-  return contatos.filter((c) => !isContatoSemAtividade(c.status) && isFollowupVencido(c));
-}
+// contatoTemFollowupHoje/contatoTemFollowupVencido/getAtividadesDoDia/
+// getAtividadesVencidas MORARAM AQUI e foram movidas para
+// src/lib/crm/verificacoesAceite.ts em 2026-08-14: precisam saber também se o
+// contato já está em "Verificações sem aceite" (estaNaCategoriaEspecialVerificacao),
+// um conceito que este módulo deliberadamente não conhece — ver o cabeçalho
+// de verificacoesAceite.ts. Bug real corrigido na mudança: um contato com
+// status ainda "Convite enviado"/"Em agendamento" (a verificação NUNCA muda o
+// status) mas já no teto de verificações continuava sendo tratado como "tem
+// ação pendente" por getTipoAtividadeContato isoladamente, então um
+// `proximo_followup` antigo (nunca limpo — a última verificação não reagenda
+// de propósito) voltava a aparecer como "Hoje"/"Atrasado" em Contatos/Empresa.
 
 /** Tarefa mínima aceita por este módulo — mesmas colunas já usadas na tela de Tarefas. */
 export type TarefaParaAtividade = {

@@ -34,14 +34,16 @@ schema novo. Mas convém decidir antes, para não publicar duas vezes.
 
 ## 1. Antes de publicar
 
-### 1.1 Asset oficial da Minitab
+### 1.1 Asset oficial da Minitab `[CONCLUÍDO em 2026-08-13]`
 
-- [ ] obter o símbolo oficial do PRM da Minitab (uso autorizado pela Minitab);
-- [ ] colocar em `public/marcas/minitab-prm.svg`;
-- [ ] conferir o selo em `/origem-prm` e na lista de contatos.
-
-Hoje o componente degrada para um selo textual acessível quando o arquivo falta
-— não quebra, mas também não mostra a marca.
+- [x] obter o símbolo oficial do PRM da Minitab (fornecido pelo usuário);
+- [x] colocar em `public/marcas/minitab-prm-blue.svg` (nome real do arquivo
+      fornecido — difere do `minitab-prm.svg` previsto originalmente aqui);
+- [x] `OrigemLeadBadge.tsx` atualizado para apontar para o arquivo real.
+- [ ] conferir visualmente o selo em `/origem-prm` e na lista de contatos com
+      sessão autenticada real (não executado nesta tarefa — ambiente sem
+      sessão logada; ver relatório da tarefa de reformulação da classificação
+      de cargos + selo PRM, 2026-08-13).
 
 ### 1.2 Suíte completa verde
 

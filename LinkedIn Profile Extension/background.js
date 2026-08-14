@@ -1518,6 +1518,37 @@ async function handleCreateContactPayload(msg, normalized, slug) {
  * 2 requests — ainda economiza o SELECT de confirmação, que o PATCH com
  * `select=` abaixo já traz de graça via `Prefer: return=representation`).
  */
+/**
+ * Espelho de registrarTransicaoStatus (src/lib/crm/historico.ts) — INSERT
+ * best-effort em historico_transicoes_status, mesmo padrão: nunca lança
+ * (uma falha aqui não pode impedir a troca de status já confirmada), nunca
+ * registra "mudança" que não mudou nada. Achado da auditoria do Controle BI
+ * (2026-08-13): toda troca de status feita pela extensão atualizava
+ * `contatos.status` diretamente via REST, sem nunca gravar histórico — o
+ * funil/tempo-por-etapa do BI ficava com dado incompleto para qualquer
+ * contato trabalhado só pela extensão. `origem_alteracao: "extensao_linkedin"`
+ * já existia reservado no tipo do lado CRM (historico.ts) para este uso
+ * exato, nunca usado até agora.
+ */
+async function registrarTransicaoStatusExt({ contatoId, empresaId, statusAnterior, statusNovo }) {
+  if (statusAnterior === statusNovo) return;
+  const resp = await supabaseRequest("historico_transicoes_status", {
+    method: "POST",
+    body: {
+      contato_id: contatoId,
+      empresa_id: empresaId ?? null,
+      status_anterior: statusAnterior,
+      status_novo: statusNovo,
+      responsavel_id: null,
+      origem_alteracao: "extensao_linkedin",
+      observacao: null,
+    },
+  });
+  if (!resp.ok) {
+    console.error("[historico_transicoes_status] falha ao registrar transição (não bloqueante)", resp);
+  }
+}
+
 async function handleUpdateStatus(msg) {
   const id = msg.id;
   const status = msg.status;
@@ -1597,6 +1628,15 @@ async function handleUpdateStatus(msg) {
       message: "A atualização não foi confirmada pelo CRM.",
     };
   }
+
+  // Best-effort — nunca bloqueia a confirmação já obtida acima, mesmo padrão
+  // do lado CRM (registrarTransicaoStatus).
+  await registrarTransicaoStatusExt({
+    contatoId: id,
+    empresaId: confirmado.empresa_id,
+    statusAnterior,
+    statusNovo: status,
+  });
 
   await logExtensionEvent({
     action: "UPDATE_CONTACT_STATUS",

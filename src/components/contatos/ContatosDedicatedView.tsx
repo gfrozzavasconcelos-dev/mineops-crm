@@ -20,7 +20,7 @@ const PAGE_SIZE = 50;
 type Contato = {
   id: string; nome: string; empresa_id: string | null; cargo: string;
   status: string; prioridade: string; proximo_followup: string | null;
-  responsavel_id: string | null; linkedin: string | null;
+  responsavel_id: string | null; linkedin: string | null; fonte: string | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -70,7 +70,7 @@ export function ContatosDedicatedView({
     queryFn: async ({ signal }) => {
       let q = supabase
         .from("contatos")
-        .select("id,nome,empresa_id,cargo,status,prioridade,proximo_followup,responsavel_id,linkedin", { count: "exact" })
+        .select("id,nome,empresa_id,cargo,status,prioridade,proximo_followup,responsavel_id,linkedin,fonte", { count: "exact" })
         .abortSignal(signal);
       q = aplicarCriterio(q);
       const termo = sanitizeSearchText(buscaDebounced);
@@ -148,7 +148,7 @@ export function ContatosDedicatedView({
             {rows.map((c) => (
               <TableRow key={c.id}>
                 <TableCell className="text-sm">
-                  <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} />
+                  <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} fonte={c.fonte} />
                 </TableCell>
                 <TableCell className="text-sm">
                   {c.empresa_id && empresaMap[c.empresa_id]

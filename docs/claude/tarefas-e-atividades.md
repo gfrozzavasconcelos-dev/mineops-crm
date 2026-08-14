@@ -76,26 +76,50 @@ agendamento"/"Apresentação enviada" — esta última removida como status
 oficial/selecionável em 2026-08-11, mantida só como leitura de compatibilidade
 — ver `contatos-e-cadencia.md`).
 
-**REGRA COMERCIAL DEFINITIVA da família CONVITE, redefinida em 2026-08-11**
-(execução consolidada da frente de cadência de verificação de aceite —
-supersede o teto único de 2, fixado em 2026-08-04, que valia para as duas
-famílias): `MAX_VERIFICACOES_ACEITE_CONVITE = 3` — 1ª verificação sem aceite
-reagenda +2 dias, 2ª reagenda +7 dias, 3ª ENCERRA (nunca uma 4ª). A família
-AGENDAMENTO ficou FORA do escopo dessa redefinição e continua com
-`MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2` (sempre +7, nos dois ciclos) — as
-duas famílias têm tetos PRÓPRIOS desde então, decididos por
-`getMaxVerificacoesAceite(status)` (nunca mais um número fixo isolado). O
-intervalo da PRÓXIMA verificação também passou a depender de QUANTAS já
-foram feitas (`getIntervaloProximaVerificacaoAceite(status, contagemAtual)`),
-corrigindo um bug real: antes, o reagendamento usava
-`calcularProximoFollowupPorStatus(status)` sozinho (status-only), que sempre
-devolvia +2 para "Convite enviado" mesmo na 2ª verificação — o +7 documentado
-nunca era de fato aplicado no fluxo de clique. `getRotuloVerificacaoAceite(status)`
+**REGRA COMERCIAL DEFINITIVA da família CONVITE — 2 verificações, desde
+2026-08-14** (pedido explícito do usuário cobrindo CRM + extensão de ponta a
+ponta; supersede a rodada de 2026-08-11, que tinha introduzido uma 3ª
+verificação só para esta família — revertida porque nunca foi propagada aos
+comentários de `atividades.ts`/`useAtividadesData.ts`, que sempre continuaram
+descrevendo "2ª e última — não existe 3ª": divergência interna real
+encontrada e corrigida na mesma tarefa que voltou ao teto único):
+`MAX_VERIFICACOES_ACEITE_CONVITE = 2` — 1ª verificação (+2 dias, agendada na
+entrada do status "Convite enviado") sem aceite reagenda +7 dias (2ª e
+ÚLTIMA), sem aceite de novo ENCERRA (nunca uma 3ª). A família AGENDAMENTO
+sempre teve exatamente esta mesma forma (`MAX_VERIFICACOES_ACEITE_AGENDAMENTO
+= 2`, sempre +7) — as duas famílias voltam a ter o MESMO teto, mas
+continuam com constantes PRÓPRIAS (`getMaxVerificacoesAceite(status)`, nunca
+um número fixo isolado) para poderem divergir de novo no futuro sem precisar
+caçar todo lugar que hoje assume o mesmo valor. `getRotuloVerificacaoAceite(status)`
 devolve o rótulo certo por família ("Ainda não aceitou" | "Ainda sem
 confirmação" | "Ainda sem resposta"); `getRotuloVerificacaoAceiteComPrazo(status,
-contagemAtual)` (novo) monta o texto completo com o prazo real da próxima
+contagemAtual)` monta o texto completo com o prazo real da próxima
 verificação, ou o encerramento na última — nunca promete um prazo que não
 existe.
+
+**Bug real corrigido na mesma tarefa** (`src/lib/crm/modeloComercial.ts` e
+espelho `derivarModeloComercialExt`): a verificação de aceite NUNCA muda o
+status do contato — no fluxo real, quem esgota as verificações continua
+"Convite enviado" para sempre, nunca passa a "Não aceitou" (legado, só existe
+em dado antigo pré-contador). `derivarModeloComercial`'s `conexao.estado` só
+checava o teto quando `status === "Não aceitou"`, então um contato "Convite
+enviado" que esgotasse as verificações ficava com `estado: "convite_enviado"`
+para sempre — `acoesSugeridas` continuava sugerindo "Verificar aceite" para
+um contato já em "Verificações sem aceite". Corrigido para checar o teto nas
+duas grafias da família convite.
+
+**Gap real corrigido na extensão** (`LinkedIn Profile Extension/content.js`):
+o painel do LinkedIn só tinha o botão de reagendamento simples
+(`REAGENDAR_FOLLOWUP`, nunca conta verificação) — `REGISTRAR_VERIFICACAO_ACEITE`
+já existia em `background.js` desde 2026-08-11, mas o content script nunca o
+chamava. Na prática, a extensão NUNCA usava o contador de verificações — todo
+clique em "reagendar" no painel apenas empurrava `proximo_followup` de novo,
+sem jamais mover o contato para "Verificações sem aceite". Corrigido: o
+painel agora mostra o mesmo botão único e dinâmico do CRM (rótulo por
+`getRotuloVerificacaoAceiteComPrazoExt`, mutuamente exclusivo com o
+reagendamento simples, nenhum botão quando já em "Verificações sem aceite"),
+e `registrarVerificacaoAceiteContatoAtual` (novo) chama
+`REGISTRAR_VERIFICACAO_ACEITE`.
 
 Gatilho em `AtividadesJanelaFixaView.tsx` E em `atividades.tsx` (central
 completa — ganhou o mesmo botão nesta tarefa; antes só reagendava sem nunca
@@ -111,9 +135,10 @@ agora busca por família e filtra em memória com
 extensão Chrome (`MC_MAX_VERIFICACOES_ACEITE_CONVITE`/
 `MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO`, gerados a partir de
 `MAX_VERIFICACOES_ACEITE_CONVITE`/`MAX_VERIFICACOES_ACEITE_AGENDAMENTO` por
-`npm run sync:extension-modelo`; `getIntervaloProximaVerificacaoAceiteExt`
-hand-mirrored em `linkedin-utils.js`, chamado por
-`handleRegistrarVerificacaoAceite` em `background.js`).
+`npm run sync:extension-modelo`; `getIntervaloProximaVerificacaoAceiteExt`/
+`estaNaCategoriaEspecialVerificacaoExt`/`getRotuloVerificacaoAceiteComPrazoExt`
+hand-mirrored em `linkedin-utils.js`, chamadas por `handleRegistrarVerificacaoAceite`
+em `background.js` e pelo painel em `content.js`).
 
 ## [DECIDIDO] Idempotência
 

@@ -97,12 +97,35 @@ export function chaveIdempotenciaInteracao(
  * "YYYY-MM-DD" para a coluna DATE. Aceita ISO completo e devolve só o dia —
  * nunca converte fuso, porque a data de vencimento é um dia de calendário, não
  * um instante.
+ *
+ * Implementação de propósito NUNCA passa por `new Date(...).toISOString()`:
+ * isso reinterpreta o texto como um instante e o devolve em UTC, deslocando o
+ * dia perto da meia-noite em fuso negativo (Brasil, UTC-3) — bug real
+ * encontrado em 2026-08-13 em `data_ultima_interacao` (interacoes.tsx),
+ * corrigido reaproveitando esta mesma função. Corte de string, nunca Date.
  */
 export function normalizarParaData(valor: string | null | undefined): string | null {
   const texto = String(valor ?? "").trim();
   if (!texto) return null;
   const m = texto.match(/^(\d{4}-\d{2}-\d{2})/);
   return m ? m[1] : null;
+}
+
+/**
+ * "YYYY-MM-DDTHH:mm" do instante ATUAL, em fuso LOCAL — para pré-preencher um
+ * `<input type="datetime-local">` com "agora".
+ *
+ * NUNCA usar `new Date().toISOString().slice(0, 16)` aqui: `toISOString()`
+ * devolve o instante em UTC, então o valor mostrado no campo (que o navegador
+ * trata como texto local, sem conversão) fica com o relógio errado — em
+ * fuso negativo (Brasil, UTC-3) sempre 3h ADIANTADO, e perto da meia-noite
+ * (23h+) isso empurra a DATA também para o dia seguinte. Usa os getters
+ * locais do `Date` (mesmo padrão de `hojeISO()`, atividades.ts), nunca UTC.
+ */
+export function agoraParaDatetimeLocal(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /**

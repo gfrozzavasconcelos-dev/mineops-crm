@@ -56,6 +56,7 @@ type ContatoTarefa = {
   status?: string | null;
   responsavel_id?: string | null;
   proximo_followup?: string | null;
+  fonte?: string | null;
 };
 type Tarefa = {
   id: string; titulo: string; tipo: string | null;
@@ -257,7 +258,7 @@ function TarefasPage() {
           // comentário do tipo `Tarefa` acima).
           .select(
             "id,titulo,tipo,empresa_id,data_vencimento,prioridade,status,observacoes,concluida_em,responsavel_id," +
-              "tarefa_contatos(contato:contatos(id,nome,linkedin,cargo,status,responsavel_id,proximo_followup))",
+              "tarefa_contatos(contato:contatos(id,nome,linkedin,cargo,status,responsavel_id,proximo_followup,fonte))",
           )
           .abortSignal(signal),
       );
@@ -405,6 +406,10 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefa", t.id] });
+      // Faltava feedback aqui (achado da auditoria de 2026-08-13) — a mutation
+      // reagia visualmente (linha some/reaparece na lista), mas sem toast a
+      // ação nunca era CONFIRMADA — mesmo padrão de bulkDelMut abaixo.
+      toast.success(t.status !== "Concluída" ? "Tarefa concluída" : "Tarefa reaberta");
     },
     onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a tarefa.")),
   });
@@ -419,6 +424,7 @@ function TarefasPage() {
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefa", id] });
+      toast.success("Tarefa removida");
     },
     onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a tarefa.")),
   });
@@ -612,7 +618,7 @@ function TarefasPage() {
                   {t.contatos.length > 0 && (
                     <div className="flex items-center gap-1 flex-wrap" aria-label={formatarContatosResumo(t.contatos)}>
                       <span className="max-w-[160px] truncate inline-block" title={t.contatos[0].nome}>
-                        <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} />
+                        <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} fonte={t.contatos[0].fonte} />
                       </span>
                       {t.contatos.length > 1 && (
                         <span

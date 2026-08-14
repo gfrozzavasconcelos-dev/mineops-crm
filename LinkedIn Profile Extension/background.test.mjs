@@ -215,17 +215,19 @@ test("handleUpdatePrioridade: 1 única requisição HTTP (antes eram 2)", async 
   assert.equal(chamadas, 1);
 });
 
-test("handleUpdateStatus: COM statusAnterior informado (content script já tem o contato em memória) — 1 única requisição HTTP (antes eram 3)", async () => {
+test("handleUpdateStatus: COM statusAnterior informado — PATCH + 1 INSERT em historico_transicoes_status (2 requisições; a 2ª é best-effort, mas ainda acontece quando o status muda de fato)", async () => {
   const sandbox = carregarSandbox();
-  let chamadas = 0;
+  const chamadas = [];
   sandbox.fetch = async (url, opts) => {
-    chamadas++;
-    assert.equal(opts.method, "PATCH");
-    return {
-      ok: true,
-      status: 200,
-      json: async () => [{ id: "c1", status: "Conectado", linkedin_normalizado: "x" }],
-    };
+    chamadas.push({ url: String(url), method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
+    if (opts.method === "PATCH") {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: "c1", status: "Conectado", empresa_id: "e1", linkedin_normalizado: "x" }],
+      };
+    }
+    return { ok: true, status: 201, json: async () => [{}] };
   };
   const resp = await sandbox.handleMessage({
     type: "UPDATE_CONTACT_STATUS",
@@ -235,10 +237,18 @@ test("handleUpdateStatus: COM statusAnterior informado (content script já tem o
     dataPrimeiraAbordagemAnterior: null,
   });
   assert.equal(resp.ok, true);
-  assert.equal(chamadas, 1);
+  assert.equal(chamadas.length, 2, "PATCH do contato + INSERT do histórico");
+  assert.equal(chamadas[0].method, "PATCH");
+  assert.match(chamadas[1].url, /historico_transicoes_status/);
+  assert.equal(chamadas[1].method, "POST");
+  assert.equal(chamadas[1].body.contato_id, "c1");
+  assert.equal(chamadas[1].body.empresa_id, "e1");
+  assert.equal(chamadas[1].body.status_anterior, "Convite enviado");
+  assert.equal(chamadas[1].body.status_novo, "Conectado");
+  assert.equal(chamadas[1].body.origem_alteracao, "extensao_linkedin");
 });
 
-test("handleUpdateStatus: SEM statusAnterior (fallback de compatibilidade) — 2 requisições HTTP (SELECT prévio + PATCH com select=; antes eram 3)", async () => {
+test("handleUpdateStatus: SEM statusAnterior (fallback de compatibilidade) — SELECT prévio + PATCH + INSERT do histórico (3 requisições)", async () => {
   const sandbox = carregarSandbox();
   let chamadas = 0;
   sandbox.fetch = async (url, opts) => {
@@ -252,12 +262,51 @@ test("handleUpdateStatus: SEM statusAnterior (fallback de compatibilidade) — 2
         ],
       };
     }
-    assert.equal(opts.method, "PATCH");
-    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Conectado", linkedin_normalizado: "x" }] };
+    if (opts.method === "PATCH") {
+      return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Conectado", empresa_id: "e1", linkedin_normalizado: "x" }] };
+    }
+    assert.match(String(url), /historico_transicoes_status/);
+    return { ok: true, status: 201, json: async () => [{}] };
   };
   const resp = await sandbox.handleMessage({ type: "UPDATE_CONTACT_STATUS", id: "c1", status: "Conectado" });
   assert.equal(resp.ok, true);
-  assert.equal(chamadas, 2);
+  assert.equal(chamadas, 3);
+});
+
+test("handleUpdateStatus: quando o status ENVIADO é igual ao statusAnterior, NÃO grava histórico (nenhuma mudança real de fato)", async () => {
+  const sandbox = carregarSandbox();
+  const chamadas = [];
+  sandbox.fetch = async (url, opts) => {
+    chamadas.push({ url: String(url), method: opts.method });
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Conectado", empresa_id: "e1" }] };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_STATUS",
+    id: "c1",
+    status: "Conectado",
+    statusAnterior: "Conectado",
+    dataPrimeiraAbordagemAnterior: null,
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(chamadas.length, 1, "só o PATCH — sem transição real, sem INSERT em historico_transicoes_status");
+});
+
+test("handleUpdateStatus: falha ao gravar o histórico é best-effort — não derruba a confirmação já obtida do PATCH", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async (url, opts) => {
+    if (opts.method === "PATCH") {
+      return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Conectado", empresa_id: "e1" }] };
+    }
+    return { ok: false, status: 500, json: async () => ({ message: "falha simulada" }) };
+  };
+  const resp = await sandbox.handleMessage({
+    type: "UPDATE_CONTACT_STATUS",
+    id: "c1",
+    status: "Conectado",
+    statusAnterior: "Convite enviado",
+    dataPrimeiraAbordagemAnterior: null,
+  });
+  assert.equal(resp.ok, true, "a falha ao gravar histórico nunca pode reverter uma troca de status já confirmada");
 });
 
 // ---------------------------------------------------------------------------
@@ -298,10 +347,14 @@ test("UPDATE_CONTACT_STATUS: status='Perdido' com perdaMotivos vazio ([]) é rej
 
 test("UPDATE_CONTACT_STATUS: status='Perdido' com 1+ motivo oficial válido é aceito e grava motivo_perda (observação) no PATCH", async () => {
   const sandbox = carregarSandbox();
-  let bodyEnviado = null;
+  // Captura o corpo de CADA requisição (não só a última) — desde a auditoria
+  // do histórico (2026-08-13), handleUpdateStatus faz PATCH + INSERT em
+  // historico_transicoes_status; sobrescrever uma única variável a cada
+  // chamada faria este teste ler o corpo do INSERT, não do PATCH.
+  const corpos = [];
   sandbox.fetch = async (url, opts) => {
-    bodyEnviado = JSON.parse(opts.body);
-    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Perdido", linkedin_normalizado: "x" }] };
+    corpos.push({ url: String(url), body: JSON.parse(opts.body) });
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Perdido", empresa_id: "e1", linkedin_normalizado: "x" }] };
   };
   const resp = await sandbox.handleMessage({
     type: "UPDATE_CONTACT_STATUS",
@@ -313,15 +366,16 @@ test("UPDATE_CONTACT_STATUS: status='Perdido' com 1+ motivo oficial válido é a
     motivoPerda: "Não respondeu após 3 tentativas.",
   });
   assert.equal(resp.ok, true);
-  assert.equal(bodyEnviado.motivo_perda, "Não respondeu após 3 tentativas.");
+  const corpoPatch = corpos.find((c) => !/historico_transicoes_status/.test(c.url));
+  assert.equal(corpoPatch.body.motivo_perda, "Não respondeu após 3 tentativas.");
 });
 
 test("UPDATE_CONTACT_STATUS: 'perda_motivos' vai no corpo do PATCH agora que PERDA_MOTIVOS_DISPONIVEL é true — migration 20260713100000 aplicada em 2026-07-14 (confirmado empiricamente: coluna existe, 200 OK)", async () => {
   const sandbox = carregarSandbox();
-  let bodyEnviado = null;
+  const corpos = [];
   sandbox.fetch = async (url, opts) => {
-    bodyEnviado = JSON.parse(opts.body);
-    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Perdido", linkedin_normalizado: "x" }] };
+    corpos.push({ url: String(url), body: JSON.parse(opts.body) });
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Perdido", empresa_id: "e1", linkedin_normalizado: "x" }] };
   };
   await sandbox.handleMessage({
     type: "UPDATE_CONTACT_STATUS",
@@ -331,7 +385,8 @@ test("UPDATE_CONTACT_STATUS: 'perda_motivos' vai no corpo do PATCH agora que PER
     dataPrimeiraAbordagemAnterior: "2026-01-01",
     perdaMotivos: ["sem_fit"],
   });
-  assert.deepEqual(bodyEnviado.perda_motivos, ["sem_fit"], "perda_motivos deveria estar no corpo do PATCH agora que a coluna existe");
+  const corpoPatch = corpos.find((c) => !/historico_transicoes_status/.test(c.url));
+  assert.deepEqual(corpoPatch.body.perda_motivos, ["sem_fit"], "perda_motivos deveria estar no corpo do PATCH agora que a coluna existe");
 });
 
 test("UPDATE_CONTACT_STATUS: motivo fora da lista oficial (MOTIVOS_PERDA) é filtrado — nunca grava texto livre no lugar do motivo estruturado", async () => {
@@ -2176,7 +2231,7 @@ test("REGISTRAR_VERIFICACAO_ACEITE: o UPDATE trava na contagem atual (anti cliqu
   assert.equal("status" in corpo, false, "verificação de aceite nunca muda o status");
 });
 
-test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação (família convite, teto 3) não reagenda", async () => {
+test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação (família convite, teto 2 desde 2026-08-14) não reagenda", async () => {
   const sandbox = carregarSandbox();
   let corpo = null;
   sandbox.fetch = async (url, opts) => {
@@ -2186,13 +2241,13 @@ test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação (família convite, t
   await sandbox.handleRegistrarVerificacaoAceite({
     id: "c1",
     status: "Não aceitou",
-    contagemAtual: 2,
+    contagemAtual: 1,
   });
-  assert.equal(corpo.verificacoes_convite, 3);
+  assert.equal(corpo.verificacoes_convite, 2);
   assert.equal("proximo_followup" in corpo, false);
 });
 
-test("REGISTRAR_VERIFICACAO_ACEITE: 2ª verificação (família convite) ainda reagenda +7 — só a 3ª encerra (teto 3 desde 2026-08-11)", async () => {
+test("REGISTRAR_VERIFICACAO_ACEITE: 1ª verificação (família convite) reagenda +7 dias — NUNCA +2 de novo", async () => {
   const sandbox = carregarSandbox();
   let corpo = null;
   sandbox.fetch = async (url, opts) => {
@@ -2202,10 +2257,10 @@ test("REGISTRAR_VERIFICACAO_ACEITE: 2ª verificação (família convite) ainda r
   await sandbox.handleRegistrarVerificacaoAceite({
     id: "c1",
     status: "Convite enviado",
-    contagemAtual: 1,
+    contagemAtual: 0,
   });
-  assert.equal(corpo.verificacoes_convite, 2);
-  assert.ok(corpo.proximo_followup, "a 2ª verificação ainda reagenda");
+  assert.equal(corpo.verificacoes_convite, 1);
+  assert.equal(corpo.proximo_followup, sandbox.somarDias(sandbox.hojeISO(), 7));
 });
 
 test("REGISTRAR_VERIFICACAO_ACEITE: a última verificação (família agendamento, teto 2) não reagenda — inalterado", async () => {

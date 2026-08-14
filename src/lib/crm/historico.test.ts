@@ -11,7 +11,11 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registrarTransicaoStatus, atualizarContatoComTransicaoStatus } from "./historico";
+import {
+  registrarTransicaoStatus,
+  atualizarContatoComTransicaoStatus,
+  registrarTransicoesStatusEmLote,
+} from "./historico";
 
 function supabaseFake({ erro = null }: { erro?: { message: string } | null } = {}) {
   const chamadas: { tabela: string; linha: unknown }[] = [];
@@ -201,4 +205,101 @@ test("atualizarContatoComTransicaoStatus: erro do Supabase no UPDATE propaga e n
       transicao: { statusAnterior: "Não abordado", statusNovo: "Conectado", empresaId: null, origemAlteracao: "pagina_contato" },
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// registrarTransicoesStatusEmLote — audit trail da importação em lote (Seção
+// 1 da auditoria de 2026-08-14). UM único INSERT com N linhas — nunca N
+// round-trips sequenciais; mesmo contrato best-effort da versão singular.
+// ---------------------------------------------------------------------------
+function supabaseLoteFake({ erro = null }: { erro?: { message: string } | null } = {}) {
+  const chamadas: { tabela: string; linhas: unknown[] }[] = [];
+  const client = {
+    from(tabela: string) {
+      return {
+        insert: async (linhas: unknown[]) => {
+          chamadas.push({ tabela, linhas });
+          return { error: erro };
+        },
+      };
+    },
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return { client: client as any, chamadas };
+}
+
+test("registrarTransicoesStatusEmLote: contato novo importado gera exatamente 1 evento de histórico inicial (statusAnterior null)", async () => {
+  const { client, chamadas } = supabaseLoteFake();
+  await registrarTransicoesStatusEmLote(client, [
+    { contatoId: "c1", empresaId: "e1", statusAnterior: null, statusNovo: "Não conectado", origemAlteracao: "importacao" },
+  ]);
+  assert.equal(chamadas.length, 1, "um único INSERT, não um por contato");
+  assert.equal(chamadas[0].tabela, "historico_transicoes_status");
+  assert.deepEqual(chamadas[0].linhas, [
+    {
+      contato_id: "c1",
+      empresa_id: "e1",
+      status_anterior: null,
+      status_novo: "Não conectado",
+      responsavel_id: null,
+      origem_alteracao: "importacao",
+      observacao: null,
+    },
+  ]);
+});
+
+test("registrarTransicoesStatusEmLote: múltiplos contatos do mesmo lote geram 1 INSERT com N linhas, cada uma com seu próprio contato/status", async () => {
+  const { client, chamadas } = supabaseLoteFake();
+  await registrarTransicoesStatusEmLote(client, [
+    { contatoId: "c1", empresaId: "e1", statusAnterior: null, statusNovo: "Não conectado", origemAlteracao: "importacao" },
+    { contatoId: "c2", empresaId: "e1", statusAnterior: null, statusNovo: "Convite enviado", origemAlteracao: "importacao" },
+    { contatoId: "c3", empresaId: "e2", statusAnterior: null, statusNovo: "Conectado", origemAlteracao: "importacao" },
+  ]);
+  assert.equal(chamadas.length, 1, "N contatos em UM único INSERT, nunca N round-trips");
+  assert.equal(chamadas[0].linhas.length, 3);
+  assert.deepEqual(
+    (chamadas[0].linhas as { contato_id: string; status_novo: string }[]).map((l) => [l.contato_id, l.status_novo]),
+    [["c1", "Não conectado"], ["c2", "Convite enviado"], ["c3", "Conectado"]],
+  );
+});
+
+test("registrarTransicoesStatusEmLote: status inicial DIFERENTE do padrão (contato importado já em 'Convite enviado'/'Conectado') é preservado tal como veio, nunca forçado a 'Não conectado'", async () => {
+  const { client, chamadas } = supabaseLoteFake();
+  await registrarTransicoesStatusEmLote(client, [
+    { contatoId: "c1", empresaId: null, statusAnterior: null, statusNovo: "Conectado", origemAlteracao: "importacao" },
+  ]);
+  assert.equal((chamadas[0].linhas[0] as { status_novo: string }).status_novo, "Conectado");
+});
+
+test("registrarTransicoesStatusEmLote: entradas com statusAnterior === statusNovo são descartadas (nunca é uma transição real), mesmo dentro de um lote com outras válidas", async () => {
+  const { client, chamadas } = supabaseLoteFake();
+  await registrarTransicoesStatusEmLote(client, [
+    { contatoId: "c1", empresaId: null, statusAnterior: "Conectado", statusNovo: "Conectado", origemAlteracao: "importacao" },
+    { contatoId: "c2", empresaId: null, statusAnterior: null, statusNovo: "Não conectado", origemAlteracao: "importacao" },
+  ]);
+  assert.equal(chamadas[0].linhas.length, 1, "só a transição real de c2 é gravada");
+  assert.equal((chamadas[0].linhas[0] as { contato_id: string }).contato_id, "c2");
+});
+
+test("registrarTransicoesStatusEmLote: lista vazia nunca chama o banco (nenhum contato criado -> nenhum INSERT desnecessário)", async () => {
+  const { client, chamadas } = supabaseLoteFake();
+  await registrarTransicoesStatusEmLote(client, []);
+  assert.equal(chamadas.length, 0);
+});
+
+test("registrarTransicoesStatusEmLote: erro do Supabase no INSERT do lote nunca lança — best-effort, mesmo contrato da versão singular", async () => {
+  const { client } = supabaseLoteFake({ erro: { message: "RLS negou" } });
+  await assert.doesNotReject(() =>
+    registrarTransicoesStatusEmLote(client, [
+      { contatoId: "c1", empresaId: null, statusAnterior: null, statusNovo: "Não conectado", origemAlteracao: "importacao" },
+    ]),
+  );
+});
+
+test("registrarTransicoesStatusEmLote: preserva origem_alteracao 'importacao' em cada linha do lote", async () => {
+  const { client, chamadas } = supabaseLoteFake();
+  await registrarTransicoesStatusEmLote(client, [
+    { contatoId: "c1", empresaId: null, statusAnterior: null, statusNovo: "Não conectado", origemAlteracao: "importacao" },
+  ]);
+  assert.equal((chamadas[0].linhas[0] as { origem_alteracao: string }).origem_alteracao, "importacao");
 });

@@ -22,7 +22,7 @@ export const Route = createFileRoute("/tarefas/$id")({
   component: TarefaDetailPage,
 });
 
-type ContatoTarefa = { id: string; nome: string; linkedin: string | null; cargo: string | null };
+type ContatoTarefa = { id: string; nome: string; linkedin: string | null; cargo: string | null; fonte: string | null };
 type Tarefa = {
   id: string; titulo: string; tipo: string | null;
   empresa_id: string | null; data_vencimento: string | null; prioridade: string;
@@ -51,7 +51,7 @@ function TarefaDetailPage() {
         .from("tarefas")
         .select(
           "id,titulo,tipo,empresa_id,data_vencimento,prioridade,status,observacoes,concluida_em,responsavel_id,created_at," +
-            "tarefa_contatos(contato:contatos(id,nome,linkedin,cargo))",
+            "tarefa_contatos(contato:contatos(id,nome,linkedin,cargo,fonte))",
         )
         .eq("id", id)
         .single();
@@ -104,6 +104,10 @@ function TarefaDetailPage() {
       qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
       qc.invalidateQueries({ queryKey: ["tarefas-metricas"] });
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
+      // Faltava feedback aqui (achado da auditoria de 2026-08-13) — `tarefa`
+      // ainda reflete o status PRÉ-toggle neste instante (invalidateQueries
+      // dispara o refetch em background, não atualiza a variável na hora).
+      toast.success(tarefa && tarefa.status !== "Concluída" ? "Tarefa concluída" : "Tarefa reaberta");
     },
     onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a tarefa.")),
   });
@@ -227,7 +231,7 @@ function TarefaDetailPage() {
             <CardContent className="text-sm space-y-2">
               {tarefa.contatos.length === 0 && <div className="text-muted-foreground">Nenhum contato vinculado.</div>}
               {tarefa.contatos.map((c) => (
-                <ContatoNomeLinkedin key={c.id} id={c.id} nome={c.nome} linkedin={c.linkedin} />
+                <ContatoNomeLinkedin key={c.id} id={c.id} nome={c.nome} linkedin={c.linkedin} fonte={c.fonte} />
               ))}
               {tarefa.empresa_id && empresaMap[tarefa.empresa_id] && (
                 <div className="text-xs text-muted-foreground pt-1">

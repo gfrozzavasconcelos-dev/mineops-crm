@@ -421,32 +421,61 @@ remoção de status obsoletos de 2026-08-07; antes 15, desde a fusão de
 entre CRM e extensão, distinguindo os três resultados possíveis (data,
 `null` = limpar, `undefined` = não mexer).
 
-**Verificação/confirmação generalizada (2026-08-08), tetos por família desde
-2026-08-11** — a regra "ainda sem retorno" (`verificacoesAceite.ts`, mesmo
-contador `verificacoes_convite`/`verificacao_convite_em`) cobre DUAS
-famílias: aceite de convite ("Convite enviado"/"Não aceitou") e cadência de
-agendamento ("Em agendamento"/legado "Apresentação enviada"). Desde
-2026-08-11 as duas têm TETOS PRÓPRIOS — convite `MAX_VERIFICACOES_ACEITE_CONVITE
-= 3` (+2, +7, encerra), agendamento `MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2`
-(+7, encerra, inalterado) — decididos por `getMaxVerificacoesAceite(status)`/
+**Verificação/confirmação generalizada (2026-08-08), teto único de 2
+verificações nas duas famílias desde 2026-08-14** (a família convite passou
+por 2 (2026-08-04) → 3 (2026-08-11) → 2 de novo (2026-08-14, pedido explícito
+do usuário) — ver `contatos-e-cadencia.md` para o histórico completo) — a
+regra "ainda sem retorno" (`verificacoesAceite.ts`, mesmo contador
+`verificacoes_convite`/`verificacao_convite_em`) cobre DUAS famílias: aceite
+de convite ("Convite enviado"/"Não aceitou") e cadência de agendamento ("Em
+agendamento"/legado "Apresentação enviada"). Hoje as duas têm o MESMO teto
+— convite `MAX_VERIFICACOES_ACEITE_CONVITE = 2` (+2 auto na entrada do
+status, +7 na única confirmação, encerra), agendamento
+`MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2` (+7, encerra) — mas continuam
+constantes PRÓPRIAS, decididas por `getMaxVerificacoesAceite(status)`/
 `getIntervaloProximaVerificacaoAceite(status, contagemAtual)`, nunca um
-número fixo isolado. `npm run sync:extension-modelo` agora gera
-`MC_MAX_VERIFICACOES_ACEITE_CONVITE`/`MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO`
-(substituem o antigo `MC_MAX_VERIFICACOES_ACEITE` único). O espelho na
-extensão (`VA_STATUS_ELEGIVEIS`, `VA_FAMILIA_AGENDAMENTO`,
+número fixo isolado. `npm run sync:extension-modelo` gera
+`MC_MAX_VERIFICACOES_ACEITE_CONVITE`/`MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO`.
+O espelho na extensão (`VA_STATUS_ELEGIVEIS`, `VA_FAMILIA_AGENDAMENTO`,
 `getRotuloVerificacaoAceiteExt`, `getMaxVerificacoesAceiteExt`,
-`getIntervaloProximaVerificacaoAceiteExt` em `linkedin-utils.js`, fluxo de
-controle escrito à mão — não é gerado) generalizado junto, mesmo padrão de
-risco de divergência do parágrafo acima: se alguém editar só um lado, o
-teste `linkedin-utils.test.mjs`/`modeloComercialSync.test.ts` não pega
-automaticamente por si só (é fluxo de controle, comparado caso a caso, não
-100% coberto por geração) — revisar manualmente sempre que
-`STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`/tetos/intervalos mudarem no CRM.
-`background.js` (`handleRegistrarVerificacaoAceite`) parou de calcular a
-próxima data via `calcularProximoFollowupPorStatus(status)` sozinho (bug:
-sempre devolvia o intervalo da 1ª verificação, nunca avançava para o da 2ª) —
-agora usa `registrarVerificacaoAceiteExt(contagemAtual, status, agoraISO)`,
-que decide o intervalo certo internamente.
+`getIntervaloProximaVerificacaoAceiteExt`, e os novos
+`estaNaCategoriaEspecialVerificacaoExt`/`getRotuloVerificacaoAceiteComPrazoExt`
+em `linkedin-utils.js`, fluxo de controle escrito à mão — não é gerado)
+mudou junto, mesmo padrão de risco de divergência do parágrafo acima: se
+alguém editar só um lado, o teste `linkedin-utils.test.mjs` não pega
+automaticamente por si só (é fluxo de controle, comparado caso a caso em
+`modeloComercialSync.test.ts`, não 100% coberto por geração) — revisar
+manualmente sempre que `STATUS_ELEGIVEIS_VERIFICACAO_ACEITE`/tetos/intervalos
+mudarem no CRM. `background.js` (`handleRegistrarVerificacaoAceite`) usa
+`registrarVerificacaoAceiteExt(contagemAtual, status, agoraISO)`, que decide
+o intervalo certo internamente a partir de status + contagem.
+
+**Gap real corrigido em 2026-08-14: o painel do LinkedIn nunca usava o
+contador de verificações.** `content.js` só tinha o botão de reagendamento
+simples (`data-action="reagendar"` → `REAGENDAR_FOLLOWUP`, nunca conta
+verificação) — `REGISTRAR_VERIFICACAO_ACEITE` já existia em `background.js`
+desde 2026-08-11, mas o content script nunca enviava essa mensagem. Na
+prática, todo clique em "reagendar" no painel só empurrava
+`proximo_followup` de novo, sem jamais mover o contato para "Verificações
+sem aceite" — a extensão e o CRM podiam ficar em etapas divergentes da
+mesma cadência indefinidamente. Corrigido: o painel agora calcula
+`podeVerificarAceite` (via `podeRegistrarVerificacaoAceiteExt` +
+`estaNaCategoriaEspecialVerificacaoExt`, nunca inferido do texto do botão) e
+mostra um único botão dinâmico (`data-action="verificar-aceite"`, rótulo de
+`getRotuloVerificacaoAceiteComPrazoExt`) mutuamente exclusivo com o
+reagendamento simples — nenhum botão quando o contato já está em
+"Verificações sem aceite". `registrarVerificacaoAceiteContatoAtual` (novo em
+`content.js`) envia `REGISTRAR_VERIFICACAO_ACEITE` e recarrega a jornada
+(`carregarJornada()`) para o painel informativo nunca ficar desatualizado.
+
+**Bug real corrigido em 2026-08-14, espelhado dos dois lados**
+(`derivarModeloComercial`/`derivarModeloComercialExt`): a verificação de
+aceite nunca muda o status do contato, então `conexao.estado` só reconhecia
+"sem_aceite_encerrado" quando `status === "Não aceitou"` (legado) — um
+contato "Convite enviado" que esgotasse as verificações (o caso real, já que
+o status nunca muda) ficava com `estado: "convite_enviado"` para sempre, e
+`acoesSugeridas`/o painel da extensão continuavam sugerindo "Verificar
+aceite" para um contato já encerrado.
 
 ## [DECIDIDO] Limites de automação no LinkedIn (revisado em 2026-07-29)
 

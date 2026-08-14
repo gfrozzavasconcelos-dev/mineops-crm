@@ -7,7 +7,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@
 import { ExternalLink, CheckCircle2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { formatDateBR, getLinkedinHref, mensagemErroAmigavel } from "@/lib/crm/format";
-import { registrarTransicaoStatus } from "@/lib/crm/historico";
+import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
 import {
   reiniciarVerificacaoAceite,
   estaNaCategoriaEspecialVerificacao,
@@ -66,19 +66,22 @@ export function VerificacoesSemAceiteSection() {
 
   const conviteAceitoMut = useMutation({
     mutationFn: async (c: ContatoVerificacaoEspecial) => {
-      const { error } = await supabase
-        .from("contatos")
-        .update({ verificacoes_convite: reiniciarVerificacaoAceite(), status: "Conectado" } as never)
-        .eq("id", c.id);
-      if (error) throw error;
-      // Best-effort — preserva o histórico de transição, nunca bloqueia a
-      // mutation principal se falhar (mesma disciplina de historico.ts).
-      await registrarTransicaoStatus(supabase, {
-        contatoId: c.id,
-        empresaId: c.empresa_id,
-        statusAnterior: c.status,
-        statusNovo: "Conectado",
-        origemAlteracao: "verificacoes_sem_aceite",
+      // atualizarContatoComTransicaoStatus (fonte única de concorrência de
+      // status, historico.ts) — achado da auditoria de 2026-08-13: esta
+      // mutation fazia UPDATE direto + registrarTransicaoStatus separado, SEM
+      // compare-and-swap, diferente de todo outro ponto do CRM que troca
+      // status. Mesmo efeito líquido (patch + histórico), agora protegido
+      // contra edição concorrente (clique duplo, ou o contato já ter mudado
+      // de status por outra ação enquanto esta tela estava aberta).
+      await atualizarContatoComTransicaoStatus(supabase, {
+        id: c.id,
+        patch: { verificacoes_convite: reiniciarVerificacaoAceite(), status: "Conectado" },
+        transicao: {
+          statusAnterior: c.status,
+          statusNovo: "Conectado",
+          empresaId: c.empresa_id,
+          origemAlteracao: "verificacoes_sem_aceite",
+        },
       });
     },
     onSuccess: () => {

@@ -72,6 +72,7 @@ import {
 import {
   protegerPatchPerdaMotivos, comSelectPerdaMotivos,
   comSelectServicosProdutos, protegerPatchServicosProduto, garantirPatchNaoVazio,
+  comSelectVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
 import { formatDateBR, formatMoeda, getLinkedinHref, getSafeExternalHref, mensagemErroAmigavel } from "@/lib/crm/format";
 import { toCSV, downloadCSV, slugifyNomeEmpresa } from "@/lib/crm/csv";
@@ -83,6 +84,7 @@ import {
   aplicarRegraFollowupPorStatus,
   type PatchRegraFollowup,
 } from "@/lib/crm/atividades";
+import { contatoTemAcaoPendente, contatoTemFollowupVencido } from "@/lib/crm/verificacoesAceite";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
@@ -133,6 +135,7 @@ type Contato = {
   motivo_perda?: string | null;
   perda_motivos?: string[] | null;
   servicos_produtos?: string[] | null;
+  verificacoes_convite?: number | null;
 };
 type Oportunidade = { id: string; etapa: string };
 type Negocio = {
@@ -183,9 +186,11 @@ function EmpresaDetailPage() {
       const { data, error } = await supabase
         .from("contatos")
         .select(
-          comSelectServicosProdutos(
-            comSelectPerdaMotivos(
-              "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,fonte,canais_conversa,motivo_perda",
+          comSelectVerificacoesAceite(
+            comSelectServicosProdutos(
+              comSelectPerdaMotivos(
+                "id,nome,cargo,area,senioridade,status,prioridade,proximo_followup,linkedin,data_primeira_abordagem,data_ultima_interacao,responsavel_id,observacoes,fonte,canais_conversa,motivo_perda",
+              ),
             ),
           ),
         )
@@ -289,8 +294,20 @@ function EmpresaDetailPage() {
   // preservar aqui e a jornada vale para a lista completa.
   const { modeloPorContato } = useModeloComercialPagina(contatos);
 
+  // Causa raiz corrigida (2026-08-13, estendida em 2026-08-14): antes tomava o
+  // MÍNIMO `proximo_followup` de TODOS os contatos, inclusive Perdido/Ganho/
+  // Cliente/"Em nutrição" (nunca ação pendente de fato) e, desde 2026-08-14,
+  // também excluído quem já esgotou o teto de "Verificações sem aceite" —
+  // esse contato continua com status "Convite enviado"/"Em agendamento" (a
+  // verificação nunca muda o status), e a ÚLTIMA verificação de propósito não
+  // reagenda `proximo_followup` (a razão do teto existir), então a data velha
+  // que sobra ali voltaria a aparecer como pendência (contatoTemAcaoPendente,
+  // verificacoesAceite.ts — mesma régua de /atividades-atrasadas). Filtrar
+  // ANTES de tomar o mínimo garante que o badge "Próximo follow-up"/"Atraso"
+  // do cabeçalho da empresa nunca mostre uma pendência que não existe.
+  const contatosComAcaoPendente = contatos.filter(contatoTemAcaoPendente);
   const proximoFollowup =
-    contatos
+    contatosComAcaoPendente
       .map((c) => c.proximo_followup)
       .filter((d): d is string => !!d)
       .sort()[0] ?? null;
@@ -1051,10 +1068,10 @@ function EmpresaDetailPage() {
         respMapJornada={respMap}
       />
       <ContatoSection
-        titulo="Contatos com comunicação em andamento"
+        titulo="Contatos em nutrição"
         contatos={abordadosAtivos}
         respMap={respMap}
-        vazio="Nenhum contato com comunicação em andamento."
+        vazio="Nenhum contato em nutrição."
         edicao={edicaoContatos}
         modeloPorContato={modeloPorContato}
         empresaIdAtual={id}
@@ -1495,9 +1512,7 @@ function ContatoSection({
           </div>
         )}
         {visiveis.map((c) => {
-          const vencido = c.proximo_followup
-            ? isFollowupVencido({ proximo_followup: c.proximo_followup })
-            : false;
+          const vencido = contatoTemFollowupVencido(c);
           return (
             <div key={c.id} className="border rounded-md px-2.5 py-2 flex items-center gap-3">
               <div className="min-w-0 flex-1">

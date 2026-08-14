@@ -23,8 +23,16 @@ export function useResponsavelAtual() {
   const auth = useAuth();
   const email = auth.user?.email?.toLowerCase().trim() ?? null;
 
+  // Chave PRÓPRIA ("responsaveis", "email-ativo"), nunca ["responsaveis"] sozinha —
+  // ~14 telas já usam essa chave com select("id,nome") (mais estreito). Achado da
+  // auditoria de 2026-08-13: como o cache do TanStack Query dedupe só pela chave
+  // (nunca pelo select), duas queries diferentes sob a MESMA chave literal fazem
+  // uma delas "vencer" e a outra ler um shape que não pediu — aqui isso zerava
+  // silenciosamente `email`/`ativo` (undefined) sempre que o usuário navegasse
+  // para outra tela antes de abrir o raio, fazendo `responsavelAtual` nunca casar
+  // mesmo com o responsável corretamente cadastrado.
   const { data: responsaveis = [], isLoading } = useQuery({
-    queryKey: ["responsaveis"],
+    queryKey: ["responsaveis", "email-ativo"],
     queryFn: async () =>
       ((await supabase.from("responsaveis").select("id,nome,email,ativo").order("nome")).data ??
         []) as { id: string; nome: string; email: string | null; ativo: boolean }[],

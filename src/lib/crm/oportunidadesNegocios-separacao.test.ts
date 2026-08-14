@@ -74,7 +74,9 @@ test("registrar interação NUNCA cria oportunidade nem negócio", () => {
   for (const arquivo of [
     ["src", "lib", "crm", "registrarInteracao.ts"],
     ["src", "hooks", "useRegistrarInteracao.ts"],
-    ["src", "components", "comercial", "RegistrarInteracaoDialog.tsx"],
+    // RegistrarInteracaoDialog.tsx foi removido em 2026-08-13 (reformulação do
+    // raio): o formulário paralelo deixou de existir — o raio agora só navega
+    // para o diálogo oficial de /interacoes, coberto pelo teste de rotas abaixo.
     ["src", "components", "comercial", "AcoesRapidasContato.tsx"],
   ]) {
     const fonte = ler(...arquivo);

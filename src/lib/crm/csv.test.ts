@@ -52,6 +52,40 @@ test("parseCSV: ignora linhas em branco", () => {
   assert.equal(linhas.length, 2);
 });
 
+// ---------------------------------------------------------------------------
+// Bug real corrigido em 2026-08-13 (achado de auditoria técnica): o parser
+// fazia split("\n") ANTES de interpretar aspas — um campo com quebra de linha
+// dentro de aspas (ex.: Observações exportadas por toCSV, que só envolve o
+// valor em aspas, nunca escapa o "\n") virava DUAS linhas malformadas ao
+// reimportar, corrompendo o dado em silêncio.
+// ---------------------------------------------------------------------------
+
+test("parseCSV: round-trip com toCSV preserva um valor com QUEBRA DE LINHA dentro de aspas (ex.: Observações multi-linha)", () => {
+  const linhas = [{ Nome: "João", Observacoes: "linha um\nlinha dois" }];
+  const csv = toCSV(linhas);
+  const de_volta = parseCSV(csv);
+  assert.equal(de_volta.length, 1, "não pode virar 2 linhas — o \\n estava dentro de aspas");
+  assert.equal(de_volta[0].Nome, "João");
+  assert.equal(de_volta[0].Observacoes, "linha um\nlinha dois");
+});
+
+test("parseCSV: campo multi-linha entre aspas não corrompe as linhas VIZINHAS (antes e depois continuam corretas)", () => {
+  const csv = 'Nome,Observacoes\nJoao,"linha um\nlinha dois"\nMaria,ok';
+  const linhas = parseCSV(csv);
+  assert.equal(linhas.length, 2, "exatamente 2 registros — o \\n interno não pode virar um 3º registro fantasma");
+  assert.equal(linhas[0].Nome, "Joao");
+  assert.equal(linhas[0].Observacoes, "linha um\nlinha dois");
+  assert.equal(linhas[1].Nome, "Maria");
+  assert.equal(linhas[1].Observacoes, "ok");
+});
+
+test("parseCSV: duas quebras de linha dentro do mesmo campo entre aspas continuam um único valor", () => {
+  const csv = 'Nome,Observacoes\nJoao,"um\ndois\ntres"';
+  const linhas = parseCSV(csv);
+  assert.equal(linhas.length, 1);
+  assert.equal(linhas[0].Observacoes, "um\ndois\ntres");
+});
+
 test("slugifyNomeEmpresa: minúsculas, sem acento, espaços viram hífen", () => {
   assert.equal(slugifyNomeEmpresa("Vale S.A."), "vale-s-a");
   assert.equal(slugifyNomeEmpresa("Ação Mineração"), "acao-mineracao");

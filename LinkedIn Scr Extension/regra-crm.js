@@ -87,6 +87,12 @@ const CRM_AREA_TERMOS = {
     "servicos tecnicos",
     "compras",
     "supply",
+    "gerente de produção",
+    "gerente de producao",
+    "coordenador de manutenção",
+    "coordenador de manutencao",
+    "coordenadora de manutenção",
+    "coordenadora de manutencao",
     "mantenimiento",
     "confiabilidad",
     "logística de",
@@ -100,6 +106,23 @@ const CRM_AREA_TERMOS = {
     "supply chain",
     "procurement",
     "technical services",
+    "operational",
+    "manufacturing",
+    "mine operations",
+    "industrial operations",
+    "reliability engineering",
+    "reliability engineer",
+    "asset management",
+    "asset integrity",
+    "maintenance planning",
+    "distribution",
+    "transportation",
+    "warehousing",
+    "materials management",
+    "scm",
+    "head of operations",
+    "maintenance coordinator",
+    "maintenance manager",
   ],
   Planejamento: [
     "planejamento estratégico",
@@ -118,6 +141,10 @@ const CRM_AREA_TERMOS = {
     "integrated planning",
     "capacity planning",
     "demand planning",
+    "production planning",
+    "operations planning",
+    "sales & operations planning",
+    "supply planning",
     "planejamento",
     "planificación",
     "planificacion",
@@ -139,6 +166,10 @@ const CRM_AREA_TERMOS = {
     "engenharia mecanica",
     "engenharia elétrica",
     "engenharia eletrica",
+    "engenheiro de processos",
+    "engenheira de processos",
+    "diretor de engenharia",
+    "diretora de engenharia",
     "ingeniería industrial",
     "ingenieria industrial",
     "ingeniería de procesos",
@@ -147,6 +178,17 @@ const CRM_AREA_TERMOS = {
     "mechanical engineer",
     "electrical engineer",
     "industrial engineer",
+    "industrial engineering",
+    "mechanical engineering",
+    "electrical engineering",
+    "civil engineering",
+    "automation engineering",
+    "automation engineer",
+    "production engineering",
+    "manufacturing engineer",
+    "manufacturing engineering",
+    "metallurgy manager",
+    "gerente de metalurgia",
     "engenharia",
     "ingeniería",
     "ingenieria",
@@ -206,6 +248,10 @@ const CRM_AREA_TERMOS = {
     "program manager",
     "programme manager",
     "project controls manager",
+    "project engineering manager",
+    "program management",
+    "portfolio management",
+    "capex projects",
     "pmo",
     "capex",
     "portfolio",
@@ -274,12 +320,20 @@ const CRM_AREA_TERMOS = {
     "excelência operacional",
     "excelencia operacional",
     "processos de melhoria",
+    "especialista em melhoria contínua",
+    "especialista em melhoria continua",
     "mejora continua",
     "excelencia operativa",
+    "especialista en mejora continua",
     "continuous improvement",
     "operational excellence",
     "business excellence",
     "process improvement",
+    "lean six sigma",
+    "lean manufacturing",
+    "black belt",
+    "master black belt",
+    "lss",
     "lean",
     "six sigma",
     "kaizen",
@@ -302,6 +356,15 @@ const CRM_AREA_TERMOS = {
     "performance operativa",
     "operational performance",
   ],
+};
+const CRM_AREA_PESO_SIGLA_FORTE = {
+  pmo: 0.75,
+  "s&op": 0.75,
+  sop: 0.75,
+  lss: 0.75,
+  scm: 0.75,
+  capex: 0.75,
+  pcp: 0.75,
 };
 const CRM_SENIORIDADE_PRECEDENCIA = [
   {
@@ -347,7 +410,7 @@ const CRM_SENIORIDADE_PRECEDENCIA = [
       "direcao",
     ],
   },
-  { senioridade: "Head", termos: ["head of", "head", "líder", "lider"] },
+  { senioridade: "Head", termos: ["head of", "head", "líder", "lider", "leader"] },
   { senioridade: "Superintendente", termos: ["superintendente", "superintendent"] },
   {
     senioridade: "Gerente",
@@ -387,6 +450,22 @@ const CRM_SENIORIDADE_PRECEDENCIA = [
       "advisor",
       "assessor",
       "assesora",
+      "associate",
+      "associado",
+      "associada",
+      "master",
+      "staff",
+      "fellow",
+      "principal",
+      "sme",
+      "subject matter expert",
+      "black belt",
+      "master black belt",
+      "lead",
+      "team lead",
+      "technical lead",
+      "engineering professional",
+      "technical professional",
     ],
   },
   { senioridade: "Analista", termos: ["analista", "analyst"] },
@@ -423,6 +502,8 @@ const CRM_SENIORIDADES_LIDERANCA = [
 ];
 const CRM_PRESIDENTE = ["presidente", "president"];
 const CRM_VICE_PRESIDENTE_REGEX_FONTE = "vice[\\s-]?president(e)?";
+const CRM_ESPECIALISTA_ENGENHEIRO_REGEX_FONTE =
+  "\\b(engenheiro|engenheira|ingeniero|ingeniera|engineer)\\b";
 // CRM_REGRA:GENERATED:END
 
 // ---------------------------------------------------------------------------
@@ -440,8 +521,15 @@ function crmNormalizarTextoProfissional(texto) {
     .trim();
 }
 
-/** Termo mais específico (mais palavras) pesa mais — igual ao CRM. */
+/**
+ * Termo mais específico (mais palavras) pesa mais — igual ao CRM. Siglas
+ * curtas mas inequívocas (CRM_AREA_PESO_SIGLA_FORTE — PMO/S&OP/LSS/SCM/
+ * CAPEX/PCP) têm peso próprio, maior do que a contagem de palavras daria —
+ * auditoria de 2026-08-13, ver PESO_SIGLA_FORTE em areaClassifier.ts.
+ */
 function crmPesoPorTamanho(termo) {
+  const chave = termo.trim().toLowerCase();
+  if (chave in CRM_AREA_PESO_SIGLA_FORTE) return CRM_AREA_PESO_SIGLA_FORTE[chave];
   const palavras = termo.trim().split(/\s+/).length;
   if (palavras >= 3) return 0.95;
   if (palavras === 2) return 0.75;
@@ -503,12 +591,30 @@ function crmIsPresidenteChefeExecutivo(texto) {
   return crmContemAlgum(texto.replace(regex, ""), CRM_PRESIDENTE);
 }
 
+/**
+ * "Engineer"/"Engenheiro" no tier Especialista, com fronteira de palavra
+ * EXPLÍCITA — nunca via crmContemAlgum (que trataria como substring, palavra
+ * >4 caracteres, e bateria dentro de "Engineering" também, quebrando
+ * "Engineering Analyst"). Auditoria de 2026-08-13, espelho de
+ * SENIORIDADE_ENGENHEIRO_REGEX em classify.ts.
+ */
+function crmIsEngenheiroEspecialista(texto) {
+  const regex = new RegExp(CRM_ESPECIALISTA_ENGENHEIRO_REGEX_FONTE);
+  return regex.test(texto);
+}
+
 /** Senioridade oficial pelo texto, na ordem de precedência gerada. */
 function crmClassificarSenioridadePorTexto(texto) {
   for (const nivel of CRM_SENIORIDADE_PRECEDENCIA) {
     if (nivel.senioridade === "C-Level") {
       if (crmContemAlgum(texto, nivel.termos) || crmIsPresidenteChefeExecutivo(texto)) {
         return "C-Level";
+      }
+      continue;
+    }
+    if (nivel.senioridade === "Especialista") {
+      if (crmContemAlgum(texto, nivel.termos) || crmIsEngenheiroEspecialista(texto)) {
+        return "Especialista";
       }
       continue;
     }

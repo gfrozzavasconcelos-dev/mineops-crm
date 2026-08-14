@@ -72,33 +72,52 @@ export function validarLinhasCSV(linhas: number): string | null {
   return null;
 }
 
+/**
+ * Bug real corrigido em 2026-08-13 (achado de auditoria): a versão anterior
+ * fazia `text.split("\n")` ANTES de interpretar aspas — um campo exportado
+ * pelo próprio `toCSV` com quebra de linha dentro de aspas (ex.: Observações
+ * multi-linha, que `esc()` só envolve em aspas, nunca escapa o "\n") virava
+ * DUAS linhas de CSV malformadas ao reimportar, corrompendo o dado em
+ * silêncio (sem erro, sem aviso). Corrigido como state machine caractere a
+ * caractere: `inQuotes` atravessa o texto INTEIRO, nunca é resetado por
+ * linha — uma quebra de linha só separa registros quando ocorre FORA de
+ * aspas.
+ */
 export function parseCSV(text: string): Record<string, string>[] {
-  const lines = text.replace(/\r/g, "").split("\n").filter((l) => l.trim().length > 0);
-  if (lines.length === 0) return [];
-  const parseLine = (line: string) => {
-    const out: string[] = [];
-    let cur = "";
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (inQuotes) {
-        if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
-        else if (ch === '"') inQuotes = false;
-        else cur += ch;
-      } else {
-        if (ch === '"') inQuotes = true;
-        else if (ch === ",") { out.push(cur); cur = ""; }
-        else cur += ch;
-      }
+  const semCR = text.replace(/\r/g, "");
+  const linhas: string[][] = [];
+  let linhaAtual: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < semCR.length; i++) {
+    const ch = semCR[i];
+    if (inQuotes) {
+      if (ch === '"' && semCR[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cur += ch;
+      continue;
     }
-    out.push(cur);
-    return out;
-  };
-  const headers = parseLine(lines[0]).map((h) => h.trim());
-  return lines.slice(1).map((l) => {
-    const cells = parseLine(l);
+    if (ch === '"') { inQuotes = true; continue; }
+    if (ch === ",") { linhaAtual.push(cur); cur = ""; continue; }
+    if (ch === "\n") { linhaAtual.push(cur); linhas.push(linhaAtual); linhaAtual = []; cur = ""; continue; }
+    cur += ch;
+  }
+  // Última linha, se o arquivo não terminar com quebra de linha.
+  if (cur.length > 0 || linhaAtual.length > 0) {
+    linhaAtual.push(cur);
+    linhas.push(linhaAtual);
+  }
+
+  // Mesma régua de antes: descarta só linha totalmente vazia (célula única em
+  // branco) — nunca uma linha com campos vazios legítimos.
+  const linhasComDado = linhas.filter((cols) => !(cols.length === 1 && cols[0].trim() === ""));
+  if (linhasComDado.length === 0) return [];
+
+  const headers = linhasComDado[0].map((h) => h.trim());
+  return linhasComDado.slice(1).map((cols) => {
     const row: Record<string, string> = {};
-    headers.forEach((h, i) => { row[h] = (cells[i] ?? "").trim(); });
+    headers.forEach((h, i) => { row[h] = (cols[i] ?? "").trim(); });
     return row;
   });
 }

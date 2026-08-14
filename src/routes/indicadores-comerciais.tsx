@@ -17,23 +17,33 @@ import { EmptyState } from "@/components/EmptyState";
 import { Building2, History, ShieldCheck } from "lucide-react";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
-  contatosStats,
-  isContatoIniciado,
-  isEncerrado,
   isEmConversa,
+  STATUS_EM_CONVERSA,
   MOTIVOS_PERDA,
   MOTIVO_PERDA_LABEL,
   type MotivoPerda,
 } from "@/lib/crm/situacao";
-import { isFollowupVencido, getAtividadesVencidas } from "@/lib/crm/atividades";
+import {
+  getVerificacoesAceiteVencidas,
+  getFollowupsComerciaisVencidos,
+  contatoEhVerificacaoAceite,
+  estaNaCategoriaEspecialVerificacao,
+} from "@/lib/crm/verificacoesAceite";
 import { isOportunidadeAtiva } from "@/lib/crm/oportunidades";
-import { proximaAcaoNegocio } from "@/lib/crm/negocios";
+import { proximaAcaoNegocio, isNegocioAtivo } from "@/lib/crm/negocios";
 import {
   agruparHistoricoPorContato,
   calcularFunilCompleto,
   calcularTempoPorEtapa,
   calcularCicloComercialMedio,
   calcularHistoricoPorPeriodo,
+  calcularContatosAbordados,
+  calcularOrigemAcumuladaEtapa,
+  contarEventosComerciais,
+  calcularTaxaPercentual,
+  EVENTOS_ABORDAGEM,
+  EVENTOS_RESPOSTA,
+  contatoAlcancouAbordagemBI,
   contarTotalPerdidosUnicos,
   contarPerdasPorMotivo,
   contarOportunidadesPerdidasUnicas,
@@ -57,6 +67,7 @@ import { normalizarArrayServicosProduto } from "@/lib/crm/constants";
 import {
   comSelectServicosProdutos,
   comSelectPrazoNegocios,
+  comSelectVerificacoesAceite,
   PRAZO_OPORTUNIDADES_DISPONIVEL,
 } from "@/lib/crm/schemaFlags";
 import { formatDateBR, formatMoeda } from "@/lib/crm/format";
@@ -126,6 +137,7 @@ type ContatoIndicador = {
   created_at: string | null;
   perda_motivos: string[] | null;
   servicos_produtos?: string[];
+  verificacoes_convite?: number | null;
 };
 type OportunidadeIndicador = {
   id: string;
@@ -148,6 +160,7 @@ type NegocioIndicador = {
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
 type HistoricoRow = TransicaoStatus & { empresa_id: string | null };
+type InteracaoRow = { contato_id: string; empresa_id: string | null; tipo: string; data: string };
 
 function resolverPeriodo(
   periodo: Periodo,
@@ -202,14 +215,16 @@ function IndicadoresPage() {
     data: contatos = [],
     isLoading: contatosLoading,
     isError: contatosError,
+    isRefetching: contatosRefetching,
+    refetch: refetchContatos,
   } = useQuery({
     queryKey: ["indicadores-contatos"],
     queryFn: () =>
       fetchAllRows<ContatoIndicador>(
         "contatos",
-        comSelectServicosProdutos(
+        comSelectVerificacoesAceite(comSelectServicosProdutos(
           "id,nome,empresa_id,status,data_primeira_abordagem,proximo_followup,cargo,linkedin,linkedin_normalizado,email,telefone,area,senioridade,responsavel_id,fonte,created_at,perda_motivos",
-        ),
+        )),
       ),
   });
 
@@ -217,6 +232,8 @@ function IndicadoresPage() {
     data: oportunidades = [],
     isLoading: opsLoading,
     isError: opsError,
+    isRefetching: opsRefetching,
+    refetch: refetchOps,
   } = useQuery({
     queryKey: ["indicadores-oportunidades"],
     queryFn: () =>
@@ -230,6 +247,8 @@ function IndicadoresPage() {
     data: negocios = [],
     isLoading: negociosLoading,
     isError: negociosError,
+    isRefetching: negociosRefetching,
+    refetch: refetchNegocios,
   } = useQuery({
     // Chave PRÓPRIA (indicadores-negocios), não "negocios-min": esta página precisa
     // de colunas extras (perda_motivos/proxima_acao/prioridade) para Operação/
@@ -267,11 +286,38 @@ function IndicadoresPage() {
     },
   });
 
+  // Abordagens/Respostas (Seção 2 da auditoria) — best-effort como o histórico
+  // de transições acima: `interacoes` já existe e já é 100% real/automática
+  // (data do evento, nunca updated_at — ver registrarInteracao.ts), mas nunca
+  // deve travar a página se a tabela/coluna não estiver disponível neste
+  // ambiente.
+  const { data: interacoes = [] } = useQuery({
+    queryKey: ["indicadores-interacoes"],
+    queryFn: async () => {
+      try {
+        return await fetchAllRows<InteracaoRow>("interacoes", "contato_id,empresa_id,tipo,data");
+      } catch (error) {
+        if (import.meta.env.DEV)
+          console.warn(
+            "[indicadores] interações indisponíveis (best-effort):",
+            (error as Error).message,
+          );
+        return [] as InteracaoRow[];
+      }
+    },
+  });
+
   const { data: empresasRevisao = [], isLoading: empresasRevisaoLoading } =
     useEmpresasParaRevisao();
 
   const isLoading = contatosLoading || opsLoading || negociosLoading;
   const isError = contatosError || opsError || negociosError;
+  const isRefetching = contatosRefetching || opsRefetching || negociosRefetching;
+  const refetchTudo = () => {
+    refetchContatos();
+    refetchOps();
+    refetchNegocios();
+  };
 
   const empresaSelecionada = search.empresaId
     ? empresas.find((e) => e.id === search.empresaId)
@@ -293,6 +339,10 @@ function IndicadoresPage() {
     visao === "empresa" && empresaSelecionada
       ? historico.filter((h) => h.empresa_id === empresaSelecionada.id)
       : historico;
+  const interacoesEscopo =
+    visao === "empresa" && empresaSelecionada
+      ? interacoes.filter((i) => i.empresa_id === empresaSelecionada.id)
+      : interacoes;
   const contextoLabel =
     visao === "empresa" && empresaSelecionada ? `em ${empresaSelecionada.nome}` : "em todo o CRM";
 
@@ -322,7 +372,7 @@ function IndicadoresPage() {
       {aba !== "qualidade" && (
         <div className="flex flex-wrap items-center gap-2 mb-4">
           <Select value={periodo} onValueChange={(v) => setFiltro({ periodo: v as Periodo })}>
-            <SelectTrigger className="w-48">
+            <SelectTrigger className="w-48" aria-label="Filtrar por período">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -368,7 +418,7 @@ function IndicadoresPage() {
               value={search.empresaId ?? ""}
               onValueChange={(v) => setFiltro({ empresaId: v })}
             >
-              <SelectTrigger className="w-56">
+              <SelectTrigger className="w-56" aria-label="Selecionar empresa">
                 <SelectValue placeholder="Selecione a empresa" />
               </SelectTrigger>
               <SelectContent>
@@ -394,7 +444,15 @@ function IndicadoresPage() {
       {isLoading && <div className="text-muted-foreground">Carregando indicadores…</div>}
       {isError && (
         <div className="text-destructive">
-          Erro ao carregar indicadores — tente atualizar a página.
+          Erro ao carregar indicadores.{" "}
+          <button
+            type="button"
+            disabled={isRefetching}
+            onClick={() => refetchTudo()}
+            className="underline hover:no-underline disabled:opacity-50"
+          >
+            {isRefetching ? "Tentando…" : "Tentar novamente"}
+          </button>
         </div>
       )}
 
@@ -412,6 +470,7 @@ function IndicadoresPage() {
           oportunidades={oportunidadesEscopo}
           negocios={negociosEscopo}
           historico={historicoEscopo}
+          interacoes={interacoesEscopo}
           desde={desde}
           ate={ate}
           periodoLabel={periodoLabel}
@@ -445,6 +504,7 @@ function IndicadoresPage() {
           contatos={contatosEscopo}
           oportunidades={oportunidadesEscopo}
           negocios={negociosEscopo}
+          historico={historicoEscopo}
           responsaveis={responsaveis}
         />
       )}
@@ -452,6 +512,7 @@ function IndicadoresPage() {
       {aba === "qualidade" && (
         <AbaQualidadeDados
           contatos={contatos}
+          contatosLoading={contatosLoading}
           empresas={empresasRevisao}
           empresasLoading={empresasRevisaoLoading}
         />
@@ -471,6 +532,7 @@ function AbaVisaoGeral({
   oportunidades,
   negocios,
   historico,
+  interacoes,
   desde,
   ate,
   periodoLabel,
@@ -480,18 +542,18 @@ function AbaVisaoGeral({
   oportunidades: OportunidadeIndicador[];
   negocios: NegocioIndicador[];
   historico: HistoricoRow[];
+  interacoes: InteracaoRow[];
   desde: Date;
   ate: Date;
   periodoLabel: string;
   contextoLabel: string;
 }) {
-  const stats = useMemo(() => contatosStats(contatos), [contatos]);
   const oportunidadesAbertas = useMemo(
     () => oportunidades.filter((o) => isOportunidadeAtiva(o.etapa)).length,
     [oportunidades],
   );
   const negociosAndamento = useMemo(
-    () => negocios.filter((n) => !["Ganha", "Perdida"].includes(n.status)).length,
+    () => negocios.filter((n) => isNegocioAtivo(n.status)).length,
     [negocios],
   );
   const oportunidadesGanhas = useMemo(
@@ -502,36 +564,82 @@ function AbaVisaoGeral({
     () => negocios.filter((n) => n.status === "Ganha").length,
     [negocios],
   );
-  // Taxa geral: oportunidades geradas sobre contatos já abordados — mesma fórmula
-  // de antes, única taxa mostrada aqui (inequivocamente definida: numerador e
-  // denominador vêm de fontes reais, nunca estimados).
-  const taxaConversaoGeral =
-    stats.abordados > 0 ? (oportunidades.length / stats.abordados) * 100 : 0;
 
-  const historicoNoPeriodo = useMemo(
-    () =>
-      historico.filter((h) => {
-        const data = new Date(h.data_transicao);
-        return data >= desde && data <= ate;
-      }),
-    [historico, desde, ate],
+  // Sequências construídas do histórico COMPLETO (nunca pré-filtrado por
+  // período — auditoria de 2026-08-13: filtrar as transições antes de montar
+  // a sequência fragmenta a trajetória real do contato, perdendo a entrada ou
+  // a saída de uma etapa sempre que uma delas cai fora do período). O status
+  // VIVO de `contatos` sobrescreve o status inferido só do histórico (ver
+  // agruparHistoricoPorContato) — cobre o caso de uma transição não
+  // registrada (ver relatório da auditoria, Seção "Integridade histórica").
+  const statusAtualReal = useMemo(
+    () => new Map(contatos.map((c) => [c.id, c.status])),
+    [contatos],
   );
-  const temHistorico = historicoNoPeriodo.length > 0;
+  const sequencias = useMemo(
+    () => agruparHistoricoPorContato(historico, statusAtualReal),
+    [historico, statusAtualReal],
+  );
+  const sequenciasPorContato = useMemo(
+    () => new Map(sequencias.map((s) => [s.contatoId, s])),
+    [sequencias],
+  );
+  // "Contatos abordados" (Controle BI, regra de 2026-08-13): chegou a "Em
+  // nutrição" ou etapa posterior. O evento temporal relevante é a PRIMEIRA
+  // transição real para lá — nunca `created_at` do contato (um contato
+  // cadastrado há meses que só entrou em nutrição nos últimos 30 dias CONTA
+  // nos últimos 30 dias). `semDataConhecida` nunca é somado ao KPI — contatos
+  // sem histórico que permita saber a data ficam de fora do número do
+  // período (nunca inventamos a data), mas aparecem no aviso abaixo, nunca
+  // desaparecem em silêncio.
+  const abordagem = useMemo(
+    () => calcularContatosAbordados(contatos, sequenciasPorContato, desde, ate),
+    [contatos, sequenciasPorContato, desde, ate],
+  );
+  // Taxa geral: DECOUPLED do KPI acima de propósito — mistura-se sempre a
+  // mesma dimensão temporal nos dois lados de uma taxa (Seção 2 da auditoria:
+  // "percentuais não podem ser calculados sobre populações incompatíveis").
+  // `oportunidades.length` é uma contagem TOTAL, sem filtro de período (a
+  // tabela `oportunidades` não tem uma data de criação neste select) — por
+  // isso o denominador também precisa ser o total histórico de abordados
+  // (`abordagem.totalSnapshot`), nunca o recorte do período (`abordagem.noPeriodo`).
+  // Ambos os lados desta taxa são, deliberadamente, "desde sempre".
+  const taxaConversaoGeral =
+    abordagem.totalSnapshot > 0 ? (oportunidades.length / abordagem.totalSnapshot) * 100 : 0;
+
+  // Abordagens/Respostas (Seção 2 da auditoria) — Nível A puro: evento e
+  // timestamp já são 100% reais, direto de `interacoes.data` (nunca
+  // `updated_at`). Conta OCORRÊNCIAS (atividade), não contatos únicos — ver
+  // contarEventosComerciais em indicadores.ts.
+  const periodoFiltroInteracoes = useMemo(() => ({ desde, ate }), [desde, ate]);
+  const abordagensRealizadas = useMemo(
+    () => contarEventosComerciais(interacoes, EVENTOS_ABORDAGEM, periodoFiltroInteracoes),
+    [interacoes, periodoFiltroInteracoes],
+  );
+  const respostasRecebidas = useMemo(
+    () => contarEventosComerciais(interacoes, EVENTOS_RESPOSTA, periodoFiltroInteracoes),
+    [interacoes, periodoFiltroInteracoes],
+  );
+  const taxaResposta = calcularTaxaPercentual(respostasRecebidas, abordagensRealizadas);
+
+  const temHistorico = historico.length > 0;
   // Evolução comercial — ÚNICA série da Visão Geral: contatos que entraram em
   // estágio avançado do funil (STATUS_EM_CONVERSA — a mesma régua estrita do card
   // "Em conversa" do Dashboard) por dia, no período. Substitui os 3 cards de
   // "Histórico por período" que existiam antes (Reunião realizada/Apresentação
   // enviada/Oportunidade criada) — os dois primeiros mediam status LEGADOS sem
-  // nenhuma transição nova possível sob a régua vigente.
+  // nenhuma transição nova possível sob a régua vigente. `calcularHistoricoPorPeriodo`
+  // já filtra pelo período internamente — nunca passar um histórico pré-filtrado
+  // aqui (faria o mesmo filtro duas vezes, sem ganho e com risco de divergir).
   const evolucao = useMemo(
     () =>
       calcularHistoricoPorPeriodo(
-        historicoNoPeriodo,
-        ["Em agendamento", "Agendado", "Em proposta"],
+        historico,
+        [...STATUS_EM_CONVERSA],
         desde,
         ate,
       ),
-    [historicoNoPeriodo, desde, ate],
+    [historico, desde, ate],
   );
 
   return (
@@ -541,13 +649,53 @@ function AbaVisaoGeral({
           Visão geral {contextoLabel} · {periodoLabel}
         </h2>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
-          <Kpi label="Contatos abordados" value={stats.abordados} />
+          <Kpi
+            label="Contatos abordados"
+            value={abordagem.noPeriodo}
+            hint="Entraram em nutrição ou etapa posterior no período"
+          />
           <Kpi label="Oportunidades abertas" value={oportunidadesAbertas} tone="accent" />
           <Kpi label="Negócios em andamento" value={negociosAndamento} tone="accent" />
           <Kpi label="Oportunidades ganhas" value={oportunidadesGanhas} tone="success" />
           <Kpi label="Negócios ganhos" value={negociosGanhos} tone="success" />
-          <Kpi label="Taxa geral de conversão" value={`${taxaConversaoGeral.toFixed(1)}%`} />
+          <Kpi
+            label="Taxa geral de conversão"
+            value={`${taxaConversaoGeral.toFixed(1)}%`}
+            hint="Sobre o total histórico de abordados, não só o período"
+          />
         </div>
+        {abordagem.semDataConhecida > 0 && (
+          <p className="text-xs text-muted-foreground mt-2">
+            + {abordagem.semDataConhecida} contato(s) já abordado(s) sem histórico suficiente para
+            saber quando — não entram no número acima (nunca inventamos a data).
+          </p>
+        )}
+      </section>
+
+      <section>
+        <h2 className="text-sm font-medium text-muted-foreground mb-2">
+          Abordagem e relacionamento — atividade real de interações {periodoLabel}
+        </h2>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+          <Kpi
+            label="Abordagens realizadas"
+            value={abordagensRealizadas}
+            hint="Ocorrências registradas em Interações, nunca contatos únicos"
+          />
+          <Kpi label="Respostas recebidas" value={respostasRecebidas} />
+          <Kpi
+            label="Taxa de resposta"
+            value={taxaResposta !== null ? `${taxaResposta.toFixed(1)}%` : "—"}
+            hint="Razão de eventos no período, não conversão por contato"
+          />
+        </div>
+        {interacoes.length === 0 && (
+          <p className="text-xs text-muted-foreground mt-2">
+            Nenhuma interação registrada ainda — estes KPIs ficam automaticamente corretos conforme
+            Convite/Apresentação/Resposta passam a ser registrados em Interações (nunca dependem de
+            atualização manual).
+          </p>
+        )}
       </section>
 
       <section>
@@ -608,7 +756,6 @@ function AbaFunilConversao({
   periodoLabel: string;
   contextoLabel: string;
 }) {
-  const stats = useMemo(() => contatosStats(contatos), [contatos]);
   const emConversa = useMemo(
     () => contatos.filter((c) => isEmConversa(c.status)).length,
     [contatos],
@@ -628,25 +775,134 @@ function AbaFunilConversao({
     [negocios],
   );
 
-  const historicoNoPeriodo = useMemo(
-    () =>
-      historico.filter((h) => {
-        const data = new Date(h.data_transicao);
-        return data >= desde && data <= ate;
-      }),
-    [historico, desde, ate],
+  // Sequências do histórico COMPLETO (nunca pré-filtrado por período — ver
+  // justificativa em AbaVisaoGeral). Status vivo sobrescreve o inferido só do
+  // histórico. O filtro de período entra DENTRO de cada cálculo (cohort por
+  // data de ENTRADA na etapa — auditoria de 2026-08-13), nunca cortando o
+  // histórico por fora: só assim "entrou dentro do período, saiu fora dele"
+  // continua contando como conversão real, e "entrou antes do período" não
+  // aparece como se fosse origem deste período.
+  const temHistorico = historico.length > 0;
+  const statusAtualReal = useMemo(
+    () => new Map(contatos.map((c) => [c.id, c.status])),
+    [contatos],
   );
-  const temHistorico = historicoNoPeriodo.length > 0;
   const sequencias = useMemo(
-    () => agruparHistoricoPorContato(historicoNoPeriodo),
-    [historicoNoPeriodo],
+    () => agruparHistoricoPorContato(historico, statusAtualReal),
+    [historico, statusAtualReal],
   );
-  const funil = useMemo(() => calcularFunilCompleto(sequencias, PARES_FUNIL_CONTATO), [sequencias]);
-  const tempos = useMemo(() => calcularTempoPorEtapa(sequencias), [sequencias]);
-  const ciclo = useMemo(() => calcularCicloComercialMedio(sequencias), [sequencias]);
+  const periodoFiltro = useMemo(() => ({ desde, ate }), [desde, ate]);
+  const funil = useMemo(
+    () => calcularFunilCompleto(sequencias, PARES_FUNIL_CONTATO, periodoFiltro),
+    [sequencias, periodoFiltro],
+  );
+  const tempos = useMemo(
+    () => calcularTempoPorEtapa(sequencias, periodoFiltro),
+    [sequencias, periodoFiltro],
+  );
+  const ciclo = useMemo(
+    () => calcularCicloComercialMedio(sequencias, periodoFiltro),
+    [sequencias, periodoFiltro],
+  );
+
+  // Estoque acumulado por etapa (Nível A/B + inferência Nível C — nunca uma
+  // data inventada, ver ESTAGIOS_GARANTIDOS em indicadores.ts) — SEMPRE
+  // snapshot global, nunca filtrado por período: responde "quantos já
+  // alcançaram esta etapa alguma vez", nunca "quantos entraram no período"
+  // (isso já é `origem`/coorte, na tabela do funil abaixo). Reconstrói o gap
+  // descrito na Seção 18 da auditoria (contatos comprovadamente avançados
+  // sem uma linha de histórico específica da transição).
+  const sequenciasPorContato = useMemo(
+    () => new Map(sequencias.map((s) => [s.contatoId, s])),
+    [sequencias],
+  );
+  const acumuladoPorEtapa = useMemo(() => {
+    const etapas = new Set<string>();
+    PARES_FUNIL_CONTATO.forEach(([de, para]) => {
+      etapas.add(de);
+      etapas.add(para);
+    });
+    return new Map(
+      Array.from(etapas).map((etapa) => [
+        etapa,
+        calcularOrigemAcumuladaEtapa(contatos, sequenciasPorContato, etapa),
+      ]),
+    );
+  }, [contatos, sequenciasPorContato]);
+
+  // Prospecção — cadência de aceite de convite (pré-conexão). Nunca soma com
+  // follow-up comercial (Seção 6 da auditoria — ver verificacoesAceite.ts).
+  const convitesAcumulados = acumuladoPorEtapa.get("Convite enviado")?.total ?? 0;
+  const aceitesAcumulados = acumuladoPorEtapa.get("Conectado")?.total ?? 0;
+  const taxaAceite = calcularTaxaPercentual(aceitesAcumulados, convitesAcumulados);
+  // Só a família CONVITE ("Convite enviado"/"Não aceitou") — nunca
+  // "Em agendamento"/"Apresentação enviada" aqui: essas são PÓS-conexão
+  // (só existem depois de "Conectado"), logo são follow-up comercial, mesmo
+  // reaproveitando o mesmo contador `verificacoes_convite` na persistência
+  // (decisão de schema, nunca de categoria de negócio — ver
+  // contatoEhVerificacaoAceite em verificacoesAceite.ts).
+  const naCadenciaAceite = useMemo(
+    () =>
+      contatos.filter(
+        (c) =>
+          contatoEhVerificacaoAceite(c) &&
+          !estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0, c.status),
+      ),
+    [contatos],
+  );
+  const verificacoesAceiteVencidasFunil = useMemo(
+    () => getVerificacoesAceiteVencidas(contatos),
+    [contatos],
+  );
+  const verificacoesAceitePrevistas = Math.max(
+    0,
+    naCadenciaAceite.length - verificacoesAceiteVencidasFunil.length,
+  );
+  const verificacoesSemAceite = useMemo(
+    () =>
+      contatos.filter(
+        (c) =>
+          contatoEhVerificacaoAceite(c) &&
+          estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0, c.status),
+      ).length,
+    [contatos],
+  );
 
   return (
     <div className="flex flex-col gap-6">
+      <section>
+        <h2 className="text-sm font-medium text-muted-foreground mb-2">
+          Prospecção — cadência de aceite de conexão (sempre estoque atual, nunca filtrado por
+          período)
+        </h2>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
+          <Kpi
+            label="Convites enviados (acumulado)"
+            value={convitesAcumulados}
+            hint="Histórico real + inferência de checkpoint obrigatório"
+          />
+          <Kpi
+            label="Aceites (acumulado)"
+            value={aceitesAcumulados}
+            hint="Chegaram a Conectado ou etapa posterior"
+          />
+          <Kpi label="Taxa de aceite" value={taxaAceite !== null ? `${taxaAceite.toFixed(1)}%` : "—"} />
+          <Kpi label="Verificações previstas" value={verificacoesAceitePrevistas} />
+          <Kpi
+            label="Verificações vencidas"
+            value={verificacoesAceiteVencidasFunil.length}
+            tone={verificacoesAceiteVencidasFunil.length > 0 ? "destructive" : "default"}
+          />
+          <Kpi label="Verificações sem aceite" value={verificacoesSemAceite} />
+        </div>
+        <p className="text-xs text-muted-foreground mt-2">
+          Cadência de aceite (pré-conexão) — nunca soma com follow-up comercial (relacionamento
+          pós-conexão, aba Operação). "Acumulado" inclui contatos sem uma linha de histórico
+          específica da transição cujo status atual comprova deterministicamente a passagem (nunca
+          uma data inventada).
+        </p>
+      </section>
+
       <section>
         <h2 className="text-sm font-medium text-muted-foreground mb-2">
           Estágio do funil {contextoLabel} · {periodoLabel}
@@ -698,10 +954,11 @@ function AbaFunilConversao({
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
                     <th className="p-3">Etapa</th>
-                    <th className="p-3">Origem</th>
+                    <th className="p-3">Origem (coorte do período)</th>
                     <th className="p-3">Convertidos</th>
                     <th className="p-3">Percentual</th>
                     <th className="p-3">Perdas</th>
+                    <th className="p-3">Acumulado (estoque total)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -712,8 +969,25 @@ function AbaFunilConversao({
                       </td>
                       <td className="p-3">{f.origem}</td>
                       <td className="p-3">{f.convertidos}</td>
-                      <td className="p-3">{f.percentual.toFixed(1)}%</td>
+                      {/* Percentual de um denominador zero não é "0% de conversão" — é
+                          "sem contato nesta etapa no período", nunca a mesma coisa
+                          (Seção 14 da auditoria: 0 real vs. dado não calculável). */}
+                      <td className="p-3">{f.origem > 0 ? `${f.percentual.toFixed(1)}%` : "—"}</td>
                       <td className="p-3">{f.perdas}</td>
+                      {/* Nunca a mesma coisa que "Origem": aqui é ESTOQUE acumulado (quantos já
+                          alcançaram `de` alguma vez, sem filtro de período), com a inferência
+                          Nível C separada (ver Prospecção acima e ESTAGIOS_GARANTIDOS em
+                          indicadores.ts). */}
+                      <td className="p-3 text-muted-foreground">
+                        {acumuladoPorEtapa.get(f.de)?.total ?? 0}
+                        {(acumuladoPorEtapa.get(f.de)?.inferidoNivelC ?? 0) > 0 && (
+                          <span className="text-xs">
+                            {" "}
+                            ({acumuladoPorEtapa.get(f.de)?.comprovado} com histórico + {" "}
+                            {acumuladoPorEtapa.get(f.de)?.inferidoNivelC} inferido)
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -772,7 +1046,7 @@ function AbaFunilConversao({
             label="Valor em aberto"
             value={formatMoeda(
               negocios
-                .filter((n) => !["Ganha", "Perdida"].includes(n.status))
+                .filter((n) => isNegocioAtivo(n.status))
                 .reduce((s, n) => s + (n.valor_total ?? 0), 0),
             )}
           />
@@ -842,7 +1116,12 @@ function AbaOperacao({
   oportunidades: OportunidadeIndicador[];
   negocios: NegocioIndicador[];
 }) {
-  const followupsVencidos = useMemo(() => getAtividadesVencidas(contatos), [contatos]);
+  // Verificação de aceite de conexão (prospecção/pré-relacionamento) NUNCA soma
+  // com follow-up comercial (relacionamento pós-conexão) — regra de negócio
+  // obrigatória (auditoria de BI, 2026-08-14): um atraso na cadência de aceite
+  // é "verificação de aceite vencida", nunca "follow-up comercial vencido".
+  const verificacoesAceiteVencidas = useMemo(() => getVerificacoesAceiteVencidas(contatos), [contatos]);
+  const followupsComerciaisVencidos = useMemo(() => getFollowupsComerciaisVencidos(contatos), [contatos]);
   const oportunidadesSemResponsavel = useMemo(
     () => oportunidades.filter((o) => !o.responsavel_id),
     [oportunidades],
@@ -861,11 +1140,16 @@ function AbaOperacao({
         <h2 className="text-sm font-medium text-muted-foreground mb-2">
           O que precisa de ação agora
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
           <Kpi
-            label="Follow-ups vencidos (contatos)"
-            value={followupsVencidos.length}
-            tone={followupsVencidos.length > 0 ? "destructive" : "default"}
+            label="Verificações de aceite vencidas"
+            value={verificacoesAceiteVencidas.length}
+            tone={verificacoesAceiteVencidas.length > 0 ? "destructive" : "default"}
+          />
+          <Kpi
+            label="Follow-ups comerciais vencidos"
+            value={followupsComerciaisVencidos.length}
+            tone={followupsComerciaisVencidos.length > 0 ? "destructive" : "default"}
           />
           <Kpi
             label="Oportunidades sem responsável"
@@ -878,28 +1162,41 @@ function AbaOperacao({
             tone={negociosSemProximaAcao.length > 0 ? "destructive" : "default"}
           />
         </div>
+        <p className="text-xs text-muted-foreground mt-2">
+          Verificação de aceite (prospecção/pré-conexão) e follow-up comercial (relacionamento
+          pós-conexão) são cadências distintas — nunca somadas na mesma métrica.
+        </p>
       </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <ListaDrillDown
-          titulo="Contatos com follow-up vencido"
-          itens={followupsVencidos.map((c) => ({
+          titulo="Verificações de aceite vencidas"
+          itens={verificacoesAceiteVencidas.map((c) => ({
             id: c.id,
             texto: `${c.nome} · ${c.status}${c.proximo_followup ? ` · vencia em ${formatDateBR(c.proximo_followup)}` : ""}`,
           }))}
-          vazio="Nenhum follow-up vencido."
+          vazio="Nenhuma verificação de aceite vencida."
           to="/contatos"
         />
         <ListaDrillDown
-          titulo="Oportunidades sem responsável"
-          itens={oportunidadesSemResponsavel.map((o) => ({
-            id: o.id,
-            texto: `${o.etapa} · ${formatMoeda(o.valor_estimado ?? 0)}`,
+          titulo="Follow-ups comerciais vencidos"
+          itens={followupsComerciaisVencidos.map((c) => ({
+            id: c.id,
+            texto: `${c.nome} · ${c.status}${c.proximo_followup ? ` · vencia em ${formatDateBR(c.proximo_followup)}` : ""}`,
           }))}
-          vazio="Todas as oportunidades têm responsável."
-          to="/oportunidades"
+          vazio="Nenhum follow-up comercial vencido."
+          to="/contatos"
         />
       </div>
+      <ListaDrillDown
+        titulo="Oportunidades sem responsável"
+        itens={oportunidadesSemResponsavel.map((o) => ({
+          id: o.id,
+          texto: `${o.etapa} · ${formatMoeda(o.valor_estimado ?? 0)}`,
+        }))}
+        vazio="Todas as oportunidades têm responsável."
+        to="/oportunidades"
+      />
       <ListaDrillDown
         titulo="Negócios sem próxima ação"
         itens={negociosSemProximaAcao.map((n) => ({
@@ -924,17 +1221,31 @@ function AbaDesempenho({
   contatos,
   oportunidades,
   negocios,
+  historico,
   responsaveis,
 }: {
   contatos: ContatoIndicador[];
   oportunidades: OportunidadeIndicador[];
   negocios: NegocioIndicador[];
+  historico: HistoricoRow[];
   responsaveis: Responsavel[];
 }) {
   const respMap = useMemo(
     () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
     [responsaveis],
   );
+  // Mesma régua de "abordado" do Controle BI (indicadores.ts) — nunca
+  // `isContatoIniciado` (mais ampla, "saiu de Não conectado") aqui: misturaria
+  // "cadastrado"/"convite enviado" com "abordado" na mesma coluna (Seção 6 da
+  // auditoria). Snapshot (sem filtro de período — esta aba não filtra por
+  // período por desenho), mas ainda usa o histórico real para decidir
+  // corretamente contatos "Perdido" que chegaram a ser abordados antes.
+  const sequenciasPorContato = useMemo(() => {
+    const statusAtualReal = new Map(contatos.map((c) => [c.id, c.status]));
+    return new Map(
+      agruparHistoricoPorContato(historico, statusAtualReal).map((s) => [s.contatoId, s]),
+    );
+  }, [historico, contatos]);
 
   const porResponsavel = useMemo(() => {
     const linhas = new Map<
@@ -952,13 +1263,15 @@ function AbaDesempenho({
         emConversa: 0,
         perdidos: 0,
       };
-      if (isContatoIniciado(c.status)) linha.abordados++;
+      if (contatoAlcancouAbordagemBI(c.status, sequenciasPorContato.get(c.id)?.eventos)) {
+        linha.abordados++;
+      }
       if (isEmConversa(c.status)) linha.emConversa++;
       if (c.status === "Perdido") linha.perdidos++;
       linhas.set(chave, linha);
     }
     return Array.from(linhas.values()).sort((a, b) => b.abordados - a.abordados);
-  }, [contatos, respMap]);
+  }, [contatos, respMap, sequenciasPorContato]);
 
   const porServico = useMemo(() => {
     const contagem = new Map<string, number>();
@@ -1091,10 +1404,12 @@ function TabelaMotivos({
 
 function AbaQualidadeDados({
   contatos,
+  contatosLoading,
   empresas,
   empresasLoading,
 }: {
   contatos: ContatoIndicador[];
+  contatosLoading: boolean;
   empresas: import("@/lib/crm/duplicadosEmpresas").EmpresaDuplicavel[];
   empresasLoading: boolean;
 }) {
@@ -1133,17 +1448,25 @@ function AbaQualidadeDados({
           Duplicidades — mesma régua de /duplicados, revisão e simulação (nada é mesclado aqui)
         </h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          <Link to="/duplicados" className="block">
-            <Kpi
-              label="Contatos duplicados"
-              value={resumoContatos.contatosEnvolvidos}
-              tone={resumoContatos.contatosEnvolvidos > 0 ? "destructive" : "default"}
-              clicavel
-            />
-          </Link>
-          <Link to="/duplicados" className="block">
-            <Kpi label="Grupos de contatos" value={resumoContatos.grupos} clicavel />
-          </Link>
+          {contatosLoading ? (
+            <Kpi label="Contatos duplicados" value="…" />
+          ) : (
+            <Link to="/duplicados" className="block">
+              <Kpi
+                label="Contatos duplicados"
+                value={resumoContatos.contatosEnvolvidos}
+                tone={resumoContatos.contatosEnvolvidos > 0 ? "destructive" : "default"}
+                clicavel
+              />
+            </Link>
+          )}
+          {contatosLoading ? (
+            <Kpi label="Grupos de contatos" value="…" />
+          ) : (
+            <Link to="/duplicados" className="block">
+              <Kpi label="Grupos de contatos" value={resumoContatos.grupos} clicavel />
+            </Link>
+          )}
           {empresasLoading ? (
             <Kpi label="Empresas duplicadas" value="…" />
           ) : (
@@ -1166,7 +1489,7 @@ function AbaQualidadeDados({
         </div>
       </section>
 
-      {resumoContatos.grupos > 0 && (
+      {!contatosLoading && resumoContatos.grupos > 0 && (
         <section>
           <h2 className="text-sm font-medium text-muted-foreground mb-2">
             Contatos duplicados — por classificação
@@ -1233,7 +1556,7 @@ function SemHistoricoSuficiente({ periodoLabel }: { periodoLabel: string }) {
     <EmptyState
       icon={History}
       title="Ainda sem dados suficientes para este cálculo."
-      description={`Esta seção depende do histórico real de mudança de status (não do status atual isolado). Nenhuma transição foi registrada em "${periodoLabel}" ainda — os números aparecem aqui conforme o histórico for se acumulando.`}
+      description={`Esta seção depende do histórico real de mudança de status (não do status atual isolado), e ainda não existe NENHUMA transição registrada — nem em "${periodoLabel}", nem em qualquer período anterior. Os números aparecem aqui conforme o histórico for se acumulando.`}
     />
   );
 }

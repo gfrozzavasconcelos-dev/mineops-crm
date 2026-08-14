@@ -18,7 +18,7 @@
     "reuniao_realizada"
   ],
   "labelEvento": {
-    "convite_enviado": "Convite enviado",
+    "convite_enviado": "Convite de conexão",
     "conexao_aceita": "Conexão aceita",
     "apresentacao_enviada": "Mensagem de apresentação enviada",
     "follow_up_apresentacao_enviado": "Follow-up da apresentação enviado",
@@ -27,11 +27,11 @@
     "portfolio_enviado": "Portfólio enviado",
     "follow_up_portfolio_enviado": "Follow-up do portfólio enviado",
     "retorno_portfolio_recebido": "Retorno do portfólio recebido",
-    "abordagem_comercial_enviada": "Abordagem comercial enviada",
+    "abordagem_comercial_enviada": "Abordagem inicial",
     "follow_up_abordagem_enviado": "Follow-up da abordagem enviado",
-    "material_enviado": "Material enviado",
+    "material_enviado": "Envio de material",
     "email_enviado": "E-mail enviado",
-    "ligacao_realizada": "Ligação realizada",
+    "ligacao_realizada": "Ligação",
     "reuniao_agendada": "Reunião agendada",
     "reuniao_realizada": "Reunião realizada"
   },
@@ -135,12 +135,14 @@
     "e-mail",
     "ligacao",
     "follow-up",
-    "outro"
+    "outro",
+    "contato de relacionamento"
   ],
   "tiposPosAbordagem": [
     "reuniao",
     "demonstracao",
-    "proposta"
+    "proposta",
+    "negociacao"
   ],
   "statusComApresentacao": [
     "1º MENSAGEM ENVIADA",
@@ -232,7 +234,7 @@
     "Preparar reunião",
     "Revisar oportunidade"
   ],
-  "maxVerificacoesAceiteConvite": 3,
+  "maxVerificacoesAceiteConvite": 2,
   "maxVerificacoesAceiteAgendamento": 2,
   "senioridades": [
     "C-Level",

@@ -75,11 +75,14 @@ import {
   SENIORIDADES,
   PRIORIDADE_CONTATO,
   STATUS_CONTATO,
+  getOpcoesStatusComLegado,
   CANAIS_CONVERSA,
+  FONTES,
   SERVICOS_PRODUTOS_CONTATO,
   normalizarArrayServicosProduto,
   construirClausulaFiltroServicosProdutos,
 } from "@/lib/crm/constants";
+import { construirClausulaFiltroOrigem } from "@/lib/crm/origemLead";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
@@ -87,10 +90,10 @@ import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import {
   protegerPatchPerdaMotivos, comSelectPerdaMotivos,
   protegerPatchServicosProduto, comSelectServicosProdutos, SERVICOS_PRODUTOS_DISPONIVEL,
-  garantirPatchNaoVazio,
+  garantirPatchNaoVazio, comSelectVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
 import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
-import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
+import { atualizarContatoComTransicaoStatus, registrarTransicaoStatus } from "@/lib/crm/historico";
 import { sanitizeSearchText, escapeIlike, getLinkedinHref, isValidEmail, mensagemErroAmigavel } from "@/lib/crm/format";
 import {
   STATUS_SEM_ATIVIDADE,
@@ -100,9 +103,8 @@ import {
   getDescricaoAtividadeContato,
   diasDeAtraso,
   getProximoContatoParaAbordagem,
-  isFollowupVencido,
-  isFollowupHoje,
 } from "@/lib/crm/atividades";
+import { contatoTemFollowupVencido, contatoTemFollowupHoje } from "@/lib/crm/verificacoesAceite";
 import { ContatoDialog } from "./-ContatoDialog";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { OptionalFilters } from "@/components/OptionalFilters";
@@ -139,6 +141,8 @@ export type ContatosSearch = {
   nivel?: string; // senioridade
   responsavelId?: string;
   canal?: string;
+  /** Origem do lead (`contatos.fonte`) — um dos valores de FONTES (constants.ts). */
+  origem?: string;
   linkedin?: "com" | "sem";
   followup?: FollowupPreset;
   followupDe?: string;
@@ -162,6 +166,7 @@ export const Route = createFileRoute("/contatos/")({
     nivel: typeof search.nivel === "string" ? search.nivel : undefined,
     responsavelId: typeof search.responsavelId === "string" ? search.responsavelId : undefined,
     canal: typeof search.canal === "string" ? search.canal : undefined,
+    origem: typeof search.origem === "string" ? search.origem : undefined,
     linkedin: search.linkedin === "com" || search.linkedin === "sem" ? search.linkedin : undefined,
     followup:
       typeof search.followup === "string" &&
@@ -217,6 +222,11 @@ export type Contato = {
    * aguardando aplicação — schemaFlags.ts). Substitui o antigo campo singular
    * servico_produto, que nunca funcionou (diagnóstico desta tarefa). */
   servicos_produtos?: string[] | null;
+  /** Verificações de aceite de convite já registradas — decide, junto do status,
+   * se um `proximo_followup` histórico ainda representa ação pendente (ver
+   * contatoTemFollowupVencido/Hoje, verificacoesAceite.ts). Só existe quando
+   * VERIFICACOES_ACEITE_DISPONIVEL for true (comSelectVerificacoesAceite). */
+  verificacoes_convite?: number | null;
 };
 export type Empresa = { id: string; nome: string };
 export type Responsavel = { id: string; nome: string };
@@ -325,6 +335,7 @@ function ContatosPage() {
   const fServicoProdutoList = useMemo(() => parseListaFiltro(search.servicoProduto), [search.servicoProduto]);
   const fSen = search.nivel ?? "all";
   const fCanal = search.canal ?? "all";
+  const fOrigem = search.origem ?? "all";
   // Filtro independente da view (combinável com qualquer status/etapa) —
   // acionado pelo indicador clicável "X contato(s) sem empresa vinculada".
   const fSemEmpresa = search.semEmpresa === "1";
@@ -339,6 +350,14 @@ function ContatosPage() {
   const buscaDebounced = search.q ?? "";
   const [openDlg, setOpenDlg] = useState(false);
   const [editing, setEditing] = useState<Partial<Contato> | null>(null);
+  // Status do contato NO MOMENTO em que o diálogo foi aberto — capturado antes
+  // de qualquer edição, pois `editing` é mutado em cada tecla (achado da
+  // auditoria de integridade do histórico, 2026-08-13): sem isto, saveMut não
+  // tinha como saber se o status mudou nem gravar a transição em
+  // historico_transicoes_status (o diálogo geral de edição gravava a troca de
+  // status direto na tabela, sem CAS e sem histórico — ao contrário do
+  // dropdown inline de Status, que já usava atualizarContatoComTransicaoStatus).
+  const [statusAoAbrirEdicao, setStatusAoAbrirEdicao] = useState<string | undefined>(undefined);
   const [toDelete, setToDelete] = useState<Contato | null>(null);
   const [perdaPendente, setPerdaPendente] = useState<{
     id: string;
@@ -355,6 +374,7 @@ function ContatosPage() {
   const [optFiltersOpen, setOptFiltersOpen] = useState(false);
   const [draftNivel, setDraftNivel] = useState(fSen);
   const [draftCanal, setDraftCanal] = useState(fCanal);
+  const [draftOrigem, setDraftOrigem] = useState(fOrigem);
 
   // Qualquer alteração de filtro/aba volta para a página 1.
   useEffect(() => {
@@ -368,6 +388,7 @@ function ContatosPage() {
     fSen,
     search.responsavelId,
     fCanal,
+    fOrigem,
     view,
     search.linkedin,
     search.followup,
@@ -429,6 +450,7 @@ function ContatosPage() {
     fSen,
     fRespList,
     fCanal,
+    fOrigem,
     view,
     fStatusList,
     fServicoProdutoList,
@@ -484,6 +506,19 @@ function ContatosPage() {
     }
 
     if (fCanal !== "all") q = q.contains("canais_conversa", [fCanal]);
+
+    // Origem do lead (contatos.fonte) — server-side, nunca carrega tudo pra
+    // filtrar no client. Cláusula pura e testável em origemLead.ts (mesmo
+    // padrão de construirClausulaFiltroServicosProdutos); PRM Minitab usa a
+    // MESMA lista de grafias aceitas do selo/badge — nunca uma segunda régua.
+    {
+      const clausulaOrigem = construirClausulaFiltroOrigem(fOrigem);
+      if (clausulaOrigem.tipo === "ilike_or") {
+        q = q.or(clausulaOrigem.grafias.map((a) => `fonte.ilike.${escapeIlike(a)}`).join(","));
+      } else if (clausulaOrigem.tipo === "igual") {
+        q = q.eq("fonte", clausulaOrigem.valor);
+      }
+    }
 
     if (search.linkedin === "com") q = q.not("linkedin", "is", null);
     else if (search.linkedin === "sem") q = q.is("linkedin", null);
@@ -593,9 +628,9 @@ function ContatosPage() {
             // true (depois da migration aplicada) — confirmado empiricamente que
             // selecionar uma coluna inexistente derruba a query INTEIRA (Postgrest
             // 42703), não só aquele campo. Ver src/lib/crm/schemaFlags.ts.
-            comSelectServicosProdutos(comSelectPerdaMotivos(
+            comSelectVerificacoesAceite(comSelectServicosProdutos(comSelectPerdaMotivos(
               "id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,tags,fonte,canais_conversa,motivo_perda",
-            )),
+            ))),
           )
           .abortSignal(signal),
       );
@@ -675,7 +710,14 @@ function ContatosPage() {
     });
 
   const saveMut = useMutation({
-    mutationFn: async (payload: Partial<Contato>) => {
+    mutationFn: async ({
+      payload,
+      statusAnterior,
+    }: {
+      payload: Partial<Contato>;
+      /** Status capturado quando o diálogo abriu — undefined em cadastro novo (nunca há transição a registrar). */
+      statusAnterior?: string;
+    }) => {
       if (!payload.nome?.trim()) throw new Error("Nome é obrigatório");
       if (!payload.cargo?.trim()) throw new Error("Cargo é obrigatório");
       if (!payload.empresa_id) throw new Error("Empresa é obrigatória");
@@ -725,14 +767,47 @@ function ContatosPage() {
       const servicosProdutosBloqueado =
         !SERVICOS_PRODUTOS_DISPONIVEL && (payload.servicos_produtos?.length ?? 0) > 0;
       if (payload.id) {
-        const { error } = await supabase
-          .from("contatos")
-          .update(clean as never)
-          .eq("id", payload.id);
-        if (error) throw error;
+        // Achado da auditoria de integridade do histórico (2026-08-13): este
+        // diálogo grava Status como campo comum de edição — precisa do MESMO
+        // caminho de fieldMut (CAS + registro em historico_transicoes_status),
+        // nunca um `.update()` direto, ou a troca de status feita por aqui
+        // nunca aparece no funil/tempo-por-etapa do Controle BI.
+        const statusMudou =
+          clean.status !== undefined && statusAnterior !== undefined && clean.status !== statusAnterior;
+        await atualizarContatoComTransicaoStatus(supabase, {
+          id: payload.id,
+          patch: clean,
+          transicao: statusMudou
+            ? {
+                statusAnterior: statusAnterior as string,
+                statusNovo: clean.status as string,
+                empresaId: clean.empresa_id ?? null,
+                origemAlteracao: "pagina_contato",
+              }
+            : undefined,
+        });
       } else {
-        const { error } = await supabase.from("contatos").insert(clean as never);
+        // Auditoria de BI (2026-08-14): cadastro novo não registrava o status
+        // inicial no histórico — um contato criado já em "Convite enviado"/
+        // "Conectado" (ex.: retomando um contato externo à extensão) não
+        // deixava rastro dessa entrada, subcontando a origem real do funil
+        // (Seção 18 da auditoria). `statusAnterior: null` é o próprio fato —
+        // nunca inventa uma etapa anterior que o contato não teve no CRM.
+        const { data, error } = await supabase
+          .from("contatos")
+          .insert(clean as never)
+          .select("id")
+          .single();
         if (error) throw error;
+        if (clean.status) {
+          await registrarTransicaoStatus(supabase, {
+            contatoId: (data as { id: string }).id,
+            empresaId: clean.empresa_id ?? null,
+            statusAnterior: null,
+            statusNovo: clean.status as string,
+            origemAlteracao: "pagina_contato",
+          });
+        }
       }
       return { servicosProdutosBloqueado };
     },
@@ -864,6 +939,12 @@ function ContatosPage() {
         label: `Canal: ${fCanal}`,
         onRemove: () => setFiltro({ canal: undefined }),
       });
+    if (fOrigem !== "all")
+      list.push({
+        key: "origem",
+        label: `Origem: ${fOrigem}`,
+        onRemove: () => setFiltro({ origem: undefined }),
+      });
     if (search.linkedin)
       list.push({
         key: "linkedin",
@@ -899,6 +980,7 @@ function ContatosPage() {
     fRespList,
     fSen,
     fCanal,
+    fOrigem,
     search.linkedin,
     search.followup,
     fSemEmpresa,
@@ -916,6 +998,7 @@ function ContatosPage() {
       nivel: undefined,
       responsavelId: undefined,
       canal: undefined,
+      origem: undefined,
       linkedin: undefined,
       followup: undefined,
       followupDe: undefined,
@@ -969,11 +1052,19 @@ function ContatosPage() {
               open={openDlg}
               onOpenChange={(o) => {
                 setOpenDlg(o);
-                if (!o) setEditing(null);
+                if (!o) {
+                  setEditing(null);
+                  setStatusAoAbrirEdicao(undefined);
+                }
               }}
             >
               <DialogTrigger asChild>
-                <Button onClick={() => setEditing({ ...EMPTY })}>
+                <Button
+                  onClick={() => {
+                    setEditing({ ...EMPTY });
+                    setStatusAoAbrirEdicao(undefined);
+                  }}
+                >
                   <Plus className="h-4 w-4 mr-1" /> Novo contato
                 </Button>
               </DialogTrigger>
@@ -982,7 +1073,9 @@ function ContatosPage() {
                 onChange={setEditing}
                 empresas={empresas}
                 responsaveis={responsaveis}
-                onSubmit={() => editing && saveMut.mutate(editing)}
+                onSubmit={() =>
+                  editing && saveMut.mutate({ payload: editing, statusAnterior: statusAoAbrirEdicao })
+                }
                 saving={saveMut.isPending}
               />
             </Dialog>
@@ -1042,17 +1135,21 @@ function ContatosPage() {
             if (o) {
               setDraftNivel(fSen);
               setDraftCanal(fCanal);
+              setDraftOrigem(fOrigem);
             }
             setOptFiltersOpen(o);
           }}
-          activeCount={(fSen !== "all" ? 1 : 0) + (fCanal !== "all" ? 1 : 0)}
+          activeCount={
+            (fSen !== "all" ? 1 : 0) + (fCanal !== "all" ? 1 : 0) + (fOrigem !== "all" ? 1 : 0)
+          }
           onApply={() =>
             setFiltro({
               nivel: draftNivel === "all" ? undefined : draftNivel,
               canal: draftCanal === "all" ? undefined : draftCanal,
+              origem: draftOrigem === "all" ? undefined : draftOrigem,
             })
           }
-          onClear={() => setFiltro({ nivel: undefined, canal: undefined })}
+          onClear={() => setFiltro({ nivel: undefined, canal: undefined, origem: undefined })}
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="opt-filtro-senioridade">Senioridade</Label>
@@ -1081,6 +1178,22 @@ function ContatosPage() {
                 {CANAIS_CONVERSA.map((c) => (
                   <SelectItem key={c} value={c}>
                     {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="opt-filtro-origem">Origem do lead</Label>
+            <Select value={draftOrigem} onValueChange={setDraftOrigem}>
+              <SelectTrigger id="opt-filtro-origem">
+                <SelectValue placeholder="Origem do lead" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas as origens</SelectItem>
+                {FONTES.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {f}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1298,8 +1411,8 @@ function ContatosPage() {
               </TableRow>
             )}
             {contatosPage.map((c) => {
-              const vencido = isFollowupVencido(c);
-              const hojeAtividade = isFollowupHoje(c);
+              const vencido = contatoTemFollowupVencido(c);
+              const hojeAtividade = contatoTemFollowupHoje(c);
               return (
                 <TableRow key={c.id}>
                   <TableCell>
@@ -1325,6 +1438,7 @@ function ContatosPage() {
                         <button
                           type="button"
                           title={`Filtrar contatos de ${empresaMap[c.empresa_id]}`}
+                          aria-label={`Filtrar contatos de ${empresaMap[c.empresa_id]}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             setFiltro({ empresaId: c.empresa_id ?? undefined });
@@ -1395,7 +1509,13 @@ function ContatosPage() {
                     <div className="flex flex-col gap-1 items-start">
                       <InlineBadgeSelect
                         value={c.status}
-                        options={STATUS_CONTATO}
+                        // getOpcoesStatusComLegado (não STATUS_CONTATO puro): mesmo
+                        // padrão já usado em -ContatoDialog.tsx/contatos/$id.tsx/
+                        // empresas/$id.tsx — se o contato ainda tiver um valor legado
+                        // real gravado (ex.: "Abordado"), o Select precisa listar esse
+                        // valor atual também, ou renderiza em branco (achado da
+                        // auditoria de remoção do status "Abordado", 2026-08-13).
+                        options={getOpcoesStatusComLegado(c.status)}
                         renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
                         disabled={salvandoCampo.has(`${c.id}:status`)}
                         ariaLabel={`Alterar status de ${c.nome}`}
@@ -1419,7 +1539,7 @@ function ContatosPage() {
                     <TableCell className="text-sm max-w-[220px]">
                       <div>{getDescricaoAtividadeContato(c)}</div>
                       {getTipoAtividadeContato(c) === "verificar_resposta_apresentacao" &&
-                        isFollowupVencido(c) &&
+                        contatoTemFollowupVencido(c) &&
                         (() => {
                           const proximo = getProximoContatoParaAbordagem(
                             naoAbordadosPorEmpresa[c.empresa_id ?? ""] ?? [],
@@ -1537,6 +1657,7 @@ function ContatosPage() {
                         aria-label={`Editar ${c.nome}`}
                         onClick={() => {
                           setEditing(c);
+                          setStatusAoAbrirEdicao(c.status);
                           setOpenDlg(true);
                         }}
                       >

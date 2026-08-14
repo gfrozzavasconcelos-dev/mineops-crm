@@ -7,7 +7,14 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isLeadPrmMinitab, isProspeccaoAtiva, classificarOrigem, LABEL_ORIGEM } from "./origemLead";
+import {
+  isLeadPrmMinitab,
+  isProspeccaoAtiva,
+  classificarOrigem,
+  LABEL_ORIGEM,
+  ALIASES_FONTE_PRM_MINITAB,
+  construirClausulaFiltroOrigem,
+} from "./origemLead";
 import { FONTES, FONTE_PRM_MINITAB } from "./constants";
 
 test("'PRM Minitab' é valor oficial de FONTES (sem coluna nova no banco)", () => {
@@ -58,4 +65,44 @@ test("classificarOrigem é exaustiva e mutuamente exclusiva sobre FONTES", () =>
     const votos = [isLeadPrmMinitab(f), isProspeccaoAtiva(f)].filter(Boolean).length;
     assert.ok(votos <= 1, `"${f}" bate em mais de uma classificação`);
   }
+});
+
+test("ALIASES_FONTE_PRM_MINITAB inclui o valor oficial e todo alias é reconhecido como PRM", () => {
+  assert.ok(ALIASES_FONTE_PRM_MINITAB.includes(FONTE_PRM_MINITAB));
+  for (const a of ALIASES_FONTE_PRM_MINITAB) {
+    assert.equal(isLeadPrmMinitab(a), true, `alias "${a}" deveria ser reconhecido como PRM`);
+  }
+});
+
+// Filtro "Origem do lead" de /contatos (Filtros adicionais) — cláusula pura,
+// sem Supabase, mesma régua de identificação do PRM usada pelo selo/badge
+// (nunca uma segunda lista de grafias divergente).
+test("construirClausulaFiltroOrigem: 'all' não filtra nada", () => {
+  assert.deepEqual(construirClausulaFiltroOrigem("all"), { tipo: "nenhuma" });
+});
+
+test("construirClausulaFiltroOrigem: PRM Minitab vira ilike_or com a MESMA lista do selo", () => {
+  const clausula = construirClausulaFiltroOrigem(FONTE_PRM_MINITAB);
+  assert.equal(clausula.tipo, "ilike_or");
+  assert.deepEqual(
+    clausula.tipo === "ilike_or" ? [...clausula.grafias] : null,
+    [...ALIASES_FONTE_PRM_MINITAB],
+  );
+});
+
+test("construirClausulaFiltroOrigem: qualquer outra fonte vira igualdade exata (nunca ilike_or)", () => {
+  for (const f of FONTES) {
+    if (f === FONTE_PRM_MINITAB) continue;
+    assert.deepEqual(construirClausulaFiltroOrigem(f), { tipo: "igual", valor: f });
+  }
+});
+
+test("construirClausulaFiltroOrigem: combinação com outros filtros não interfere na régua do PRM", () => {
+  // A cláusula não sabe nada sobre outros filtros (canal, senioridade, busca) —
+  // combinar é responsabilidade da query em contatos/index.tsx, que encadeia
+  // .eq()/.contains()/.or() independentes. Aqui só garante que a cláusula em si
+  // é estável e não muda de tipo dependendo de nada além do valor selecionado.
+  assert.equal(construirClausulaFiltroOrigem(FONTE_PRM_MINITAB).tipo, "ilike_or");
+  assert.equal(construirClausulaFiltroOrigem("LinkedIn").tipo, "igual");
+  assert.equal(construirClausulaFiltroOrigem("all").tipo, "nenhuma");
 });

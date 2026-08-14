@@ -78,12 +78,12 @@ function NegocioDetailPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("negocios_contatos")
-        .select("contato:contatos(id,nome,linkedin)")
+        .select("contato:contatos(id,nome,linkedin,fonte)")
         .eq("negocio_id", id);
       if (error) throw error;
-      return (data as unknown as { contato: { id: string; nome: string; linkedin: string | null } | null }[])
+      return (data as unknown as { contato: { id: string; nome: string; linkedin: string | null; fonte: string | null } | null }[])
         .map((r) => r.contato)
-        .filter((c): c is { id: string; nome: string; linkedin: string | null } => !!c);
+        .filter((c): c is { id: string; nome: string; linkedin: string | null; fonte: string | null } => !!c);
     },
   });
   const contatoIds = contatosVinculados.map((c) => c.id);
@@ -356,7 +356,7 @@ function NegocioDetailPage() {
             <CardContent className="text-sm space-y-2">
               {contatosVinculados.length === 0 && <div className="text-muted-foreground">Nenhum contato vinculado.</div>}
               {contatosVinculados.map((c) => (
-                <ContatoNomeLinkedin key={c.id} id={c.id} nome={c.nome} linkedin={c.linkedin} />
+                <ContatoNomeLinkedin key={c.id} id={c.id} nome={c.nome} linkedin={c.linkedin} fonte={c.fonte} />
               ))}
               <div className="border rounded-md p-2 max-h-40 overflow-y-auto space-y-1 mt-2">
                 {!negocio.empresa_id && <div className="text-xs text-muted-foreground">Defina a empresa deste negócio para vincular contatos.</div>}

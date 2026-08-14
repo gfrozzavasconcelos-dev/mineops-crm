@@ -56,6 +56,13 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     "project manager", "project management", "project director", "head of projects",
     "project coordinator", "project engineer", "project controls", "program manager",
     "programme manager", "project controls manager",
+    // Auditoria de 2026-08-13 (Seção 2/6 do pedido — expressão específica com
+    // precedência sobre termo genérico): "Project Engineering Manager" já
+    // resolvia Projetos hoje (via "project engineer" + "project"), mas com
+    // confiança apenas média — a âncora de 3 palavras garante alta confiança
+    // direto, sem depender da soma de sinais parciais.
+    "project engineering manager",
+    "program management", "portfolio management", "capex projects",
     // termos gerais (isolados/compostos, sinal mais fraco)
     "pmo", "capex", "portfolio", "portfólio", "expansao", "expansão", "ramp-up", "rampup",
     "capital projects", "projeto", "proyecto", "project", "projects", "proyectos",
@@ -91,12 +98,24 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     // ("Coordenador de Supply", "Coordenador de Compras") e caíam em "Outro",
     // mesmo com "suprimentos"/"supply chain"/"procurement" já na lista.
     "compras", "supply",
+    "gerente de produção", "gerente de producao", "coordenador de manutenção",
+    "coordenador de manutencao", "coordenadora de manutenção", "coordenadora de manutencao",
     // ES
     "mantenimiento", "confiabilidad", "logística de", "abastecimiento",
     "cadena de suministro", "servicios técnicos", "servicios tecnicos",
     // EN
     "maintenance", "reliability", "logistics", "supply chain", "procurement",
     "technical services",
+    // Auditoria de 2026-08-13 (Seção 4 do pedido — Operações/Produção e Supply
+    // Chain/Logística, que a taxonomia oficial não separa em área própria e
+    // por isso convergem para Operações, já era a convenção deste dicionário
+    // antes desta tarefa). "operational"/"operations" isolados já existiam
+    // (linha abaixo); faltavam as expressões compostas mais específicas.
+    "operational", "manufacturing", "mine operations", "industrial operations",
+    "reliability engineering", "reliability engineer", "asset management",
+    "asset integrity", "maintenance planning", "distribution", "transportation",
+    "warehousing", "materials management", "scm", "head of operations",
+    "maintenance coordinator", "maintenance manager",
   ],
   Planejamento: [
     // PT
@@ -108,6 +127,12 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     // EN
     "strategic planning", "operational planning", "business planning", "integrated planning",
     "capacity planning", "demand planning",
+    // Auditoria de 2026-08-13 (Seção 4 — Planejamento/S&OP/Supply Chain
+    // Planning): "production planning"/"operations planning" faltavam como
+    // expressão composta (só "planning"/"produção" isolados existiam, sinal
+    // fraco); "sales & operations planning" é a expansão completa de S&OP.
+    "production planning", "operations planning", "sales & operations planning",
+    "supply planning",
     // termos gerais
     "planejamento", "planificación", "planificacion", "planeamiento", "planning", "planner",
     "s&op", "sop", "pcp", "programação", "programacao", "scheduling", "forecast",
@@ -116,11 +141,33 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     // PT
     "engenharia industrial", "engenharia de processos", "engenharia mecânica",
     "engenharia mecanica", "engenharia elétrica", "engenharia eletrica",
+    "engenheiro de processos", "engenheira de processos", "diretor de engenharia",
+    "diretora de engenharia",
     // ES
     "ingeniería industrial", "ingenieria industrial", "ingeniería de procesos",
     "ingenieria de procesos",
     // EN
     "process engineer", "mechanical engineer", "electrical engineer", "industrial engineer",
+    // Auditoria de 2026-08-13 (Seção 2/4 — expressões compostas de engenharia
+    // em inglês que só existiam como "engineer", nunca como "engineering"):
+    // "Industrial/Mechanical/Electrical/Civil Engineering" e "Production
+    // Engineering" caíam só no termo genérico "engineering" (peso fraco).
+    // "Automation Engineering"/"Automation Engineer" precisam ter precedência
+    // sobre "automação"/"automation" (TI/Inovação) quando o cargo é
+    // explicitamente de engenharia — expressão composta > termo genérico
+    // (Seção 6), sem remover "automação" de TI/Inovação (convergência válida
+    // quando não há qualificador de engenharia).
+    "industrial engineering", "mechanical engineering", "electrical engineering",
+    "civil engineering", "automation engineering", "automation engineer",
+    "production engineering",
+    // "Manufacturing Engineer(ing)" — sem esta âncora, "manufacturing" (peso
+    // 0,5, Operações) e "engineer" isolado (peso 0,5, Engenharia) empatavam, e
+    // o empate ia pra Operações só por ordem de iteração (achado real do
+    // primeiro teste de paridade rodado nesta tarefa). "Manufacturing
+    // Engineering" é disciplina de engenharia reconhecida, mesmo destino de
+    // Process/Industrial Engineer.
+    "manufacturing engineer", "manufacturing engineering", "metallurgy manager",
+    "gerente de metalurgia",
     // termos gerais
     "engenharia", "ingeniería", "ingenieria", "engineering", "engenheiro", "engenheira",
     "ingeniero", "ingeniera", "engineer", "geotecnia", "geologia", "metalurgia",
@@ -146,12 +193,23 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
   "Melhoria Contínua/Excelência Operacional": [
     // PT
     "melhoria contínua", "melhoria continua", "excelência operacional",
-    "excelencia operacional", "processos de melhoria",
+    "excelencia operacional", "processos de melhoria", "especialista em melhoria contínua",
+    "especialista em melhoria continua",
     // ES
-    "mejora continua", "excelencia operativa",
+    "mejora continua", "excelencia operativa", "especialista en mejora continua",
     // EN
     "continuous improvement", "operational excellence", "business excellence",
     "process improvement",
+    // Auditoria de 2026-08-13 — achado central do pedido: "Lean Six Sigma"
+    // como EXPRESSÃO ÚNICA de 3 palavras (peso 0,95) em vez de só "lean"
+    // (0,5) + "six sigma" (0,75) separados — é isso que leva
+    // "Manager, Operational Excellence & Lean Six Sigma" de confiança média
+    // para alta (Seção 6 do pedido, exemplo literal). "Black Belt"/"Master
+    // Black Belt" são certificações Six Sigma — sinal de área tão forte
+    // quanto de senioridade (ver classify.ts). "Lean Manufacturing" fica
+    // aqui (não em Operações) por decisão explícita do pedido, que lista o
+    // termo dentro da seção de Melhoria Contínua/Excelência Operacional.
+    "lean six sigma", "lean manufacturing", "black belt", "master black belt", "lss",
     // termos gerais
     "lean", "six sigma", "kaizen", "produtividade", "productividad", "productivity",
     "otimização", "otimizacao", "optimización", "optimizacion", "optimization",
@@ -169,7 +227,31 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
   Outro: [],
 };
 
+/**
+ * Pesos manuais para SIGLAS curtas mas INEQUÍVOCAS no domínio profissional
+ * deste CRM — `pesoPorTamanho` mediria "1 palavra" (peso 0,5), mas PMO/S&OP/
+ * LSS/SCM/CAPEX/PCP são tão específicas quanto uma expressão composta de 2
+ * palavras (Seção 5/6 do pedido de 2026-08-13: a especificidade vem do
+ * VOCABULÁRIO, não da contagem de palavras). Siglas GENUINAMENTE ambíguas
+ * (ex.: "CI", "OPEX" isolado — pode ser Operational Expenditure financeiro
+ * OU Operational Excellence) ficam de propósito FORA desta lista e fora do
+ * dicionário: nunca entram como termo de match algum (Seção 5: "não faça
+ * classificação forte apenas pela sigla" — aqui a decisão mais segura é nem
+ * tentar, e deixar a forma completa, já presente no dicionário, decidir).
+ */
+export const PESO_SIGLA_FORTE: Record<string, number> = {
+  pmo: 0.75,
+  "s&op": 0.75,
+  sop: 0.75,
+  lss: 0.75,
+  scm: 0.75,
+  capex: 0.75,
+  pcp: 0.75,
+};
+
 function pesoPorTamanho(termo: string): number {
+  const chave = termo.trim().toLowerCase();
+  if (chave in PESO_SIGLA_FORTE) return PESO_SIGLA_FORTE[chave];
   const palavras = termo.trim().split(/\s+/).length;
   if (palavras >= 3) return 0.95;
   if (palavras === 2) return 0.75;

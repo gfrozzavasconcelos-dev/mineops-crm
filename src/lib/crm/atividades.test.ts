@@ -540,3 +540,7 @@ test("(34/39) oportunidade/negócio com data anterior a hoje entra em Atrasadas 
   assert.equal(isAtividadeAtrasada(atrasada), true);
   assert.equal(diasDeAtraso(DATA_ONTEM), 1);
 });
+
+// contatoTemFollowupVencido/contatoTemFollowupHoje/getAtividadesVencidas/
+// getAtividadesDoDia MORARAM AQUI e foram movidas para verificacoesAceite.test.ts
+// em 2026-08-14, junto com o código-fonte — ver o cabeçalho daquele arquivo.

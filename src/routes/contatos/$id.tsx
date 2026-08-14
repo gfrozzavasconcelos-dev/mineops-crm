@@ -27,9 +27,10 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Pencil, Copy, ExternalLink, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA,
+  PRIORIDADE_CONTATO, AREAS, SENIORIDADES, CANAIS_CONVERSA, FONTES,
   SERVICOS_PRODUTOS_CONTATO, normalizarArrayServicosProduto, getOpcoesStatusComLegado,
 } from "@/lib/crm/constants";
+import { OrigemLeadBadge } from "@/components/comercial/OrigemLeadBadge";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { rotuloTipoInteracao } from "@/lib/crm/modeloComercial";
 import { inferirAreaPorCargo, areasEfetivasContato } from "@/lib/crm/areaClassifier";
@@ -45,12 +46,13 @@ import {
 } from "@/lib/crm/situacao";
 import {
   protegerPatchPerdaMotivos, protegerPatchServicosProduto, comSelectServicosProdutos,
-  garantirPatchNaoVazio,
+  garantirPatchNaoVazio, comSelectVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
 import { formatDateBR, isValidEmail, isValidUrl, getLinkedinHref, mensagemErroAmigavel } from "@/lib/crm/format";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { gerarMensagensSugeridasContato, IDIOMAS_DISPONIVEIS, type Idioma } from "@/lib/crm/mensagens";
-import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, isFollowupVencido, diasDeAtraso } from "@/lib/crm/atividades";
+import { aplicarRegraFollowupPorStatus, getProximaAcaoContato, diasDeAtraso } from "@/lib/crm/atividades";
+import { contatoTemFollowupVencido } from "@/lib/crm/verificacoesAceite";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
 import { normalizarUrlLinkedin } from "@/lib/crm/linkedinIdentity";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
@@ -73,6 +75,7 @@ type Contato = {
   motivo_perda: string | null;
   perda_motivos: string[] | null;
   servicos_produtos: string[] | null;
+  verificacoes_convite?: number | null;
 };
 type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
@@ -125,7 +128,7 @@ function ContatoDetailPage() {
     enabled: !excluirMut.isPending && !excluirMut.isSuccess,
     queryFn: async () => {
       const { data, error } = await supabase.from("contatos")
-        .select(comSelectServicosProdutos("id,nome,empresa_id,cargo,area,senioridade,linkedin,linkedin_normalizado,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos"))
+        .select(comSelectVerificacoesAceite(comSelectServicosProdutos("id,nome,empresa_id,cargo,area,senioridade,linkedin,linkedin_normalizado,email,telefone,pais,idioma,prioridade,status,canal_principal,fonte,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,canais_conversa,motivo_perda,perda_motivos")))
         .eq("id", id).single();
       if (error) throw error;
       // `comSelectServicosProdutos` monta o select em runtime (não é um literal) — o
@@ -406,7 +409,7 @@ function ContatoDetailPage() {
     );
   }
 
-  const vencido = isFollowupVencido(contato);
+  const vencido = contatoTemFollowupVencido(contato);
   const atraso = contato.proximo_followup && vencido ? diasDeAtraso(contato.proximo_followup) : null;
   const proximaAcao = getProximaAcaoContato(contato);
   const acaoRapidaMensagem = contato.status === "Não conectado"
@@ -421,6 +424,7 @@ function ContatoDetailPage() {
         <div className="flex items-center gap-2 flex-wrap">
           <Button variant="ghost" size="icon" aria-label="Voltar" asChild><Link to="/contatos"><ArrowLeft className="h-4 w-4" /></Link></Button>
           <h1 className="text-xl font-semibold">{contato.nome}</h1>
+          <OrigemLeadBadge fonte={contato.fonte} />
           <StatusBadge value={contato.status} />
           <PriorityBadge value={contato.prioridade} />
           {/* Situação COMERCIAL, não "saiu de Não conectado". O badge antigo usava
@@ -780,6 +784,19 @@ function ContatoDetailPage() {
                   disabled={salvandoCampo.has("prioridade")}
                   ariaLabel="Alterar prioridade"
                   onSave={(v) => salvarCampo("prioridade", { prioridade: v })}
+                />
+              </Field>
+              <Field label="Origem do lead">
+                <InlineSelect
+                  value={contato.fonte ?? "none"}
+                  placeholder="Selecionar"
+                  options={[
+                    { value: "none", label: "Não informada" },
+                    ...FONTES.map((f) => ({ value: f, label: f })),
+                  ]}
+                  disabled={salvandoCampo.has("fonte")}
+                  ariaLabel="Alterar origem do lead"
+                  onSave={(v) => salvarCampo("fonte", { fonte: v === "none" ? null : v })}
                 />
               </Field>
               <Field label="Serviço/Produto">

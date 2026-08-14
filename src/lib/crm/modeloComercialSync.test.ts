@@ -46,6 +46,8 @@ import {
   montarPatchVerificacaoAceite,
   podeRegistrarVerificacaoAceite,
   getMaxVerificacoesAceite,
+  estaNaCategoriaEspecialVerificacao,
+  getRotuloVerificacaoAceiteComPrazo,
 } from "./verificacoesAceite";
 import { TIPOS_EVENTO_COMERCIAL } from "./constants";
 
@@ -68,6 +70,8 @@ type Ext = {
   ) => { resultado: Record<string, unknown>; patch: Record<string, unknown> };
   podeRegistrarVerificacaoAceiteExt: (status: string) => boolean;
   getMaxVerificacoesAceiteExt: (status: string) => number;
+  estaNaCategoriaEspecialVerificacaoExt: (contagem: number, status: string) => boolean;
+  getRotuloVerificacaoAceiteComPrazoExt: (status: string, contagem: number) => string;
   chaveIdempotenciaInteracaoExt: (c: string, t: string, d: string) => string;
 };
 
@@ -84,6 +88,8 @@ function carregarSandbox(): Ext {
       "this.registrarVerificacaoAceiteExt = registrarVerificacaoAceiteExt;" +
       "this.podeRegistrarVerificacaoAceiteExt = podeRegistrarVerificacaoAceiteExt;" +
       "this.getMaxVerificacoesAceiteExt = getMaxVerificacoesAceiteExt;" +
+      "this.estaNaCategoriaEspecialVerificacaoExt = estaNaCategoriaEspecialVerificacaoExt;" +
+      "this.getRotuloVerificacaoAceiteComPrazoExt = getRotuloVerificacaoAceiteComPrazoExt;" +
       "this.chaveIdempotenciaInteracaoExt = chaveIdempotenciaInteracaoExt;",
     sandbox,
   );
@@ -511,9 +517,10 @@ test("teto de verificações (por família) é idêntico entre CRM e extensão",
 test("patch da verificação de aceite é idêntico em toda contagem, nas duas famílias", () => {
   const AGORA = "2026-08-05T12:00:00.000Z";
   const HOJE = "2026-08-05";
-  // Família convite (teto 3, intervalos 2 depois 7) e família agendamento
-  // (teto 2, sempre 7) — a régua definitiva de 2026-08-11 fez os tetos
-  // divergirem entre as duas, por isso varrer as duas é obrigatório aqui.
+  // Família convite e família agendamento — desde 2026-08-14 as duas têm o
+  // MESMO teto (2) e intervalo (sempre +7 no único reagendamento possível),
+  // mas continuam com constantes próprias — varrer as duas continua
+  // obrigatório para não deixar nenhuma divergir em silêncio no futuro.
   for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
     for (const contagem of [0, 1, 2, 3, 7, -1]) {
       const naExtensao = ext.registrarVerificacaoAceiteExt(contagem, status, AGORA, HOJE);
@@ -527,6 +534,30 @@ test("patch da verificação de aceite é idêntico em toda contagem, nas duas f
         JSON.stringify(naExtensao.resultado),
         JSON.stringify(noCrm.resultado),
         `resultado divergente para "${status}" / contagem ${contagem}`,
+      );
+    }
+  }
+});
+
+test("estaNaCategoriaEspecialVerificacao concorda entre CRM e extensão em toda contagem/status", () => {
+  for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
+    for (const contagem of [0, 1, 2, 3, 7]) {
+      assert.equal(
+        ext.estaNaCategoriaEspecialVerificacaoExt(contagem, status),
+        estaNaCategoriaEspecialVerificacao(contagem, status),
+        `"${status}" / contagem ${contagem}`,
+      );
+    }
+  }
+});
+
+test("rótulo com prazo da verificação de aceite é idêntico entre CRM e extensão em toda contagem/status — nunca inferido do texto do botão", () => {
+  for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
+    for (const contagem of [0, 1, 2, 3]) {
+      assert.equal(
+        ext.getRotuloVerificacaoAceiteComPrazoExt(status, contagem),
+        getRotuloVerificacaoAceiteComPrazo(status, contagem),
+        `"${status}" / contagem ${contagem}`,
       );
     }
   }

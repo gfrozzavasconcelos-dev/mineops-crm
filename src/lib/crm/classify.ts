@@ -86,7 +86,10 @@ const SENIORIDADE_VP = ["vice president","vice-president","vice presidente","vic
 const SENIORIDADE_DIRETOR = ["diretor","diretora","director","directora","dirección","direccion","direção","direcao"];
 // "Lead" isolado fica de fora de propósito: títulos como "Technical Lead"/"Team Lead"
 // costumam ser cargo técnico/individual contributor, não liderança de área (Head).
-const SENIORIDADE_HEAD = ["head of","head","líder","lider"];
+// "Leader" (EN) entra aqui, paralelo a "líder"/"lider" (PT) — mesma equivalência
+// PT/EN, sem mudar a distinção já existente e deliberada entre "Lead" (fora daqui)
+// e "Leader"/"líder" (aqui). Auditoria de 2026-08-13, Seção 3 do pedido.
+const SENIORIDADE_HEAD = ["head of","head","líder","lider","leader"];
 const SENIORIDADE_SUPERINTENDENTE = ["superintendente","superintendent"];
 // "Chefe" (ex.: "Chefe de departamento", listado no CLAUDE.md como equivalente a
 // Diretor/Gerente) mapeia para o bucket "Gerente" — não tem categoria própria.
@@ -95,7 +98,25 @@ const SENIORIDADE_COORDENADOR = [
   "coordenador","coordenadora","coordinator","coordinador","coordinadora",
   "coordenação","coordenacao","coordinación","coordinacion",
 ];
-const SENIORIDADE_ESPECIALISTA = ["especialista","specialist","consultor","consultant","expert","advisor","assessor","assesora"];
+// Auditoria de 2026-08-13 (Seção 3 do pedido) — bucket "Especialista" passa a
+// acolher os títulos de contribuidor individual sênior que a taxonomia oficial
+// não separa em categoria própria: Associate, Master/Staff/Fellow/Principal
+// (escadas técnicas), SME, Black Belt (certificação Six Sigma — sinal de
+// senioridade tão forte quanto de área), e "Lead"/"Team Lead"/"Technical Lead"
+// (mesma razão de "Lead" nunca ter entrado em SENIORIDADE_HEAD, ver comentário
+// acima — agora com destino próprio em vez de cair em "Outro"). "Engineer"/
+// "Engenheiro" entram via SENIORIDADE_ENGENHEIRO_REGEX abaixo (não aqui: como
+// palavra >4 caracteres, entrariam por SUBSTRING e bateriam dentro de
+// "Engineering" também — "Engineering Analyst" precisa continuar caindo em
+// Analista, não aqui, então o match usa \b explícito).
+const SENIORIDADE_ESPECIALISTA = [
+  "especialista","specialist","consultor","consultant","expert","advisor","assessor","assesora",
+  "associate","associado","associada","master","staff","fellow","principal","sme",
+  "subject matter expert","black belt","master black belt","lead","team lead","technical lead",
+  "engineering professional","technical professional",
+];
+/** "Engineer"/"Engenheiro" com fronteira de palavra EXPLÍCITA — nunca via containsAny (que trataria como substring e bateria dentro de "Engineering", quebrando "Engineering Analyst"). */
+const SENIORIDADE_ENGENHEIRO_REGEX = /\b(engenheiro|engenheira|ingeniero|ingeniera|engineer)\b/;
 const SENIORIDADE_ANALISTA = ["analista","analyst"];
 const SENIORIDADE_SUPERVISOR = ["supervisor","supervisora"];
 const SENIORIDADE_TECNICO = ["técnico","tecnico","técnica","tecnica","technician"];
@@ -135,6 +156,10 @@ export function lerFonteDeClassificacao() {
     // porque "Vice President" contém "president" e precisa virar VP, não C-Level.
     presidente: ["presidente", "president"],
     vicePresidenteRegex: VICE_PRESIDENTE_REGEX.source,
+    // "Engineer"/"Engenheiro" no tier Especialista, com fronteira de palavra
+    // explícita (nunca substring — bateria dentro de "Engineering" e quebraria
+    // "Engineering Analyst"). Auditoria de 2026-08-13.
+    especialistaEngenheiroRegex: SENIORIDADE_ENGENHEIRO_REGEX.source,
     senioridadePorPrecedencia: [
       { senioridade: "C-Level", termos: [...SENIORIDADE_C_LEVEL] },
       { senioridade: "VP", termos: [...SENIORIDADE_VP] },
@@ -159,7 +184,7 @@ function classificarSenioridadePorTexto(texto: string): SenioridadeOficial {
   if (containsAny(texto, SENIORIDADE_SUPERINTENDENTE)) return "Superintendente";
   if (containsAny(texto, SENIORIDADE_GERENTE)) return "Gerente";
   if (containsAny(texto, SENIORIDADE_COORDENADOR)) return "Coordenador";
-  if (containsAny(texto, SENIORIDADE_ESPECIALISTA)) return "Especialista";
+  if (containsAny(texto, SENIORIDADE_ESPECIALISTA) || SENIORIDADE_ENGENHEIRO_REGEX.test(texto)) return "Especialista";
   if (containsAny(texto, SENIORIDADE_ANALISTA)) return "Analista";
   if (containsAny(texto, SENIORIDADE_SUPERVISOR)) return "Supervisor";
   if (containsAny(texto, SENIORIDADE_TECNICO)) return "Técnico";

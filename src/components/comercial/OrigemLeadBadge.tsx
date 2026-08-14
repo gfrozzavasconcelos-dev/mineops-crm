@@ -16,7 +16,12 @@ import { isLeadPrmMinitab } from "@/lib/crm/origemLead";
  */
 
 const DESCRICAO = "Lead recebido pelo PRM da Minitab";
-const CAMINHO_SIMBOLO = "/marcas/minitab-prm.svg";
+// Achado da auditoria de 2026-08-13: apontava para "minitab-prm.svg" — arquivo
+// PROVISÓRIO (reconstrução geométrica a olho, nunca o SVG oficial), já
+// removido do repositório. O selo caía sempre no fallback textual "PRM"
+// abaixo. Asset oficial fornecido pelo usuário, único local (nunca duplicar
+// em outra pasta): public/marcas/minitab-prm-blue.svg.
+const CAMINHO_SIMBOLO = "/marcas/minitab-prm-blue.svg";
 
 export function OrigemLeadBadge({
   fonte,
@@ -45,7 +50,9 @@ export function OrigemLeadBadge({
           style={{ width: tamanho, height: tamanho }}
         >
           {falhou ? (
-            <span className="text-[9px] font-semibold leading-none text-[#0d8bff]">PRM</span>
+            // Mesmo azul do SVG oficial (#0A84FF) — antes usava um azul
+            // aproximado (#0d8bff) escolhido sem o arquivo real em mãos.
+            <span className="text-[9px] font-semibold leading-none text-[#0A84FF]">PRM</span>
           ) : (
             <img
               src={CAMINHO_SIMBOLO}

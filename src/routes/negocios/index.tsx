@@ -433,13 +433,16 @@ function NegociosPage() {
         </div>
       )}
 
+      {/* "…" enquanto statsLoading — nunca "0" (achado da auditoria de 2026-08-13:
+          "0" ali por 1 frame lê como "nenhum negócio nesta categoria", não como
+          "ainda carregando"; mesmo padrão já usado em AbaQualidadeDados). */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 mb-3">
-        <Indicator label="Propostas enviadas" value={stats.enviadas.count} hint={formatMoeda(stats.enviadas.valor)} view="propostas-enviadas" currentView={view} />
-        <Indicator label="Em negociação" value={stats.emNegociacao.count} hint={formatMoeda(stats.emNegociacao.valor)} view="em-negociacao" currentView={view} />
-        <Indicator label="Ganhos" value={stats.ganhos.count} hint={formatMoeda(stats.ganhos.valor)} tone="success" view="ganhos" currentView={view} />
-        <Indicator label="Perdidos" value={stats.perdidos.count} hint={formatMoeda(stats.perdidos.valor)} tone="destructive" view="perdidos" currentView={view} />
-        <Indicator label="Valor em aberto" value={formatMoeda(stats.valorAberto)} view="valor-em-aberto" currentView={view} />
-        <Indicator label="Valor ponderado" value={formatMoeda(stats.valorPonderado)} view="valor-ponderado" currentView={view} />
+        <Indicator label="Propostas enviadas" value={statsLoading ? "…" : stats.enviadas.count} hint={statsLoading ? undefined : formatMoeda(stats.enviadas.valor)} view="propostas-enviadas" currentView={view} />
+        <Indicator label="Em negociação" value={statsLoading ? "…" : stats.emNegociacao.count} hint={statsLoading ? undefined : formatMoeda(stats.emNegociacao.valor)} view="em-negociacao" currentView={view} />
+        <Indicator label="Ganhos" value={statsLoading ? "…" : stats.ganhos.count} hint={statsLoading ? undefined : formatMoeda(stats.ganhos.valor)} tone="success" view="ganhos" currentView={view} />
+        <Indicator label="Perdidos" value={statsLoading ? "…" : stats.perdidos.count} hint={statsLoading ? undefined : formatMoeda(stats.perdidos.valor)} tone="destructive" view="perdidos" currentView={view} />
+        <Indicator label="Valor em aberto" value={statsLoading ? "…" : formatMoeda(stats.valorAberto)} view="valor-em-aberto" currentView={view} />
+        <Indicator label="Valor ponderado" value={statsLoading ? "…" : formatMoeda(stats.valorPonderado)} view="valor-ponderado" currentView={view} />
       </div>
 
       {/* Empresa/Status/TipoVenda/Responsável não têm equivalente completo nos 6
