@@ -645,6 +645,52 @@ test("calcularTempoPorEtapa: período — só considera ENTRADAS na etapa dentro
   assert.equal(conectado.concluidos, 1, "só c2 entrou em Conectado dentro do período");
 });
 
+// ---------------------------------------------------------------------------
+// Alinhamento do BI ao modelo comercial vigente — "Tempo médio por etapa" não
+// pode mostrar régua ANTIGA (situacao.ts, reestruturação de 2026-08-08/11):
+// `historico_transicoes_status` é só-acréscimo, uma transição gravada antes da
+// reestruturação continua com o `status_novo` literal antigo para sempre.
+// ---------------------------------------------------------------------------
+
+test("calcularTempoPorEtapa: status LEGADO (fora da régua oficial vigente) nunca aparece, mesmo com histórico real completo", () => {
+  const seqs = [
+    seq("c1", [
+      { status: "Convite enviado", data: "2026-01-01" },
+      { status: "Respondeu", data: "2026-01-04" }, // régua antiga (pré-reestruturação) — 3 dias em "Convite enviado"
+      { status: "Apresentação enviada", data: "2026-01-10" }, // outra grafia legada — 6 dias em "Respondeu"
+    ]),
+  ];
+  const tempos = calcularTempoPorEtapa(seqs);
+  assert.ok(tempos.some((t) => t.status === "Convite enviado"), "etapa vigente com dado real precisa continuar aparecendo");
+  assert.ok(!tempos.some((t) => t.status === "Respondeu"), "'Respondeu' é da régua linear antiga, substituída em 2026-08-08 — nunca deveria aparecer");
+  assert.ok(!tempos.some((t) => t.status === "Apresentação enviada"), "'Apresentação enviada' deixou de ser status oficial em 2026-08-11 — nunca deveria aparecer");
+});
+
+test("calcularTempoPorEtapa: contato PARADO (emAndamento) num status legado também não aparece — não é só sobre durações concluídas", () => {
+  const seqs = [seq("c1", [{ status: "Oportunidade criada", data: "2026-01-01" }])];
+  const tempos = calcularTempoPorEtapa(seqs);
+  assert.equal(tempos.length, 0, "'Oportunidade criada' nunca foi status oficial da régua de contato vigente — não deve gerar nenhuma linha, nem em andamento");
+});
+
+test("calcularTempoPorEtapa: todas as etapas da régua oficial vigente continuam mensuráveis quando há dado real", () => {
+  const seqs = [
+    seq("c1", [
+      { status: "Não conectado", data: "2026-01-01" },
+      { status: "Convite enviado", data: "2026-01-02" },
+      { status: "Conectado", data: "2026-01-03" },
+      { status: "Em agendamento", data: "2026-01-04" },
+      { status: "Agendado", data: "2026-01-05" },
+      { status: "Em proposta", data: "2026-01-06" },
+      { status: "Ganho", data: "2026-01-07" },
+    ]),
+  ];
+  const tempos = calcularTempoPorEtapa(seqs);
+  const statusEncontrados = new Set(tempos.map((t) => t.status));
+  for (const s of ["Não conectado", "Convite enviado", "Conectado", "Em agendamento", "Agendado", "Em proposta"]) {
+    assert.ok(statusEncontrados.has(s), `${s} é etapa oficial vigente com dado real — precisa continuar aparecendo`);
+  }
+});
+
 test("calcularCicloComercialMedio: período — só considera contatos cuja PRIMEIRA transição caiu dentro do período", () => {
   const seqs = [
     seq("c1", [{ status: "Não conectado", data: "2025-01-01" }, { status: "Convite enviado", data: "2025-01-05" }]),

@@ -1003,7 +1003,14 @@ function AbaFunilConversao({
         <h2 className="text-sm font-medium text-muted-foreground mb-2">
           Tempo médio por etapa (contatos)
         </h2>
-        {temHistorico ? (
+        {/* `tempos` (não `temHistorico`) decide o estado vazio aqui: desde o
+            alinhamento ao modelo comercial vigente, calcularTempoPorEtapa
+            (indicadores.ts) filtra fora qualquer status fora da régua oficial
+            atual (STATUS_ABORDAGEM_OFICIAIS) — um histórico que só tenha
+            transições da régua ANTIGA (pré-reestruturação de 2026-08-08/11)
+            teria `temHistorico=true` mas `tempos=[]`, o que renderizaria uma
+            tabela com cabeçalho e nenhuma linha em vez do estado vazio real. */}
+        {tempos.length > 0 ? (
           <Card>
             <CardContent className="p-0">
               <table className="w-full text-sm">

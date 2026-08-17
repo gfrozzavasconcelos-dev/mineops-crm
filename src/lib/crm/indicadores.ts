@@ -399,6 +399,21 @@ export type TempoEtapa = {
  * semântica de cohort de `calcularConversaoEtapa`: mede "de quem entrou
  * nesta etapa no período, quanto tempo levou", nunca satura a média com
  * quem entrou há muito tempo só porque a SAÍDA caiu dentro do período.
+ *
+ * Achado do ciclo de alinhamento do BI ao modelo atual: `historico_transicoes_status`
+ * é só-acréscimo (nunca reescrito), então uma transição gravada ANTES da
+ * reestruturação de ponta a ponta da régua comercial (situacao.ts, 2026-08-08/11)
+ * continua com o `status_novo` literal da régua ANTIGA para sempre (ex.:
+ * "Respondeu", "Em conversa", "Apresentação enviada", "Oportunidade criada",
+ * "1º MENSAGEM ENVIADA" — nenhum é mais um destino de transição possível hoje).
+ * Sem o filtro abaixo, essas linhas mortas apareceriam para sempre misturadas
+ * com as etapas vigentes na tabela "Tempo médio por etapa" — uma métrica
+ * "válida" só porque compila, não porque significa algo no modelo atual (mesmo
+ * raciocínio já aplicado à série de evolução da Visão Geral, ver comentário em
+ * indicadores-comerciais.tsx sobre a reestruturação de 2026-08-12). Filtra
+ * pela régua oficial vigente (STATUS_ABORDAGEM_OFICIAIS, situacao.ts — fonte
+ * única, nunca uma lista própria aqui); etapas atuais sem dado nenhum ainda
+ * simplesmente não aparecem (nunca inventa uma linha zerada).
  */
 export function calcularTempoPorEtapa(
   sequencias: SequenciaContato[],
@@ -427,7 +442,11 @@ export function calcularTempoPorEtapa(
     }
   }
 
-  const statusComDados = new Set([...duracoesPorStatus.keys(), ...emAndamentoPorStatus.keys()]);
+  const statusComDados = new Set(
+    [...duracoesPorStatus.keys(), ...emAndamentoPorStatus.keys()].filter((status) =>
+      (STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes(status),
+    ),
+  );
   return Array.from(statusComDados).map((status) => {
     const duracoes = (duracoesPorStatus.get(status) ?? []).slice().sort((a, b) => a - b);
     const n = duracoes.length;
