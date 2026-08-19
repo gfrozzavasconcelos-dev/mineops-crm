@@ -1893,6 +1893,53 @@ function aplicarRegraFollowupPorStatus(statusAnterior, novoStatus, dataBaseISO) 
   return undefined;
 }
 
+// ---------------------------------------------------------------------------
+// Detecção automática de relacionamento LinkedIn (convite/aceite) — espelho
+// de duas transições específicas de getTransicoesValidasStatus
+// (src/lib/crm/atividades.ts). Nunca a tabela completa de transições — só as
+// duas que a observação de DOM pode legitimamente disparar. Paridade travada
+// por src/lib/crm/atividadesTransicoesLinkedinExt.test.ts (lê este arquivo e
+// confere contra a função real).
+//
+// "Em agendamento"/"Apresentação enviada" (família cadência de agendamento)
+// NUNCA entram aqui: esses contatos já estão conectados no LinkedIn por
+// definição — um sinal de DOM de conexão/pendência não diz nada de novo
+// sobre a etapa deles (a pendência ali é resposta a uma mensagem, não aceite
+// de convite). Ver STATUS_ELEGIVEIS_VERIFICACAO_ACEITE/VA_STATUS_ELEGIVEIS —
+// a observação de relacionamento só atua no subconjunto "família convite".
+// ---------------------------------------------------------------------------
+
+/** Único status de origem que pode avançar para "Convite enviado" (getTransicoesValidasStatus("Não conectado") = ["Convite enviado"]). */
+const REL_ORIGEM_VALIDA_CONVITE_ENVIADO = ["Não conectado"];
+
+/** Status de origem que podem avançar para "Conectado" SÓ pela família convite (getTransicoesValidasStatus("Convite enviado"|"Não aceitou") inclui "Conectado"; a família agendamento não). */
+const REL_ORIGEM_VALIDA_CONECTADO = ["Convite enviado", "Não aceitou"];
+
+/** true quando currentStatus->novoStatus é uma das duas transições que a observação de LinkedIn pode legitimamente propor — nunca rebaixa nem inventa outro destino. */
+function transicaoRelacionamentoValidaExt(statusAtual, novoStatus) {
+  if (novoStatus === "Convite enviado") return REL_ORIGEM_VALIDA_CONVITE_ENVIADO.indexOf(statusAtual) !== -1;
+  if (novoStatus === "Conectado") return REL_ORIGEM_VALIDA_CONECTADO.indexOf(statusAtual) !== -1;
+  return false;
+}
+
+/**
+ * "Existe verificação de aceite devida (hoje ou vencida) agora" — espelho do
+ * OR de contatoTemVerificacaoAceiteVencida/contatoTemVerificacaoAceiteHoje
+ * (verificacoesAceite.ts), restrito por construção à família convite (mesmo
+ * universo de VA_STATUS_ELEGIVEIS ∩ REL_ORIGEM_VALIDA_CONECTADO — nunca conta
+ * verificação de agendamento por sinal de DOM). Nunca conta se o contato já
+ * esgotou o teto (estaNaCategoriaEspecialVerificacaoExt) — a cadência já
+ * encerrou, uma observação nova não deve reabri-la.
+ */
+function verificacaoAceiteDevidaExt(contato) {
+  if (!contato || REL_ORIGEM_VALIDA_CONECTADO.indexOf(contato.status) === -1) return false;
+  const contagem = Number(contato.verificacoes_convite) || 0;
+  if (estaNaCategoriaEspecialVerificacaoExt(contagem, contato.status)) return false;
+  const followup = contato.proximo_followup;
+  if (!followup) return false;
+  return String(followup).slice(0, 10) <= hojeISO();
+}
+
 /**
  * Rótulo do botão de reagendamento manual — mesma implementação de
  * atividades.ts: getRotuloReagendarCadencia. Mantém o status atual, só
