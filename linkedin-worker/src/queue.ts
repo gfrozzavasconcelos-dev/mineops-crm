@@ -72,7 +72,21 @@ export class FilaPersistente {
     // testes de concorrência do orchestrator).
     const tmp = `${this.caminhoArquivo}.tmp-${process.pid}-${randomUUID()}`;
     await writeFile(tmp, JSON.stringify(this.estado, null, 2), "utf8");
-    await rename(tmp, this.caminhoArquivo);
+    // Retry curto em EPERM/EBUSY — observado nesta tarefa: no Windows, um
+    // rename imediatamente após o write pode colidir com antivírus/backup
+    // fazendo varredura em tempo real do arquivo temporário. Transiente,
+    // nunca lógico — 3 tentativas com backoff mínimo resolve sem mascarar
+    // um erro real (se persistir nas 3, o erro original ainda sobe).
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+      try {
+        await rename(tmp, this.caminhoArquivo);
+        return;
+      } catch (err) {
+        const transitorio = err instanceof Error && /^(EPERM|EBUSY)$/.test((err as NodeJS.ErrnoException).code ?? "");
+        if (!transitorio || tentativa === 3) throw err;
+        await new Promise((r) => setTimeout(r, 25 * tentativa));
+      }
+    }
   }
 
   private garantirCarregada(): void {
