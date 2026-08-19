@@ -71,6 +71,21 @@ real do host).
   contornável sem entrar em evasão anti-bot (proibido). Se a conta tiver
   login direto por e-mail/senha do LinkedIn, esse caminho não passa pela
   tela do Google. Detalhe e troubleshooting: `linkedin-worker/README.md`.
+- **Correção de um achado anterior (2026-08-19, mesmo dia): existe sim um
+  mecanismo oficial para o agente usar o Chrome padrão já aberto/logado do
+  usuário para HOMOLOGAÇÃO/DEBUG** — `chrome-devtools-mcp@latest
+  --autoConnect` (Chrome ≥144; confirmado nesta máquina, Chrome 151).
+  Diferente do `--remote-debugging-port`/`--remote-debugging-pipe`
+  (bloqueados no diretório padrão desde o Chrome 136 — essa parte do
+  achado anterior continua correta) — o auto-connect é iniciado de DENTRO
+  do Chrome já rodando (`chrome://inspect/#remote-debugging`), com um
+  diálogo nativo de consentimento por sessão ("chrome-devtools-mcp wants
+  to start a remote debugging session"), então não tromba com a proteção
+  do perfil padrão. Configurado em `.mcp.json` da raiz. Implica acesso a
+  cookies/local storage/abas abertas do perfil real — usar só para
+  homologação/debug, nunca como o ambiente de execução autônoma final do
+  worker (esse continua sendo o perfil dedicado headless, por não depender
+  de o usuário manter o Chrome aberto/focado).
 - Detecção de authwall/login validada contra o LinkedIn real (headless, sem
   sessão): `https://www.linkedin.com/company/vale/people/` redireciona de
   verdade para `/login/?session_redirect=...`, e `extractor.ts` classifica
