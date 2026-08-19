@@ -53,16 +53,53 @@ exceto quando a tarefa envolver comandos, dependências ou stack.
 
 ## 4. Segurança
 
-Nunca executar sem autorização explícita: escrita em dados reais (`insert`/
-`update`/`delete` no Supabase), migration, alteração de RLS, alteração de
-foreign keys, deploy, push, merge, uso de `service_role`, alteração de
-credenciais, exclusão de arquivo relevante, instalação de dependência
-relevante, backfill.
+### 4.1 Ações locais, reversíveis e não destrutivas — NÃO exigem parar para autorização
 
-Nunca, em nenhuma circunstância: expor credenciais (terminal, logs,
-commits, respostas), commitar `.env`/CSV real/XLSX com dado comercial/
-relatório ou log com dado pessoal, hardcodar lead real no frontend, usar
-`service_role` no frontend ou na extensão.
+(Ajustado em 2026-08-19, a pedido explícito do usuário, para que
+desenvolvimento/homologação local normal — ex.: extensões LinkedIn e
+`linkedin-worker` — não trave em pontos que não são de fato sensíveis.)
+
+Não interromper para pedir autorização em: rodar testes; typecheck/build;
+instalar/atualizar dependências locais já declaradas em `package.json`
+(`npm install`, `npx playwright install` etc.); registrar/desregistrar um
+Native Messaging Host no Windows via `HKCU` (nunca `HKLM`, nunca exige
+admin); carregar/recarregar uma extensão no Chrome em modo desenvolvedor;
+abrir/fechar um navegador ou perfil dedicado local; executar um worker/
+processo local em modo headed ou headless; scraping local controlado de
+pequeno escopo para homologação (nunca prospecção real em volume, nunca
+grava no CRM/Supabase); diagnóstico e leitura de estado operacional não
+sensível (logs locais, status de fila, status de sessão, `git status`);
+criar/remover arquivo temporário local de teste; corrigir bug encontrado
+durante a própria homologação (e atualizar os testes correspondentes);
+atualizar documentação técnica; commit local na branch de trabalho atual,
+quando previsto no fluxo normal do pedido (nunca `git add .` — ver Seção 3).
+
+Instalar uma biblioteca **nova**, ainda não declarada em nenhum
+`package.json` do repositório, continua exigindo motivo explicado (Seção
+6.2) — o que deixa de exigir parada é reinstalar/atualizar o que já está
+declarado.
+
+### 4.2 Ações que exigem autorização explícita, sempre
+
+Nunca executar sem autorização explícita, em nenhuma circunstância:
+migration ou alteração de schema; alteração de RLS; alteração de foreign
+keys; backfill; escrita, alteração ou exclusão de dado real no
+Supabase/CRM (`insert`/`update`/`delete` fora de um ambiente de teste
+isolado); deploy; `push`, merge, rebase, `reset` destrutivo ou qualquer
+reescrita de histórico Git; uso ou exposição de `service_role` ou outra
+credencial administrativa; leitura ou exposição de secret; alteração de
+credenciais; exclusão de arquivo relevante que não tenha sido criado como
+temporário pela própria tarefa em andamento; qualquer técnica de evasão
+anti-bot, bypass de CAPTCHA ou fingerprint spoofing.
+
+Nunca, em nenhuma circunstância (independente de qualquer autorização):
+expor credenciais (terminal, logs, commits, respostas); commitar `.env`/CSV
+real/XLSX com dado comercial/relatório ou log com dado pessoal; hardcodar
+lead real no frontend; usar `service_role` no frontend ou na extensão;
+digitar, armazenar, interceptar ou automatizar login/senha/MFA de qualquer
+serviço (LinkedIn, Supabase, e-mail etc.) em nome do usuário — autenticar
+num serviço externo é sempre uma ação humana, nunca delegada à IA, mesmo
+quando o restante do fluxo está pré-autorizado.
 
 Se encontrar uma credencial exposta no repositório ou no histórico do Git,
 avisar imediatamente e recomendar rotação da chave no serviço

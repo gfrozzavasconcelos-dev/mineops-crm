@@ -9,7 +9,9 @@
 | Script | Cobre | Runner |
 |---|---|---|
 | `npm run test:crm` | `src/lib/crm/*.test.ts` (regras de negócio puras) e `src/hooks/*.test.ts` (hooks de mutation/query testáveis via `MutationObserver`/`QueryClient`, sem DOM) | `tsx --test` |
-| `npm run test:linkedin-extension` | `LinkedIn Profile Extension/*.test.mjs` (única extensão ativa) | `node --test` |
+| `npm run test:linkedin-extension` | `LinkedIn Profile Extension/*.test.mjs` (conector CRM↔LinkedIn) | `node --test` |
+| `npm run test:scr-extension` | `LinkedIn Scr Extension/*.test.mjs` (extrator/scraper, inclui a ponte com o worker local) | `node --test` |
+| `linkedin-worker`: `npx tsx --test src/*.test.ts` (dentro de `linkedin-worker/`) | fila, protocolo Native Messaging, extrator, orquestrador do worker local | `tsx --test` |
 | `npx tsc --noEmit` (ou `npm run typecheck`) | Type-check de `src/**` | — |
 | `npm run typecheck:scripts` | Type-check de `scripts/**` (não coberto por `tsc --noEmit` da raiz — `scripts/tsconfig.json` é um projeto TS separado) | — |
 | `npm run build` | Build de produção (`vite build`) | — |
@@ -28,8 +30,10 @@ com exit code 0 (falso-verde), silenciosamente, desde a remoção das pastas.
   não a suíte inteira a cada mudança pequena.
 - No fechamento de uma funcionalidade/pacote: `test:crm` + `typecheck`
   (`tsc --noEmit` + `typecheck:scripts`) + `build` sempre;
-  `test:linkedin-extension` quando a mudança impactar a extensão, ou no
-  fechamento de um pacote maior.
+  `test:linkedin-extension`/`test:scr-extension` quando a mudança impactar a
+  extensão correspondente, ou no fechamento de um pacote maior. Mudança em
+  `linkedin-worker/` (pacote separado, npm próprio): `npx tsc --noEmit` +
+  `npx tsx --test src/*.test.ts` de dentro de `linkedin-worker/`.
 
 ## [DECIDIDO] Lint
 
@@ -71,12 +75,20 @@ com exit code 0 (falso-verde), silenciosamente, desde a remoção das pastas.
 ## [ATUAL] CI local versionada
 
 `.github/workflows/ci.yml` roda em `pull_request`/`push` para `main`:
-`npm ci` → `typecheck` → `test:crm` → `test:linkedin-extension` → `build` →
-`npm audit --omit=dev`. Sem secrets, sem acesso ao Supabase, sem deploy —
-mesmos comandos desta página, na mesma ordem recomendada de fechamento de
-tarefa. Não substitui a validação manual descrita acima durante o
-desenvolvimento, só garante que a suíte completa roda antes de qualquer
-merge para `main`.
+`npm ci` → `typecheck` → `test:crm` → `test:linkedin-extension` →
+`test:scr-extension` → `build` → `npm audit --omit=dev`. Sem secrets, sem
+acesso ao Supabase, sem deploy — mesmos comandos desta página, na mesma
+ordem recomendada de fechamento de tarefa. Não substitui a validação manual
+descrita acima durante o desenvolvimento, só garante que a suíte completa
+roda antes de qualquer merge para `main`.
+
+`linkedin-worker/` (pacote npm separado, Playwright) **não está no CI
+ainda** — decisão deliberada (2026-08-19): rodar Playwright em CI exige
+baixar binário de navegador e aumenta tempo/flakiness do pipeline sem
+benefício claro enquanto o pacote não tem uso em produção. Continua
+validado manualmente (`npx tsc --noEmit` + `npx tsx --test src/*.test.ts`)
+a cada mudança — nenhum teste ali abre navegador real (só fakes), então o
+pacote pode entrar no CI depois sem esse custo, se algum dia precisar.
 
 ## [DECIDIDO] Sincronização entre CRM e extensão
 

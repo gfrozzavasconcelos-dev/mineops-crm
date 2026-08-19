@@ -35,6 +35,9 @@ jobs:
       - name: LinkedIn extension tests
         run: npm run test:linkedin-extension
 
+      - name: LinkedIn Scr extension tests
+        run: npm run test:scr-extension
+
       - name: Build
         run: npm run build
 
