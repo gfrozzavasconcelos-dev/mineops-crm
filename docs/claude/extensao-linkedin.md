@@ -3,6 +3,89 @@
 > Referenciado por `CLAUDE.md`. Documentação detalhada já existe no README da
 > extensão — este arquivo só resume e evita duplicação.
 
+## [ATUAL] Worker local (Playwright) + Profile Extension identity-first (2026-08-18)
+
+Primeira versão funcional da nova arquitetura desenhada na auditoria desta
+mesma data (branch `feature/linkedin-extensions-worker-architecture`).
+Detalhe completo, decisões e pesquisa de documentação oficial: histórico da
+conversa do Claude Code. Resumo do que existe hoje:
+
+- **Profile Extension — identity-first**: `background.js` (`handleGetContact`)
+  ganhou `somenteSlug` — resolve pelos Níveis 1/2 (só o slug da URL, sem
+  DOM). `content.js` ganhou `autoResolverIdentidade()`/
+  `aplicarContatoEncontrado()`, chamada em TODA troca de perfil válida
+  (`onLocationChange`), com ou sem o painel aberto — antes só consultava
+  se `state.panelOpen`. Um contato já vinculado por LinkedIn aparece pronto
+  sem esperar nome/cargo/empresa renderizarem e sem clique em "Atualizar
+  verificação" (que continua existindo, só como fallback manual). DOM só
+  entra como fallback (Níveis 3/4, formulário de cadastro) quando o slug
+  sozinho não resolve — nunca declara `not_found` antes disso.
+- **`linkedin-worker/`** (novo pacote Node/TypeScript + Playwright,
+  **separado** do CRM web — Playwright nunca é dependência do build
+  principal): fila persistente em JSON local (retry/backoff/idempotência/
+  recuperação de job órfão após reinício), extrator próprio sobre
+  Playwright (espera por condição, nunca sleep fixo — `src/extractor.ts`),
+  sessão com **perfil dedicado** (`chromium.launchPersistentContext`,
+  nunca o perfil principal do Chrome do usuário), protocolo de mensagens
+  versionado (`src/protocol.ts`) trocado com a Scr Extension via **Chrome
+  Native Messaging**. `README.md` do pacote tem instalação, primeiro login
+  e troubleshooting.
+- **Scr Extension**: ganhou permissão `nativeMessaging` + uma ponte de
+  Native Messaging em `background.js` (`WORKER_*`, espelho manual do
+  protocolo do worker — paridade travada por
+  `linkedin-worker/src/protocol.test.ts`, que lê este `background.js`) e
+  uma seção "Execução" no popup (worker disponível/indisponível, sessão do
+  LinkedIn válida/necessária, botão "Abrir sessão para login"). **Modo
+  legado (janela do navegador) continua sendo o padrão/fallback** sempre
+  que o worker não estiver instalado ou sem sessão válida — nunca dois
+  motores rodando ao mesmo tempo (guarda cruzada nos dois lados). CSV e
+  fila legada preservados sem alteração de contrato.
+- **Escrita direta do scraper no CRM/Supabase**: continua **não
+  implementada nem decidida** — decisão de produto separada, explicitamente
+  fora do escopo desta consolidação.
+
+## [ATUAL] Native Messaging Host REGISTRADO de verdade (2026-08-19)
+
+IDs reais confirmados (extensões carregadas em modo desenvolvedor):
+`kkgkcfgapdaffeffjlfhenlajedebcja` (Profile Extension — não usa Native
+Messaging, não precisa de ID em nenhum manifesto) e
+`pihphmgdpjllofglkadkkjilbpiijojm` (Scr Extension — é o `allowed_origins`
+real do host).
+
+- `install-windows.ps1 -ExtensionId "pihphmgdpjllofglkadkkjilbpiijojm"`
+  executado de verdade nesta máquina: manifesto gerado em
+  `%LOCALAPPDATA%\mineops-linkedin-worker\com.ecprojetos.mineops_linkedin_worker.json`
+  e chave `HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.ecprojetos.mineops_linkedin_worker`
+  confirmados (conteúdo e valor lidos de volta, sem mojibake — o
+  `Get-Content` do script precisa de `-Encoding UTF8` explícito no
+  PowerShell 5.1, achado desta tarefa).
+- Protocolo validado com o **processo real do host** (não só teste com
+  fake): `run-worker.cmd` respondeu `WORKER_PONG` a `WORKER_PING` e
+  `WORKER_STATUS` (com `sessionState` real, calculado abrindo um Chrome
+  headless de verdade) a `WORKER_GET_STATUS`, usando o framing binário real
+  de 32 bits.
+- **Login real bloqueado pelo Google, não pela nossa arquitetura**: a conta
+  de teste usa "Continuar com o Google" — o Google recusa o login com
+  "este navegador pode não ser seguro" porque detecta a flag de automação
+  que o Playwright sempre injeta, **independente de quem digita**. Não é
+  contornável sem entrar em evasão anti-bot (proibido). Se a conta tiver
+  login direto por e-mail/senha do LinkedIn, esse caminho não passa pela
+  tela do Google. Detalhe e troubleshooting: `linkedin-worker/README.md`.
+- Detecção de authwall/login validada contra o LinkedIn real (headless, sem
+  sessão): `https://www.linkedin.com/company/vale/people/` redireciona de
+  verdade para `/login/?session_redirect=...`, e `extractor.ts` classifica
+  corretamente como `"login"` — confirma que a heurística bate com o
+  comportamento atual real do site, não só com um mock.
+- **Bug real corrigido nesta tarefa**: `src/lib/crm/format.ts`
+  (`getLinkedinHref`, usado por todo link "Abrir LinkedIn" do CRM) só
+  aceitava host `linkedin.com`/`www.linkedin.com` — um contato salvo com
+  subdomínio regional (`br.linkedin.com`, que a extensão já reconhece
+  normalmente) ficava sem o botão. Corrigido reaproveitando o mesmo teste
+  de host da identidade canônica (`ehHostLinkedin`, novo, exportado de
+  `linkedinIdentity.ts`) — nenhuma segunda regra, `getLinkedinHref`
+  continua sem reescrever o caminho da URL (contrato de segurança
+  preservado, só o host ficou mais permissivo e correto).
+
 ## [DECIDIDO] DUAS extensões ativas e SEPARADAS (2026-08-03)
 
 Decisão explícita do usuário: **não** unificar as duas numa só. Cada uma tem um

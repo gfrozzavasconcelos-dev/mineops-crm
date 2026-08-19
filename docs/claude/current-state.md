@@ -4,6 +4,40 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] Worker local (Playwright) para a LinkedIn Scr Extension + Profile Extension identity-first (2026-08-18)
+
+Primeira versão funcional (branch `feature/linkedin-extensions-worker-architecture`,
+ainda não mesclada em `main`). Detalhe completo em
+`docs/claude/extensao-linkedin.md` (seção do mesmo nome/data). Resumo:
+Profile Extension passou a reconhecer contato já vinculado por LinkedIn só
+pelo slug da URL, automaticamente, sem esperar o painel abrir nem o DOM
+renderizar (DOM virou fallback). Novo pacote `linkedin-worker/` (Node/TS +
+Playwright, separado do CRM web) executa a extração da Scr Extension fora
+da janela do navegador do usuário (headless, perfil dedicado — nunca o
+perfil principal), com fila persistente e protocolo versionado trocado via
+Chrome Native Messaging. Modo legado (janela do navegador) preservado como
+padrão/fallback. **Atualização 2026-08-19 (mesmo dia, ciclo seguinte)**: Native Messaging
+Host **registrado de verdade** (HKCU) com o ID real da Scr Extension
+(`pihphmgdpjllofglkadkkjilbpiijojm`) — protocolo confirmado com o processo
+real do host (`WORKER_PING`/`WORKER_GET_STATUS`, sem mock). `channel`
+trocado de `"chromium"` para `"chrome"` (Chrome real já instalado,
+confirmado headed e headless com perfil dedicado — inclusive
+`document.visibilityState: "visible"` em headless, a prova central da
+arquitetura). **Login real no LinkedIn ainda não concluído**: bloqueado
+pelo próprio Google ("este navegador pode não ser seguro" — detecta a
+automação do Playwright, não contornável sem evasão anti-bot, proibida);
+segue como ação humana pendente, com caminho alternativo documentado
+(login direto por e-mail/senha, se a conta tiver) em
+`linkedin-worker/README.md`. Bug real corrigido: `getLinkedinHref`
+(`src/lib/crm/format.ts`) não reconhecia subdomínio regional do LinkedIn
+(`br.linkedin.com`) — corrigido reaproveitando o mesmo teste de host da
+identidade canônica (`ehHostLinkedin`, novo export de `linkedinIdentity.ts`).
+Scraping real via worker **continua não executado** — depende do login
+acima. Testes: `test:linkedin-extension` 355/355, `test:scr-extension`
+115/115, `linkedin-worker` 40/40, `test:crm` 1338/1339 (1 falha pré-existente
+e não relacionada, reconfirmada — ver seção própria), `typecheck`/`build`
+limpos.
+
 ## [ATUAL] Serviço/Produto habilitado + backfill global SIMUL8/Guilherme (2026-08-12)
 
 Migration `20260717090000_contatos_servicos_produtos.sql` **estava aplicada
