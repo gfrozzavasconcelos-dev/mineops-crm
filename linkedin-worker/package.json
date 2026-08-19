@@ -1,0 +1,21 @@
+{
+  "name": "mineops-linkedin-worker",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Worker local (Node/TypeScript + Playwright) que executa a extração da LinkedIn Scr Extension fora do Chrome do usuário, sem depender de aba/janela em primeiro plano. Pacote separado de propósito — Playwright nunca entra como dependência do CRM web.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "login": "tsx src/index.ts --login",
+    "test": "tsx --test src/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "playwright": "^1.48.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.16.5",
+    "tsx": "^4.23.0",
+    "typescript": "^5.8.3"
+  }
+}

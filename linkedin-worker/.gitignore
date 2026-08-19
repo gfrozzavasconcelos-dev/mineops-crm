@@ -1,0 +1,10 @@
+# Já cobertos pelo .gitignore da raiz (node_modules, *.log, *.local) — este
+# arquivo documenta explicitamente o que é artefato local deste pacote,
+# nunca versionado, mesmo que alguém rode o worker com cwd dentro do repo
+# por engano. O estado real (perfil do navegador, sessão, fila, logs) vive
+# em %APPDATA%/%LOCALAPPDATA%, fora do repositório, por padrão (ver src/index.ts).
+node_modules/
+*.tmp.*
+fila.json
+worker.log
+perfil-linkedin/
