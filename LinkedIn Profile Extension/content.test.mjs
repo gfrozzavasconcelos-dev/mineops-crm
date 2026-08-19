@@ -115,6 +115,14 @@ function carregarSandbox({
     },
     setInterval: () => 0,
     clearInterval: () => {},
+    // Fake — a detecção de relacionamento cria um MutationObserver quando a
+    // 1ª tentativa não é suficiente; nunca dispara de verdade nestes testes
+    // (o loop/timeout de segurança já cobre o retry sem precisar de mutação
+    // real simulada).
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     // Resolve na hora (sem esperar de verdade) — os testes de retry de
     // extração não precisam de tempo real, só da lógica de tentativas/parada.
     setTimeout: (fn) => {
@@ -132,7 +140,7 @@ function carregarSandbox({
   // do manifest.json (content_scripts: ["linkedin-utils.js", "content.js"]).
   vm.runInContext(linkedinUtilsSource, sandbox, { filename: "linkedin-utils.js" });
   vm.runInContext(contentSource, sandbox, { filename: "content.js" });
-  vm.runInContext("this.state = state;", sandbox);
+  vm.runInContext("this.state = state; this.getRequestGeneration = () => requestGeneration;", sandbox);
   return sandbox;
 }
 
@@ -2199,4 +2207,127 @@ test("onLocationChange: não repete a identificação automática se a URL não 
   sandbox.onLocationChange();
   sandbox.onLocationChange();
   assert.equal(chamadas, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Orquestração da detecção de relacionamento (convite/aceite) — o detector
+// em si (detectarRelacionamentoLinkedin, contra DOM real) é testado em
+// relacionamento-fixtures.test.mjs; aqui o foco é o CICLO: elegibilidade,
+// idempotência, retry limitado, geração/SPA e o envio da observação.
+// ---------------------------------------------------------------------------
+
+test("iniciarObservacaoRelacionamento: status fora do universo elegível nunca observa nem envia nada ao background", () => {
+  const sandbox = carregarSandbox({ sendMessageImpl: () => { throw new Error("nunca deveria enviar mensagem"); } });
+  sandbox.detectarRelacionamentoLinkedin = () => {
+    throw new Error("nunca deveria nem tentar detectar");
+  };
+  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Conectado" }, sandbox.getRequestGeneration());
+  assert.equal(sandbox.state.relacionamento.fase, "ocioso");
+});
+
+test("iniciarObservacaoRelacionamento: detecção CONFIRMED imediata dispara SYNC_RELATIONSHIP_OBSERVATION com os campos certos", async () => {
+  let msgRecebida = null;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      if (msg.type === "SYNC_RELATIONSHIP_OBSERVATION") msgRecebida = msg;
+      cb({ ok: true, acao: "transicao_convite_enviado", contact: { id: "c1", status: "Convite enviado" } });
+    },
+  });
+  sandbox.detectarRelacionamentoLinkedin = () => ({ estado: "INVITATION_PENDING", confianca: "CONFIRMED", evidencias: ["acao_pendente"] });
+  const contato = { id: "c1", status: "Não conectado", verificacoes_convite: 0, proximo_followup: null, data_primeira_abordagem: null };
+  sandbox.iniciarObservacaoRelacionamento(contato, sandbox.getRequestGeneration());
+  await new Promise((r) => setTimeout(r, 0));
+
+  assert.ok(msgRecebida, "deveria ter enviado SYNC_RELATIONSHIP_OBSERVATION");
+  assert.equal(msgRecebida.id, "c1");
+  assert.equal(msgRecebida.statusAtual, "Não conectado");
+  assert.equal(msgRecebida.observado, "INVITATION_PENDING");
+  assert.equal(sandbox.state.relacionamento.fase, "sincronizado");
+  assert.equal(sandbox.state.relacionamento.mensagem, "Convite enviado detectado — CRM sincronizado.");
+});
+
+test("iniciarObservacaoRelacionamento: resultado 'transicao_conectado' gera a mensagem de feedback certa", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, acao: "transicao_conectado", contact: { id: "c1", status: "Conectado" } }),
+  });
+  sandbox.detectarRelacionamentoLinkedin = () => ({ estado: "CONNECTED", confianca: "CONFIRMED", evidencias: ["grau_1o"] });
+  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Convite enviado" }, sandbox.getRequestGeneration());
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sandbox.state.relacionamento.mensagem, "Conectado detectado — CRM sincronizado.");
+});
+
+test("iniciarObservacaoRelacionamento: resultado 'sem_alteracao' nunca é tratado como erro", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, acao: "sem_alteracao" }),
+  });
+  sandbox.detectarRelacionamentoLinkedin = () => ({ estado: "INVITATION_PENDING", confianca: "CONFIRMED", evidencias: [] });
+  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Convite enviado" }, sandbox.getRequestGeneration());
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sandbox.state.relacionamento.fase, "sincronizado");
+  assert.equal(sandbox.state.relacionamento.mensagem, "Convite continua pendente — nenhuma alteração.");
+});
+
+test("iniciarObservacaoRelacionamento: falha técnica no background nunca altera o CRM silenciosamente — mensagem explícita", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: false, code: "NETWORK_ERROR", message: "falhou" }),
+  });
+  sandbox.detectarRelacionamentoLinkedin = () => ({ estado: "INVITATION_PENDING", confianca: "CONFIRMED", evidencias: [] });
+  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Convite enviado" }, sandbox.getRequestGeneration());
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sandbox.state.relacionamento.fase, "erro");
+  assert.equal(sandbox.state.relacionamento.mensagem, "Perfil não pôde ser classificado com segurança — CRM não alterado.");
+});
+
+test("iniciarObservacaoRelacionamento: retry limitado — INDETERMINATE repetido atinge o teto e nunca trava em loop infinito", () => {
+  const sandbox = carregarSandbox({ sendMessageImpl: () => { throw new Error("nunca deveria sincronizar sem confirmação"); } });
+  let chamadasDetector = 0;
+  sandbox.detectarRelacionamentoLinkedin = () => {
+    chamadasDetector++;
+    return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias: [] };
+  };
+  const geracao = sandbox.getRequestGeneration();
+  const contato = { id: "c1", status: "Convite enviado" };
+  sandbox.iniciarObservacaoRelacionamento(contato, geracao);
+  // Simula o MutationObserver chamando de novo várias vezes — sempre sem
+  // confiança suficiente. Deve parar sozinho no teto, nunca continuar para
+  // sempre nem virar "não aceitou".
+  for (let i = 0; i < 30; i++) {
+    sandbox.avaliarRelacionamentoAgora(contato, geracao, i + 1);
+  }
+  assert.equal(sandbox.state.relacionamento.fase, "indeterminado");
+  assert.equal(sandbox.state.relacionamento.mensagem, "Perfil não pôde ser classificado com segurança — CRM não alterado.");
+});
+
+test("iniciarObservacaoRelacionamento: chamado duas vezes para o mesmo ciclo depois de já confirmado nunca reenvia (idempotência)", async () => {
+  let chamadas = 0;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      if (msg.type === "SYNC_RELATIONSHIP_OBSERVATION") chamadas++;
+      cb({ ok: true, acao: "transicao_conectado" });
+    },
+  });
+  sandbox.detectarRelacionamentoLinkedin = () => ({ estado: "CONNECTED", confianca: "CONFIRMED", evidencias: ["grau_1o"] });
+  const geracao = sandbox.getRequestGeneration();
+  const contato = { id: "c1", status: "Convite enviado" };
+  sandbox.iniciarObservacaoRelacionamento(contato, geracao);
+  await new Promise((r) => setTimeout(r, 0));
+  sandbox.iniciarObservacaoRelacionamento(contato, geracao); // mesmo perfil, mesma geração — já terminal
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(chamadas, 1, "a 2ª chamada não deveria ter reenviado a observação");
+});
+
+test("avaliarRelacionamentoAgora: geração desatualizada (perfil já trocou) nunca continua o ciclo antigo", () => {
+  const sandbox = carregarSandbox({ sendMessageImpl: () => { throw new Error("nunca deveria enviar — geração velha"); } });
+  sandbox.detectarRelacionamentoLinkedin = () => ({ estado: "INVITATION_PENDING", confianca: "CONFIRMED", evidencias: [] });
+  const geracaoAntiga = sandbox.getRequestGeneration();
+  sandbox.resetarEstadoParaNovoPerfil(); // simula troca de perfil (SPA) — nova geração
+  assert.doesNotThrow(() => sandbox.avaliarRelacionamentoAgora({ id: "c1", status: "Convite enviado" }, geracaoAntiga, 1));
+});
+
+test("pararObservacaoRelacionamento: resetarEstadoParaNovoPerfil sempre volta o relacionamento para 'ocioso'", () => {
+  const sandbox = carregarSandbox();
+  sandbox.state.relacionamento = { fase: "confirmado", mensagem: "x" };
+  sandbox.resetarEstadoParaNovoPerfil();
+  assert.equal(sandbox.state.relacionamento.fase, "ocioso");
+  assert.equal(sandbox.state.relacionamento.mensagem, null);
 });
