@@ -198,6 +198,155 @@ function notificarUI(evento) {
   chrome.runtime.sendMessage({ type: "SCR_FILA_EVENTO", ...evento }).catch(() => {});
 }
 
+// ---------------------------------------------------------------------------
+// PONTE PARA O WORKER LOCAL (Chrome Native Messaging) — fonte única do
+// protocolo: "linkedin-worker/src/protocol.ts". Espelhado à mão aqui (mesma
+// convenção já usada para identidade/status/área vindas de src/lib/crm — a
+// extensão é script clássico sem bundler, não pode importar TS) — a
+// paridade dos literais é travada por
+// "linkedin-worker/src/protocol.test.ts" (lê este arquivo e confere que
+// todo tipo existe aqui também).
+//
+// Princípio de segurança: NUNCA confia cegamente numa mensagem vinda do
+// worker — toda mensagem recebida é validada estruturalmente antes de
+// atualizar qualquer estado ou ser repassada ao popup.
+// ---------------------------------------------------------------------------
+const WORKER_PROTOCOL_VERSION = 1;
+const WORKER_NATIVE_HOST_NAME = "com.ecprojetos.mineops_linkedin_worker";
+
+const WORKER_COMANDOS = {
+  PING: "WORKER_PING",
+  GET_STATUS: "WORKER_GET_STATUS",
+  START_JOB: "WORKER_START_JOB",
+  STOP_JOB: "WORKER_STOP_JOB",
+  CANCEL_JOB: "WORKER_CANCEL_JOB",
+  OPEN_LOGIN: "WORKER_OPEN_LOGIN",
+};
+const WORKER_EVENTOS = {
+  PONG: "WORKER_PONG",
+  STATUS: "WORKER_STATUS",
+  JOB_STARTED: "WORKER_JOB_STARTED",
+  JOB_PROGRESS: "WORKER_JOB_PROGRESS",
+  JOB_RESULT: "WORKER_JOB_RESULT",
+  JOB_DONE: "WORKER_JOB_DONE",
+  JOB_FAILED: "WORKER_JOB_FAILED",
+  JOB_CANCELLED: "WORKER_JOB_CANCELLED",
+  LOGIN_REQUIRED: "WORKER_LOGIN_REQUIRED",
+  LOGIN_OPENED: "WORKER_LOGIN_OPENED",
+  ERROR: "WORKER_ERROR",
+};
+const WORKER_TIPOS_EVENTO_VALIDOS = new Set(Object.values(WORKER_EVENTOS));
+const WORKER_TIMEOUT_MS = 15_000;
+
+let workerPorta = null;
+let workerPortaIndisponivel = false; // true depois do 1º onDisconnect sem nunca ter respondido a um PING
+const workerPendentes = new Map(); // id -> {resolve, reject, timeoutId}
+let workerContadorId = 0;
+
+/** true enquanto o worker estiver processando um job — usado para nunca
+ * deixar o modo legado e o worker rodarem ao mesmo tempo. */
+let workerJobEmAndamento = false;
+
+function workerProximoId() {
+  workerContadorId += 1;
+  return `scr-${Date.now()}-${workerContadorId}`;
+}
+
+function workerRejeitarTodosPendentes(motivo) {
+  for (const [, pendente] of workerPendentes) {
+    clearTimeout(pendente.timeoutId);
+    pendente.reject(new Error(motivo));
+  }
+  workerPendentes.clear();
+}
+
+/** Mensagem crua vinda do worker — NUNCA aplicada sem passar por aqui
+ * primeiro (estrutura mínima: v/id/type presentes e type conhecido). */
+function workerValidarMensagem(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (typeof raw.type !== "string" || !WORKER_TIPOS_EVENTO_VALIDOS.has(raw.type)) return null;
+  if (typeof raw.id !== "string" || typeof raw.v !== "number") return null;
+  if (raw.v !== WORKER_PROTOCOL_VERSION) return null;
+  return raw;
+}
+
+function workerObterPorta() {
+  if (workerPorta) return workerPorta;
+  try {
+    workerPorta = chrome.runtime.connectNative(WORKER_NATIVE_HOST_NAME);
+  } catch {
+    workerPortaIndisponivel = true;
+    return null;
+  }
+  workerPorta.onMessage.addListener((raw) => {
+    const msg = workerValidarMensagem(raw);
+    if (!msg) return; // mensagem malformada — descartada, nunca aplicada
+
+    if (msg.type === WORKER_EVENTOS.JOB_STARTED) workerJobEmAndamento = true;
+    if (
+      msg.type === WORKER_EVENTOS.JOB_DONE ||
+      msg.type === WORKER_EVENTOS.JOB_FAILED ||
+      msg.type === WORKER_EVENTOS.JOB_CANCELLED
+    ) {
+      workerJobEmAndamento = false;
+    }
+
+    const pendente = workerPendentes.get(msg.id);
+    if (pendente) {
+      clearTimeout(pendente.timeoutId);
+      workerPendentes.delete(msg.id);
+      pendente.resolve(msg);
+    }
+    // Sempre repassa ao popup também (eventos assíncronos de progresso não
+    // têm uma promessa pendente correspondente — só notificação).
+    notificarUI({ evento: "worker", tipo: msg.type, payload: msg.payload });
+  });
+  workerPorta.onDisconnect.addListener(() => {
+    // chrome.runtime.lastError presente aqui = host nativo não instalado/não
+    // registrado — não é um erro de programação, é "worker indisponível".
+    workerPortaIndisponivel = true;
+    workerPorta = null;
+    workerRejeitarTodosPendentes("Worker local desconectado (não instalado ou não registrado).");
+  });
+  return workerPorta;
+}
+
+/** Envia um comando ao worker e espera a resposta correspondente (mesmo
+ * `id`) — nunca fica pendente para sempre: timeout explícito. */
+function workerEnviarComando(type, payload) {
+  return new Promise((resolve, reject) => {
+    const porta = workerObterPorta();
+    if (!porta) {
+      reject(new Error("Worker local indisponível."));
+      return;
+    }
+    const id = workerProximoId();
+    const timeoutId = setTimeout(() => {
+      workerPendentes.delete(id);
+      reject(new Error("Worker local não respondeu a tempo."));
+    }, WORKER_TIMEOUT_MS);
+    workerPendentes.set(id, { resolve, reject, timeoutId });
+    try {
+      porta.postMessage({ v: WORKER_PROTOCOL_VERSION, id, type, payload });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      workerPendentes.delete(id);
+      reject(err);
+    }
+  });
+}
+
+/** Ping leve só para saber se o Native Messaging Host está instalado e
+ * respondendo — nunca lança, sempre devolve um booleano. */
+async function workerEstaDisponivel() {
+  try {
+    const resp = await workerEnviarComando(WORKER_COMANDOS.PING, {});
+    return resp.type === WORKER_EVENTOS.PONG;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Prazo máximo de um passo, DERIVADO do ritmo configurado — nunca uma constante
  * fixa (causa raiz do bug 1 do cabeçalho). Pior caso teórico da coleta, mais
@@ -354,6 +503,15 @@ async function limparAlarme() {
 // ---------------------------------------------------------------------------
 
 async function iniciarFila(msg) {
+  // Nunca dois motores rodando ao mesmo tempo (Seção 10 do pedido) — se o
+  // worker local está processando um job, o modo legado espera.
+  if (workerJobEmAndamento) {
+    return {
+      ok: false,
+      code: "WORKER_EM_ANDAMENTO",
+      message: "O worker local já está processando um job. Cancele-o (ou espere terminar) antes de usar o modo legado.",
+    };
+  }
   const config = { ...(await lerConfig()), ...(msg.config || {}) };
   await chrome.storage.local.set({ [CHAVE_CONFIG]: config });
 
@@ -943,6 +1101,65 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         texto: scrGerarTextoParaCopiar(leads),
       };
     },
+    // --- Worker local (Native Messaging) — modo de execução novo ----------
+    SCR_WORKER_STATUS: async () => {
+      const disponivel = await workerEstaDisponivel();
+      if (!disponivel) return { ok: true, disponivel: false, sessionState: "desconhecida", jobs: [] };
+      try {
+        const resp = await workerEnviarComando(WORKER_COMANDOS.GET_STATUS, {});
+        const payload = resp.payload || {};
+        return { ok: true, disponivel: true, sessionState: payload.sessionState || "desconhecida", jobs: payload.jobs || [] };
+      } catch (err) {
+        return { ok: true, disponivel: false, sessionState: "desconhecida", jobs: [], message: String((err && err.message) || err) };
+      }
+    },
+    SCR_WORKER_START: async () => {
+      if (Boolean((await lerEstado()).rodando)) {
+        return {
+          ok: false,
+          code: "MODO_LEGADO_EM_ANDAMENTO",
+          message: "O modo legado (janela do navegador) já está coletando. Pare-o antes de usar o worker.",
+        };
+      }
+      const empresas = (msg.empresas || []).map((e) => scrUrlPessoasDaEmpresa(e)).filter(Boolean);
+      if (!empresas.length) {
+        return { ok: false, code: "SEM_EMPRESAS_VALIDAS", message: "Nenhuma URL de empresa válida." };
+      }
+      try {
+        const resp = await workerEnviarComando(WORKER_COMANDOS.START_JOB, { empresas, keywords: msg.keywords || [] });
+        if (resp.type === WORKER_EVENTOS.ERROR) {
+          return { ok: false, code: (resp.payload && resp.payload.code) || "ERRO", message: (resp.payload && resp.payload.message) || "Falha ao iniciar o worker." };
+        }
+        return { ok: true, jobsIniciados: (resp.payload && resp.payload.jobsIniciados) || [] };
+      } catch (err) {
+        return { ok: false, code: "WORKER_INDISPONIVEL", message: String((err && err.message) || err) };
+      }
+    },
+    SCR_WORKER_STOP: async () => {
+      try {
+        await workerEnviarComando(WORKER_COMANDOS.STOP_JOB, {});
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, code: "WORKER_INDISPONIVEL", message: String((err && err.message) || err) };
+      }
+    },
+    SCR_WORKER_CANCEL: async () => {
+      try {
+        await workerEnviarComando(WORKER_COMANDOS.CANCEL_JOB, {});
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, code: "WORKER_INDISPONIVEL", message: String((err && err.message) || err) };
+      }
+    },
+    SCR_WORKER_OPEN_LOGIN: async () => {
+      try {
+        await workerEnviarComando(WORKER_COMANDOS.OPEN_LOGIN, {});
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, code: "WORKER_INDISPONIVEL", message: String((err && err.message) || err) };
+      }
+    },
+
     SCR_CSV: async () => {
       const estado = await lerEstado();
       return {

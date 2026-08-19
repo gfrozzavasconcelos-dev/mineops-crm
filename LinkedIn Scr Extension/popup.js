@@ -26,6 +26,38 @@ const CHAVE_RASCUNHO = "scr_rascunho_empresas";
 /** Última linha de progresso vinda do coletor — só para exibição. */
 let ultimoProgresso = "";
 
+// ---------------------------------------------------------------------------
+// Worker local (Native Messaging) — modo de execução novo, opcional. O modo
+// legado (janela do navegador, SCR_INICIAR) continua sendo o padrão sempre
+// que o worker não estiver disponível ou sem sessão válida — nunca falha em
+// silêncio: o painel explica exatamente por que o worker não pode ser usado
+// agora, nunca só desabilita o controle sem dizer o motivo.
+// ---------------------------------------------------------------------------
+let workerDisponivel = false;
+let workerSessionState = "desconhecida";
+let workerJobEmAndamentoLocal = false;
+
+function textoStatusWorker() {
+  if (!workerDisponivel) {
+    return "Worker local não encontrado — usando modo legado (janela do navegador). Ver README de instalação do worker.";
+  }
+  if (workerSessionState === "valida") return "Worker local disponível. Sessão do LinkedIn válida.";
+  if (workerSessionState === "ausente") return "Worker local disponível, mas sem sessão do LinkedIn — faça login primeiro.";
+  if (workerSessionState === "expirada") return "Worker local disponível, mas a sessão do LinkedIn expirou — faça login novamente.";
+  return "Worker local disponível — verificando sessão do LinkedIn…";
+}
+
+async function atualizarStatusWorker() {
+  const resp = await enviar({ type: "SCR_WORKER_STATUS" });
+  workerDisponivel = Boolean(resp.ok && resp.disponivel);
+  workerSessionState = (resp.ok && resp.sessionState) || "desconhecida";
+  el("workerStatusTexto").textContent = textoStatusWorker();
+  const podeUsarWorker = workerDisponivel && workerSessionState === "valida";
+  el("usarWorker").disabled = !podeUsarWorker;
+  if (!podeUsarWorker) el("usarWorker").checked = false;
+  el("btnAbrirLogin").style.display = workerDisponivel && workerSessionState !== "valida" ? "block" : "none";
+}
+
 /** Divide o campo de keywords do mesmo jeito que scrParsearKeywords no core. */
 function keywordsDaUI() {
   const vistas = new Set();
@@ -372,6 +404,21 @@ el("btnIniciar").addEventListener("click", async () => {
     return;
   }
   await chrome.storage.local.set({ [CHAVE_RASCUNHO]: campos.empresas.value });
+
+  // Modo worker (headless, local) — só quando explicitamente marcado E o
+  // worker já confirmou disponibilidade + sessão válida (atualizarStatusWorker
+  // já desmarca o checkbox sozinho quando isso não é mais verdade).
+  if (el("usarWorker").checked) {
+    definirStatus("running", "Iniciando worker local…");
+    const resp = await enviar({ type: "SCR_WORKER_START", empresas: linhas, keywords: keywordsDaUI() });
+    if (!resp.ok) {
+      definirStatus("error", resp.message || "Não foi possível iniciar o worker.");
+      return;
+    }
+    el("workerJobStatus").textContent = "Worker: job iniciado.";
+    return;
+  }
+
   definirStatus("running", "Iniciando…");
   const resp = await enviar({ type: "SCR_INICIAR", empresas: linhas, config: lerConfigDaUI() });
   if (!resp.ok) {
@@ -429,6 +476,16 @@ el("btnLimpar").addEventListener("click", async () => {
   atualizar();
 });
 
+el("btnAbrirLogin").addEventListener("click", async () => {
+  el("workerStatusTexto").textContent = "Abrindo navegador dedicado para login manual — faça login normalmente e volte aqui.";
+  const resp = await enviar({ type: "SCR_WORKER_OPEN_LOGIN" });
+  if (!resp.ok) {
+    el("workerStatusTexto").textContent = resp.message || "Não foi possível abrir o navegador de login.";
+    return;
+  }
+  atualizarStatusWorker();
+});
+
 // Persiste config ENQUANTO digita (com debounce), não só ao sair do campo.
 //
 // Salvar apenas no `change` era metade da causa do texto sumir: entre a digitação
@@ -465,9 +522,38 @@ campos.empresas.addEventListener("input", () => {
 campos.empresas.addEventListener("input", atualizarPlano);
 campos.keyword.addEventListener("input", atualizarPlano);
 
+/** Rótulos de exibição para os eventos do worker — nunca expõe o literal
+ * de protocolo (WORKER_*) diretamente na UI. */
+function rotuloEventoWorker(tipo, payload) {
+  switch (tipo) {
+    case "WORKER_JOB_STARTED":
+      return `Worker: coletando ${payload && payload.empresaUrl ? payload.empresaUrl : "empresa"}…`;
+    case "WORKER_JOB_RESULT":
+      return `Worker: ${payload && Array.isArray(payload.leads) ? payload.leads.length : 0} contato(s) coletado(s)${payload && payload.parcial ? " (parcial — " + payload.motivoParcial + ")" : ""}.`;
+    case "WORKER_JOB_DONE":
+      return "Worker: empresa concluída.";
+    case "WORKER_JOB_FAILED":
+      return `Worker: falhou — ${(payload && payload.error) || "erro desconhecido"}.`;
+    case "WORKER_JOB_CANCELLED":
+      return "Worker: cancelado.";
+    case "WORKER_LOGIN_REQUIRED":
+      return "Worker: sessão do LinkedIn necessária — use 'Abrir sessão para login'.";
+    default:
+      return null;
+  }
+}
+
 // Eventos do background enquanto o popup está aberto.
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || msg.type !== "SCR_FILA_EVENTO") return;
+  if (msg.evento === "worker") {
+    const rotulo = rotuloEventoWorker(msg.tipo, msg.payload);
+    if (rotulo) el("workerJobStatus").textContent = rotulo;
+    if (msg.tipo === "WORKER_JOB_DONE" || msg.tipo === "WORKER_JOB_FAILED" || msg.tipo === "WORKER_JOB_CANCELLED") {
+      atualizarStatusWorker();
+    }
+    return;
+  }
   if (msg.evento === "progresso") {
     const d = msg.dados || {};
     const kw = d.keyword ? `"${d.keyword}"` : "";
@@ -491,6 +577,12 @@ chrome.runtime.onMessage.addListener((msg) => {
 // meio de uma coleta, e eventos perdidos durante o fechamento não voltam.
 const timer = setInterval(atualizar, 1500);
 window.addEventListener("unload", () => clearInterval(timer));
+
+// Status do worker muda bem menos que a fila legada — intervalo mais longo,
+// mas sempre chamado também no load (abaixo) para nunca começar "no escuro".
+const timerWorker = setInterval(atualizarStatusWorker, 5000);
+window.addEventListener("unload", () => clearInterval(timerWorker));
+atualizarStatusWorker();
 
 (async () => {
   const guardado = await chrome.storage.local.get(CHAVE_RASCUNHO);

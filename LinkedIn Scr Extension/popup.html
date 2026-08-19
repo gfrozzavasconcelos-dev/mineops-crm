@@ -169,6 +169,17 @@
       <div id="statusText">Pronto.</div>
     </div>
 
+    <div class="campo" id="workerPainel">
+      <label>Execução</label>
+      <div class="dica" id="workerStatusTexto">Verificando worker local…</div>
+      <div class="dica" id="workerJobStatus"></div>
+      <div class="check">
+        <input type="checkbox" id="usarWorker" disabled />
+        <span>Usar worker local (headless — não precisa manter janela aberta). Some modo legado (janela do navegador) continua disponível se desmarcado ou se o worker não estiver pronto.</span>
+      </div>
+      <button class="btn-secundario" id="btnAbrirLogin" style="display:none">Abrir sessão para login (LinkedIn)</button>
+    </div>
+
     <div class="campo">
       <label for="empresas">Empresas (uma URL por linha)</label>
       <textarea id="empresas" placeholder="https://www.linkedin.com/company/vale/&#10;https://www.linkedin.com/company/gerdau/"></textarea>
