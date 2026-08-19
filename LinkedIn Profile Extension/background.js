@@ -986,9 +986,16 @@ async function handleGetContact(msg) {
   // contatos.linkedin_normalizado guarda só o slug (ex.: "joao-silva"), não a
   // URL completa — ver extrairSlugLinkedin em linkedin-utils.js.
   const slug = extrairSlugLinkedin(normalized);
-  const nome = typeof msg.nome === "string" && msg.nome.trim() ? msg.nome.trim() : null;
-  const empresa = typeof msg.empresa === "string" && msg.empresa.trim() ? msg.empresa.trim() : null;
-  const cargo = typeof msg.cargo === "string" && msg.cargo.trim() ? msg.cargo.trim() : null;
+  // somenteSlug (identificação automática, sem DOM — content.js dispara isto
+  // em toda troca de perfil, antes de qualquer extração de página): força
+  // nome/empresa nulos para nunca alcançar os Níveis 3/4, que exigem dado
+  // extraído do DOM. Os Níveis 1/2 (linkedin_normalizado / linkedin bruto)
+  // já resolvem só com o slug da URL — nenhuma extração é necessária para
+  // reconhecer um contato que já tem LinkedIn vinculado.
+  const somenteSlug = Boolean(msg.somenteSlug);
+  const nome = !somenteSlug && typeof msg.nome === "string" && msg.nome.trim() ? msg.nome.trim() : null;
+  const empresa = !somenteSlug && typeof msg.empresa === "string" && msg.empresa.trim() ? msg.empresa.trim() : null;
+  const cargo = !somenteSlug && typeof msg.cargo === "string" && msg.cargo.trim() ? msg.cargo.trim() : null;
 
   // O que foi OBSERVADO na pagina. E o mesmo objeto em todos os niveis: o
   // resolvedor precisa ver o perfil inteiro para pesar evidencia contra

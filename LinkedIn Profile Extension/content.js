@@ -1628,6 +1628,109 @@ function renderPanel() {
 // Ações
 // ---------------------------------------------------------------------------
 /**
+ * Aplica um contato ENCONTRADO por LinkedIn (Níveis 1/2 — exact_linkedin,
+ * linkedin_original_match, linkedin_and_name), com ou sem DOM. Extraído para
+ * função própria porque é usado tanto pela consulta completa
+ * (consultarContatoAtual) quanto pela resolução automática por slug
+ * (autoResolverIdentidade) — nunca duplicar esta lógica entre as duas.
+ */
+function aplicarContatoEncontrado(resp) {
+  state.criterio = resp.status;
+  state.confianca = resp.confianca || null;
+  state.conflitos = Array.isArray(resp.conflitos) ? resp.conflitos : [];
+  state.verificadoEm = resp.verificadoEm || null;
+  state.phase = "found";
+  state.contact = resp.contact;
+  state.message = FEEDBACK.encontrado;
+  state.sincronizarPendente = false;
+  state.sincronizarErro = null;
+  // Consulta explícita ou automática — descarta qualquer rascunho de
+  // observações não salvo e assume o valor confirmado no servidor.
+  state.observacoesEditadas = null;
+  state.observacoesEstado = "salvo";
+  state.observacoesErro = null;
+  // Empresa/responsável editáveis precisam das duas listas — mesmo cache já
+  // usado pelo formulário de cadastro.
+  garantirEmpresasCarregadas({ forcar: true }).then(() => {
+    if (state.phase === "found") renderPanel();
+  });
+  garantirResponsaveisCarregados().then(() => {
+    if (state.phase === "found") renderPanel();
+  });
+  // Jornada comercial: pedida DEPOIS da identificação, nunca junto — a
+  // identificação precisa responder rápido, e o histórico é uma consulta a
+  // mais. Estado zerado antes, para nunca exibir a jornada do contato
+  // anterior enquanto a nova não chega.
+  state.jornada = null;
+  state.jornadaErro = null;
+  carregarJornada();
+}
+
+/**
+ * Resolução automática por identidade — dispara em TODA troca de perfil
+ * válida, com ou sem o painel aberto (nunca exige clique manual para o caso
+ * comum de um contato já vinculado por LinkedIn). O primeiro passo NUNCA lê o
+ * DOM: os Níveis 1/2 do background resolvem só pelo slug já presente na URL.
+ * DOM só entra como fallback/enriquecimento — se o slug não bastar (contato
+ * ainda sem LinkedIn vinculado, ou caso de Nível 3/4), delega para o fluxo
+ * completo já existente (consultarContatoAtual), que também cobre cadastro.
+ *
+ * Reaproveita o mesmo guard de `state.busy`/`requestGeneration` do fluxo
+ * completo — nunca duas consultas em voo para o mesmo perfil, e uma resposta
+ * de um perfil trocado nunca é aplicada ao perfil errado. Mantém `phase =
+ * "loading"` durante os dois passos (slug-only + fallback) — nunca declara
+ * "não encontrado" enquanto a resolução automática ainda está em andamento.
+ */
+async function autoResolverIdentidade() {
+  if (state.busy) return;
+  const linkedinUrl = state.currentUrl;
+  if (!linkedinUrl) return;
+
+  const minhaGeracao = requestGeneration;
+  state.busy = true;
+  state.phase = "loading";
+  state.message = FEEDBACK.consultando;
+  state.contact = null;
+  state.ambiguousContacts = [];
+  renderPanel();
+
+  logDiag("BUSCA", "resolução automática por slug (sem DOM)", { url: linkedinUrl });
+  const resp = await enviarMensagem({
+    type: "GET_CONTACT_BY_LINKEDIN",
+    linkedinUrl,
+    nome: null,
+    empresa: null,
+    somenteSlug: true,
+  });
+  state.busy = false;
+
+  // Perfil trocou durante a consulta — descarta; se o novo perfil ainda não
+  // tiver disparado a própria resolução (não devia acontecer, mas nunca
+  // deixa o painel travado em "loading" por um perfil que já saiu de cena).
+  if (minhaGeracao !== requestGeneration) return;
+
+  if (!resp.ok) {
+    aplicarErro(resp);
+    renderPanel();
+    return;
+  }
+
+  if (
+    resp.status === "exact_linkedin" ||
+    resp.status === "linkedin_original_match" ||
+    resp.status === "linkedin_and_name"
+  ) {
+    aplicarContatoEncontrado(resp);
+    renderPanel();
+    return;
+  }
+
+  // Slug sozinho não bastou — cai para o fluxo completo (lê o DOM agora,
+  // como fallback/enriquecimento), que cobre Níveis 3/4 e o cadastro.
+  consultarContatoAtual();
+}
+
+/**
  * Núcleo da detecção (Seções 2, 4 e 6 do pedido) — sempre consulta o Supabase
  * ao vivo, nunca reprocessa estado local antigo. `{background:true}` é usado
  * pela reverificação automática de retomada de foco (Seção 7): mantém o
@@ -1723,32 +1826,7 @@ async function consultarContatoAtual({ background = false } = {}) {
     resp.status === "linkedin_original_match" ||
     resp.status === "linkedin_and_name"
   ) {
-    state.phase = "found";
-    state.contact = resp.contact;
-    state.message = FEEDBACK.encontrado;
-    state.sincronizarPendente = false;
-    state.sincronizarErro = null;
-    // Consulta explícita (clique em "Atualizar verificação" ou primeira
-    // consulta do perfil) — descarta qualquer rascunho de observações não
-    // salvo e assume o valor confirmado no servidor como referência.
-    state.observacoesEditadas = null;
-    state.observacoesEstado = "salvo";
-    state.observacoesErro = null;
-    // Empresa/responsável editáveis precisam das duas listas — mesmo cache já
-    // usado pelo formulário de cadastro.
-    garantirEmpresasCarregadas({ forcar: true }).then(() => {
-      if (state.phase === "found") renderPanel();
-    });
-    garantirResponsaveisCarregados().then(() => {
-      if (state.phase === "found") renderPanel();
-    });
-    // Jornada comercial: pedida DEPOIS da identificação, nunca junto — a
-    // identificação precisa responder rápido, e o histórico é uma consulta a
-    // mais. Estado zerado antes, para nunca exibir a jornada do contato
-    // anterior enquanto a nova não chega.
-    state.jornada = null;
-    state.jornadaErro = null;
-    carregarJornada();
+    aplicarContatoEncontrado(resp);
   } else if (resp.status === "possible_match") {
     // Nome compatível, mas empresa ausente/ambígua (nível 4) — nunca confirma
     // sozinho: mostra o formulário de cadastro normal, com um aviso de
@@ -2291,8 +2369,12 @@ function onLocationChange() {
     if (mudouUrl) {
       resetarEstadoParaNovoPerfil();
       renderPanel();
-      // Se o painel já estava aberto ao navegar para outro perfil, consulta de novo.
-      if (state.panelOpen) consultarContatoAtual();
+      // Identificação automática (identity-first) — dispara sempre, com ou
+      // sem o painel aberto. Substitui o antigo gate "só consulta se o
+      // painel já estava aberto": o objetivo é que um contato já vinculado
+      // por LinkedIn apareça pronto no instante em que o painel for aberto,
+      // sem esperar nome/cargo/empresa renderizarem e sem clique manual.
+      autoResolverIdentidade();
     }
   } catch (err) {
     montarPainelDeErroFatal(err);

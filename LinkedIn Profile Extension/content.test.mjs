@@ -2067,3 +2067,136 @@ test("onVisibilityChange: erro de REDE não dispara reconsulta automática ao tr
   sandbox.onVisibilityChange();
   assert.equal(consultas, 0);
 });
+
+// ---------------------------------------------------------------------------
+// autoResolverIdentidade / onLocationChange — identificação automática
+// (identity-first): um contato já vinculado por LinkedIn deve ser reconhecido
+// só pelo slug da URL, sem esperar o painel abrir e sem ler o DOM.
+// ---------------------------------------------------------------------------
+
+test("autoResolverIdentidade: resolve por slug SEM tocar o DOM (nome/empresa nulos, somenteSlug:true)", async () => {
+  let msgRecebida = null;
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      // aplicarContatoEncontrado dispara chamadas adicionais (jornada, listas)
+      // pelo mesmo canal — captura só a mensagem de identificação em si.
+      if (msg.type === "GET_CONTACT_BY_LINKEDIN") msgRecebida = msg;
+      if (msg.type !== "GET_CONTACT_BY_LINKEDIN") {
+        cb({ ok: true });
+        return;
+      }
+      cb({ ok: true, status: "exact_linkedin", contact: { id: "c1", nome: "Fulano", status: "Não abordado" } });
+    },
+  });
+  // Prova que o DOM nunca é lido nesta primeira tentativa: qualquer acesso
+  // (extractLinkedinProfileData sobe até aqui) faria o teste explodir.
+  sandbox.document.querySelector = () => {
+    throw new Error("DOM não deveria ser lido na resolução automática por slug");
+  };
+  // Normalmente populado por onLocationChange() antes de chamar esta função —
+  // aqui a função é testada diretamente, então o teste replica esse passo.
+  sandbox.state.currentUrl = sandbox.normalizeLinkedinUrl(sandbox.location.href);
+
+  await sandbox.autoResolverIdentidade();
+
+  assert.equal(msgRecebida.type, "GET_CONTACT_BY_LINKEDIN");
+  assert.equal(msgRecebida.somenteSlug, true);
+  assert.equal(msgRecebida.nome, null);
+  assert.equal(msgRecebida.empresa, null);
+  assert.equal(sandbox.state.phase, "found");
+  assert.equal(sandbox.state.contact.id, "c1");
+});
+
+test("autoResolverIdentidade: slug não resolve -> cai para o fluxo completo (DOM só como fallback), nunca declara 'not_found' antes disso", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: true, status: "not_found" }),
+  });
+  let chamadasFallback = 0;
+  sandbox.consultarContatoAtual = () => {
+    chamadasFallback++;
+    // Nunca deveria ter virado "not_found" sozinho antes de delegar ao fallback.
+    assert.equal(sandbox.state.phase, "loading");
+  };
+  sandbox.state.currentUrl = sandbox.normalizeLinkedinUrl(sandbox.location.href);
+
+  await sandbox.autoResolverIdentidade();
+
+  assert.equal(chamadasFallback, 1, "resolução automática deveria delegar ao fluxo completo (DOM) quando o slug não basta");
+});
+
+test("autoResolverIdentidade: erro de rede/permissão entra na fase 'error', nunca 'not_found'", async () => {
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (_msg, cb) => cb({ ok: false, code: "AUTH_REQUIRED", message: "sem sessão" }),
+  });
+  sandbox.state.currentUrl = sandbox.normalizeLinkedinUrl(sandbox.location.href);
+  await sandbox.autoResolverIdentidade();
+  assert.equal(sandbox.state.phase, "error");
+  assert.equal(sandbox.state.errorCode, "AUTH_REQUIRED");
+});
+
+test("autoResolverIdentidade: nunca dispara duas consultas simultâneas para o mesmo perfil (dedupe via state.busy)", async () => {
+  let chamadas = 0;
+  let resolverResposta;
+  const promessaResposta = new Promise((r) => {
+    resolverResposta = r;
+  });
+  const sandbox = carregarSandbox({
+    sendMessageImpl: async (_msg, cb) => {
+      chamadas++;
+      await promessaResposta;
+      cb({ ok: true, status: "not_found" });
+    },
+  });
+  sandbox.consultarContatoAtual = () => {}; // corta o fallback DOM, não é o foco deste teste
+  sandbox.state.currentUrl = sandbox.normalizeLinkedinUrl(sandbox.location.href);
+
+  const p1 = sandbox.autoResolverIdentidade();
+  const p2 = sandbox.autoResolverIdentidade(); // deveria no-op: state.busy já é true
+  resolverResposta();
+  await Promise.all([p1, p2]);
+
+  assert.equal(chamadas, 1, "a segunda chamada concorrente não deveria ter gerado uma 2ª mensagem ao background");
+});
+
+test("autoResolverIdentidade: resposta de um perfil já trocado (requestGeneration) nunca é aplicada ao perfil errado", async () => {
+  let resolverResposta;
+  const promessaResposta = new Promise((r) => {
+    resolverResposta = r;
+  });
+  const sandbox = carregarSandbox({
+    sendMessageImpl: async (_msg, cb) => {
+      await promessaResposta;
+      cb({ ok: true, status: "exact_linkedin", contact: { id: "perfil-antigo", nome: "Antigo" } });
+    },
+  });
+  sandbox.state.currentUrl = sandbox.normalizeLinkedinUrl(sandbox.location.href);
+
+  const promessa = sandbox.autoResolverIdentidade();
+  sandbox.resetarEstadoParaNovoPerfil(); // simula troca de perfil enquanto a consulta está em voo
+  resolverResposta();
+  await promessa;
+
+  assert.notEqual(sandbox.state.contact && sandbox.state.contact.id, "perfil-antigo");
+});
+
+test("onLocationChange: dispara a identificação automática mesmo com o painel fechado (identity-first, sem clique manual)", () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.autoResolverIdentidade = () => {
+    chamadas++;
+  };
+  sandbox.state.panelOpen = false;
+  sandbox.onLocationChange();
+  assert.equal(chamadas, 1);
+});
+
+test("onLocationChange: não repete a identificação automática se a URL não mudou (evita request duplicado)", () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.autoResolverIdentidade = () => {
+    chamadas++;
+  };
+  sandbox.onLocationChange();
+  sandbox.onLocationChange();
+  assert.equal(chamadas, 1);
+});

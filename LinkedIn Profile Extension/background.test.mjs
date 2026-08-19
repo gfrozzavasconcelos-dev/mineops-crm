@@ -1347,6 +1347,54 @@ test("handleGetContact: nível 2 — linkedin_normalizado vazio, mas campo linke
   }
 });
 
+test("handleGetContact: somenteSlug:true resolve pelo Nível 1 sem nunca ler nome/empresa (identificação automática, sem DOM)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadas = 0;
+  sandbox.fetch = async (url) => {
+    chamadas++;
+    assert.match(String(url), /linkedin_normalizado=eq\.perfil-teste/);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{ ...CONTATO_FIXTURE, linkedin_normalizado: "perfil-teste", linkedin: "https://www.linkedin.com/in/perfil-teste" }],
+    };
+  };
+  const resp = await sandbox.handleGetContact({
+    linkedinUrl: "https://www.linkedin.com/in/perfil-teste/",
+    somenteSlug: true,
+    nome: null,
+    empresa: null,
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.status, "exact_linkedin");
+  assert.equal(resp.contact.id, "id-perfil-teste");
+  assert.equal(chamadas, 1);
+});
+
+test("handleGetContact: somenteSlug:true NUNCA alcança os Níveis 3/4, mesmo se nome/empresa vierem preenchidos na mensagem (defesa contra chamador incorreto)", async () => {
+  const sandbox = carregarSandbox();
+  const fetchMock = fetchContatosMock([
+    [], // nível 1: vazio
+    [], // nível 2: vazio
+  ]);
+  let chamadas = 0;
+  sandbox.fetch = async (...args) => {
+    chamadas++;
+    return fetchMock(...args);
+  };
+  const resp = await sandbox.handleGetContact({
+    linkedinUrl: "https://www.linkedin.com/in/perfil-teste/",
+    somenteSlug: true,
+    // Preenchidos de propósito — somenteSlug deve forçá-los a null internamente,
+    // nunca alcançando os níveis 3/4 (que exigem nome/empresa do DOM).
+    nome: "Ana Beatriz Silveira",
+    empresa: "Empresa Mineração",
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.status, "not_found");
+  assert.equal(chamadas, 2, "somenteSlug deveria parar depois do Nível 2 — Níveis 3/4 nunca deveriam rodar");
+});
+
 test("handleGetContact: nome com pontuação/caixa e empresa com caixa diferente ainda casam no nível 3 (status:'exact_name_and_company')", async () => {
   const sandbox = carregarSandbox();
   const fetchMock = fetchContatosMock([
