@@ -67,6 +67,10 @@ test("getLinkedinHref rejeita host fora de linkedin.com (ex.: phishing/typosquat
   assert.equal(getLinkedinHref("https://not-linkedin.com/in/x"), null);
 });
 
+test("getLinkedinHref aceita subdomínio regional (ex.: br.linkedin.com) — mesma regra de host da identidade canônica (linkedinIdentity.ts), a extensão já reconhece essa variação", () => {
+  assert.equal(getLinkedinHref("https://br.linkedin.com/in/aaron-draper"), "https://br.linkedin.com/in/aaron-draper");
+});
+
 test("getLinkedinHref não modifica o texto do caminho — só garante protocolo/host seguros", () => {
   const href = getLinkedinHref("https://www.linkedin.com/in/gerson-salas-m%C3%A1rquez-a602a022");
   assert.equal(href, "https://www.linkedin.com/in/gerson-salas-m%C3%A1rquez-a602a022");

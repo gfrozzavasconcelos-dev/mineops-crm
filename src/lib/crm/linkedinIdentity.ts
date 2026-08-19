@@ -73,6 +73,18 @@ const CARACTERES_INVISIVEIS = /[​-‏‪-‮﻿]/g;
 // colados sem domínio nenhum.
 const SLUG_ISOLADO = /^[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
 
+/**
+ * true para "linkedin.com" e qualquer subdomínio (`www.`, regional como
+ * `br.`, etc.) — nunca para host que só termina com essa string sem um
+ * ponto antes (`not-linkedin.com`, `linkedin.com.evil.com`). Fonte única
+ * deste teste de host — usada aqui e por `getLinkedinHref`
+ * (`src/lib/crm/format.ts`, link "Abrir LinkedIn" do CRM) para as duas
+ * nunca divergirem sobre o que conta como uma URL do LinkedIn.
+ */
+export function ehHostLinkedin(hostname: string): boolean {
+  return /(^|\.)linkedin\.com$/i.test(hostname);
+}
+
 function vazio(original: string, correcoes: string[]): ResultadoNormalizacaoLinkedin {
   return { original, urlCanonica: null, slugCanonico: null, chaveComparacao: null, valido: false, correcoes };
 }
@@ -133,7 +145,7 @@ export function normalizarUrlLinkedin(raw: string | null | undefined): Resultado
   }
 
   if (!/^https?:$/.test(url.protocol)) return vazio(original, correcoes);
-  if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) return vazio(original, correcoes);
+  if (!ehHostLinkedin(url.hostname)) return vazio(original, correcoes);
   if (!/^www\.linkedin\.com$/i.test(url.hostname)) correcoes.push("subdomínio normalizado para www");
 
   const pathColapsado = url.pathname.replace(/\/{2,}/g, "/");

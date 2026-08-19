@@ -1,3 +1,5 @@
+import { ehHostLinkedin } from "./linkedinIdentity";
+
 /** Remove vírgulas/parênteses (delimitadores do filtro or() do PostgREST) do texto livre de busca. */
 export function sanitizeSearchText(v: string): string {
   return v.replace(/[,()]/g, " ").trim();
@@ -50,8 +52,11 @@ export function getLinkedinHref(raw: string | null | undefined): string | null {
     return null;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  const host = url.hostname.toLowerCase();
-  if (host !== "linkedin.com" && host !== "www.linkedin.com") return null;
+  // Mesmo teste de host usado pela identidade canônica (linkedinIdentity.ts)
+  // — antes só aceitava "linkedin.com"/"www.linkedin.com" e por isso escondia
+  // o botão "Abrir LinkedIn" para um contato salvo com subdomínio regional
+  // (ex.: "br.linkedin.com"), que a extensão já reconhece normalmente.
+  if (!ehHostLinkedin(url.hostname)) return null;
   return url.toString();
 }
 
