@@ -1995,6 +1995,157 @@ async function handleRegistrarVerificacaoAceite(msg) {
  * Devolve o payload que SERIA gravado, para a UI mostrar exatamente o que esta
  * bloqueado — nunca um sucesso falso.
  */
+
+// ---------------------------------------------------------------------------
+// DETECÇÃO AUTOMÁTICA DE RELACIONAMENTO (convite/aceite) — regra comercial
+// vive só aqui (content.js só observa a interface e manda o ESTADO
+// OBSERVADO). Reaproveita: transicaoRelacionamentoValidaExt/
+// verificacaoAceiteDevidaExt (linkedin-utils.js, espelho de atividades.ts/
+// verificacoesAceite.ts), aplicarRegraFollowupPorStatus,
+// registrarTransicaoStatusExt (já grava origem_alteracao:"extensao_linkedin"
+// — nenhuma migration/coluna nova) e o MESMO padrão de compare-and-swap já
+// usado por handleRegistrarVerificacaoAceite.
+// ---------------------------------------------------------------------------
+
+/** Observabilidade do LOTE (~10 perfis) — contador leve em memória, nunca
+ * persistido; reinicia depois de um período sem nenhuma observação nova.
+ * Badge do ícone é visível em qualquer aba, independente de foco. */
+const REL_LOTE_INATIVIDADE_MS = 2 * 60 * 1000;
+let relLote = { desde: 0, sincronizados: 0, semAlteracao: 0, indeterminados: 0, erros: 0 };
+const relPerfisNoLote = new Set();
+
+function relAtualizarBadge() {
+  const total = relPerfisNoLote.size;
+  const concluidos = relLote.sincronizados + relLote.semAlteracao + relLote.indeterminados + relLote.erros;
+  try {
+    if (!chrome.action || total === 0) {
+      if (chrome.action) chrome.action.setBadgeText({ text: "" });
+      return;
+    }
+    chrome.action.setBadgeText({ text: `${concluidos}/${total}` });
+    chrome.action.setBadgeBackgroundColor({ color: concluidos >= total ? "#1a7f37" : "#2b5cb8" });
+  } catch {
+    // chrome.action pode não existir no sandbox de teste — nunca lança.
+  }
+}
+
+/** categoria: "sincronizados" | "semAlteracao" | "indeterminados" | "erros". */
+function relRegistrarResultado(contatoId, categoria) {
+  const agora = Date.now();
+  if (agora - relLote.desde > REL_LOTE_INATIVIDADE_MS) {
+    relLote = { desde: agora, sincronizados: 0, semAlteracao: 0, indeterminados: 0, erros: 0 };
+    relPerfisNoLote.clear();
+  }
+  relLote.desde = agora;
+  relPerfisNoLote.add(contatoId);
+  relLote[categoria] = (relLote[categoria] || 0) + 1;
+  relAtualizarBadge();
+}
+
+/**
+ * Transição de status protegida por compare-and-swap (mesmo padrão
+ * documentado em src/lib/crm/historico.ts:atualizarContatoComTransicaoStatus
+ * — PATCH condicionado a `status=eq.<statusAnterior>`, 0 linhas devolvidas =
+ * outra ação já mudou o contato entre a leitura e agora, nunca sobrescreve).
+ * Só chamada depois de transicaoRelacionamentoValidaExt confirmar que a
+ * transição é uma das duas que esta detecção pode legitimamente propor.
+ */
+async function handleTransicaoRelacionamento(id, statusAnterior, novoStatus, dataPrimeiraAbordagemAnterior) {
+  const patch = { status: novoStatus };
+  const followup = aplicarRegraFollowupPorStatus(statusAnterior, novoStatus, hojeISO());
+  if (followup !== undefined) patch.proximo_followup = followup;
+  if (!dataPrimeiraAbordagemAnterior && statusIndicaAbordagem(novoStatus)) {
+    patch.data_primeira_abordagem = hojeISO();
+  }
+
+  const path =
+    `contatos?id=eq.${encodeURIComponent(id)}` +
+    `&status=eq.${encodeURIComponent(statusAnterior)}` +
+    `&select=${encodeURIComponent(CONTATOS_SELECT)}`;
+  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
+  if (!patchResp.ok) {
+    await logExtensionEvent({ action: "SYNC_RELATIONSHIP_OBSERVATION", result: "error", code: patchResp.code });
+    relRegistrarResultado(id, "erros");
+    return patchResp;
+  }
+  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
+  if (!confirmado) {
+    // CAS perdeu a corrida — outra ação (manual ou outra aba) já mudou o
+    // status entre a leitura e agora. Nunca é erro técnico nem sobrescreve;
+    // é exatamente o comportamento esperado de concorrência segura.
+    await logExtensionEvent({ action: "SYNC_RELATIONSHIP_OBSERVATION", result: "not_confirmed", code: "CONCORRENCIA" });
+    relRegistrarResultado(id, "semAlteracao");
+    return { ok: true, acao: "sem_alteracao" };
+  }
+
+  await registrarTransicaoStatusExt({
+    contatoId: id,
+    empresaId: confirmado.empresa_id,
+    statusAnterior,
+    statusNovo: novoStatus,
+  });
+  await logExtensionEvent({
+    action: "SYNC_RELATIONSHIP_OBSERVATION",
+    result: "updated",
+    code: novoStatus === "Conectado" ? "TRANSICAO_CONECTADO" : "TRANSICAO_CONVITE_ENVIADO",
+  });
+  relRegistrarResultado(id, "sincronizados");
+  return {
+    ok: true,
+    acao: novoStatus === "Conectado" ? "transicao_conectado" : "transicao_convite_enviado",
+    contact: confirmado,
+  };
+}
+
+/**
+ * Ponto de entrada — recebe só o ESTADO OBSERVADO pelo content script
+ * (CONNECTED | INVITATION_PENDING; CONNECT_AVAILABLE/UNKNOWN nunca chegam
+ * aqui, o content script só envia depois de confiança CONFIRMED). Decide
+ * QUE regra comercial se aplica — nunca o contrário.
+ */
+async function handleSyncRelationshipObservation(msg) {
+  const id = msg && msg.id;
+  if (!id || typeof id !== "string") {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
+  }
+  const statusAtual = typeof msg.statusAtual === "string" ? msg.statusAtual : "";
+  const observado = msg.observado;
+  const verificacoesConvite = Number(msg.verificacoesConvite) || 0;
+  const proximoFollowup = typeof msg.proximoFollowup === "string" ? msg.proximoFollowup : null;
+  const dataPrimeiraAbordagemAnterior = typeof msg.dataPrimeiraAbordagem === "string" ? msg.dataPrimeiraAbordagem : null;
+
+  if (observado === "CONNECTED") {
+    if (transicaoRelacionamentoValidaExt(statusAtual, "Conectado")) {
+      return handleTransicaoRelacionamento(id, statusAtual, "Conectado", dataPrimeiraAbordagemAnterior);
+    }
+    // Fora do universo (já Conectado, já avançou mais, ou família
+    // agendamento) — NO-OP, nunca rebaixa nem reconfirma o que já é fato.
+    relRegistrarResultado(id, "semAlteracao");
+    return { ok: true, acao: "sem_alteracao" };
+  }
+
+  if (observado === "INVITATION_PENDING") {
+    if (transicaoRelacionamentoValidaExt(statusAtual, "Convite enviado")) {
+      return handleTransicaoRelacionamento(id, statusAtual, "Convite enviado", dataPrimeiraAbordagemAnterior);
+    }
+    // Já está na família convite ("Convite enviado"/"Não aceitou") — só
+    // registra "ainda sem retorno" se a verificação estiver REALMENTE devida
+    // (nunca por frequência de observação — abrir a mesma aba 5x no mesmo
+    // dia não pode queimar as 2 verificações permitidas).
+    const contatoParaChecagem = { status: statusAtual, verificacoes_convite: verificacoesConvite, proximo_followup: proximoFollowup };
+    if (verificacaoAceiteDevidaExt(contatoParaChecagem)) {
+      const resultado = await handleRegistrarVerificacaoAceite({ id, status: statusAtual, contagemAtual: verificacoesConvite });
+      relRegistrarResultado(id, resultado.ok ? "sincronizados" : "erros");
+      return resultado.ok ? { ...resultado, acao: "verificacao_registrada" } : resultado;
+    }
+    relRegistrarResultado(id, "semAlteracao");
+    return { ok: true, acao: "sem_alteracao" };
+  }
+
+  relRegistrarResultado(id, "semAlteracao");
+  return { ok: true, acao: "sem_alteracao" };
+}
+
 async function handleRegistrarInteracao(msg) {
   const preparado = prepararRegistroInteracaoExt({
     contatoId: msg && msg.contatoId,
@@ -2225,6 +2376,8 @@ async function handleMessage(msg) {
       return handleGetContactJourney(msg);
     case "REGISTRAR_VERIFICACAO_ACEITE":
       return handleRegistrarVerificacaoAceite(msg);
+    case "SYNC_RELATIONSHIP_OBSERVATION":
+      return handleSyncRelationshipObservation(msg);
     case "REGISTRAR_INTERACAO":
       return handleRegistrarInteracao(msg);
     case "UPDATE_CONTACT_FIELDS":

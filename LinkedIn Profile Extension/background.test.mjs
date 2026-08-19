@@ -61,6 +61,12 @@ function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {
         onClicked: {
           addListener: onActionClicked || (() => {}),
         },
+        setBadgeText: (opts) => {
+          sandbox.__ultimoBadgeTexto = opts.text;
+        },
+        setBadgeBackgroundColor: (opts) => {
+          sandbox.__ultimaBadgeCor = opts.color;
+        },
       },
       storage: {
         local: {
@@ -102,7 +108,10 @@ function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {
       "this.handleRegistrarVerificacaoAceite = handleRegistrarVerificacaoAceite;" +
       "this.handleRegistrarInteracao = handleRegistrarInteracao;" +
       "this.EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL = EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL;" +
-      "this.supabaseRequest = supabaseRequest;",
+      "this.supabaseRequest = supabaseRequest;" +
+      "this.handleSyncRelationshipObservation = handleSyncRelationshipObservation;" +
+      "this.getRelLote = () => relLote;" +
+      "this.getRelPerfisNoLote = () => relPerfisNoLote;",
     sandbox,
   );
   return sandbox;
@@ -2476,4 +2485,193 @@ test("o painel ja trata SUPABASE_UNAUTHORIZED como erro de permissao", () => {
   // pior que a anterior.
   const contentSource = readFileSync(path.join(__dirname, "content.js"), "utf8");
   assert.match(contentSource, /CODES_PERMISSAO = new Set\(\[\s*\n\s*"SUPABASE_UNAUTHORIZED"/);
+});
+
+// ---------------------------------------------------------------------------
+// handleSyncRelationshipObservation — detecção automática de relacionamento
+// (convite/aceite). A REGRA comercial (quais transições, cadência, teto de
+// verificação) já é testada em atividadesTransicoesLinkedinExt.test.ts e nos
+// testes existentes de handleRegistrarVerificacaoAceite; aqui o foco é a
+// integração: CAS real por HTTP, idempotência, exclusão de família, no-op
+// nunca tratado como erro.
+// ---------------------------------------------------------------------------
+
+function diasAtras(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function diasNoFuturo(n) {
+  return diasAtras(-n);
+}
+
+test("handleSyncRelationshipObservation: 'Não conectado' + INVITATION_PENDING confirmado -> transição real para 'Convite enviado' (CAS por status)", async () => {
+  const sandbox = carregarSandbox();
+  let urlChamada = null;
+  sandbox.fetch = async (url, options) => {
+    urlChamada = String(url);
+    assert.equal(options.method, "PATCH");
+    assert.match(urlChamada, /status=eq\.N%C3%A3o%20conectado/);
+    const body = JSON.parse(options.body);
+    assert.equal(body.status, "Convite enviado");
+    assert.equal(body.proximo_followup, diasNoFuturo(2)); // DIAS_1A_VERIFICACAO_ACEITE
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Convite enviado", empresa_id: "e1" }] };
+  };
+  const resp = await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Não conectado",
+    observado: "INVITATION_PENDING",
+    verificacoesConvite: 0,
+    proximoFollowup: null,
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.acao, "transicao_convite_enviado");
+  assert.ok(urlChamada);
+});
+
+test("handleSyncRelationshipObservation: 'Convite enviado' + CONNECTED confirmado -> transição real para 'Conectado'", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async (url, options) => {
+    assert.match(String(url), /status=eq\.Convite%20enviado/);
+    const body = JSON.parse(options.body);
+    assert.equal(body.status, "Conectado");
+    assert.equal(body.proximo_followup, null); // Conectado nunca entra na cadência automática
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Conectado", empresa_id: "e1" }] };
+  };
+  const resp = await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Convite enviado",
+    observado: "CONNECTED",
+    verificacoesConvite: 1,
+    proximoFollowup: diasNoFuturo(5),
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.acao, "transicao_conectado");
+});
+
+test("handleSyncRelationshipObservation: contato já 'Conectado' + CONNECTED observado de novo -> sem_alteracao, NENHUMA chamada de rede (idempotência real)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasFetch = 0;
+  sandbox.fetch = async () => {
+    chamadasFetch++;
+    throw new Error("não deveria chamar a rede — já é Conectado");
+  };
+  const resp = await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Conectado",
+    observado: "CONNECTED",
+    verificacoesConvite: 0,
+    proximoFollowup: null,
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.acao, "sem_alteracao");
+  assert.equal(chamadasFetch, 0);
+});
+
+test("handleSyncRelationshipObservation: família 'Em agendamento' + CONNECTED -> sem_alteracao (já conectada no LinkedIn por definição, nunca reinterpreta)", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => {
+    throw new Error("não deveria chamar a rede — fora do universo desta detecção");
+  };
+  const resp = await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Em agendamento",
+    observado: "CONNECTED",
+    verificacoesConvite: 0,
+    proximoFollowup: null,
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.acao, "sem_alteracao");
+});
+
+test("handleSyncRelationshipObservation: CAS perde a corrida (0 linhas) -> sem_alteracao, NUNCA erro (concorrência segura, não sobrescreve)", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
+  const resp = await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Não conectado",
+    observado: "INVITATION_PENDING",
+    verificacoesConvite: 0,
+    proximoFollowup: null,
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.acao, "sem_alteracao");
+});
+
+test("handleSyncRelationshipObservation: 'Convite enviado' + INVITATION_PENDING mas verificação NÃO devida ainda -> sem_alteracao, NENHUMA chamada de rede (nunca por frequência de observação)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasFetch = 0;
+  sandbox.fetch = async () => {
+    chamadasFetch++;
+    throw new Error("não deveria chamar a rede — verificação ainda não é devida");
+  };
+  const resp = await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Convite enviado",
+    observado: "INVITATION_PENDING",
+    verificacoesConvite: 0,
+    proximoFollowup: diasNoFuturo(1), // ainda no futuro — 1ª verificação não chegou
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.acao, "sem_alteracao");
+  assert.equal(chamadasFetch, 0);
+});
+
+test("handleSyncRelationshipObservation: 'Convite enviado' + INVITATION_PENDING com verificação VENCIDA -> registra 'ainda sem retorno' (mesmo CAS de handleRegistrarVerificacaoAceite)", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async (url, options) => {
+    assert.match(String(url), /verificacoes_convite=eq\.0/);
+    const body = JSON.parse(options.body);
+    assert.equal(body.verificacoes_convite, 1);
+    assert.equal(body.proximo_followup, diasNoFuturo(7)); // DIAS_2A_VERIFICACAO_ACEITE
+    return { ok: true, status: 200, json: async () => [{ id: "c1", status: "Convite enviado", verificacoes_convite: 1 }] };
+  };
+  const resp = await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Convite enviado",
+    observado: "INVITATION_PENDING",
+    verificacoesConvite: 0,
+    proximoFollowup: diasAtras(1), // vencida
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.acao, "verificacao_registrada");
+});
+
+test("handleSyncRelationshipObservation: já esgotou o teto de verificações ('Verificações sem aceite') -> sem_alteracao, nunca reabre a cadência", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => {
+    throw new Error("não deveria chamar a rede — cadência já encerrada");
+  };
+  const resp = await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Convite enviado",
+    observado: "INVITATION_PENDING",
+    verificacoesConvite: 2, // == MAX_VERIFICACOES_ACEITE_CONVITE
+    proximoFollowup: diasAtras(1),
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.acao, "sem_alteracao");
+});
+
+test("handleSyncRelationshipObservation: payload sem id -> INVALID_PAYLOAD, nunca chama a rede", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => {
+    throw new Error("não deveria chamar a rede");
+  };
+  const resp = await sandbox.handleSyncRelationshipObservation({ statusAtual: "Não conectado", observado: "INVITATION_PENDING" });
+  assert.equal(resp.ok, false);
+  assert.equal(resp.code, "INVALID_PAYLOAD");
+});
+
+test("handleSyncRelationshipObservation: lote atualiza o badge do ícone (concluídos/total)", async () => {
+  const sandbox = carregarSandbox();
+  sandbox.fetch = async () => ({ ok: true, status: 200, json: async () => [{ id: "c1", status: "Conectado" }] });
+  await sandbox.handleSyncRelationshipObservation({
+    id: "c1",
+    statusAtual: "Convite enviado",
+    observado: "CONNECTED",
+    verificacoesConvite: 0,
+    proximoFollowup: null,
+  });
+  assert.equal(sandbox.__ultimoBadgeTexto, "1/1");
 });
