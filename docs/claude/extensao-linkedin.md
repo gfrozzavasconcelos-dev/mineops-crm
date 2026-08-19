@@ -3,6 +3,52 @@
 > Referenciado por `CLAUDE.md`. Documentação detalhada já existe no README da
 > extensão — este arquivo só resume e evita duplicação.
 
+## [ATUAL] Detecção automática de relacionamento (convite/aceite) (2026-08-19)
+
+Profile Extension (`content.js`) passa a **observar** (nunca automatizar
+clique/convite/mensagem) o cabeçalho do perfil e sincronizar sozinha com o
+CRM quando a confiança é suficiente — sem depender de a aba estar ativa/em
+foco (MutationObserver + verificação imediata, nunca `tabs.onActivated`).
+
+- **Observação** (`detectarRelacionamentoLinkedin`, `content.js`): combina
+  evidências independentes restritas à mesma `<section>` do cabeçalho já
+  usada por `extractLinkedinProfileData` (nunca cards laterais/recomendados)
+  — grau de conexão "1º"/"1st", rótulo "Pendente"/"Pending", botão
+  "Conectar"/"Connect", PT-BR e inglês. Produz um ESTADO
+  (`CONNECTED`/`INVITATION_PENDING`/`CONNECT_AVAILABLE`/`UNKNOWN`) + UMA
+  confiança (`CONFIRMED`/`PROBABLE`/`INDETERMINATE`) — só `CONFIRMED` chega a
+  gerar uma ação comercial; ausência de evidência (DOM incompleto) nunca é
+  tratada como "não aceitou". `PROFILE_READY` é objetivo (section do
+  cabeçalho com ao menos uma ação reconhecível), nunca "página 100%
+  carregada". Retry limitado (`REL_MAX_TENTATIVAS`/`REL_ESPERA_MAX_MS`) —
+  nunca trava em loop, nunca converte indeterminação em decisão comercial.
+- **Regra comercial** (`background.js`, `handleSyncRelationshipObservation` +
+  `handleTransicaoRelacionamento`): só duas transições são aceitas —
+  "Não conectado"→"Convite enviado" e ("Convite enviado"|"Não
+  aceitou")→"Conectado" — espelho de `getTransicoesValidasStatus`
+  (`atividades.ts`), travado por `src/lib/crm/atividadesTransicoesLinkedinExt.test.ts`.
+  A família "cadência de agendamento" (Em agendamento/Apresentação enviada)
+  nunca entra — já está conectada no LinkedIn por definição. Convite ainda
+  pendente só conta como "ainda sem retorno" quando a verificação
+  (`verificacoesAceite.ts`) já está DEVIDA (vencida ou hoje) — nunca por
+  frequência de observação, para não queimar as verificações permitidas só
+  por reabrir a mesma aba várias vezes. Toda escrita usa compare-and-swap
+  (`status=eq.<anterior>` ou `verificacoes_convite=eq.<atual>`, mesmo padrão
+  de `historico_transicoes_status`/`handleRegistrarVerificacaoAceite`) — CAS
+  perdido nunca é erro, é `sem_alteracao`. `registrarTransicaoStatusExt` já
+  gravava `origem_alteracao:"extensao_linkedin"` — nenhuma migration/coluna
+  nova precisou ser criada.
+- **Observabilidade do lote**: badge do ícone da extensão
+  (`chrome.action.setBadgeText`, "concluídos/total") — contador leve em
+  memória, nunca persistido, reinicia após um período sem observação nova.
+  Feedback por perfil no próprio painel (nunca toast por mutação de DOM).
+- **Não implementado**: nenhum clique/convite/mensagem automatizado — a
+  extensão só interpreta o que já está na tela depois de uma ação manual do
+  usuário. Homologação visual real (contra o LinkedIn autenticado de
+  verdade) continua pendente — os seletores foram escritos a partir da
+  estrutura conhecida, nunca verificados ao vivo nesta tarefa (ver
+  `docs/claude/current-state.md`).
+
 ## [ATUAL] Worker local (Playwright) + Profile Extension identity-first (2026-08-18)
 
 Primeira versão funcional da nova arquitetura desenhada na auditoria desta

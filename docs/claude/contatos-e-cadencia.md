@@ -350,6 +350,14 @@ aplicada; `VERIFICACOES_ACEITE_DISPONIVEL = true` em `schemaFlags.ts` —
 nenhuma migration nova em nenhuma das redefinições (mesma coluna
 reaproveitada).
 
+**[ATUAL] Detecção automática (2026-08-19)** — o botão manual acima
+continua existindo como fallback, mas deixou de ser o caminho normal: a
+`LinkedIn Profile Extension` observa a interface do perfil (convite
+pendente/conexão aceita) e, quando a confiança é suficiente, ela mesma
+dispara a mesma transição/verificação — nunca uma regra nova, sempre pelas
+funções já descritas nesta seção. Ver `docs/claude/extensao-linkedin.md`
+("Detecção automática de relacionamento").
+
 ## [ATUAL] Integração com a extensão
 
 A extensão Chrome (`chrome-extension/`) lê/grava a **mesma** tabela

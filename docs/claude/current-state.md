@@ -4,6 +4,27 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] Detecção automática de relacionamento LinkedIn (convite/aceite) na Profile Extension (2026-08-19)
+
+Detalhe completo em `docs/claude/extensao-linkedin.md`. Resumo: a extensão
+passa a observar o cabeçalho do perfil (nunca clica/envia nada) e sincroniza
+sozinha "Não conectado→Convite enviado" e "Convite enviado/Não
+aceitou→Conectado" quando a confiança é suficiente, e registra "ainda sem
+retorno" só quando a verificação de cadência já está devida — sempre pelas
+mesmas regras/CAS já existentes (`verificacoesAceite.ts`, `atividades.ts`,
+`historico.ts`), nunca uma terceira régua. Funciona em abas em background
+(MutationObserver, nunca `tabs.onActivated`/foco). Botão manual "Atualizar
+verificação"/"Ainda não aceitou" preservado como fallback. Nenhuma
+permissão nova, nenhuma migration. **Homologação visual real contra o
+LinkedIn autenticado não foi executada nesta tarefa** (heurísticas escritas
+a partir da estrutura conhecida do cabeçalho, cobertas por fixtures
+sintéticas — 391 testes na extensão, incluindo 17 de detecção pura contra
+mini-DOM e 10 do handler real do background — mas nunca verificadas contra
+o DOM real ao vivo). Testes: `test:linkedin-extension` 391/391 (era 355),
+`test:crm` 1342/1343 (mesma falha pré-existente isolada, +4 testes novos de
+paridade de transição), `test:scr-extension` 115/115 (inalterado),
+`typecheck`/`build` limpos.
+
 ## [ATUAL] Worker local (Playwright) para a LinkedIn Scr Extension + Profile Extension identity-first (2026-08-18)
 
 Primeira versão funcional (branch `feature/linkedin-extensions-worker-architecture`,
