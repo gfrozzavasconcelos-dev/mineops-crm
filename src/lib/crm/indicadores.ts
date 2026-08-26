@@ -15,10 +15,20 @@ import {
   STATUS_ABORDAGEM_OFICIAIS,
   isEncerrado,
   normalizarStatusAbordagem,
+  isStatusAbordagemReconhecido,
   MOTIVOS_PERDA,
+  STATUS_IMPLICAM_CONECTADO,
   type MotivoPerda,
 } from "./situacao";
-import { diaLocalDeData } from "./atividades";
+import {
+  diaLocalDeData,
+  somarDias,
+  diasDeAtraso,
+  DIAS_1A_VERIFICACAO_ACEITE,
+  DIAS_2A_VERIFICACAO_ACEITE,
+  DIAS_CADENCIA_AGENDAMENTO,
+  DIAS_CADENCIA_PRIMEIRA_MENSAGEM,
+} from "./atividades";
 import { canonizarTipoInteracao } from "./modeloComercial";
 
 /**
@@ -279,10 +289,34 @@ export function agruparHistoricoPorContato(
     const ordenadas = [...transicoes].sort(
       (a, b) => new Date(a.data_transicao).getTime() - new Date(b.data_transicao).getTime(),
     );
+    // `status_anterior` também é evidência REAL de passagem (não inventada —
+    // veio do próprio banco), não só `status_novo`. Achado real (2026-08-20):
+    // um contato cuja ÚNICA linha de histórico já pula direto de um estágio
+    // inicial para "Perdido" (ex.: "Convite enviado" -> "Perdido", sem uma
+    // linha própria de entrada em "Convite enviado") tinha essa passagem
+    // completamente invisível para `calcularOrigemAcumuladaEtapa` — o status
+    // atual "Perdido" não aparece em `ESTAGIOS_GARANTIDOS` (não tem como: a
+    // perda pode ocorrer a partir de qualquer etapa), e sem o `status_anterior`
+    // aqui o Nível A/B (comprovado) também nunca disparava. Resultado: KPIs
+    // como "Convites enviados"/"Aceites" (acumulado) subcontavam qualquer
+    // contato perdido cuja passagem só existisse como `status_anterior`.
+    // Só injeta quando é uma passagem NOVA (diferente do último `status_novo`
+    // já visto) — numa cadeia bem formada, `status_anterior` da transição N
+    // já é igual ao `status_novo` da transição N-1, e injetar de novo
+    // duplicaria o evento sem necessidade.
+    const eventos: { status: string; data: string }[] = [];
+    let ultimoConhecido: string | null = null;
+    for (const t of ordenadas) {
+      if (t.status_anterior && t.status_anterior !== ultimoConhecido) {
+        eventos.push({ status: t.status_anterior, data: t.data_transicao });
+      }
+      eventos.push({ status: t.status_novo, data: t.data_transicao });
+      ultimoConhecido = t.status_novo;
+    }
     resultado.push({
       contatoId,
       statusAtual: statusAtualReal?.get(contatoId) ?? ordenadas[ordenadas.length - 1].status_novo,
-      eventos: ordenadas.map((t) => ({ status: t.status_novo, data: t.data_transicao })),
+      eventos,
     });
   }
   return resultado;
@@ -349,10 +383,35 @@ export function calcularConversaoEtapa(
       const dataEntrada = new Date(entradaDe.data);
       if (dataEntrada < periodo.desde || dataEntrada > periodo.ate) continue;
     }
+    // Revertido depois (engano corrigido, convite retirado etc.) — o status
+    // atual regrediu para antes de `de` e não é um encerramento (Perdido/
+    // Ganho): a passagem por `de` foi desfeita, nunca conta em nenhuma linha
+    // do funil (ver etapaAindaValida/statusEfetivoParaFunil).
+    const statusEfetivo = statusEfetivoParaFunil(seq.statusAtual, seq.eventos);
+    if (!etapaAindaValida(de, statusEfetivo)) continue;
     origem++;
-    const chegouDepois = seq.eventos.some(
-      (e) => e.status === para && new Date(e.data).getTime() >= new Date(entradaDe.data).getTime(),
-    );
+    // Conversão real: evento literal registrado, OU deterministicamente
+    // garantida pelo rank do status efetivo (mesma inferência seletiva de
+    // ESTAGIOS_GARANTIDOS, nunca inventada). Achado real de 2026-08-22: com
+    // só o evento literal, "Convertidos" ficava bem abaixo do "Acumulado" da
+    // mesma tabela sempre que o contato avançou sem deixar uma linha própria
+    // da transição intermediária (ex.: "Convite enviado" -> "Em nutrição"
+    // direto, sem uma linha de "Conectado"). Nunca inferida quando `para` é
+    // "Em nutrição" (único par com caminho alternativo real — "Conectado" ->
+    // "Em agendamento" direto, sem nunca passar por "Em nutrição", ver
+    // ESTAGIOS_GARANTIDOS) nem quando o status efetivo é AMBÍGUO/não
+    // reconhecido (não dá pra inferir progressão a partir de uma incerteza).
+    const progressaoInferida =
+      para !== "Em nutrição" &&
+      isStatusAbordagemReconhecido(para) &&
+      isStatusAbordagemReconhecido(statusEfetivo) &&
+      rankEtapa(normalizarStatusAbordagem(statusEfetivo)) >= rankEtapa(normalizarStatusAbordagem(para));
+    const chegouDepois =
+      progressaoInferida ||
+      (etapaAindaValida(para, statusEfetivo) &&
+        seq.eventos.some(
+          (e) => e.status === para && new Date(e.data).getTime() >= new Date(entradaDe.data).getTime(),
+        ));
     if (chegouDepois) {
       convertidos++;
       continue;
@@ -376,6 +435,49 @@ export function calcularFunilCompleto(
   periodo?: PeriodoFiltro,
 ): ConversaoEtapa[] {
   return pares.map(([de, para]) => calcularConversaoEtapa(sequencias, de, para, periodo));
+}
+
+/**
+ * Versão do funil para "Todo o período" — achado real de 2026-08-22 (usuário
+ * reportou a tabela como "errada"): com "Todo o período" selecionado, o
+ * usuário espera literalmente TUDO (18 contatos → 17 com convite → 8
+ * conectados → ...), mas `calcularFunilCompleto`/`calcularConversaoEtapa`
+ * continuavam exigindo um EVENTO REAL DATADO para "Origem"/"Convertidos" —
+ * a régua certa para um período genuíno (últimos 7/30/90 dias etc.), mas
+ * ERRADA para "todo o período": ela deixava de fora todo contato Nível C
+ * (inferido, sem data — ver ESTAGIOS_GARANTIDOS), fazendo "Origem"/
+ * "Convertidos" divergirem MUITO do "Acumulado" da própria linha ao lado,
+ * mesmo sem nenhum recorte de data ativo.
+ *
+ * Aqui "Origem"/"Convertidos" passam a ser o mesmo ESTOQUE ACUMULADO já
+ * usado na coluna "Acumulado" (`calcularOrigemAcumuladaEtapa` — comprovado +
+ * inferido, nunca uma segunda régua): "Origem" de uma linha == "Acumulado"
+ * de `de`, "Convertidos" == "Acumulado" de `para`. Por construção da régua
+ * linear (ESTAGIOS_GARANTIDOS), quem alcançou `para` sempre alcançou `de`
+ * antes, então Convertidos ⊆ Origem sempre — nunca percentual > 100%.
+ * "Perdas" continua a régua literal de `calcularConversaoEtapa` (evidência
+ * real de onde a perda aconteceu, nunca inferida) — só passamos `periodo`
+ * como indefinido (sem recorte, "desde sempre") para não descartar ninguém.
+ */
+export function calcularFunilAcumulado(
+  contatos: readonly ContatoParaAbordagemBI[],
+  sequencias: SequenciaContato[],
+  sequenciasPorContato: ReadonlyMap<string, SequenciaContato>,
+  pares: readonly [string, string][] = PARES_FUNIL_CONTATO,
+): ConversaoEtapa[] {
+  return pares.map(([de, para]) => {
+    const origem = calcularOrigemAcumuladaEtapa(contatos, sequenciasPorContato, de).total;
+    const convertidos = calcularOrigemAcumuladaEtapa(contatos, sequenciasPorContato, para).total;
+    const { perdas } = calcularConversaoEtapa(sequencias, de, para);
+    return {
+      de,
+      para,
+      origem,
+      convertidos,
+      percentual: origem > 0 ? (convertidos / origem) * 100 : 0,
+      perdas,
+    };
+  });
 }
 
 export type TempoEtapa = {
@@ -508,6 +610,176 @@ export function calcularCicloComercialMedio(
 }
 
 // ---------------------------------------------------------------------------
+// RESOLUÇÃO DE CADÊNCIA DENTRO DO PRAZO — reavaliação de 2026-08-25: a
+// conclusão anterior ("não há histórico suficiente para medir pontualidade")
+// foi revista. `historico_transicoes_status` grava TODA transição real de
+// status com timestamp imutável (ver historico.ts) — isso permite saber,
+// para um contato que ENTROU num status com cadência automática
+// (STATUS_COM_CADENCIA_AUTOMATICA, atividades.ts), quando ele SAIU desse
+// status (qualquer transição seguinte). Comparando a janela máxima que a
+// cadência automática concede (constantes de atividades.ts) contra o tempo
+// real decorrido, dá para classificar a resolução como dentro ou fora do
+// prazo — sem inventar nenhum dado, só combinando eventos reais com a regra
+// determinística de dias úteis já existente (diasDeAtraso).
+//
+// LIMITAÇÃO CONHECIDA, válida para as famílias de 2 ciclos ("Convite
+// enviado"/"Não aceitou" e "Em agendamento"/"Apresentação enviada"): o CRM
+// NÃO preserva o timestamp de cada verificação de aceite individual
+// (`contatos.verificacao_convite_em` é sobrescrito a cada nova verificação —
+// ver verificacoesAceite.ts). A janela de 2 ciclos usada abaixo (ex.: 2+7
+// dias para convite) assume que a 1ª verificação ocorreu exatamente no
+// prazo — se ela atrasou, o prazo real da 2ª também teria sido mais tarde.
+// Por isso esta métrica é um LIMITE CONSERVADOR: nunca finge que uma
+// resolução tardia estava no prazo, mas pode classificar como "fora do
+// prazo" alguns casos que, com o prazo real (desconhecido), estariam dentro.
+// Para "Conectado" (ciclo único, sem 2ª verificação) a janela é exata.
+//
+// CORREÇÃO SEMÂNTICA (2ª reavaliação, mesmo dia): esta métrica mede
+// VELOCIDADE DE PROGRESSÃO da etapa (o status mudou, dentro ou fora da
+// janela) — NUNCA "execução no prazo pelo responsável"/"cadência cumprida".
+// A UI trata isto como sinal SECUNDÁRIO ("Velocidade de progressão de
+// etapa"), nunca como prova de desempenho individual — a próxima transição
+// pode depender inteiramente da resposta do prospect, não de nenhuma ação do
+// responsável. O evento que faltava (verificação/reagendamento REALMENTE
+// executado pelo responsável, com timestamp) passou a ser registrado a
+// partir de 2026-08-25 em `interacoes` — ver src/lib/crm/execucaoCadencia.ts.
+// ---------------------------------------------------------------------------
+
+export type ResolucaoCadencia = {
+  contatoId: string;
+  status: string;
+  dataEntrada: string;
+  dataSaida: string;
+  dentroDaJanela: boolean;
+  /** 0 quando dentro do prazo — dias ÚTEIS além da janela máxima quando não. */
+  diasUteisAlemDoPrazo: number;
+};
+
+/**
+ * Janela MÁXIMA (dias corridos, mesma unidade dos offsets de
+ * calcularProximoFollowupPorStatus) que a cadência automática de um status
+ * concede antes de desistir — famílias de 2 ciclos somam os dois offsets
+ * (ver limitação no cabeçalho da seção). `null` para status sem cadência
+ * automática (nunca inclui esses no cálculo).
+ */
+function janelaMaximaCadenciaDias(status: string): number | null {
+  if (status === "Convite enviado" || status === "Não aceitou") {
+    return DIAS_1A_VERIFICACAO_ACEITE + DIAS_2A_VERIFICACAO_ACEITE;
+  }
+  if (status === "Conectado") return DIAS_CADENCIA_PRIMEIRA_MENSAGEM;
+  if (status === "Em agendamento" || status === "Apresentação enviada") {
+    return DIAS_CADENCIA_AGENDAMENTO * 2;
+  }
+  return null;
+}
+
+/**
+ * Resoluções de cadência REAIS: para cada par (entrada, saída) consecutivo
+ * de `historico_transicoes_status` em que `entrada.status` tem cadência
+ * automática, classifica se a saída (a transição seguinte, qualquer que
+ * seja) aconteceu dentro da janela máxima da cadência. Contatos que NUNCA
+ * saíram do status (emAndamento) não entram aqui — mesmo critério de
+ * `calcularTempoPorEtapa` (ainda em aberto, não é "no prazo" nem "atrasado").
+ *
+ * `periodo` (opcional) filtra pela data de SAÍDA (quando a resolução
+ * aconteceu) — "o que resolvemos neste período", mesma semântica de cohort
+ * de `calcularHistoricoPorPeriodo`.
+ */
+export function calcularResolucoesCadencia(
+  sequencias: SequenciaContato[],
+  periodo?: PeriodoFiltro,
+): ResolucaoCadencia[] {
+  const resultado: ResolucaoCadencia[] = [];
+  for (const seq of sequencias) {
+    for (let i = 0; i < seq.eventos.length - 1; i++) {
+      const entrada = seq.eventos[i];
+      const saida = seq.eventos[i + 1];
+      const janela = janelaMaximaCadenciaDias(entrada.status);
+      if (janela === null) continue;
+      if (periodo) {
+        const dataSaida = new Date(saida.data);
+        if (dataSaida < periodo.desde || dataSaida > periodo.ate) continue;
+      }
+      const entradaDia = diaLocalDeData(new Date(entrada.data));
+      const saidaDia = diaLocalDeData(new Date(saida.data));
+      const prazoISO = somarDias(entradaDia, janela);
+      const diasUteisAlemDoPrazo = diasDeAtraso(prazoISO, saidaDia);
+      resultado.push({
+        contatoId: seq.contatoId,
+        status: entrada.status,
+        dataEntrada: entrada.data,
+        dataSaida: saida.data,
+        dentroDaJanela: diasUteisAlemDoPrazo === 0,
+        diasUteisAlemDoPrazo,
+      });
+    }
+  }
+  return resultado;
+}
+
+/** Mediana dos dias úteis além do prazo — só entre as resoluções que atrasaram (as no prazo são sempre 0, misturar distorceria a mediana). `null` quando nenhuma atrasou. */
+export function calcularMedianaAtrasoResolucaoCadencia(
+  resolucoes: ResolucaoCadencia[],
+): number | null {
+  const atrasos = resolucoes
+    .filter((r) => !r.dentroDaJanela)
+    .map((r) => r.diasUteisAlemDoPrazo)
+    .sort((a, b) => a - b);
+  const n = atrasos.length;
+  if (n === 0) return null;
+  return n % 2 === 1 ? atrasos[(n - 1) / 2] : (atrasos[n / 2 - 1] + atrasos[n / 2]) / 2;
+}
+
+export type PontoResolucaoCadencia = {
+  periodo: string;
+  total: number;
+  dentroDaJanela: number;
+  taxa: number | null;
+};
+
+function chaveMesLocal(data: Date): string {
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Segunda-feira (local) da semana ISO que contém `data`, em "YYYY-MM-DD" — chave de agrupamento semanal. */
+function chaveSemanaLocal(data: Date): string {
+  const dia = new Date(data.getFullYear(), data.getMonth(), data.getDate());
+  const diaSemana = dia.getDay(); // 0=domingo..6=sábado
+  dia.setDate(dia.getDate() + (diaSemana === 0 ? -6 : 1 - diaSemana));
+  return diaLocalDeData(dia);
+}
+
+/**
+ * Série temporal (semanal ou mensal) da taxa de resolução dentro do prazo,
+ * agrupada pela data de SAÍDA de cada resolução — "a disciplina operacional
+ * está melhorando ou piorando?". `granularidade` é escolhida por quem chama
+ * a partir do tamanho do período selecionado (semanal para período curto/
+ * médio, mensal para período longo).
+ */
+export function calcularEvolucaoResolucaoCadencia(
+  resolucoes: ResolucaoCadencia[],
+  granularidade: "semana" | "mes",
+): PontoResolucaoCadencia[] {
+  const porPeriodo = new Map<string, { total: number; dentroDaJanela: number }>();
+  for (const r of resolucoes) {
+    const data = new Date(r.dataSaida);
+    const chave = granularidade === "mes" ? chaveMesLocal(data) : chaveSemanaLocal(data);
+    const atual = porPeriodo.get(chave) ?? { total: 0, dentroDaJanela: 0 };
+    atual.total++;
+    if (r.dentroDaJanela) atual.dentroDaJanela++;
+    porPeriodo.set(chave, atual);
+  }
+  return Array.from(porPeriodo.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([periodo, { total, dentroDaJanela }]) => ({
+      periodo,
+      total,
+      dentroDaJanela,
+      taxa: calcularTaxaPercentual(dentroDaJanela, total),
+    }));
+}
+
+// ---------------------------------------------------------------------------
 // Inferência Nível C ("checkpoint obrigatório") — auditoria de BI de
 // 2026-08-14. Regra de ouro (Seção 9 do pedido): NUNCA usar o estado atual
 // para inventar um evento passado com DATA. Mas quando a sequência oficial é
@@ -527,6 +799,64 @@ export function calcularCicloComercialMedio(
 // nenhuma — só o histórico real (já coberto por `comprovado` abaixo) decide
 // isso para quem foi perdido.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Reversão de etapa (engano de digitação, convite retirado etc. — pedido
+// explícito de 2026-08-21: "esses enganos acontecem", os números do funil
+// precisam continuar confiáveis quando isso ocorre). Sem isto, uma passagem
+// real por uma etapa avançada, corrigida depois de volta para uma etapa
+// anterior, ficava contando PARA SEMPRE nos KPIs acumulados/funil — porque
+// `historico_transicoes_status` é só-acréscimo (nunca reescrito) e todo
+// cálculo de "alcançou a etapa X" olhava só "existe uma linha real disso no
+// histórico", nunca "isso ainda é verdade hoje".
+//
+// Regra: o status ATUAL é a fonte de verdade. Se o contato está hoje numa
+// etapa ANTERIOR a `deStatus` (rank menor na régua linear de
+// STATUS_ABORDAGEM_OFICIAIS) e não está num estado terminal (Perdido/Ganho),
+// a passagem por `deStatus` foi desfeita — nunca mais conta em nenhum KPI
+// acumulado ou linha do funil, mesmo tendo realmente acontecido no passado.
+// "Perdido"/"Ganho" são exceção deliberada: perder ou ganhar depois de passar
+// por uma etapa não desfaz o fato de ter passado por ela (mesmo raciocínio já
+// usado por `ultimoEstagioAntesDoEncerramento`/`contatoAlcancouAbordagemBI`).
+//
+// Um valor de status BRUTO não reconhecido por nenhum alias oficial (ex.:
+// "Respondeu"/"Em conversa" — deliberadamente ambíguos, ver
+// STATUS_ABORDAGEM_ALIASES em situacao.ts) nunca é tratado como regressão:
+// sem certeza de que rank comparar, confiamos no histórico real em vez de
+// apagar uma passagem comprovada por um status que só não tem mapeamento
+// unívoco ainda.
+// ---------------------------------------------------------------------------
+const ORDEM_ETAPAS_ABORDAGEM: readonly string[] = STATUS_ABORDAGEM_OFICIAIS.filter(
+  (s) => s !== "Perdido",
+);
+
+function rankEtapa(statusOficial: string): number {
+  return ORDEM_ETAPAS_ABORDAGEM.indexOf(statusOficial);
+}
+
+/**
+ * Status "efetivo" para decidir se uma passagem por etapa ainda vale hoje.
+ * Na maioria dos casos é o próprio status atual — mas quando o contato está
+ * "Perdido", o rank relevante é o do ÚLTIMO estágio real ANTES da perda
+ * (`ultimoEstagioAntesDoEncerramento`), nunca o pico histórico: perder depois
+ * de uma reversão não ressuscita uma passagem que já tinha sido desfeita
+ * ANTES da perda (ex.: reverteu para "Não conectado" e só depois foi
+ * perdido — a perda parte de "Não conectado", "Convite enviado" nunca conta).
+ * "Ganho" não precisa deste tratamento: já é o topo da régua, nenhum rank
+ * posterior o invalidaria mesmo sem essa reconstrução.
+ */
+function statusEfetivoParaFunil(
+  statusAtual: string,
+  eventos: readonly { status: string }[] | undefined,
+): string {
+  if (normalizarStatusAbordagem(statusAtual) !== "Perdido" || !eventos) return statusAtual;
+  return ultimoEstagioAntesDoEncerramento(eventos) ?? statusAtual;
+}
+
+function etapaAindaValida(deStatus: string, statusEfetivo: string): boolean {
+  if (!isStatusAbordagemReconhecido(statusEfetivo)) return true;
+  return rankEtapa(normalizarStatusAbordagem(statusEfetivo)) >= rankEtapa(normalizarStatusAbordagem(deStatus));
+}
+
 const ESTAGIOS_GARANTIDOS: Record<string, readonly string[]> = {
   "Convite enviado": ["Não conectado"],
   Conectado: ["Não conectado", "Convite enviado"],
@@ -562,26 +892,152 @@ export type OrigemAcumuladaEtapa = {
  * corretamente, uma coorte DATADA e não deve mudar). Nunca atribui data —
  * ver ESTAGIOS_GARANTIDOS acima para os limites exatos da inferência.
  */
+export type ContatoComOrigemEtapa<T> = {
+  contato: T;
+  /** true = Nível A/B (linha real de histórico, `data` abaixo é confiável); false = Nível C (inferido pelo status atual, sem data conhecida). */
+  comprovado: boolean;
+  /** Primeira data conhecida em que o contato alcançou `deStatus` — só quando `comprovado`; `null` quando inferido (nunca inventa uma data). */
+  data: string | null;
+};
+
+/**
+ * MESMA decisão usada por `calcularOrigemAcumuladaEtapa` (ver ali para a
+ * explicação completa dos 3 níveis), mas devolvendo os CONTATOS de verdade
+ * (com data quando disponível) em vez de só a contagem — fonte única para a
+ * tela de drill-down (`HistoricoEtapaView`) nunca divergir do número do KPI.
+ */
+/**
+ * Um evento/status comprova `deStatus`? Sempre por igualdade EXCETO para
+ * `deStatus === "Conectado"`: aí qualquer status (oficial atual ou legado)
+ * que só existe pós-conexão também comprova (`STATUS_IMPLICAM_CONECTADO`,
+ * situacao.ts) — achado real (2026-08-20): contato cujo histórico só tem
+ * literais LEGADOS ("Em conversa"/"Respondeu", pré-reestruturação) claramente
+ * aceitou a conexão, mesmo o literal exato "Conectado" nunca tendo sido
+ * gravado. Nunca generalizado para outros `deStatus` (ex.: "Em nutrição"):
+ * esses literais legados são AMBÍGUOS quanto a qual etapa pós-conexão
+ * específica o contato alcançou (ver comentário de STATUS_CONVERSA_ATIVA) —
+ * só "passou por Conectado" é uma inferência seguro a partir deles.
+ */
+function statusComprovaEtapa(status: string, deStatus: string): boolean {
+  if (status === deStatus) return true;
+  if (deStatus === "Conectado") return STATUS_IMPLICAM_CONECTADO.has(status);
+  return false;
+}
+
+export function filtrarContatosQueAlcancaramEtapa<T extends ContatoParaAbordagemBI>(
+  contatos: readonly T[],
+  sequenciasPorContato: ReadonlyMap<string, SequenciaContato>,
+  deStatus: string,
+): ContatoComOrigemEtapa<T>[] {
+  const resultado: ContatoComOrigemEtapa<T>[] = [];
+  for (const c of contatos) {
+    const seq = sequenciasPorContato.get(c.id);
+    const statusAtual = seq?.statusAtual ?? c.status;
+    // Revertido depois (ver etapaAindaValida/statusEfetivoParaFunil acima) —
+    // nunca conta como alcançado hoje, mesmo com uma linha real de histórico
+    // comprovando a passagem no passado.
+    const statusEfetivo = statusEfetivoParaFunil(statusAtual, seq?.eventos);
+    if (!etapaAindaValida(deStatus, statusEfetivo)) continue;
+    const eventoReal = seq?.eventos.find((e) => statusComprovaEtapa(e.status, deStatus));
+    if (eventoReal) {
+      resultado.push({ contato: c, comprovado: true, data: eventoReal.data });
+      continue;
+    }
+    if (
+      statusComprovaEtapa(statusAtual, deStatus) ||
+      (ESTAGIOS_GARANTIDOS[statusAtual] ?? []).includes(deStatus)
+    ) {
+      resultado.push({ contato: c, comprovado: false, data: null });
+    }
+  }
+  return resultado;
+}
+
+/**
+ * "Quantos contatos JÁ alcançaram `deStatus` em algum momento" (estoque
+ * acumulado, sem data) — cobre o gap descrito na Seção 18: centenas de
+ * contatos comprovadamente avançados sem uma linha de histórico específica
+ * para a transição, subcontando a origem real de pares como "Convite
+ * enviado → Conectado" quando só se usa `calcularConversaoEtapa` (que é,
+ * corretamente, uma coorte DATADA e não deve mudar). Nunca atribui data —
+ * ver ESTAGIOS_GARANTIDOS acima para os limites exatos da inferência.
+ * Delega para `filtrarContatosQueAlcancaramEtapa` — nunca uma segunda régua.
+ */
 export function calcularOrigemAcumuladaEtapa(
   contatos: readonly ContatoParaAbordagemBI[],
   sequenciasPorContato: ReadonlyMap<string, SequenciaContato>,
   deStatus: string,
 ): OrigemAcumuladaEtapa {
-  let comprovado = 0;
-  let inferidoNivelC = 0;
-  for (const c of contatos) {
-    const seq = sequenciasPorContato.get(c.id);
-    const temRegistroReal = seq?.eventos.some((e) => e.status === deStatus) ?? false;
-    if (temRegistroReal) {
-      comprovado++;
-      continue;
-    }
-    const statusAtual = seq?.statusAtual ?? c.status;
-    if (statusAtual === deStatus || (ESTAGIOS_GARANTIDOS[statusAtual] ?? []).includes(deStatus)) {
-      inferidoNivelC++;
-    }
-  }
-  return { comprovado, inferidoNivelC, total: comprovado + inferidoNivelC };
+  const lista = filtrarContatosQueAlcancaramEtapa(contatos, sequenciasPorContato, deStatus);
+  const comprovado = lista.filter((l) => l.comprovado).length;
+  const inferidoNivelC = lista.length - comprovado;
+  return { comprovado, inferidoNivelC, total: lista.length };
+}
+
+export type ResultadoEtapaNoPeriodo = {
+  /** Alcançaram `deStatus` com a PRIMEIRA passagem real DENTRO de [desde, ate] — o número exibido no KPI. */
+  noPeriodo: number;
+  /** Total sem filtro de período (mesmo valor de calcularOrigemAcumuladaEtapa(...).total) — nunca misturar com `noPeriodo` na mesma conta. */
+  totalSnapshot: number;
+  /** Alcançaram `deStatus` (status atual comprova) mas sem histórico que permita saber QUANDO — não entram em `noPeriodo` (nunca inventamos a data), reportados aqui para nunca desaparecerem em silêncio. */
+  semDataConhecida: number;
+};
+
+/**
+ * Versão DATADA de calcularOrigemAcumuladaEtapa — "quantos contatos
+ * alcançaram `deStatus` DENTRO do período selecionado", mesma régua de
+ * comprovação de filtrarContatosQueAlcancaramEtapa (nunca uma segunda). Só
+ * entram em `noPeriodo` contatos com EVENTO REAL datado (Nível A/B); quem só
+ * tem o status atual como evidência (Nível C, sem data) nunca entra num
+ * período específico — mesmo princípio de `calcularContatosAbordados`
+ * (achado de 2026-08-20: os cards "Em agendamento"/"Em proposta"/"Contatos
+ * perdidos" da aba Funil mostravam o rótulo do período selecionado mas
+ * contavam sempre o estoque atual, ignorando `desde`/`ate` por completo).
+ */
+export function calcularEntradasEtapaNoPeriodo(
+  contatos: readonly ContatoParaAbordagemBI[],
+  sequenciasPorContato: ReadonlyMap<string, SequenciaContato>,
+  deStatus: string,
+  desde: Date,
+  ate: Date,
+): ResultadoEtapaNoPeriodo {
+  const lista = filtrarContatosQueAlcancaramEtapa(contatos, sequenciasPorContato, deStatus);
+  const semDataConhecida = lista.filter((item) => !item.comprovado || !item.data).length;
+  return {
+    noPeriodo: filtrarContatosQueAlcancaramEtapaNoPeriodo(
+      contatos,
+      sequenciasPorContato,
+      deStatus,
+      desde,
+      ate,
+    ).length,
+    totalSnapshot: lista.length,
+    semDataConhecida,
+  };
+}
+
+/**
+ * Versão que devolve os CONTATOS de verdade (não só a contagem) de quem
+ * alcançou `deStatus` DENTRO do período — fonte única para o drill-down por
+ * trás dos cards "Em nutrição"/"Em agendamento"/"Em proposta"/"Contatos
+ * perdidos" (aba Funil & Conversão) nunca divergir do número do card.
+ * `calcularEntradasEtapaNoPeriodo` delega para esta função — nunca duas
+ * réguas para a mesma pergunta.
+ */
+export function filtrarContatosQueAlcancaramEtapaNoPeriodo<T extends ContatoParaAbordagemBI>(
+  contatos: readonly T[],
+  sequenciasPorContato: ReadonlyMap<string, SequenciaContato>,
+  deStatus: string,
+  desde: Date,
+  ate: Date,
+): ContatoComOrigemEtapa<T>[] {
+  return filtrarContatosQueAlcancaramEtapa(contatos, sequenciasPorContato, deStatus).filter(
+    (item) => {
+      if (!item.comprovado || !item.data) return false;
+      const d = new Date(item.data);
+      return d >= desde && d <= ate;
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------

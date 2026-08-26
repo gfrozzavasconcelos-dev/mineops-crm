@@ -91,7 +91,7 @@ function ConfigPage() {
 
   const addConfig = useMutation({
     mutationFn: async ({ tipo, valor }: { tipo: string; valor: string }) => {
-      if (!valor.trim()) throw new Error("Vazio");
+      if (!valor.trim()) throw new Error("Digite um valor antes de adicionar.");
       const { error } = await supabase.from("config_listas").insert({ tipo, valor });
       if (error) throw error;
     },
@@ -207,7 +207,7 @@ function ConfigListCard({ title, items, isLoading, hasError, isAdding, onAdd, on
           ))}
           {isLoading && <span className="text-xs text-muted-foreground">Carregando…</span>}
           {!isLoading && hasError && <span className="text-xs text-destructive">Erro ao carregar — tente atualizar a página.</span>}
-          {!isLoading && !hasError && items.length === 0 && <span className="text-xs text-muted-foreground">Vazio</span>}
+          {!isLoading && !hasError && items.length === 0 && <span className="text-xs text-muted-foreground">Nenhum item cadastrado ainda.</span>}
         </div>
         <div className="flex gap-2">
           <Input aria-label={`Novo valor de ${title}`} placeholder="Novo valor" value={v} onChange={(e) => setV(e.target.value)} disabled={isAdding} />

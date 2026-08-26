@@ -4,6 +4,107 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] Fechamento das pendências da auditoria Raio-X (2026-08-26)
+
+Ciclo único fechando os P1/P2/P3 executáveis da auditoria técnica integral
+anterior (mesma data). 3 migrations aplicadas e confirmadas
+`local === remote`: `20260826100000_dashboard_agregacao_server_side.sql`,
+`20260826110000_check_constraints_enums_criticos.sql`,
+`20260826120000_remove_tarefas_contato_id.sql`.
+
+- **Dashboard (P1 performance)**: agregação moveu para o servidor —
+  `dashboard_valores_distintos()` + `dashboard_kpis_agregados(...)`, RPCs
+  `SECURITY INVOKER`, zero regra de negócio em SQL (os parâmetros são
+  computados em TS a partir das funções reais de classificação —
+  `src/lib/crm/dashboardAgregacao.ts` — nunca reimplementados). Validado por
+  script A/B temporário contra dado real: os 17 KPIs batem exatamente com o
+  cálculo client-side antigo. Medido ao vivo: 9→7 requisições, contatos
+  ~1,2MB→~297KB (select narrado para `id,status`), 4 tabelas inteiras
+  (empresas/tarefas/oportunidades/negócios) deixaram de ser buscadas.
+  "Convites enviados"/"Perdidos após agendamento" continuam client-side de
+  propósito (dependem de sequência real de histórico, não de contagem
+  simples). **Regressão real pega e corrigida na mesma tarefa**: a chave
+  `["dashboard","contatos"]` era compartilhada de propósito com
+  `empresas/index.tsx` (select largo) — estreitar o select do Dashboard sem
+  trocar a chave teria feito as duas telas colidirem silenciosamente no
+  cache do TanStack Query. Corrigido com chave própria
+  (`["dashboard","contatos-status"]`), travado por teste dedicado.
+- **Indicadores Comerciais (P1 falha silenciosa)**: `indicadores-historico`/
+  `indicadores-execucoes-cadencia` engoliam qualquer erro de leitura num
+  try/catch que devolvia `[]` — React Query nunca via `isError`, o funil de
+  conversão mostrava 0%/"sem dados" como se tivesse funcionado. Removido o
+  try/catch; abas "Funil & Conversão"/"Qualidade da Operação" mostram banner
+  de erro explícito com retry quando a query real falha; "Qualidade dos
+  Dados" continua independente (não usa esses dados).
+- **CHECK constraints + DEFAULT (P2)**: 11 constraints (`NOT VALID` +
+  `VALIDATE CONSTRAINT`, sem lock longo) nos enums de maior impacto
+  (status/etapa/prioridade/moeda de Contato/Empresa/Oportunidade/Negócio/
+  Tarefa), mesma régua já centralizada em TS. `oportunidades.etapa` tinha
+  `DEFAULT 'Lead identificado'` (valor legado/removido) — corrigido para
+  `'Apresentação inicial enviada'` (1ª etapa oficial) ANTES do CHECK entrar,
+  para o próprio DEFAULT não violar o novo constraint.
+- **`tarefas.contato_id` removida (P2, coluna/FK/índice mortos)**: 0 linhas
+  reais dependiam dela (vínculo real é `tarefa_contatos`, N:N). Único
+  consumidor real era o allowlist da RPC `crm_transicao_tarefa`, corrigido
+  na mesma migration antes do `DROP COLUMN`. Homologado ao vivo: tarefa
+  criada com contato via `tarefa_contatos`, toggle concluir/reabrir, tudo
+  funcionando; dado de teste limpo depois.
+- **Código morto removido (P2)**: `src/lib/crm/linkedinResolucao.ts` +
+  espelho `resolverContatoExt`/`pontuarCandidatoExt` em `linkedin-utils.js`
+  (motor de pontuação 0-100 sem nenhum chamador real, confirmado por
+  `codigoObsoleto.test.ts`, removido junto) — `resolverContatoRobustoExt`
+  continua o único resolvedor operacional. Hook órfão `useRegistrarInteracao`
+  removido de `src/hooks/useRegistrarInteracao.ts` (só `useResponsavelAtual`,
+  usado por `interacoes.tsx`, permaneceu).
+- **`linkedin-worker` no CI (P2)**: `npm run test:linkedin-worker` (root,
+  `npm test --prefix linkedin-worker`) + `npm run test:all`; CI
+  (`.github/workflows/ci.yml`) roda os testes do worker e falha o pipeline
+  se algum quebrar — nenhum teste ali abre navegador real, só fakes.
+- **Formula injection no export TXT da Scr Extension (P2)**: valores
+  começando com `=`/`+`/`-`/`@` (após trim) ganham prefixo de apóstrofo em
+  `scrGerarTextoLeads`/`scrGerarTextoDescartes` — mesma técnica de
+  exportadores de CSV (OWASP CSV Injection).
+- **Paridade `MOTIVOS_PERDA` fortalecida (P2)**: teste antigo só conferia
+  `length===11` + 3 amostras; agora compara os 11 valores + os 11 rótulos
+  INTEIROS, extraídos do texto-fonte real de `situacao.ts` (nunca
+  redigitados no teste).
+- **`select("*")` desnecessário em `interacoes.tsx` (P2)**: trocado por
+  projeção explícita das colunas realmente usadas.
+- **Testes reais novos para `fetchAll.ts`/`importLotes.ts` (P2)**: nenhum
+  dos dois tinha teste próprio antes, apesar de serem o caminho de leitura/
+  escrita paginada compartilhado por Dashboard/Empresas/Oportunidades/
+  Tarefas/Interações/Negócios/Importar. `supabase` mockado via
+  `node:test`'s `mock.module` (`--experimental-test-module-mocks`, ligado em
+  `test:crm`).
+- **Proteção estrutural contra regressão de CAS em RPC (P2)**: novo teste
+  (`rpcTransicaoCas-integridade.test.ts`) varre o repositório, encontra
+  todo call-site de `crm_transicao_*` (contagem fechada, 12 no total) e
+  garante que os pares CAS "anterior"/"novo" aparecem JUNTOS ou nenhum dos
+  dois — nunca só metade (a classe real de regressão: um parâmetro CAS
+  esquecido, silenciosamente aceito pela RPC porque é opcional por
+  design). Extensão: `handleSaveConfig`/`pareceChaveSensivel` (bloqueio de
+  chave `service_role`/`secret`) ganhou cobertura comportamental real —
+  antes só o DEFAULT_CONFIG era testado, nunca o bloqueio em si.
+- **UX**: cards "Valor em aberto/ganho/perdido" (Indicadores Comerciais)
+  ganharam o mesmo aviso "Não muda com o período" já usado pelos cards de
+  perdidos — a soma nunca foi filtrada por período, só não estava dito.
+- **Documentação**: `extensao-linkedin.md` corrigido — ainda dizia "RLS hoje
+  está aberta" (falso desde 2026-08-03); `supabase-e-migrations.md` tinha a
+  mesma afirmação stale em 2 lugares, corrigido. Plano de remoção do motor
+  antigo de resolução marcado como executado. `testes.md` atualizado com o
+  comando/CI novo do worker.
+- **Deliberadamente NÃO feito nesta tarefa** (adiado com justificativa
+  técnica, não esquecido): conectar as 3 tabelas de histórico novas
+  (`historico_transicoes_tarefa` e as 2 de negócio/oportunidade) a nenhum
+  consumidor de BI; backfill dos 11 contatos "Perdido" sem motivo e das 32
+  linhas de histórico com vocabulário legado; lock de `fila.json` do worker
+  (sem evidência real de hosts concorrentes); limpeza dos ~110 exports
+  nunca importados; mexer em `prioridade`/`canal` só por baixa adoção.
+- Testes: `test:crm` 1518/1518 (era 1489 no início do ciclo), `test:linkedin-extension`
+  463/463, `test:scr-extension` 116/116, `test:linkedin-worker` 43/43 (agora
+  também no CI), `typecheck`/`build`/`npm audit --omit=dev` (root e
+  `linkedin-worker`) limpos.
+
 ## [ATUAL] Detecção automática de relacionamento LinkedIn (convite/aceite) na Profile Extension (2026-08-19)
 
 Detalhe completo em `docs/claude/extensao-linkedin.md`. Resumo: a extensão
@@ -428,23 +529,23 @@ refresh forçado ao abrir painel/seletor, coalescência de requisições em voo
 (N abas → 1 consulta), e broadcast `LISTAS_ATUALIZADAS` só quando o conteúdo
 mudou de fato. Cache expirado nunca é servido a quem está esperando.
 
-## [ATUAL] CRM e extensão com a MESMA régua de área/senioridade (2026-08-03)
+## [OBSOLETO] CRM e extensão com a MESMA régua de área/senioridade (2026-08-03, desfeito em 2026-08-20)
 
-O CRM já deduzia área e senioridade pelo cargo na importação de CSV
-(`prepararContatoImportacao.ts` → `classificarAreaContatoDetalhado` +
-`classificarSenioridadeContato`; valor vindo do CSV vence a inferência, e
-`importar.tsx` reporta quantos foram inferidos). O que faltava era a extensão de
-scraping usar a **mesma** régua, em vez de uma parecida.
+Esta seção descrevia a extensão de scraping espelhando a régua de área/
+senioridade do CRM (`regra-crm.js`, gerado por `npm run sync:extension-simul8`,
+provado por `src/lib/crm/simul8ScrSync.test.ts`). **Tudo isso foi deletado em
+2026-08-20** (a pedido explícito do usuário — a extensão virou extração pura
+de dados, sem classificação nenhuma; ver `docs/claude/extensao-linkedin.md`,
+seção "Extração pura de dados — CSV/classificação removidos por completo").
 
-- Fonte única exportada: `lerFonteDeClassificacao()` em `src/lib/crm/classify.ts`.
-- Gerador: `npm run sync:extension-simul8` → bloco marcado em
-  `LinkedIn Scr Extension/regra-crm.js` (formata com prettier ao gravar).
-- Prova: `src/lib/crm/simul8ScrSync.test.ts` roda ~60 cargos pelos dois lados e
-  exige área/senioridade/prioridade **idênticas**. Mudar a régua no CRM sem
-  rodar o sync quebra o teste — a divergência não passa em silêncio.
-- Efeito prático: o CSV por empresa sai com `Área` e `Senioridade`
-  preenchidas. Como o CRM deriva área só do cargo, esses valores não podem
-  corromper a importação: no pior caso ele reconfirma o mesmo resultado.
+O que continua válido e ATUAL, só no lado do CRM: `prepararContatoImportacao.ts`
+→ `classificarAreaContatoDetalhado`/`classificarSenioridadeContato`
+(`classify.ts`) deduzem área e senioridade SEMPRE a partir do Cargo — desde
+2026-08-20 isso vale também para Senioridade (antes, um valor vindo do CSV
+"vencia" a inferência; agora nenhum dos dois campos é lido do CSV, mesma
+regra que Área já seguia). O modelo de importação (`/importar`, "Baixar
+modelo CSV") não oferece mais colunas "Área"/"Senioridade" — nunca fizeram
+sentido como entrada do usuário, já que o CRM sempre recalcula os dois.
 
 Correção que veio junto: baixar de novo o CSV de uma empresa pelo painel
 ignorava o modo de exportação e gerava um arquivo **diferente** do que a

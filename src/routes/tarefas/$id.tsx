@@ -73,9 +73,37 @@ function TarefaDetailPage() {
   });
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
 
+  // ATÔMICO desde 2026-08-25 (3ª auditoria desta tarefa): status e
+  // data_vencimento delegam a crm_transicao_tarefa (migration
+  // 20260825240000) — CAS + INSERT em historico_transicoes_tarefa numa
+  // única transação. `tarefa` (já carregada acima) fornece o estado
+  // PRÉ-edição, nunca um SELECT extra. Campos que não afetam status/
+  // data_vencimento (título, tipo, prioridade, empresa, responsável,
+  // observações) continuam plain update — nunca foram uma transição.
   const fieldMut = useMutation({
     mutationFn: async (patch: Partial<Tarefa>) => {
-      const { error } = await supabase.from("tarefas").update(removerFlagsClienteTarefa(patch) as never).eq("id", id);
+      const limpo = removerFlagsClienteTarefa(patch);
+      const statusMudou = tarefa && limpo.status !== undefined && limpo.status !== tarefa.status;
+      const prazoMudou = tarefa && limpo.data_vencimento !== undefined && limpo.data_vencimento !== tarefa.data_vencimento;
+      if (tarefa && (statusMudou || prazoMudou)) {
+        const { data, error } = await supabase.rpc("crm_transicao_tarefa", {
+          p_tarefa_id: id,
+          p_patch: limpo as never,
+          p_status_anterior: statusMudou ? tarefa.status : undefined,
+          p_status_novo: statusMudou ? limpo.status : undefined,
+          p_data_vencimento_anterior: (prazoMudou ? (tarefa.data_vencimento ?? undefined) : undefined) as string | undefined,
+          p_data_vencimento_nova: prazoMudou ? (limpo.data_vencimento ?? undefined) : undefined,
+          p_empresa_id: tarefa.empresa_id ?? undefined,
+          p_responsavel_id: tarefa.responsavel_id ?? undefined,
+          p_origem_alteracao: "pagina_tarefa",
+        });
+        if (error) throw error;
+        if (!(data as { ok?: boolean } | null)?.ok) {
+          throw new Error("Esta tarefa já foi atualizada por outra ação — atualize a tela antes de tentar de novo.");
+        }
+        return;
+      }
+      const { error } = await supabase.from("tarefas").update(limpo as never).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -92,11 +120,20 @@ function TarefaDetailPage() {
     mutationFn: async () => {
       if (!tarefa) return;
       const done = tarefa.status !== "Concluída";
-      const { error } = await supabase.from("tarefas").update({
-        status: done ? "Concluída" : "Aberta",
-        concluida_em: done ? new Date().toISOString() : null,
-      }).eq("id", id);
+      const statusNovo = done ? "Concluída" : "Aberta";
+      const { data, error } = await supabase.rpc("crm_transicao_tarefa", {
+        p_tarefa_id: id,
+        p_patch: { status: statusNovo, concluida_em: done ? new Date().toISOString() : null },
+        p_status_anterior: tarefa.status,
+        p_status_novo: statusNovo,
+        p_empresa_id: tarefa.empresa_id ?? undefined,
+        p_responsavel_id: tarefa.responsavel_id ?? undefined,
+        p_origem_alteracao: "pagina_tarefa",
+      });
       if (error) throw error;
+      if (!(data as { ok?: boolean } | null)?.ok) {
+        throw new Error("Esta tarefa já foi atualizada por outra ação — atualize a tela antes de tentar de novo.");
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tarefa", id] });
@@ -113,8 +150,21 @@ function TarefaDetailPage() {
   });
   const reagendarMut = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.from("tarefas").update({ data_vencimento: somarDias(hojeISO(), 1) }).eq("id", id);
+      if (!tarefa) return;
+      const novaData = somarDias(hojeISO(), 1);
+      const { data, error } = await supabase.rpc("crm_transicao_tarefa", {
+        p_tarefa_id: id,
+        p_patch: { data_vencimento: novaData },
+        p_data_vencimento_anterior: (tarefa.data_vencimento ?? undefined) as string | undefined,
+        p_data_vencimento_nova: novaData,
+        p_empresa_id: tarefa.empresa_id ?? undefined,
+        p_responsavel_id: tarefa.responsavel_id ?? undefined,
+        p_origem_alteracao: "pagina_tarefa",
+      });
       if (error) throw error;
+      if (!(data as { ok?: boolean } | null)?.ok) {
+        throw new Error("Esta tarefa já foi atualizada por outra ação — atualize a tela antes de tentar de novo.");
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tarefa", id] });

@@ -84,13 +84,21 @@ export function explicarClassificacaoCargo(
   const senioridade =
     (opcoes.senioridadeInformada ?? "").trim() || classificarSenioridadeContato({ cargo: texto });
 
-  // Ambíguo = existe alternativa com confiança próxima da vencedora. Uma
+  // Ambíguo = existe alternativa com confiança PRÓXIMA da vencedora. Uma
   // alternativa muito mais fraca não é dúvida, é ruído.
+  //
+  // Bug real corrigido nesta auditoria: a expressão anterior comparava
+  // `inferencia.confidence` só contra ELA MESMA (`alternatives` só carregava
+  // o nome da área, nunca a confiança de cada uma) — era uma tautologia,
+  // sempre verdadeira para qualquer `confidence >= 0`. Agora
+  // `alternatives[0]` é de fato a alternativa mais forte (já vem ordenada por
+  // `pontuacoes.sort()` em areaClassifier.ts) e a margem compara confiança
+  // real contra confiança real.
+  const melhorAlternativa = inferencia.alternatives[0];
   const ambiguo =
-    inferencia.alternatives.length > 0 &&
+    !!melhorAlternativa &&
     inferencia.confidence > 0 &&
-    inferencia.confidence - Math.max(0, inferencia.confidence - MARGEM_AMBIGUIDADE) <=
-      MARGEM_AMBIGUIDADE &&
+    inferencia.confidence - melhorAlternativa.confidence <= MARGEM_AMBIGUIDADE &&
     todas.length > 1;
 
   return {

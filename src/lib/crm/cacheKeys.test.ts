@@ -18,6 +18,9 @@ const CHAVES_ESPERADAS: readonly (readonly unknown[])[] = [
   ["contatos-dedicado"],
   ["contatos-sem-empresa-count"],
   ["dashboard", "contatos"],
+  // Chave própria do Dashboard (src/routes/index.tsx) desde a agregação
+  // server-side de 2026-08-26 — ver comentário em cacheKeys.ts.
+  ["dashboard", "contatos-status"],
   ["atividades", "contatos"],
   ["alta-prioridade"],
   ["contatos-min-nome"],
@@ -26,6 +29,14 @@ const CHAVES_ESPERADAS: readonly (readonly unknown[])[] = [
   // número desatualizado até o staleTime expirar sozinho.
   ["indicadores-contatos"],
   ["indicadores-historico"],
+  // Achado desta auditoria: mesma lacuna, nunca estendida a estas telas
+  // (/convites-enviados, /prospeccao-convites, /prospeccao-aceites,
+  // /estagio-funil, /perdidos), que leem as mesmas tabelas por outra key.
+  ["historico-etapa-contatos"],
+  ["historico-etapa-historico"],
+  ["perdidos"],
+  ["perdidos-data-perda"],
+  ["contatos-nao-abordados-por-empresa"],
 ];
 
 function popularQueries(qc: QueryClient, chaves: readonly (readonly unknown[])[]) {
@@ -34,7 +45,7 @@ function popularQueries(qc: QueryClient, chaves: readonly (readonly unknown[])[]
   }
 }
 
-test("invalidarCacheContatos: invalida todas as 9 query keys do conjunto (nenhuma esquecida)", () => {
+test("invalidarCacheContatos: invalida todas as 15 query keys do conjunto (nenhuma esquecida)", () => {
   const qc = new QueryClient();
   popularQueries(qc, CHAVES_ESPERADAS);
   invalidarCacheContatos(qc);

@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "@/lib/utils";
 
 /** Uma linha da seção "Revisar antes de importar" (Seção 3 do pedido de 2026-08-12). */
 export type ItemRevisaoImportacao = {
@@ -106,28 +107,28 @@ export function PreviewImportacao({
             {bannerEmpresaDestino}
           </div>
         )}
-        <div className="grid grid-cols-2 gap-2 text-sm">
-          {itens.map((it) => (
-            <div
-              key={it.label}
-              className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-muted/50"
-            >
-              <span className="text-muted-foreground text-xs">{it.label}</span>
-              <span
-                className={`font-semibold ${
-                  it.tone === "success"
-                    ? "text-success"
-                    : it.tone === "warning"
-                      ? "text-warning-foreground"
-                      : it.tone === "danger"
-                        ? "text-destructive"
-                        : ""
-                }`}
-              >
-                {it.qtd}
-              </span>
-            </div>
-          ))}
+        <div className="rounded-md border border-border overflow-hidden">
+          <div className="grid grid-cols-2 divide-x divide-y divide-border sm:grid-cols-3">
+            {itens.map((it) => (
+              <div key={it.label} className="p-2">
+                <div className="text-[11px] text-muted-foreground leading-tight">{it.label}</div>
+                <div
+                  className={cn(
+                    "text-sm font-semibold",
+                    it.tone === "success"
+                      ? "text-success"
+                      : it.tone === "warning"
+                        ? "text-warning-foreground"
+                        : it.tone === "danger"
+                          ? "text-destructive"
+                          : "",
+                  )}
+                >
+                  {it.qtd}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
         {empresasNovas && empresasNovas.length > 0 && (
           <div className="text-xs space-y-1 border rounded p-2 bg-success/5">

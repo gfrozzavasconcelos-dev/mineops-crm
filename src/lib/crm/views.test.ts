@@ -12,6 +12,8 @@ const EMPRESAS_ESPERADAS: [string, string][] = [
   ["sem-abordagem", "Sem abordagem"],
   ["conversa-ativa", "Com conversa ativa"],
   ["sem-conversa-ativa", "Sem conversa ativa"],
+  ["sem-conexao", "Sem conexão"],
+  ["sem-agendamento", "Sem agendamento"],
   ["nao-mapeadas", "Não mapeadas"],
   ["em-mapeamento", "Em mapeamento"],
   ["abordagem-iniciada", "Abordagem iniciada"],
@@ -38,8 +40,8 @@ const CONTATOS_ESPERADAS: [string, string][] = [
   ["perdidos", "Perdidos"],
 ];
 
-test("EMPRESAS_VIEWS: nenhuma das 14 visões da faixa antiga foi perdida na limpeza de interface", () => {
-  assert.equal(EMPRESAS_VIEWS.length, 14);
+test("EMPRESAS_VIEWS: nenhuma das visões da faixa antiga foi perdida na limpeza de interface (+ 'sem-conexao'/'sem-agendamento', adicionadas na reestruturação dos cards de Empresas do Dashboard)", () => {
+  assert.equal(EMPRESAS_VIEWS.length, 16);
   for (const [key, label] of EMPRESAS_ESPERADAS) {
     const encontrada = EMPRESAS_VIEWS.find((v) => v.key === key);
     assert.ok(encontrada, `visão "${key}" (${label}) não existe mais em EMPRESAS_VIEWS`);

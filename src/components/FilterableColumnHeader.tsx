@@ -179,10 +179,13 @@ export function ClickableCellValue({
   children,
   onClick,
   title,
+  className,
 }: {
   children: ReactNode;
   onClick: () => void;
   title?: string;
+  /** Ex.: "truncate max-w-[260px]" — célula encolhe para uma linha só, estilo Excel (2026-08-22). */
+  className?: string;
 }) {
   return (
     <button
@@ -192,7 +195,10 @@ export function ClickableCellValue({
         e.stopPropagation();
         onClick();
       }}
-      className="text-left hover:bg-muted rounded px-1 py-0.5 -mx-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(
+        "block text-left hover:bg-muted rounded px-1 py-0.5 -mx-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        className,
+      )}
     >
       {children}
     </button>

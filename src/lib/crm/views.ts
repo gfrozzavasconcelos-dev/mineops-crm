@@ -20,6 +20,8 @@ export type EmpresaView =
   | "sem-conversa-ativa"
   | "conversa-ativa"
   | "abordagem-em-andamento"
+  | "sem-conexao"
+  | "sem-agendamento"
   | "nao-mapeadas";
 
 export const EMPRESAS_VIEWS: { key: EmpresaView; label: string }[] = [
@@ -29,6 +31,8 @@ export const EMPRESAS_VIEWS: { key: EmpresaView; label: string }[] = [
   { key: "sem-abordagem", label: "Sem abordagem" },
   { key: "conversa-ativa", label: "Com conversa ativa" },
   { key: "sem-conversa-ativa", label: "Sem conversa ativa" },
+  { key: "sem-conexao", label: "Sem conexão" },
+  { key: "sem-agendamento", label: "Sem agendamento" },
   { key: "nao-mapeadas", label: "Não mapeadas" },
   { key: "em-mapeamento", label: "Em mapeamento" },
   { key: "abordagem-iniciada", label: "Abordagem iniciada" },

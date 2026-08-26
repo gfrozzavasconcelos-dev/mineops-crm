@@ -15,7 +15,8 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { Plus, Copy, Pencil, Trash2 } from "lucide-react";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
+import { Plus, Copy } from "lucide-react";
 import { TIPO_MODELO, CANAIS } from "@/lib/crm/constants";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
 
@@ -79,8 +80,11 @@ function ModelosPage() {
                 </div>
                 <div className="flex gap-1">
                   <Button size="icon" variant="ghost" aria-label={`Copiar texto de ${m.nome}`} onClick={() => { navigator.clipboard.writeText(m.texto); toast.success("Copiado"); }}><Copy className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" aria-label={`Editar ${m.nome}`} onClick={() => { setEditing(m); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" aria-label={`Excluir ${m.nome}`} onClick={() => setToDelete(m)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  <RowActionsMenu
+                    label={m.nome}
+                    onEdit={() => { setEditing(m); setOpenDlg(true); }}
+                    onDelete={() => setToDelete(m)}
+                  />
                 </div>
               </div>
               <pre className="mt-3 text-sm whitespace-pre-wrap bg-muted/50 rounded p-3 max-h-40 overflow-y-auto">{m.texto}</pre>

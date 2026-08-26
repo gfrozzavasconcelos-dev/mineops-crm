@@ -14,6 +14,9 @@ import { Route as SemResponsavelRouteImport } from './routes/sem-responsavel'
 import { Route as SemAbordagemComercialRouteImport } from './routes/sem-abordagem-comercial'
 import { Route as ResponderamRouteImport } from './routes/responderam'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
+import { Route as ProspeccaoConvitesRouteImport } from './routes/prospeccao-convites'
+import { Route as ProspeccaoAceitesRouteImport } from './routes/prospeccao-aceites'
+import { Route as PerdidosAposAgendamentoRouteImport } from './routes/perdidos-apos-agendamento'
 import { Route as PerdidosRouteImport } from './routes/perdidos'
 import { Route as OrigemPrmRouteImport } from './routes/origem-prm'
 import { Route as OportunidadesRouteImport } from './routes/oportunidades'
@@ -23,6 +26,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as InteracoesRouteImport } from './routes/interacoes'
 import { Route as IndicadoresComerciaisRouteImport } from './routes/indicadores-comerciais'
 import { Route as ImportarRouteImport } from './routes/importar'
+import { Route as EstagioFunilRouteImport } from './routes/estagio-funil'
 import { Route as EsqueciSenhaRouteImport } from './routes/esqueci-senha'
 import { Route as EmConversaRouteImport } from './routes/em-conversa'
 import { Route as DuplicadosRouteImport } from './routes/duplicados'
@@ -68,6 +72,21 @@ const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
   path: '/redefinir-senha',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProspeccaoConvitesRoute = ProspeccaoConvitesRouteImport.update({
+  id: '/prospeccao-convites',
+  path: '/prospeccao-convites',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProspeccaoAceitesRoute = ProspeccaoAceitesRouteImport.update({
+  id: '/prospeccao-aceites',
+  path: '/prospeccao-aceites',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PerdidosAposAgendamentoRoute = PerdidosAposAgendamentoRouteImport.update({
+  id: '/perdidos-apos-agendamento',
+  path: '/perdidos-apos-agendamento',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PerdidosRoute = PerdidosRouteImport.update({
   id: '/perdidos',
   path: '/perdidos',
@@ -111,6 +130,11 @@ const IndicadoresComerciaisRoute = IndicadoresComerciaisRouteImport.update({
 const ImportarRoute = ImportarRouteImport.update({
   id: '/importar',
   path: '/importar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EstagioFunilRoute = EstagioFunilRouteImport.update({
+  id: '/estagio-funil',
+  path: '/estagio-funil',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EsqueciSenhaRoute = EsqueciSenhaRouteImport.update({
@@ -223,6 +247,7 @@ export interface FileRoutesByFullPath {
   '/duplicados': typeof DuplicadosRoute
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
+  '/estagio-funil': typeof EstagioFunilRoute
   '/importar': typeof ImportarRoute
   '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
@@ -232,6 +257,9 @@ export interface FileRoutesByFullPath {
   '/oportunidades': typeof OportunidadesRoute
   '/origem-prm': typeof OrigemPrmRoute
   '/perdidos': typeof PerdidosRoute
+  '/perdidos-apos-agendamento': typeof PerdidosAposAgendamentoRoute
+  '/prospeccao-aceites': typeof ProspeccaoAceitesRoute
+  '/prospeccao-convites': typeof ProspeccaoConvitesRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
@@ -258,6 +286,7 @@ export interface FileRoutesByTo {
   '/duplicados': typeof DuplicadosRoute
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
+  '/estagio-funil': typeof EstagioFunilRoute
   '/importar': typeof ImportarRoute
   '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
@@ -267,6 +296,9 @@ export interface FileRoutesByTo {
   '/oportunidades': typeof OportunidadesRoute
   '/origem-prm': typeof OrigemPrmRoute
   '/perdidos': typeof PerdidosRoute
+  '/perdidos-apos-agendamento': typeof PerdidosAposAgendamentoRoute
+  '/prospeccao-aceites': typeof ProspeccaoAceitesRoute
+  '/prospeccao-convites': typeof ProspeccaoConvitesRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
@@ -294,6 +326,7 @@ export interface FileRoutesById {
   '/duplicados': typeof DuplicadosRoute
   '/em-conversa': typeof EmConversaRoute
   '/esqueci-senha': typeof EsqueciSenhaRoute
+  '/estagio-funil': typeof EstagioFunilRoute
   '/importar': typeof ImportarRoute
   '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
@@ -303,6 +336,9 @@ export interface FileRoutesById {
   '/oportunidades': typeof OportunidadesRoute
   '/origem-prm': typeof OrigemPrmRoute
   '/perdidos': typeof PerdidosRoute
+  '/perdidos-apos-agendamento': typeof PerdidosAposAgendamentoRoute
+  '/prospeccao-aceites': typeof ProspeccaoAceitesRoute
+  '/prospeccao-convites': typeof ProspeccaoConvitesRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
@@ -331,6 +367,7 @@ export interface FileRouteTypes {
     | '/duplicados'
     | '/em-conversa'
     | '/esqueci-senha'
+    | '/estagio-funil'
     | '/importar'
     | '/indicadores-comerciais'
     | '/interacoes'
@@ -340,6 +377,9 @@ export interface FileRouteTypes {
     | '/oportunidades'
     | '/origem-prm'
     | '/perdidos'
+    | '/perdidos-apos-agendamento'
+    | '/prospeccao-aceites'
+    | '/prospeccao-convites'
     | '/redefinir-senha'
     | '/responderam'
     | '/sem-abordagem-comercial'
@@ -366,6 +406,7 @@ export interface FileRouteTypes {
     | '/duplicados'
     | '/em-conversa'
     | '/esqueci-senha'
+    | '/estagio-funil'
     | '/importar'
     | '/indicadores-comerciais'
     | '/interacoes'
@@ -375,6 +416,9 @@ export interface FileRouteTypes {
     | '/oportunidades'
     | '/origem-prm'
     | '/perdidos'
+    | '/perdidos-apos-agendamento'
+    | '/prospeccao-aceites'
+    | '/prospeccao-convites'
     | '/redefinir-senha'
     | '/responderam'
     | '/sem-abordagem-comercial'
@@ -401,6 +445,7 @@ export interface FileRouteTypes {
     | '/duplicados'
     | '/em-conversa'
     | '/esqueci-senha'
+    | '/estagio-funil'
     | '/importar'
     | '/indicadores-comerciais'
     | '/interacoes'
@@ -410,6 +455,9 @@ export interface FileRouteTypes {
     | '/oportunidades'
     | '/origem-prm'
     | '/perdidos'
+    | '/perdidos-apos-agendamento'
+    | '/prospeccao-aceites'
+    | '/prospeccao-convites'
     | '/redefinir-senha'
     | '/responderam'
     | '/sem-abordagem-comercial'
@@ -437,6 +485,7 @@ export interface RootRouteChildren {
   DuplicadosRoute: typeof DuplicadosRoute
   EmConversaRoute: typeof EmConversaRoute
   EsqueciSenhaRoute: typeof EsqueciSenhaRoute
+  EstagioFunilRoute: typeof EstagioFunilRoute
   ImportarRoute: typeof ImportarRoute
   IndicadoresComerciaisRoute: typeof IndicadoresComerciaisRoute
   InteracoesRoute: typeof InteracoesRoute
@@ -446,6 +495,9 @@ export interface RootRouteChildren {
   OportunidadesRoute: typeof OportunidadesRoute
   OrigemPrmRoute: typeof OrigemPrmRoute
   PerdidosRoute: typeof PerdidosRoute
+  PerdidosAposAgendamentoRoute: typeof PerdidosAposAgendamentoRoute
+  ProspeccaoAceitesRoute: typeof ProspeccaoAceitesRoute
+  ProspeccaoConvitesRoute: typeof ProspeccaoConvitesRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   ResponderamRoute: typeof ResponderamRoute
   SemAbordagemComercialRoute: typeof SemAbordagemComercialRoute
@@ -494,6 +546,27 @@ declare module '@tanstack/react-router' {
       path: '/redefinir-senha'
       fullPath: '/redefinir-senha'
       preLoaderRoute: typeof RedefinirSenhaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prospeccao-convites': {
+      id: '/prospeccao-convites'
+      path: '/prospeccao-convites'
+      fullPath: '/prospeccao-convites'
+      preLoaderRoute: typeof ProspeccaoConvitesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prospeccao-aceites': {
+      id: '/prospeccao-aceites'
+      path: '/prospeccao-aceites'
+      fullPath: '/prospeccao-aceites'
+      preLoaderRoute: typeof ProspeccaoAceitesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/perdidos-apos-agendamento': {
+      id: '/perdidos-apos-agendamento'
+      path: '/perdidos-apos-agendamento'
+      fullPath: '/perdidos-apos-agendamento'
+      preLoaderRoute: typeof PerdidosAposAgendamentoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/perdidos': {
@@ -557,6 +630,13 @@ declare module '@tanstack/react-router' {
       path: '/importar'
       fullPath: '/importar'
       preLoaderRoute: typeof ImportarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/estagio-funil': {
+      id: '/estagio-funil'
+      path: '/estagio-funil'
+      fullPath: '/estagio-funil'
+      preLoaderRoute: typeof EstagioFunilRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/esqueci-senha': {
@@ -719,6 +799,7 @@ const rootRouteChildren: RootRouteChildren = {
   DuplicadosRoute: DuplicadosRoute,
   EmConversaRoute: EmConversaRoute,
   EsqueciSenhaRoute: EsqueciSenhaRoute,
+  EstagioFunilRoute: EstagioFunilRoute,
   ImportarRoute: ImportarRoute,
   IndicadoresComerciaisRoute: IndicadoresComerciaisRoute,
   InteracoesRoute: InteracoesRoute,
@@ -728,6 +809,9 @@ const rootRouteChildren: RootRouteChildren = {
   OportunidadesRoute: OportunidadesRoute,
   OrigemPrmRoute: OrigemPrmRoute,
   PerdidosRoute: PerdidosRoute,
+  PerdidosAposAgendamentoRoute: PerdidosAposAgendamentoRoute,
+  ProspeccaoAceitesRoute: ProspeccaoAceitesRoute,
+  ProspeccaoConvitesRoute: ProspeccaoConvitesRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
   ResponderamRoute: ResponderamRoute,
   SemAbordagemComercialRoute: SemAbordagemComercialRoute,

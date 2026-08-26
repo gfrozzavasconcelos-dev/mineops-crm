@@ -659,6 +659,13 @@ test("nomesMuitoDiferentes: verdadeiro só quando não há nenhuma palavra signi
   assert.equal(nomesMuitoDiferentes("Ana", ""), false); // dado insuficiente nunca é "muito diferente"
 });
 
+test("nomesMuitoDiferentes: nunca diverge por acentuação (bug real corrigido — reexportado de identidadeNome.ts)", () => {
+  // Antes desta correção, importMinimo.ts tinha sua própria implementação sem
+  // remoção de acento — "José Silva" x "Jose Silva" batia como "muito
+  // diferentes" aqui, mesmo sendo o mesmo nome, porque "josé" !== "jose".
+  assert.equal(nomesMuitoDiferentes("José Silva", "Jose Silva"), false);
+});
+
 test("resolverCabecalhosMinimo: reconhece variações de nome de coluna (PT/EN, com/sem acento e hífen)", () => {
   const headers = ["Nome", "Função", "Empresa", "E-mail", "Celular", "País", "Observações"];
   const r = resolverCabecalhosMinimo(headers);

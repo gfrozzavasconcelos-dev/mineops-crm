@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
   Table,
   TableBody,
@@ -40,8 +39,9 @@ import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/Inline
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { EmptyState } from "@/components/EmptyState";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, X, Building2 } from "lucide-react";
+import { Plus, X, Building2 } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
 import { SEGMENTOS, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
@@ -56,7 +56,7 @@ import {
 import { getSituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { comSelectVerificacoesAceite } from "@/lib/crm/schemaFlags";
-import { EmpresaDialog } from "./-EmpresaDialog";
+import { EmpresaFormDialog } from "./-EmpresaDialog";
 import {
   FilterableColumnHeader,
   MultiSelectFilterList,
@@ -117,14 +117,6 @@ type NegocioMin = {
   valor_total: number | null;
 };
 
-const EMPTY: Partial<Empresa> = {
-  nome: "",
-  pais: "Brasil",
-  status: "Não iniciada",
-  prioridade: "Média",
-  mapeada: false,
-};
-
 type View = EmpresaView;
 const VIEWS = EMPRESAS_VIEWS;
 const isView = isEmpresaView;
@@ -134,7 +126,7 @@ const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>
   "abordagem-em-andamento": {
     title: "Empresas — abordagem em andamento",
     subtitle:
-      "Empresas com pelo menos um contato em abordagem em andamento (mensagem enviada, aguardando avanço).",
+      "Empresas com pelo menos um contato em abordagem em andamento — mensagem enviada, aguardando avanço.",
   },
   "sem-abordagem": {
     title: "Sem abordagem",
@@ -151,6 +143,15 @@ const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>
   "sem-conversa-ativa": {
     title: "Empresas sem conversa ativa",
     subtitle: "Empresas sem nenhum contato em conversa comercial ativa no momento.",
+  },
+  "sem-conexao": {
+    title: "Empresas sem conexão",
+    subtitle:
+      "Empresas com contatos mapeados em que nenhum deles aceitou a conexão ainda.",
+  },
+  "sem-agendamento": {
+    title: "Empresas sem agendamento",
+    subtitle: "Empresas com contatos mapeados em que nenhum deles está no status \"Em agendamento\".",
   },
   "nao-mapeadas": {
     title: "Empresas não mapeadas",
@@ -190,8 +191,12 @@ function EmpresasPage() {
   // página re-renderiza a tabela inteira a cada tecla).
   const buscaDebounced = search.q ?? "";
 
-  const [openDlg, setOpenDlg] = useState(false);
-  const [editing, setEditing] = useState<Partial<Empresa> | null>(null);
+  // "new" = formulário em branco; um objeto = editando essa empresa; null =
+  // fechado. Estado do RASCUNHO do formulário (cada tecla digitada) vive só
+  // dentro de EmpresaFormDialog — aqui só muda ao abrir/fechar (achado de
+  // performance de 2026-08-21: "editing" como useState nesta página fazia
+  // cada tecla digitada re-renderizar a tabela inteira).
+  const [dialogTarget, setDialogTarget] = useState<Empresa | "new" | null>(null);
   const [toDelete, setToDelete] = useState<Empresa | null>(null);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -230,21 +235,24 @@ function EmpresasPage() {
       return data as Responsavel[];
     },
   });
-  // Mesma chave e mesmo select do Dashboard (src/routes/index.tsx) de propósito:
-  // as duas telas precisam de "todos os contatos com status" para agregações
-  // (indicadores por linha + resolução das views sem-abordagem/sem-contatos/
-  // sem-conversa-ativa/conversa-ativa, que dependem do conjunto de contatos de
-  // cada empresa e não existem como coluna própria — não há migration/RPC no
-  // banco para isso). NUNCA usado para paginar Empresas: a tabela `empresas`
-  // em si é buscada só na query paginada abaixo, com .range() real.
+  // Chave ["dashboard","contatos"] preservada por compatibilidade com
+  // invalidarCacheContatos()/13 pontos que invalidam por esse nome — mas,
+  // desde a agregação server-side do Dashboard (2026-08-26), esta é a ÚNICA
+  // tela que ainda usa essa chave/select largo. O Dashboard (src/routes/
+  // index.tsx) passou a ter sua PRÓPRIA chave (["dashboard","contatos-status"],
+  // select id+status) porque a agregação foi para dentro de
+  // dashboard_kpis_agregados — reaproveitar a MESMA chave aqui com um select
+  // mais estreito faria esta tela herdar linhas sem prioridade/
+  // proximo_followup/empresa_id/verificações (TanStack Query dedupe só pela
+  // chave, nunca pelo select — mesma classe de bug já documentada em
+  // useResponsavelAtual). "todos os contatos com status" continua necessário
+  // aqui para os indicadores por linha + resolução das views sem-abordagem/
+  // sem-contatos/sem-conversa-ativa/conversa-ativa (dependem do conjunto de
+  // contatos de cada empresa, sem coluna/RPC própria para isso). NUNCA usado
+  // para paginar Empresas: a tabela `empresas` em si é buscada só na query
+  // paginada abaixo, com .range() real.
   const { data: contatosStatus = [], isLoading: contatosStatusLoading } = useQuery({
     queryKey: ["dashboard", "contatos"],
-    // MESMO select do Dashboard (comSelectVerificacoesAceite), não só a mesma
-    // chave: as duas telas compartilham 1 cache sob esta key, então um select
-    // diferente aqui faria o Dashboard herdar linhas sem
-    // verificacoes_convite/verificacao_convite_em quando esta tela busca
-    // primeiro, quebrando silenciosamente a exclusão da categoria
-    // "Verificações sem aceite" nas telas de Atividades/Dashboard.
     queryFn: () =>
       fetchAllRows<ContatoMin>(
         "contatos",
@@ -384,6 +392,8 @@ function EmpresasPage() {
       case "sem-conversa-ativa":
       case "conversa-ativa":
       case "abordagem-em-andamento":
+      case "sem-conexao":
+      case "sem-agendamento":
         // idsDaViewAgregada não é null aqui (query só fica enabled quando resolvido)
         // nem vazio (tratado no early-return de cada queryFn abaixo).
         q = q.in("id", idsDaViewAgregada as string[]);
@@ -510,48 +520,6 @@ function EmpresasPage() {
       return next;
     });
 
-  const saveMut = useMutation({
-    mutationFn: async (payload: Partial<Empresa>) => {
-      if (!payload.nome?.trim()) throw new Error("Nome da empresa é obrigatório");
-      const clean = {
-        ...payload,
-        nome: payload.nome.trim(),
-        // Achado da auditoria global: mesmo gap de contatos/negócios/oportunidades
-        // (campo digitado e depois apagado virava "" em vez de null).
-        website: payload.website || null,
-        linkedin: payload.linkedin || null,
-        observacoes: payload.observacoes || null,
-      };
-      if (payload.id) {
-        const { error } = await supabase
-          .from("empresas")
-          .update(clean as never)
-          .eq("id", payload.id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from("empresas").insert(clean as never);
-        if (error) throw error;
-      }
-    },
-    onSuccess: (_data, payload) => {
-      qc.invalidateQueries({ queryKey: ["empresas"] });
-      // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
-      // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
-      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
-      // Criar empresa muda o total geral e o universo de ids (migração server-side).
-      qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
-      qc.invalidateQueries({ queryKey: ["empresas-ids"] });
-      // Edição (payload.id definido): sem isso, abrir a página de detalhe logo
-      // depois de editar na listagem mostrava o valor antigo até o staleTime
-      // expirar (achado do check-up — mesma classe de bug em negócios/tarefas).
-      if (payload.id) qc.invalidateQueries({ queryKey: ["empresa", payload.id] });
-      toast.success("Empresa salva");
-      setOpenDlg(false);
-      setEditing(null);
-    },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a empresa.")),
-  });
-
   const fieldMut = useMutation({
     mutationFn: async ({ id, patch }: { id: string; patch: Partial<Empresa> }) => {
       const { error } = await supabase
@@ -560,16 +528,34 @@ function EmpresasPage() {
         .eq("id", id);
       if (error) throw error;
     },
+    // Update OTIMISTA (mesmo padrão de contatos/index.tsx, 2026-08-22, pedido
+    // explícito): sem isto, todo dropdown inline (segmento/status/prioridade/
+    // responsável/mapeada) só refletia a troca depois de um round-trip
+    // completo (grava -> invalida -> refetch) — em rede lenta parecia
+    // "travar"/"não registrar na hora" a cada clique. A linha muda na hora do
+    // clique; onSuccess continua invalidando por trás para eventual
+    // consistência (nunca finge que o servidor confirmou antes de confirmar).
+    onMutate: async ({ id, patch }) => {
+      const chavePagina = ["empresas", "page", queryFiltros] as const;
+      const anterior = qc.getQueryData<Empresa[]>(chavePagina);
+      qc.setQueryData<Empresa[]>(chavePagina, (old) =>
+        old?.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+      );
+      return { anterior, chavePagina };
+    },
+    onError: (e: Error, _vars, context) => {
+      if (context?.anterior) qc.setQueryData(context.chavePagina, context.anterior);
+      toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração."));
+    },
     onSuccess: (_data, { id }) => {
       qc.invalidateQueries({ queryKey: ["empresas"] });
       // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
       // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
-      // Ver comentário equivalente em saveMut acima.
+      // Ver comentário equivalente em EmpresaFormDialog (-EmpresaDialog.tsx).
       qc.invalidateQueries({ queryKey: ["empresa", id] });
       toast.success("Salvo");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração.")),
   });
 
   // Mesmo padrão de contatos/index.tsx (achado da auditoria global): antes,
@@ -688,26 +674,16 @@ function EmpresasPage() {
         }
         actions={
           <>
-            <Dialog
-              open={openDlg}
+            <Button onClick={() => setDialogTarget("new")}>
+              <Plus className="h-4 w-4 mr-1" /> Nova empresa
+            </Button>
+            <EmpresaFormDialog
+              target={dialogTarget}
               onOpenChange={(o) => {
-                setOpenDlg(o);
-                if (!o) setEditing(null);
+                if (!o) setDialogTarget(null);
               }}
-            >
-              <DialogTrigger asChild>
-                <Button onClick={() => setEditing({ ...EMPTY })}>
-                  <Plus className="h-4 w-4 mr-1" /> Nova empresa
-                </Button>
-              </DialogTrigger>
-              <EmpresaDialog
-                value={editing}
-                onChange={setEditing}
-                responsaveis={responsaveis}
-                onSubmit={() => editing && saveMut.mutate(editing)}
-                saving={saveMut.isPending}
-              />
-            </Dialog>
+              responsaveis={responsaveis}
+            />
           </>
         }
       />
@@ -1007,21 +983,12 @@ function EmpresasPage() {
                     />
                   </TableCell>
                   <TableCell>
-                    <div className="flex gap-1 justify-end">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Editar ${e.nome}`}
-                        onClick={() => {
-                          setEditing(e);
-                          setOpenDlg(true);
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button size="icon" variant="ghost" aria-label={`Excluir ${e.nome}`} onClick={() => setToDelete(e)}>
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
+                    <div className="flex justify-end">
+                      <RowActionsMenu
+                        label={e.nome}
+                        onEdit={() => setDialogTarget(e)}
+                        onDelete={() => setToDelete(e)}
+                      />
                     </div>
                   </TableCell>
                 </TableRow>

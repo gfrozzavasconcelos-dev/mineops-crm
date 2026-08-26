@@ -47,9 +47,9 @@ export function compararLinhas(a: LinhaBase, b: LinhaBase, viewJanela: ViewJanel
 }
 
 export function filtrarPorJanela<T extends { dataPrevista: string | null }>(linhas: T[], viewJanela: ViewJanela): T[] {
-  if (viewJanela === "hoje") return linhas.filter(isAtividadeHoje);
-  if (viewJanela === "atrasadas") return linhas.filter(isAtividadeAtrasada);
-  if (viewJanela === "futuras") return linhas.filter(isAtividadeFutura);
+  if (viewJanela === "hoje") return linhas.filter((a) => isAtividadeHoje(a));
+  if (viewJanela === "atrasadas") return linhas.filter((a) => isAtividadeAtrasada(a));
+  if (viewJanela === "futuras") return linhas.filter((a) => isAtividadeFutura(a));
   return linhas;
 }
 

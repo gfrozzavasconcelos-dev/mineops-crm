@@ -19,9 +19,9 @@ export type FonteDeArea = {
   areaTermos: Record<string, string[]>;
   /** Auditoria de 2026-08-13: siglas curtas mas inequívocas (PMO, S&OP, LSS,
    * SCM, CAPEX, PCP) pesam como termo composto, não como palavra isolada —
-   * ver PESO_SIGLA_FORTE em areaClassifier.ts. Precisa ir para os dois lados
-   * (regra-crm.js e linkedin-utils.js), senão o mesmo cargo pesa diferente
-   * dependendo de ter vindo do CSV ou da extensão. */
+   * ver PESO_SIGLA_FORTE em areaClassifier.ts. Precisa ir também para
+   * linkedin-utils.js, senão o mesmo cargo pesa diferente dependendo de ter
+   * vindo do CRM ou da extensão LinkedIn Profile. */
   pesoSiglaForte: Record<string, number>;
 };
 

@@ -19,6 +19,7 @@
  */
 import { isValidEmail } from "./format";
 import { normalizeEmailChave, normalizeNomeChave } from "./dedupe";
+import { nomesMuitoDiferentes } from "./identidadeNome";
 
 // ---------------------------------------------------------------------------
 // Normalização (nunca inventa dado: só trim/collapse/lowercase/valida forma)
@@ -74,25 +75,15 @@ export function normalizarEmpresaMinimo(bruto: string | null | undefined): {
 
 /**
  * "Nomes muito diferentes" (Seção 4: e-mail já ligado a nome muito diferente
- * -> bloquear) — sem nenhuma palavra de 3+ letras em comum entre os dois
- * nomes. Nomes com dados insuficientes (nome vazio de um dos lados) nunca são
- * classificados como "muito diferentes" — falta de dado não é evidência de
- * divergência.
+ * -> bloquear) — reexportado de `identidadeNome.ts` (fonte única, também usada
+ * por `resolverContato.ts`). Bug real corrigido nesta auditoria: esta função
+ * tinha uma segunda implementação local aqui, sem remoção de acento e com
+ * limiar de tamanho de token diferente (>=3, sem lista de conectores) — dois
+ * nomes que só divergiam por acentuação (ex.: "José" vs "Jose") podiam ser
+ * classificados como "muito diferentes" só nesta importação, apesar do
+ * comentário anterior afirmar (incorretamente) que era "a mesma heurística".
  */
-export function nomesMuitoDiferentes(nomeA: string, nomeB: string): boolean {
-  const palavras = (s: string) =>
-    new Set(
-      s
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((p) => p.length >= 3),
-    );
-  const a = palavras(nomeA);
-  const b = palavras(nomeB);
-  if (a.size === 0 || b.size === 0) return false;
-  for (const p of a) if (b.has(p)) return false;
-  return true;
-}
+export { nomesMuitoDiferentes } from "./identidadeNome";
 
 // ---------------------------------------------------------------------------
 // Reconhecimento de cabeçalhos (Seção 2 — só os 5 campos permitidos)

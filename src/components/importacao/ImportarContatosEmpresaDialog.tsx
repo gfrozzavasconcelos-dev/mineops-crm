@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,18 @@ import { Label } from "@/components/ui/label";
 import { Download } from "lucide-react";
 import { downloadCSV, parseCSV, validarTamanhoArquivoCSV, validarLinhasCSV } from "@/lib/crm/csv";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { supabase } from "@/integrations/supabase/client";
 import { prepararLinhaContatoCSV, type LinhaContatoPreparada } from "@/lib/crm/prepararContatoImportacao";
 import { analisarContatosParaImportar, type ResultadoAnaliseContato } from "@/lib/crm/dedupe";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
 import { protegerPatchServicosProduto } from "@/lib/crm/schemaFlags";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
+import { registrarTransicoesStatusEmLote } from "@/lib/crm/historico";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
+import {
+  resolverResponsavelPorPrimeiroNome,
+  RESPONSAVEL_PADRAO_IMPORTACAO_NOME,
+} from "@/lib/crm/responsaveis";
 import { PreviewImportacao } from "./PreviewImportacao";
 
 type ContatoExistenteMin = { id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null };
@@ -23,9 +29,14 @@ type PreviewContatosEmpresa = {
   resultados: ResultadoAnaliseContato[];
 };
 
+// Área/Senioridade/Prioridade/Serviço-Produto/Canal/Responsável/Observações
+// não fazem parte do modelo — o CRM sempre calcula os dois primeiros a
+// partir do Cargo e fixa os demais (Média/SIMUL8/LinkedIn/Guilherme/vazio) na
+// importação (mesma régua de /importar, ver prepararLinhaContatoCSV/
+// classify.ts). Nunca colunas do CSV.
 const MODELO_CSV =
-  "Nome,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Canal,Canais de conversa,Fonte,Observações,Serviço/Produto\n"
-  + "Exemplo Silva,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,LinkedIn,LinkedIn,LinkedIn,,SIMUL8; Consultoria";
+  "Nome,Cargo,LinkedIn\n"
+  + "Exemplo Silva,Gerente de Planejamento,https://linkedin.com/in/exemplo";
 
 /**
  * Importação de contatos direto da página de uma empresa (Seções 12-22 do
@@ -50,6 +61,18 @@ export function ImportarContatosEmpresaDialog({
   const [importando, setImportando] = useState(false);
   const [resultado, setResultado] = useState<string | null>(null);
 
+  // Responsável padrão da importação (regra obrigatória, 2026-08-25) — mesma
+  // resolução de src/routes/importar.tsx, nunca uma segunda régua.
+  const { data: responsaveis = [] } = useQuery({
+    queryKey: ["importar", "responsaveis"],
+    queryFn: () => fetchAllRows<{ id: string; nome: string }>("responsaveis", "id,nome"),
+    enabled: open,
+  });
+  const responsavelImportacao = resolverResponsavelPorPrimeiroNome(
+    responsaveis,
+    RESPONSAVEL_PADRAO_IMPORTACAO_NOME,
+  );
+
   function fechar() {
     if (importando) return;
     setPreview(null);
@@ -58,6 +81,15 @@ export function ImportarContatosEmpresaDialog({
   }
 
   async function analisar(file: File) {
+    // Regra obrigatória da importação (2026-08-25) — bloqueia antes de ler o
+    // arquivo se o responsável "Guilherme" não puder ser resolvido de forma
+    // inequívoca (mesma régua de importar.tsx).
+    if (!responsavelImportacao) {
+      toast.error(
+        `Importação bloqueada: não foi possível identificar de forma inequívoca o responsável "${RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" cadastrado em Configurações → Responsáveis.`,
+      );
+      return;
+    }
     setAnalisando(true);
     setResultado(null);
     try {
@@ -74,7 +106,10 @@ export function ImportarContatosEmpresaDialog({
         return;
       }
       const linhas = rows.map((r, idx) =>
-        prepararLinhaContatoCSV(r, idx + 2, { empresaFixa: { id: empresaId, nome: empresaNome } }),
+        prepararLinhaContatoCSV(r, idx + 2, {
+          empresaFixa: { id: empresaId, nome: empresaNome },
+          responsavelIdImportacao: responsavelImportacao.id,
+        }),
       );
       // LinkedIn/e-mail são identidade global da pessoa (podem já estar
       // cadastrados em outra empresa) — busca todos os contatos, não só os
@@ -109,7 +144,31 @@ export function ImportarContatosEmpresaDialog({
         .map((r) => porLinha.get(r.linha)?.payload)
         .filter((p): p is Record<string, unknown> => !!p)
         .map((p) => protegerPatchServicosProduto(p));
-      const { ok, fail } = await inserirEmLotes("contatos", payloads);
+      // `retornarLinhas: true` + gravação de histórico em lote logo abaixo —
+      // MESMO par da importação geral (importar.tsx), reaproveitado aqui de
+      // propósito (achado real desta auditoria: esta tela criava contatos
+      // sem NENHUM evento inicial em historico_transicoes_status,
+      // divergindo de /importar). `statusAnterior: null` é o próprio fato: o
+      // contato não existia antes desta importação. `origem_alteracao:
+      // "importacao"` — mesmo valor de /importar, nunca "pagina_empresa"
+      // (reservado a edição manual direta, não a este fluxo).
+      const {
+        ok,
+        fail,
+        linhas: contatosCriados,
+      } = await inserirEmLotes("contatos", payloads, { retornarLinhas: true });
+      await registrarTransicoesStatusEmLote(
+        supabase,
+        contatosCriados
+          .filter((c) => c.id && c.status)
+          .map((c) => ({
+            contatoId: String(c.id),
+            empresaId: (c.empresa_id as string | null) ?? empresaId,
+            statusAnterior: null,
+            statusNovo: String(c.status),
+            origemAlteracao: "importacao" as const,
+          })),
+      );
       setResultado(
         `${ok} importados, ${fail} falharam ao gravar, `
         + `${preview.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados), `
@@ -143,13 +202,22 @@ export function ImportarContatosEmpresaDialog({
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Importar contatos para {empresaNome}</DialogTitle></DialogHeader>
         <div className="space-y-3">
-          <p className="text-xs text-muted-foreground">
-            Todos os contatos deste arquivo serão vinculados automaticamente a esta empresa.
-            Colunas esperadas: Nome, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Canal,
-            Canais de conversa, Fonte, Observações, Serviço/Produto (aceita SIMUL8, Consultoria, ou
-            os dois separados por ";"). Uma coluna "Empresa" não é necessária — se vier no arquivo,
-            é ignorada (o destino é sempre {empresaNome}).
-          </p>
+          <div className="text-xs text-muted-foreground space-y-1.5">
+            <p>Todo contato deste arquivo será vinculado a {empresaNome}.</p>
+            <p>Colunas esperadas: Nome, Cargo e LinkedIn — Área e Senioridade são identificados automaticamente pelo Cargo.</p>
+            <p>
+              Uma coluna "Empresa" no arquivo é ignorada: o destino é sempre {empresaNome}. Todo
+              contato importado entra com Prioridade Média, produto de interesse SIMUL8, canal
+              LinkedIn e responsável Guilherme — mesmo que o arquivo traga outro valor para essas
+              colunas.
+            </p>
+          </div>
+          {!responsavelImportacao && (
+            <div className="text-sm rounded-md border border-destructive/40 bg-destructive/10 text-destructive px-3 py-2">
+              Importação bloqueada: não foi possível identificar de forma inequívoca o responsável
+              "{RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" cadastrado em Configurações → Responsáveis.
+            </div>
+          )}
           {!preview && (
             <>
               <div>
@@ -158,7 +226,7 @@ export function ImportarContatosEmpresaDialog({
                   id="import-empresa-arquivo"
                   type="file"
                   accept=".csv"
-                  disabled={analisando}
+                  disabled={analisando || !responsavelImportacao}
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) analisar(f); e.target.value = ""; }}
                 />
               </div>
@@ -187,6 +255,7 @@ export function ImportarContatosEmpresaDialog({
                   .map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`),
                 ...avisosDivergencia.slice(0, 8),
               ]}
+              avisoExtra="Todos os contatos acima entram com Prioridade Média, produto de interesse SIMUL8, canal LinkedIn e responsável Guilherme."
               podeConfirmar={preview.resultados.some((r) => r.acao === "novo")}
               importando={importando}
               onConfirmar={confirmar}

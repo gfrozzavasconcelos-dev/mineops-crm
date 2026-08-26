@@ -5,7 +5,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -19,11 +18,7 @@ import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { RotateCcw, Filter } from "lucide-react";
 import { formatDateBR, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, type MotivoPerda } from "@/lib/crm/situacao";
-import {
-  FOLLOWUP_PRESETS, getIntervaloFollowupPreset, isFollowupVencido, isFollowupHoje,
-  type FollowupPreset,
-} from "@/lib/crm/atividades";
-import { PRIORIDADE_CONTATO } from "@/lib/crm/constants";
+import { isFollowupVencido, isFollowupHoje } from "@/lib/crm/atividades";
 
 const PAGE_SIZE = 50;
 
@@ -40,14 +35,8 @@ type PerdidosSearch = {
   busca?: string;
   empresaId?: string;
   responsavelId?: string;
-  prioridade?: string;
   motivos?: string;
-  followup?: FollowupPreset;
-  followupDe?: string;
-  followupAte?: string;
 };
-
-const FOLLOWUP_PRESET_VALUES = new Set(FOLLOWUP_PRESETS.map((p) => p.value));
 
 export const Route = createFileRoute("/perdidos")({
   component: PerdidosPage,
@@ -55,13 +44,7 @@ export const Route = createFileRoute("/perdidos")({
     busca: typeof search.busca === "string" ? search.busca : undefined,
     empresaId: typeof search.empresaId === "string" ? search.empresaId : undefined,
     responsavelId: typeof search.responsavelId === "string" ? search.responsavelId : undefined,
-    prioridade: typeof search.prioridade === "string" ? search.prioridade : undefined,
     motivos: typeof search.motivos === "string" ? search.motivos : undefined,
-    followup: FOLLOWUP_PRESET_VALUES.has(search.followup as FollowupPreset)
-      ? (search.followup as FollowupPreset)
-      : undefined,
-    followupDe: typeof search.followupDe === "string" ? search.followupDe : undefined,
-    followupAte: typeof search.followupAte === "string" ? search.followupAte : undefined,
   }),
 });
 
@@ -94,9 +77,6 @@ function PerdidosPage() {
   const navigate = Route.useNavigate();
   const [buscaDebounced, setBuscaDebounced] = useState(search.busca ?? "");
   const [page, setPage] = useState(1);
-  const [customDe, setCustomDe] = useState(search.followupDe ?? "");
-  const [customAte, setCustomAte] = useState(search.followupAte ?? "");
-
   const motivosAtivos = useMemo(() => motivosParaArray(search.motivos), [search.motivos]);
 
   function setFiltro(patch: Partial<PerdidosSearch>) {
@@ -104,8 +84,7 @@ function PerdidosPage() {
   }
 
   useEffect(() => { setPage(1); }, [
-    buscaDebounced, search.empresaId, search.responsavelId, search.prioridade,
-    search.motivos, search.followup, search.followupDe, search.followupAte,
+    buscaDebounced, search.empresaId, search.responsavelId, search.motivos,
   ]);
 
   const { data: empresas = [] } = useQuery({
@@ -119,14 +98,9 @@ function PerdidosPage() {
   const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
   const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
 
-  const { de: followupDe, ate: followupAte } = search.followup
-    ? getIntervaloFollowupPreset(search.followup)
-    : { de: null, ate: null };
-
   const { data: resultado, isLoading, isError, refetch } = useQuery({
     queryKey: [
-      "perdidos", buscaDebounced, search.empresaId, search.responsavelId, search.prioridade,
-      search.motivos, search.followup, search.followupDe, search.followupAte, page,
+      "perdidos", buscaDebounced, search.empresaId, search.responsavelId, search.motivos, page,
     ],
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
@@ -146,18 +120,7 @@ function PerdidosPage() {
       }
       if (search.empresaId) q = q.eq("empresa_id", search.empresaId);
       if (search.responsavelId) q = q.eq("responsavel_id", search.responsavelId);
-      if (search.prioridade) q = q.eq("prioridade", search.prioridade);
       if (motivosAtivos.length > 0) q = q.overlaps("perda_motivos", motivosAtivos);
-
-      if (search.followup === "sem") {
-        q = q.is("proximo_followup", null);
-      } else if (search.followup === "personalizado") {
-        if (search.followupDe) q = q.gte("proximo_followup", search.followupDe);
-        if (search.followupAte) q = q.lte("proximo_followup", search.followupAte);
-      } else if (search.followup) {
-        if (followupDe) q = q.gte("proximo_followup", followupDe);
-        if (followupAte) q = q.lte("proximo_followup", followupAte);
-      }
 
       const from = (page - 1) * PAGE_SIZE;
       const { data, error, count } = await q
@@ -204,19 +167,10 @@ function PerdidosPage() {
     ...(search.responsavelId && respMap[search.responsavelId]
       ? [{ label: `Responsável: ${respMap[search.responsavelId]}`, onRemove: () => setFiltro({ responsavelId: undefined }) }]
       : []),
-    ...(search.prioridade
-      ? [{ label: `Prioridade: ${search.prioridade}`, onRemove: () => setFiltro({ prioridade: undefined }) }]
-      : []),
     ...motivosAtivos.map((m) => ({
       label: `Motivo: ${MOTIVO_PERDA_LABEL[m]}`,
       onRemove: () => setFiltro({ motivos: motivosAtivos.filter((x) => x !== m).join(",") || undefined }),
     })),
-    ...(search.followup
-      ? [{
-          label: `Follow-up: ${FOLLOWUP_PRESETS.find((p) => p.value === search.followup)?.label ?? search.followup}`,
-          onRemove: () => setFiltro({ followup: undefined, followupDe: undefined, followupAte: undefined }),
-        }]
-      : []),
   ];
 
   const soRetornarDepois = motivosAtivos.length === 1 && motivosAtivos[0] === "retornar_depois";
@@ -236,7 +190,7 @@ function PerdidosPage() {
       </p>
 
       <Card className="p-2.5 mb-3 space-y-2">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
           <DebouncedSearchInput
             value={buscaDebounced}
             onDebouncedChange={(v) => { setBuscaDebounced(v); setFiltro({ busca: v || undefined }); }}
@@ -254,13 +208,6 @@ function PerdidosPage() {
             <SelectContent>
               <SelectItem value="all">Todos os responsáveis</SelectItem>
               {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={search.prioridade ?? "all"} onValueChange={(v) => setFiltro({ prioridade: v === "all" ? undefined : v })}>
-            <SelectTrigger aria-label="Filtrar por prioridade"><SelectValue placeholder="Prioridade" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas as prioridades</SelectItem>
-              {PRIORIDADE_CONTATO.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -294,36 +241,6 @@ function PerdidosPage() {
             <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
             Retornar depois
           </Button>
-          <Select
-            value={search.followup ?? "all"}
-            onValueChange={(v) => setFiltro({
-              followup: v === "all" ? undefined : (v as FollowupPreset),
-              followupDe: undefined,
-              followupAte: undefined,
-            })}
-          >
-            <SelectTrigger className="w-48" aria-label="Filtrar por follow-up"><SelectValue placeholder="Follow-up" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Follow-up: todos</SelectItem>
-              {FOLLOWUP_PRESETS.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {search.followup === "personalizado" && (
-            <>
-              <Input
-                type="date"
-                className="w-40"
-                value={customDe}
-                onChange={(e) => { setCustomDe(e.target.value); setFiltro({ followupDe: e.target.value || undefined }); }}
-              />
-              <Input
-                type="date"
-                className="w-40"
-                value={customAte}
-                onChange={(e) => { setCustomAte(e.target.value); setFiltro({ followupAte: e.target.value || undefined }); }}
-              />
-            </>
-          )}
         </div>
         {filtrosAtivos.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">

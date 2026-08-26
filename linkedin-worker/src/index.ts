@@ -57,7 +57,33 @@ async function modoNativeMessaging(): Promise<void> {
       void host.tratarMensagemCrua(mensagem);
     }
   });
-  process.stdin.on("end", () => process.exit(0));
+
+  // Shutdown gracioso — sem isso, o processo morria na hora (stdin fechado
+  // pelo Chrome, Ctrl+C, kill) e um job em andamento deixava a sessão
+  // Playwright/Chrome dedicado órfã, ainda rodando headless (bug real
+  // corrigido nesta auditoria). `encerrando` evita rodar o desligamento duas
+  // vezes se dois sinais chegarem em sequência (ex.: stdin 'end' + SIGTERM).
+  let encerrando = false;
+  const desligar = async (motivo: string): Promise<void> => {
+    if (encerrando) return;
+    encerrando = true;
+    logger.info({ componente: "index", acao: "shutdown", status: "iniciado", mensagem: motivo });
+    try {
+      await orquestrador.encerrar();
+    } catch (err) {
+      logger.error({
+        componente: "index",
+        acao: "shutdown",
+        status: "erro",
+        mensagem: err instanceof Error ? err.message : String(err),
+      });
+    }
+    process.exit(0);
+  };
+
+  process.stdin.on("end", () => void desligar("stdin_end"));
+  process.on("SIGINT", () => void desligar("SIGINT"));
+  process.on("SIGTERM", () => void desligar("SIGTERM"));
 }
 
 const argv = process.argv.slice(2);

@@ -4,8 +4,12 @@ import {
   agruparHistoricoPorContato,
   calcularConversaoEtapa,
   calcularFunilCompleto,
+  calcularFunilAcumulado,
   calcularTempoPorEtapa,
   calcularCicloComercialMedio,
+  calcularResolucoesCadencia,
+  calcularMedianaAtrasoResolucaoCadencia,
+  calcularEvolucaoResolucaoCadencia,
   calcularHistoricoPorPeriodo,
   contarTotalPerdidosUnicos,
   contarPerdasPorMotivo,
@@ -16,6 +20,8 @@ import {
   contatoAlcancouAbordagemBI,
   calcularContatosAbordados,
   calcularOrigemAcumuladaEtapa,
+  calcularEntradasEtapaNoPeriodo,
+  filtrarContatosQueAlcancaramEtapaNoPeriodo,
   contarEventosComerciais,
   calcularTaxaPercentual,
   EVENTOS_ABORDAGEM,
@@ -52,6 +58,58 @@ test("agruparHistoricoPorContato: ordena eventos cronologicamente e detecta o st
     seqs[0].eventos.map((e) => e.status),
     ["Não abordado", "Convite enviado", "Respondeu"],
   );
+});
+
+test("agruparHistoricoPorContato: status_anterior de uma ÚNICA linha que já pula direto para um status encerrado conta como evidência real de passagem (achado real: FERBASA, 2026-08-20 — contato 'Convite enviado -> Perdido' numa linha só, sem uma linha própria de entrada em 'Convite enviado')", () => {
+  const historico = [t("c1", "Convite enviado", "Perdido", "2026-03-01")];
+  const seqs = agruparHistoricoPorContato(historico);
+  assert.equal(seqs.length, 1);
+  assert.deepEqual(
+    seqs[0].eventos.map((e) => e.status),
+    ["Convite enviado", "Perdido"],
+  );
+});
+
+test("agruparHistoricoPorContato: cadeia bem formada (status_anterior de uma linha == status_novo da anterior) nunca duplica o evento", () => {
+  const historico = [
+    t("c1", null, "Convite enviado", "2026-01-01"),
+    t("c1", "Convite enviado", "Conectado", "2026-01-05"),
+    t("c1", "Conectado", "Perdido", "2026-01-10"),
+  ];
+  const seqs = agruparHistoricoPorContato(historico);
+  assert.deepEqual(
+    seqs[0].eventos.map((e) => e.status),
+    ["Convite enviado", "Conectado", "Perdido"],
+  );
+});
+
+test("agruparHistoricoPorContato: pula DUAS etapas numa linha só (Conectado -> Perdido direto) — Conectado E Perdido contam, nunca inventa 'Convite enviado' (não é status_anterior real)", () => {
+  const historico = [t("c1", "Conectado", "Perdido", "2026-03-01")];
+  const seqs = agruparHistoricoPorContato(historico);
+  assert.deepEqual(
+    seqs[0].eventos.map((e) => e.status),
+    ["Conectado", "Perdido"],
+  );
+});
+
+test("calcularOrigemAcumuladaEtapa + agruparHistoricoPorContato (integração): contato Perdido cuja única linha de histórico pula direto de 'Convite enviado' conta em 'comprovado' para Convites enviados E para Aceites/Conectado quando aplicável (caso real FERBASA)", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const historico = [t("c1", "Convite enviado", "Perdido", "2026-03-01")];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const convites = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Convite enviado");
+  assert.equal(convites.comprovado, 1, "convite enviado deveria contar mesmo com o contato hoje Perdido");
+  assert.equal(convites.total, 1);
+  const conectado = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Conectado");
+  assert.equal(conectado.total, 0, "este contato nunca chegou a Conectado — não deveria contar aí");
+});
+
+test("calcularOrigemAcumuladaEtapa + agruparHistoricoPorContato (integração): contato Perdido que chegou a 'Conectado' (pulando direto para Perdido numa única linha) conta em Aceites — pedido explícito do usuário 2026-08-20", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const historico = [t("c1", "Conectado", "Perdido", "2026-03-01")];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const conectado = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Conectado");
+  assert.equal(conectado.comprovado, 1);
+  assert.equal(conectado.total, 1);
 });
 
 test("agruparHistoricoPorContato: contatos diferentes nunca se misturam", () => {
@@ -194,6 +252,149 @@ test("calcularCicloComercialMedio: sem nenhum contato com 2+ eventos, retorna nu
   const seqs = agruparHistoricoPorContato([t("c1", null, "Não abordado", "2026-01-01T00:00:00Z")]);
   const r = calcularCicloComercialMedio(seqs);
   assert.deepEqual(r, { media: null, mediana: null, quantidade: 0 });
+});
+
+// ---------------------------------------------------------------------------
+// calcularResolucoesCadencia / calcularMedianaAtrasoResolucaoCadencia /
+// calcularEvolucaoResolucaoCadencia — reavaliação de 2026-08-25: usa APENAS
+// eventos reais de historico_transicoes_status (nunca inventa timestamp).
+// Datas em T12:00:00Z (meio-dia UTC) para nunca cruzar fronteira de dia local
+// em nenhum fuso horário — mesmo cuidado de atividades.test.ts.
+// Calendário de referência: 2026-01-05 é segunda; 06 terça; 07 quarta;
+// 08 quinta; 09 sexta; 10/11 fim de semana; 12 segunda; 16 sexta; 26 segunda.
+// ---------------------------------------------------------------------------
+
+test("calcularResolucoesCadencia: 'Conectado' resolvido bem dentro da janela (2 dias) fica dentroDaJanela=true", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Conectado", "2026-01-05T12:00:00Z"), // entra em Conectado (1ª transição real do contato)
+    t("c1", "Conectado", "Apresentação enviada", "2026-01-06T12:00:00Z"), // sai 1 dia depois
+  ]);
+  const resolucoes = calcularResolucoesCadencia(seqs);
+  const r = resolucoes.find((x) => x.status === "Conectado")!;
+  assert.equal(r.dentroDaJanela, true);
+  assert.equal(r.diasUteisAlemDoPrazo, 0);
+});
+
+test("calcularResolucoesCadencia: 'Conectado' resolvido bem além da janela (2 dias) fica dentroDaJanela=false, com dias úteis de atraso corretos", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Conectado", "2026-01-05T12:00:00Z"), // segunda — prazo: +2 = quarta 01-07
+    t("c1", "Conectado", "Apresentação enviada", "2026-01-16T12:00:00Z"), // sexta seguinte
+  ]);
+  const resolucoes = calcularResolucoesCadencia(seqs);
+  const r = resolucoes.find((x) => x.status === "Conectado")!;
+  assert.equal(r.dentroDaJanela, false);
+  assert.equal(r.diasUteisAlemDoPrazo, 7); // dias úteis entre 07/01 e 16/01
+});
+
+test("calcularResolucoesCadencia: prazo que cai em fim de semana ganha a mesma folga de classificarDataPrevista — resolver na segunda seguinte ainda é dentroDaJanela", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Conectado", "2026-01-08T12:00:00Z"), // quinta — prazo bruto: +2 = sábado 01-10
+    t("c1", "Conectado", "Apresentação enviada", "2026-01-12T12:00:00Z"), // segunda seguinte
+  ]);
+  const resolucoes = calcularResolucoesCadencia(seqs);
+  const r = resolucoes.find((x) => x.status === "Conectado")!;
+  assert.equal(
+    r.dentroDaJanela,
+    true,
+    "prazo de sábado só é exigível a partir da segunda — mesma regra de fim de semana do resto do CRM",
+  );
+  assert.equal(r.diasUteisAlemDoPrazo, 0);
+});
+
+test("calcularResolucoesCadencia: status sem cadência automática (ex.: 'Em nutrição') nunca entra no resultado como entrada", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Em nutrição", "2026-01-05T12:00:00Z"),
+    t("c1", "Em nutrição", "Agendado", "2026-02-05T12:00:00Z"),
+  ]);
+  const resolucoes = calcularResolucoesCadencia(seqs);
+  assert.deepEqual(
+    resolucoes,
+    [],
+    "'Em nutrição' não tem cadência automática — o par não deveria gerar nenhuma resolução",
+  );
+});
+
+test("calcularResolucoesCadencia: contato que nunca saiu do status (emAndamento) não produz nenhuma resolução", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Convite enviado", "2026-01-05T12:00:00Z"),
+  ]);
+  assert.deepEqual(calcularResolucoesCadencia(seqs), []);
+});
+
+test("calcularResolucoesCadencia: periodo filtra pela data de SAÍDA (cohort de quando a resolução aconteceu)", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Conectado", "2026-01-05T12:00:00Z"),
+    t("c1", "Conectado", "Apresentação enviada", "2026-01-06T12:00:00Z"), // saída dentro do período
+    t("c2", null, "Conectado", "2026-03-05T12:00:00Z"),
+    t("c2", "Conectado", "Apresentação enviada", "2026-03-06T12:00:00Z"), // saída fora do período
+  ]);
+  const resolucoes = calcularResolucoesCadencia(seqs, {
+    desde: new Date("2026-01-01T00:00:00Z"),
+    ate: new Date("2026-01-31T23:59:59Z"),
+  });
+  assert.deepEqual(
+    resolucoes.map((r) => r.contatoId),
+    ["c1"],
+  );
+});
+
+test("calcularMedianaAtrasoResolucaoCadencia: null quando nenhuma resolução atrasou (nunca 0 — não há atraso nenhum para medir)", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Conectado", "2026-01-05T12:00:00Z"),
+    t("c1", "Conectado", "Apresentação enviada", "2026-01-06T12:00:00Z"),
+  ]);
+  assert.equal(calcularMedianaAtrasoResolucaoCadencia(calcularResolucoesCadencia(seqs)), null);
+});
+
+test("calcularMedianaAtrasoResolucaoCadencia: mediana considera só as resoluções fora do prazo, nunca mistura com as 0 dos que estavam em dia", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Conectado", "2026-01-05T12:00:00Z"), // dentro do prazo (0)
+    t("c1", "Conectado", "Apresentação enviada", "2026-01-06T12:00:00Z"),
+    t("c2", null, "Conectado", "2026-01-05T12:00:00Z"), // atraso 7 dias úteis
+    t("c2", "Conectado", "Apresentação enviada", "2026-01-16T12:00:00Z"),
+  ]);
+  const resolucoes = calcularResolucoesCadencia(seqs);
+  // só 1 atrasada (c2, 7 dias) — mediana de uma lista de 1 é o próprio valor,
+  // nunca deveria ser puxada para baixo por incluir o 0 do c1.
+  assert.equal(calcularMedianaAtrasoResolucaoCadencia(resolucoes), 7);
+});
+
+test("calcularEvolucaoResolucaoCadencia: agrupa por semana (segunda-feira local) e calcula a taxa por período", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Conectado", "2026-01-05T12:00:00Z"),
+    t("c1", "Conectado", "Apresentação enviada", "2026-01-06T12:00:00Z"), // dentro do prazo, semana de 01-05
+    t("c2", null, "Conectado", "2026-01-06T12:00:00Z"),
+    t("c2", "Conectado", "Apresentação enviada", "2026-01-16T12:00:00Z"), // fora do prazo, semana de 01-12
+  ]);
+  const pontos = calcularEvolucaoResolucaoCadencia(calcularResolucoesCadencia(seqs), "semana");
+  assert.deepEqual(
+    pontos.map((p) => p.periodo),
+    ["2026-01-05", "2026-01-12"],
+  );
+  assert.equal(pontos[0].total, 1);
+  assert.equal(pontos[0].dentroDaJanela, 1);
+  assert.equal(pontos[0].taxa, 100);
+  assert.equal(pontos[1].total, 1);
+  assert.equal(pontos[1].dentroDaJanela, 0);
+  assert.equal(pontos[1].taxa, 0);
+});
+
+test("calcularEvolucaoResolucaoCadencia: agrupa por mês quando granularidade='mes'", () => {
+  const seqs = agruparHistoricoPorContato([
+    t("c1", null, "Conectado", "2026-01-05T12:00:00Z"),
+    t("c1", "Conectado", "Apresentação enviada", "2026-01-06T12:00:00Z"),
+    t("c2", null, "Conectado", "2026-02-05T12:00:00Z"),
+    t("c2", "Conectado", "Apresentação enviada", "2026-02-06T12:00:00Z"),
+  ]);
+  const pontos = calcularEvolucaoResolucaoCadencia(calcularResolucoesCadencia(seqs), "mes");
+  assert.deepEqual(
+    pontos.map((p) => p.periodo),
+    ["2026-01", "2026-02"],
+  );
+});
+
+test("calcularEvolucaoResolucaoCadencia: sem nenhuma resolução, retorna lista vazia (nunca inventa um ponto)", () => {
+  assert.deepEqual(calcularEvolucaoResolucaoCadencia([], "semana"), []);
 });
 
 test("calcularHistoricoPorPeriodo: sem histórico nenhum, retorna lista vazia (nunca inventa um ponto)", () => {
@@ -527,6 +728,118 @@ test("calcularConversaoEtapa: contato recuperado (voltou a progredir depois de r
   assert.equal(r.perdas, 0);
 });
 
+// ---------------------------------------------------------------------------
+// Progressão inferida sem linha própria da transição intermediária (achado
+// real de 2026-08-22 — usuário reportou "Convertidos" bem abaixo do
+// "Acumulado" na mesma tabela do funil): quando um contato avança direto de
+// uma etapa para uma etapa POSTERIOR, sem deixar uma linha de histórico da
+// etapa intermediária, o rank do status efetivo já garante deterministicamente
+// que a intermediária foi alcançada — mesma inferência de ESTAGIOS_GARANTIDOS,
+// nunca uma segunda régua.
+// ---------------------------------------------------------------------------
+
+test("calcularConversaoEtapa: contato que avança direto para uma etapa POSTERIOR (sem linha própria da intermediária) conta como convertido na intermediária", () => {
+  // "Convite enviado" -> "Em nutrição" direto, sem nunca gravar "Conectado".
+  const seqs = [seq("c1", [
+    { status: "Convite enviado", data: "2026-01-01" },
+    { status: "Em nutrição", data: "2026-01-05" },
+  ])];
+  const r = calcularConversaoEtapa(seqs, "Convite enviado", "Conectado");
+  assert.equal(r.origem, 1);
+  assert.equal(
+    r.convertidos,
+    1,
+    "chegar a 'Em nutrição' garante deterministicamente que passou por 'Conectado', mesmo sem uma linha própria",
+  );
+});
+
+test("calcularConversaoEtapa: progressão inferida NUNCA vale para 'para' === \"Em nutrição\" (caminho alternativo real: 'Conectado' -> 'Em agendamento' direto)", () => {
+  const seqs = [seq("c1", [
+    { status: "Conectado", data: "2026-01-01" },
+    { status: "Em agendamento", data: "2026-01-05" }, // pulou "Em nutrição" de verdade
+  ])];
+  const r = calcularConversaoEtapa(seqs, "Conectado", "Em nutrição");
+  assert.equal(r.convertidos, 0, "nunca inventa que passou por 'Em nutrição' — pode ter ido direto");
+});
+
+test("calcularConversaoEtapa: progressão inferida NUNCA vale quando o status efetivo é ambíguo/não reconhecido", () => {
+  const seqs = [seq("c1", [
+    { status: "Convite enviado", data: "2026-01-01" },
+    { status: "Em conversa", data: "2026-01-05" }, // legado, deliberadamente ambíguo
+  ])];
+  const r = calcularConversaoEtapa(seqs, "Convite enviado", "Conectado");
+  assert.equal(
+    r.convertidos,
+    0,
+    "'Em conversa' isolado não decide QUAL etapa pós-conexão foi alcançada — nunca inferir a partir de incerteza",
+  );
+});
+
+test("calcularConversaoEtapa: progressão inferida respeita reversão — contato que regrediu depois de avançar não conta como convertido", () => {
+  const seqs = [seq("c1", [
+    { status: "Convite enviado", data: "2026-01-01" },
+    { status: "Em nutrição", data: "2026-01-05" }, // avançou bastante...
+    { status: "Não conectado", data: "2026-01-10" }, // ...mas foi revertido depois
+  ])];
+  const r = calcularConversaoEtapa(seqs, "Convite enviado", "Conectado");
+  assert.equal(r.convertidos, 0, "a progressão foi desfeita — etapaAindaValida já cobre isso, inferência não pode contornar");
+});
+
+// ---------------------------------------------------------------------------
+// Reversão de etapa (pedido explícito de 2026-08-21 — "esses enganos
+// acontecem", os números do funil precisam continuar confiáveis quando um
+// engano de digitação/convite retirado é corrigido de volta para uma etapa
+// anterior). Sem isto, uma passagem revertida ficava contando PARA SEMPRE
+// nos KPIs/funil, porque `historico_transicoes_status` é só-acréscimo. Ver
+// etapaAindaValida/statusEfetivoParaFunil em indicadores.ts.
+// ---------------------------------------------------------------------------
+
+test("calcularConversaoEtapa: reversão (engano corrigido) — nunca conta como convertido, nem como origem de uma etapa que já foi desfeita", () => {
+  const seqs = [seq("c1", [
+    { status: "Não conectado", data: "2026-08-01" },
+    { status: "Convite enviado", data: "2026-08-01" },
+    { status: "Não conectado", data: "2026-08-02" }, // engano corrigido
+  ])];
+  const naoConectadoParaConvite = calcularConversaoEtapa(seqs, "Não conectado", "Convite enviado");
+  assert.equal(naoConectadoParaConvite.convertidos, 0, "a conversão foi desfeita, nunca deveria contar");
+  assert.equal(naoConectadoParaConvite.perdas, 0, "ainda em aberto (não encerrado) — nunca é perda");
+
+  const conviteParaConectado = calcularConversaoEtapa(seqs, "Convite enviado", "Conectado");
+  assert.equal(
+    conviteParaConectado.origem,
+    0,
+    "a passagem por 'Convite enviado' foi desfeita — nunca deveria contar como origem desta linha",
+  );
+});
+
+test("calcularConversaoEtapa: reversão seguida de perda real — a perda é atribuída à etapa onde o contato REALMENTE estava, nunca à etapa já desfeita antes de perder", () => {
+  const seqs = [seq("c1", [
+    { status: "Não conectado", data: "2026-08-01" },
+    { status: "Convite enviado", data: "2026-08-01" },
+    { status: "Não conectado", data: "2026-08-02" }, // engano corrigido, ANTES da perda
+    { status: "Perdido", data: "2026-08-03" },
+  ])];
+  const conviteParaConectado = calcularConversaoEtapa(seqs, "Convite enviado", "Conectado");
+  assert.equal(
+    conviteParaConectado.origem,
+    0,
+    "revertido antes de perder — nunca chegou a tentar 'Conectado' de fato",
+  );
+  const naoConectadoParaConvite = calcularConversaoEtapa(seqs, "Não conectado", "Convite enviado");
+  assert.equal(naoConectadoParaConvite.perdas, 1, "a perda real partiu de 'Não conectado', não de 'Convite enviado'");
+});
+
+test("calcularConversaoEtapa: perda SEM reversão prévia (pico real preservado) continua contando normalmente — só uma reversão explícita invalida, nunca o histórico legítimo", () => {
+  const seqs = [seq("c1", [
+    { status: "Convite enviado", data: "2026-01-01" },
+    { status: "Conectado", data: "2026-01-05" },
+    { status: "Perdido", data: "2026-01-10" }, // perdido depois de Conectado, sem retroceder antes
+  ])];
+  const r = calcularConversaoEtapa(seqs, "Convite enviado", "Conectado");
+  assert.equal(r.origem, 1, "chegou a 'Convite enviado' de verdade e nunca foi desfeito antes de perder");
+  assert.equal(r.convertidos, 1, "chegou a 'Conectado' de verdade e nunca foi desfeito antes de perder");
+});
+
 test("calcularConversaoEtapa: período — só entra na 'origem' quem entrou em 'de' DENTRO do período (cohort por data de entrada, nunca created_at)", () => {
   const seqs = [
     seq("c1", [{ status: "Conectado", data: "2025-01-01" }]), // entrou antes do período
@@ -573,7 +886,9 @@ test("calcularConversaoEtapa: status VIVO (statusAtualReal) prevalece sobre o ú
   const statusAtualReal = new Map([["c1", "Perdido"]]);
   const sequencias = agruparHistoricoPorContato(historico, statusAtualReal);
   assert.equal(sequencias[0].statusAtual, "Perdido", "status vivo prevalece sobre o histórico");
-  assert.deepEqual(sequencias[0].eventos.map((e) => e.status), ["Em nutrição"], "eventos continuam sendo só o histórico real, nunca inventa uma transição");
+  // "Conectado" também aparece: é o status_anterior desta MESMA linha (dado
+  // real, não inventado) — ver achado de 2026-08-20 em agruparHistoricoPorContato.
+  assert.deepEqual(sequencias[0].eventos.map((e) => e.status), ["Conectado", "Em nutrição"], "eventos continuam sendo só o histórico real (status_anterior + status_novo), nunca inventa uma transição não presente na linha");
   const r = calcularConversaoEtapa(sequencias, "Em nutrição", "Em agendamento");
   assert.equal(r.perdas, 1, "a perda é reconhecida mesmo sem a transição para Perdido estar no histórico");
 });
@@ -596,6 +911,54 @@ test("calcularFunilCompleto: repassa o filtro de período para cada etapa", () =
     ate: new Date("2026-08-31"),
   });
   assert.equal(funil[0].origem, 1, "só c2 entrou dentro do período");
+});
+
+// ---------------------------------------------------------------------------
+// calcularFunilAcumulado (achado real de 2026-08-22 — usuário reportou a
+// tabela do funil como "errada" em "Todo o período": "Origem"/"Convertidos"
+// exigiam evento datado e divergiam MUITO do "Acumulado" da mesma linha).
+// Aqui "Origem"/"Convertidos" usam o mesmo estoque (comprovado + inferido)
+// da coluna "Acumulado" — nunca uma segunda régua.
+// ---------------------------------------------------------------------------
+
+test("calcularFunilAcumulado: 'Origem'/'Convertidos' batem com o estoque acumulado (comprovado + inferido), incluindo quem nunca teve uma linha própria da etapa intermediária", () => {
+  const contatos = [
+    { id: "c1", status: "Conectado" }, // comprovado até "Convite enviado", inferido até "Conectado"
+    { id: "c2", status: "Convite enviado" }, // só alcançou "Convite enviado"
+    { id: "c3", status: "Não conectado" }, // nunca saiu de "Não conectado"
+  ];
+  const historico = [t("c1", "Não conectado", "Convite enviado", "2026-01-01")];
+  const statusAtualReal = new Map(contatos.map((c) => [c.id, c.status]));
+  const sequencias = agruparHistoricoPorContato(historico, statusAtualReal);
+  const sequenciasPorContato = new Map(sequencias.map((s) => [s.contatoId, s]));
+  const funil = calcularFunilAcumulado(contatos, sequencias, sequenciasPorContato, [
+    ["Não conectado", "Convite enviado"],
+    ["Convite enviado", "Conectado"],
+  ]);
+  assert.equal(funil[0].origem, 3, "todo mundo já alcançou 'Não conectado' (o próprio status inicial)");
+  assert.equal(funil[0].convertidos, 2, "c1 e c2 alcançaram 'Convite enviado' (c1 por histórico, c2 pelo status atual)");
+  assert.equal(funil[1].origem, 2, "mesmo valor de 'Convertidos' da linha anterior — nunca uma segunda régua");
+  assert.equal(
+    funil[1].convertidos,
+    1,
+    "só c1 alcançou 'Conectado' — por INFERÊNCIA (status atual), sem nunca ter uma linha própria da transição",
+  );
+  assert.equal(funil[1].percentual, 50);
+});
+
+test("calcularFunilAcumulado: 'Perdas' continua a régua literal de calcularConversaoEtapa (evidência real de onde a perda aconteceu, nunca inferida)", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const historico = [
+    t("c1", "Não conectado", "Convite enviado", "2026-01-01"),
+    t("c1", "Convite enviado", "Perdido", "2026-01-10"),
+  ];
+  const statusAtualReal = new Map(contatos.map((c) => [c.id, c.status]));
+  const sequencias = agruparHistoricoPorContato(historico, statusAtualReal);
+  const sequenciasPorContato = new Map(sequencias.map((s) => [s.contatoId, s]));
+  const funil = calcularFunilAcumulado(contatos, sequencias, sequenciasPorContato, [
+    ["Convite enviado", "Conectado"],
+  ]);
+  assert.equal(funil[0].perdas, 1, "perdido exatamente em 'Convite enviado', evidência real no histórico");
 });
 
 // ---------------------------------------------------------------------------
@@ -777,10 +1140,211 @@ test("calcularOrigemAcumuladaEtapa: soma vários contatos em situações distint
   assert.equal(r.comprovado + r.inferidoNivelC, r.total);
 });
 
+test("calcularOrigemAcumuladaEtapa + agruparHistoricoPorContato (integração): status LEGADO no histórico ('Em conversa'/'Respondeu', pré-reestruturação) comprova 'Conectado' mesmo sem o literal exato — caso real Carlos Vinicius/FERBASA (2026-08-20): não dá pra 'responder'/estar 'em conversa' sem ter conectado antes", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const historico = [
+    t("c1", "Convite enviado", "Em conversa", "2026-07-17"),
+    t("c1", "Respondeu", "Perdido", "2026-08-20"),
+  ];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const conectado = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Conectado");
+  assert.equal(conectado.comprovado, 1, "'Em conversa'/'Respondeu' no histórico deveriam comprovar Conectado");
+  assert.equal(conectado.total, 1);
+});
+
+test("calcularOrigemAcumuladaEtapa: a generalização de status legado só vale para 'Conectado' — nunca para outras etapas ambíguas (ex.: 'Em conversa' legado NUNCA comprova 'Em nutrição' especificamente)", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const historico = [t("c1", "Convite enviado", "Em conversa", "2026-07-17")];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const nutricao = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Em nutrição");
+  assert.equal(nutricao.total, 0, "ambíguo demais para comprovar Em nutrição especificamente");
+});
+
+test("calcularOrigemAcumuladaEtapa: status ATUAL ainda legado ('Em conversa', nunca migrado) também comprova Conectado via inferência (Nível C, sem data)", () => {
+  const contatos = [{ id: "c1", status: "Em conversa" }];
+  const sequencias = new Map<string, SequenciaContato>(); // sem histórico nenhum
+  const r = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Conectado");
+  assert.equal(r.comprovado, 0);
+  assert.equal(r.inferidoNivelC, 1);
+  assert.equal(r.total, 1);
+});
+
+test("calcularOrigemAcumuladaEtapa: reversão (engano corrigido) — nunca conta como alcançado hoje, mesmo com uma linha real de histórico comprovando a passagem no passado", () => {
+  const contatos = [{ id: "c1", status: "Não conectado" }];
+  const historico = [
+    t("c1", "Não conectado", "Convite enviado", "2026-08-01"),
+    t("c1", "Convite enviado", "Não conectado", "2026-08-02"), // engano corrigido
+  ];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const convites = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Convite enviado");
+  assert.equal(convites.comprovado, 0, "a passagem foi revertida — não deveria contar mais em 'comprovado'");
+  assert.equal(convites.total, 0);
+});
+
+test("calcularOrigemAcumuladaEtapa: reversão seguida de perda real — a perda é atribuída à etapa onde o contato REALMENTE estava, a etapa desfeita antes de perder nunca conta", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const historico = [
+    t("c1", "Não conectado", "Convite enviado", "2026-08-01"),
+    t("c1", "Convite enviado", "Não conectado", "2026-08-02"), // engano corrigido, ANTES da perda
+    t("c1", "Não conectado", "Perdido", "2026-08-03"),
+  ];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const convites = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Convite enviado");
+  assert.equal(
+    convites.comprovado,
+    0,
+    "revertido antes de perder — 'Convite enviado' nunca chegou a valer, mesmo com a linha real no histórico",
+  );
+});
+
+test("calcularOrigemAcumuladaEtapa: perda SEM reversão prévia (pico real preservado) continua contando normalmente — só uma reversão explícita invalida", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const historico = [
+    t("c1", "Convite enviado", "Conectado", "2026-01-05"),
+    t("c1", "Conectado", "Perdido", "2026-01-10"), // perdido depois de Conectado, sem retroceder antes
+  ];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const conectado = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Conectado");
+  assert.equal(conectado.comprovado, 1, "chegou a 'Conectado' de verdade e nunca foi desfeito antes de perder");
+});
+
 test("calcularOrigemAcumuladaEtapa: nunca lança e devolve zerado sem contatos", () => {
   assert.doesNotThrow(() => calcularOrigemAcumuladaEtapa([], new Map(), "Conectado"));
   const r = calcularOrigemAcumuladaEtapa([], new Map(), "Conectado");
   assert.deepEqual(r, { comprovado: 0, inferidoNivelC: 0, total: 0 });
+});
+
+// ---------------------------------------------------------------------------
+// calcularEntradasEtapaNoPeriodo (2026-08-20) — achado real: os cards "Em
+// agendamento"/"Em proposta"/"Contatos perdidos" da aba Funil & Conversão
+// exibiam o rótulo do período selecionado ("Últimos 30 dias" etc.) mas
+// contavam sempre o estoque atual (status vivo), ignorando `desde`/`ate` por
+// completo — o filtro de período nunca chegava a essas 3 métricas.
+// ---------------------------------------------------------------------------
+
+test("calcularEntradasEtapaNoPeriodo: primeira passagem real por 'Em agendamento' DENTRO do período conta", () => {
+  const contatos = [{ id: "c1", status: "Em agendamento" }];
+  const historico = [t("c1", "Conectado", "Em agendamento", "2026-08-10")];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const r = calcularEntradasEtapaNoPeriodo(
+    contatos,
+    sequencias,
+    "Em agendamento",
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.equal(r.noPeriodo, 1);
+  assert.equal(r.totalSnapshot, 1);
+  assert.equal(r.semDataConhecida, 0);
+});
+
+test("calcularEntradasEtapaNoPeriodo: passagem real ANTES do período não conta em noPeriodo, mas conta no total (snapshot)", () => {
+  const contatos = [{ id: "c1", status: "Em agendamento" }];
+  const historico = [t("c1", "Conectado", "Em agendamento", "2026-07-01")];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const r = calcularEntradasEtapaNoPeriodo(
+    contatos,
+    sequencias,
+    "Em agendamento",
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.equal(r.noPeriodo, 0);
+  assert.equal(r.totalSnapshot, 1);
+});
+
+test("calcularEntradasEtapaNoPeriodo: status atual 'Perdido' sem NENHUMA linha de histórico vira semDataConhecida — nunca soma em nenhum período (nunca inventa a data da perda)", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const sequencias = new Map<string, SequenciaContato>();
+  const r = calcularEntradasEtapaNoPeriodo(
+    contatos,
+    sequencias,
+    "Perdido",
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.equal(r.noPeriodo, 0);
+  assert.equal(r.totalSnapshot, 1);
+  assert.equal(r.semDataConhecida, 1);
+});
+
+test("calcularEntradasEtapaNoPeriodo: 'Perdido' COM histórico real da transição conta no período de fato", () => {
+  const contatos = [{ id: "c1", status: "Perdido" }];
+  const historico = [t("c1", "Convite enviado", "Perdido", "2026-08-15")];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const r = calcularEntradasEtapaNoPeriodo(
+    contatos,
+    sequencias,
+    "Perdido",
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.equal(r.noPeriodo, 1);
+  assert.equal(r.semDataConhecida, 0);
+});
+
+test("calcularEntradasEtapaNoPeriodo: nunca lança e devolve zerado sem contatos", () => {
+  assert.doesNotThrow(() =>
+    calcularEntradasEtapaNoPeriodo([], new Map(), "Conectado", new Date("2026-08-01"), new Date("2026-08-31")),
+  );
+  const r = calcularEntradasEtapaNoPeriodo(
+    [],
+    new Map(),
+    "Conectado",
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.deepEqual(r, { noPeriodo: 0, totalSnapshot: 0, semDataConhecida: 0 });
+});
+
+// ---------------------------------------------------------------------------
+// filtrarContatosQueAlcancaramEtapaNoPeriodo — fonte única do drill-down por
+// trás dos cards "Em nutrição"/"Em agendamento"/"Em proposta"/"Contatos
+// perdidos" (indicadores-comerciais.tsx): a LISTA de contatos, nunca só a
+// contagem, e sempre o mesmo tamanho de calcularEntradasEtapaNoPeriodo(...).noPeriodo
+// (que delega para esta função — nunca duas réguas para a mesma pergunta).
+// ---------------------------------------------------------------------------
+
+test("filtrarContatosQueAlcancaramEtapaNoPeriodo: devolve só quem tem passagem real DENTRO do período, no mesmo tamanho de calcularEntradasEtapaNoPeriodo", () => {
+  const contatos = [
+    { id: "c1", status: "Em nutrição" },
+    { id: "c2", status: "Em nutrição" },
+  ];
+  const historico = [
+    t("c1", "Conectado", "Em nutrição", "2026-08-10"), // dentro do período
+    t("c2", "Conectado", "Em nutrição", "2025-01-01"), // fora do período
+  ];
+  const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
+  const desde = new Date("2026-08-01");
+  const ate = new Date("2026-08-31");
+  const lista = filtrarContatosQueAlcancaramEtapaNoPeriodo(contatos, sequencias, "Em nutrição", desde, ate);
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].contato.id, "c1");
+  const resumo = calcularEntradasEtapaNoPeriodo(contatos, sequencias, "Em nutrição", desde, ate);
+  assert.equal(lista.length, resumo.noPeriodo, "a lista nunca pode divergir do número do card");
+});
+
+test("filtrarContatosQueAlcancaramEtapaNoPeriodo: 'sem data conhecida' (Nível C, inferido) nunca entra na lista de um período específico", () => {
+  const contatos = [{ id: "c1", status: "Agendado" }]; // infere 'Conectado' via ESTAGIOS_GARANTIDOS, sem data
+  const sequencias = new Map<string, SequenciaContato>();
+  const lista = filtrarContatosQueAlcancaramEtapaNoPeriodo(
+    contatos,
+    sequencias,
+    "Conectado",
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.equal(lista.length, 0, "nunca inventa uma data para encaixar o inferido num período");
+});
+
+test("filtrarContatosQueAlcancaramEtapaNoPeriodo: nunca lança e devolve lista vazia sem contatos", () => {
+  assert.doesNotThrow(() =>
+    filtrarContatosQueAlcancaramEtapaNoPeriodo([], new Map(), "Conectado", new Date("2026-08-01"), new Date("2026-08-31")),
+  );
+  assert.deepEqual(
+    filtrarContatosQueAlcancaramEtapaNoPeriodo([], new Map(), "Conectado", new Date("2026-08-01"), new Date("2026-08-31")),
+    [],
+  );
 });
 
 test("calcularTaxaPercentual: denominador zero devolve null (nunca 0%/NaN/Infinity — ausência de base ≠ 0% real)", () => {

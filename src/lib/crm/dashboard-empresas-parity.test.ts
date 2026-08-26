@@ -25,9 +25,13 @@ import {
   isEmpresaSemAbordagem,
   isEmpresaEmConversaAtiva,
   isEmpresaSemConversaAtiva,
+  isEmpresaComConexao,
+  isEmpresaSemConexao,
+  isEmpresaSemAgendamento,
+  isContatoConectadoOuAbordado,
   isEmpresaNaoMapeada,
   isContatoComunicacaoEmAndamento,
-  isConversaAtiva,
+  isEmAgendamento,
   agruparContatosEmpresa,
   resolverIdsPorViewAgregada,
   VIEWS_EMPRESA_COM_AGREGACAO,
@@ -183,12 +187,15 @@ test("Dashboard.sem-abordagem === listagem /empresas?view=sem-abordagem (paridad
   const totalDashboard = calcularTotalDashboard(EMPRESAS, CONTATOS, isEmpresaSemAbordagem);
   const totalListagemView = totalListagem("sem-abordagem", EMPRESAS, CONTATOS);
   assert.equal(totalDashboard, totalListagemView);
-  // e-nao-abordado, e-encerrada, e-nao-mapeada-2 — e-sem-contatos NÃO entra
-  // (Seção 12: exige contatos mapeados); e-conversa-1/e-conversa-multi/e-mista/
+  // e-nao-abordado, e-nao-mapeada-2 — e-sem-contatos NÃO entra (Seção 12:
+  // exige contatos mapeados); e-conversa-1/e-conversa-multi/e-mista/
   // e-abordagem-1/e-abordagem-multi têm evidência de comunicação (binário
   // canônico inclui "Em conversa"/"Respondeu"/"Reunião agendada"/"Oportunidade
-  // criada" como evidência, não só os status legados de mensagem).
-  assert.equal(totalDashboard, 3);
+  // criada" como evidência, não só os status legados de mensagem). e-encerrada
+  // (status "Perdido") DEIXOU de entrar em 2026-08-20: "Perdido" agora conta
+  // sempre como já abordado (isContatoJaAbordado) — perder pressupõe
+  // abordagem prévia, mesmo sem mensagem especificamente registrada.
+  assert.equal(totalDashboard, 2);
 });
 
 test("empresa SEM NENHUM contato NUNCA entra em 'sem-abordagem' (Seção 12) — diferente da régua antiga, vacuamente verdadeira para lista vazia", () => {
@@ -226,8 +233,15 @@ test("'sem-abordagem' (binário canônico) não é mais o complemento exato de (
 });
 
 // ---------------------------------------------------------------------------
-// 3. EMPRESAS EM CONVERSA ATIVA — card "Empresas em conversa ativa" (KpiCard)
-//    -> to="/empresas" search={{view:"conversa-ativa"}}
+// 3. EMPRESAS EM CONVERSA ATIVA — card removido do Dashboard na reestruturação
+//    dos cards de Empresas (2026-08-19): "Empresas em conversa ativa" e
+//    "Empresas sem conversa ativa" (seção 4) deixaram de existir como KpiCard.
+//    A view "conversa-ativa" continua ativa na listagem /empresas (aba do
+//    ViewSelector, EMPRESAS_VIEWS) e isEmpresaEmConversaAtiva continua sendo a
+//    régua da coluna "Situação" (classificarSituacaoEmpresa) — por isso a
+//    função e a view NÃO foram removidas, só o card do Dashboard que apontava
+//    para elas. Os testes abaixo continuam protegendo a paridade entre a
+//    régua e a listagem, mesmo sem card ligado a ela.
 //    Total: isEmpresaEmConversaAtiva. Resolvedor: resolverIdsPorViewAgregada.
 // ---------------------------------------------------------------------------
 
@@ -250,8 +264,8 @@ test("conversa-ativa: empresa sem contatos NUNCA entra (isEmpresaEmConversaAtiva
 });
 
 // ---------------------------------------------------------------------------
-// 4. EMPRESAS SEM CONVERSA ATIVA — card "Empresas sem conversa ativa" (KpiCard)
-//    -> to="/empresas" search={{view:"sem-conversa-ativa"}}
+// 4. EMPRESAS SEM CONVERSA ATIVA — card removido do Dashboard (ver nota da
+//    seção 3 acima); view "sem-conversa-ativa" preservada na listagem.
 //    Total: isEmpresaSemConversaAtiva — regra distinta de "sem-abordagem": exige
 //    `length > 0`, então empresa sem contato fica de FORA das duas pontas
 //    (nem conversa-ativa, nem sem-conversa-ativa). Comportamento preservado
@@ -347,12 +361,10 @@ test("'alta-prioridade-sem-abordagem' não é uma view agregada de Empresas (for
 // ---------------------------------------------------------------------------
 
 test("todas as views usadas pelos cards de Empresa do Dashboard existem em VIEWS_EMPRESA_COM_AGREGACAO", () => {
-  const viewsUsadasPelosCards = [
-    "abordagem-em-andamento",
-    "sem-abordagem",
-    "conversa-ativa",
-    "sem-conversa-ativa",
-  ];
+  // Cards atuais da seção "Empresas" do Dashboard (src/routes/index.tsx) que
+  // dependem de agregação de contatos — "Empresas não mapeadas" fica de fora
+  // de propósito (filtro direto por `empresas.mapeada`, sem agregação).
+  const viewsUsadasPelosCards = ["sem-abordagem", "sem-conexao"];
   for (const view of viewsUsadasPelosCards) {
     assert.ok(
       VIEWS_EMPRESA_COM_AGREGACAO.has(view),
@@ -363,12 +375,20 @@ test("todas as views usadas pelos cards de Empresa do Dashboard existem em VIEWS
 
 // ---------------------------------------------------------------------------
 // 8. Fonte de verdade: a página individual da Empresa (agruparContatosEmpresa)
-//    nunca pode divergir das funções usadas pelo Dashboard/listagem — mesma
-//    verificação da tarefa anterior, repetida aqui sobre o dataset completo
-//    desta suíte para blindar contra regressão futura em qualquer um dos dois lados.
+//    nunca pode divergir de isEmpresaComAbordagemEmAndamento (Dashboard) —
+//    mesma verificação da tarefa anterior, repetida aqui sobre o dataset
+//    completo desta suíte para blindar contra regressão futura em qualquer
+//    um dos dois lados.
+//
+//    "conversaAtiva"/isEmpresaEmConversaAtiva NÃO faz mais parte desta
+//    parity (2026-08-20, a pedido explícito do usuário): o grupo da página da
+//    Empresa foi renomeado para "emAgendamento" e RESTRINGIDO ao literal
+//    exato "Em agendamento" — isEmpresaEmConversaAtiva continua com a régua
+//    AMPLA (STATUS_CONVERSA_ATIVA) para o Dashboard/listagem, agora um
+//    indicador deliberadamente independente (nunca precisou ser igual).
 // ---------------------------------------------------------------------------
 
-test("agruparContatosEmpresa (página da Empresa) e isEmpresaComAbordagemEmAndamento/isEmpresaEmConversaAtiva (Dashboard) nunca divergem, empresa por empresa", () => {
+test("agruparContatosEmpresa (página da Empresa) e isEmpresaComAbordagemEmAndamento (Dashboard) nunca divergem, empresa por empresa", () => {
   const contatosPorEmpresa: Record<string, ContatoFixture[]> = {};
   CONTATOS.forEach((c) => {
     (contatosPorEmpresa[c.empresa_id] ??= []).push(c);
@@ -378,29 +398,31 @@ test("agruparContatosEmpresa (página da Empresa) e isEmpresaComAbordagemEmAndam
     const contatosDaEmpresa = contatosPorEmpresa[empresa.id] ?? [];
     const grupos = agruparContatosEmpresa(contatosDaEmpresa);
 
+    // abordadosAtivos = isContatoComunicacaoEmAndamento OU isConversaAtiva
+    // (ver comentário em agruparContatosEmpresa, 2026-08-20) — literais
+    // legados de conversaAtiva (ex.: "Reunião agendada") continuam trabalho
+    // ATIVO na página da Empresa mesmo sem satisfazer isContatoComunicacaoEmAndamento
+    // sozinho, então a paridade correta com o Dashboard soma os dois indicadores
+    // independentes, nunca só isEmpresaComAbordagemEmAndamento isolado.
     assert.equal(
       grupos.abordadosAtivos.length > 0,
-      isEmpresaComAbordagemEmAndamento(contatosDaEmpresa),
-      `empresa "${empresa.id}": card "Contatos já abordados — em andamento" da página da Empresa diverge de isEmpresaComAbordagemEmAndamento`,
-    );
-    assert.equal(
-      grupos.conversaAtiva.length > 0,
-      isEmpresaEmConversaAtiva(contatosDaEmpresa),
-      `empresa "${empresa.id}": card "Contatos em conversa ativa" da página da Empresa diverge de isEmpresaEmConversaAtiva`,
+      isEmpresaComAbordagemEmAndamento(contatosDaEmpresa) ||
+        isEmpresaEmConversaAtiva(contatosDaEmpresa),
+      `empresa "${empresa.id}": card "Contatos já abordados — em andamento" da página da Empresa diverge de isEmpresaComAbordagemEmAndamento || isEmpresaEmConversaAtiva`,
     );
   }
 });
 
-test("isContatoComunicacaoEmAndamento e isConversaAtiva (por contato) são as MESMAS funções usadas dentro de agruparContatosEmpresa — sem duplicação de regra", () => {
+test("isContatoComunicacaoEmAndamento e isEmAgendamento (por contato) são as MESMAS funções usadas dentro de agruparContatosEmpresa — sem duplicação de regra", () => {
   for (const contato of CONTATOS) {
     const grupos = agruparContatosEmpresa([contato]);
     const deveriaSerAbordagemAtiva = isContatoComunicacaoEmAndamento(contato.status);
-    const deveriaSerConversaAtiva = isConversaAtiva(contato.status);
-    if (deveriaSerConversaAtiva) {
+    const deveriaSerEmAgendamento = isEmAgendamento(contato.status);
+    if (deveriaSerEmAgendamento) {
       assert.equal(
-        grupos.conversaAtiva.length,
+        grupos.emAgendamento.length,
         1,
-        `"${contato.status}" deveria estar em conversaAtiva`,
+        `"${contato.status}" deveria estar em emAgendamento`,
       );
     } else if (deveriaSerAbordagemAtiva) {
       assert.equal(
@@ -410,4 +432,155 @@ test("isContatoComunicacaoEmAndamento e isConversaAtiva (por contato) são as ME
       );
     }
   }
+});
+
+// ---------------------------------------------------------------------------
+// 9. EMPRESAS SEM CONEXÃO (2026-08-19) — card "Empresas sem conexão" (KpiCard,
+//    src/routes/index.tsx) -> to="/empresas" search={{view:"sem-conexao"}}
+//    Total: isEmpresaSemConexao. Resolvedor: resolverIdsPorViewAgregada.
+//
+//    Fixture isolada (não reaproveita EMPRESAS/CONTATOS acima) para incluir o
+//    caso central desta métrica sem alterar as contagens já fixadas nos testes
+//    das seções 1-8: um contato no status LITERAL "Conectado" (conectado, mas
+//    sem nenhuma comunicação ativa enviada ainda) — prova de que "sem conexão"
+//    e "sem abordagem" são réguas independentes (isContatoConectadoOuAbordado
+//    NUNCA é o mesmo predicado de isComunicacaoAtivaEnviada).
+// ---------------------------------------------------------------------------
+
+const EMPRESAS_CONEXAO: EmpresaFixture[] = [
+  { id: "c-sem-contatos", mapeada: true },
+  { id: "c-nao-conectado", mapeada: false }, // convite enviado, sem aceite
+  { id: "c-conectado-literal", mapeada: true }, // só "Conectado", sem abordagem
+  { id: "c-conectado-avancou", mapeada: true }, // avançou p/ status pós-conexão
+  { id: "c-multi", mapeada: false }, // vários contatos, status diferentes
+  { id: "c-perdido", mapeada: false }, // "Perdido" — limitação já documentada
+];
+
+const CONTATOS_CONEXAO: ContatoFixture[] = [
+  // c-sem-contatos: nenhuma linha
+
+  { empresa_id: "c-nao-conectado", status: "Convite enviado" },
+
+  { empresa_id: "c-conectado-literal", status: "Conectado" },
+
+  { empresa_id: "c-conectado-avancou", status: "1º MENSAGEM ENVIADA" },
+
+  { empresa_id: "c-multi", status: "Não abordado" },
+  { empresa_id: "c-multi", status: "Convite enviado" },
+  { empresa_id: "c-multi", status: "Conectado" },
+
+  { empresa_id: "c-perdido", status: "Perdido" },
+];
+
+test("Dashboard.sem-conexao === listagem /empresas?view=sem-conexao (paridade total)", () => {
+  const totalDashboard = calcularTotalDashboard(EMPRESAS_CONEXAO, CONTATOS_CONEXAO, isEmpresaSemConexao);
+  const totalListagemView = totalListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
+  assert.equal(totalDashboard, totalListagemView);
+  // c-nao-conectado, c-perdido — c-sem-contatos não entra (exige contatos
+  // mapeados); c-conectado-literal/c-conectado-avancou/c-multi têm ao menos um
+  // contato conectado.
+  assert.equal(totalDashboard, 2);
+});
+
+test("empresa SEM NENHUM contato NUNCA entra em 'sem-conexao' (mesma correção de vacuidade de 'sem-abordagem')", () => {
+  const ids = resolverIdsListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
+  assert.ok(!ids.includes("c-sem-contatos"));
+  assert.equal(isEmpresaSemConexao([]), false);
+});
+
+test("contato no status literal 'Conectado' já basta para a empresa NÃO entrar em 'sem-conexao', mesmo sem nenhuma comunicação ativa enviada", () => {
+  const ids = resolverIdsListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
+  assert.ok(!ids.includes("c-conectado-literal"));
+  assert.equal(isEmpresaComConexao([{ status: "Conectado" }]), true);
+});
+
+test("contato que avançou de 'Conectado' para um status posterior (ex.: '1º MENSAGEM ENVIADA') continua contando como conectado — não presume o literal 'Conectado'", () => {
+  const ids = resolverIdsListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
+  assert.ok(!ids.includes("c-conectado-avancou"));
+  assert.equal(isContatoConectadoOuAbordado("1º MENSAGEM ENVIADA"), true);
+});
+
+test("empresa com múltiplos contatos em status diferentes (não conectado + convite enviado + conectado) sai de 'sem-conexao' por um único contato conectado — some(), não soma ocorrências", () => {
+  const ids = resolverIdsListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
+  assert.ok(!ids.includes("c-multi"));
+  assert.equal(
+    ids.filter((id) => id === "c-multi").length,
+    0,
+  );
+});
+
+test("DOCUMENTADO: empresa cujo único contato está 'Perdido' entra em 'sem-conexao' — limitação já conhecida e deliberada (Perdido é alcançável de qualquer etapa, inclusive sem nunca ter conectado), não uma regressão desta métrica", () => {
+  const ids = resolverIdsListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
+  assert.ok(ids.includes("c-perdido"));
+  assert.equal(isContatoConectadoOuAbordado("Perdido"), false);
+});
+
+test("'sem-conexao' e 'sem-abordagem' são réguas independentes: contato só 'Conectado' conta para 'sem-abordagem' mas não para 'sem-conexao'", () => {
+  const semAbordagem = resolverIdsListagem("sem-abordagem", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
+  const semConexao = resolverIdsListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
+  assert.ok(semAbordagem.includes("c-conectado-literal"));
+  assert.ok(!semConexao.includes("c-conectado-literal"));
+});
+
+// ---------------------------------------------------------------------------
+// 10. EMPRESAS SEM AGENDAMENTO (2026-08-22) — card "Empresas sem agendamento"
+//    (KpiCard, src/routes/index.tsx) -> to="/empresas" search={{view:"sem-agendamento"}}
+//    Total: isEmpresaSemAgendamento. Resolvedor: resolverIdsPorViewAgregada.
+//
+//    Régua ESTRITA (mesma de isEmAgendamento/STATUS_EM_AGENDAMENTO): só o
+//    status literal "Em agendamento" — "Agendado"/"Em proposta" NÃO contam
+//    como agendamento para este card (restrição de 2026-08-20, já testada em
+//    situacao.test.ts).
+// ---------------------------------------------------------------------------
+
+const EMPRESAS_AGENDAMENTO: EmpresaFixture[] = [
+  { id: "a-sem-contatos", mapeada: true },
+  { id: "a-nao-agendado", mapeada: false }, // conectado, nenhum em agendamento
+  { id: "a-em-agendamento", mapeada: true }, // 1 contato "Em agendamento"
+  { id: "a-agendado-nao-conta", mapeada: true }, // só "Agendado" — régua estrita, não conta
+  { id: "a-multi", mapeada: false }, // vários contatos, um deles "Em agendamento"
+];
+
+const CONTATOS_AGENDAMENTO: ContatoFixture[] = [
+  // a-sem-contatos: nenhuma linha
+
+  { empresa_id: "a-nao-agendado", status: "Conectado" },
+
+  { empresa_id: "a-em-agendamento", status: "Em agendamento" },
+
+  { empresa_id: "a-agendado-nao-conta", status: "Agendado" },
+
+  { empresa_id: "a-multi", status: "Não abordado" },
+  { empresa_id: "a-multi", status: "Em agendamento" },
+];
+
+test("Dashboard.sem-agendamento === listagem /empresas?view=sem-agendamento (paridade total)", () => {
+  const totalDashboard = calcularTotalDashboard(
+    EMPRESAS_AGENDAMENTO,
+    CONTATOS_AGENDAMENTO,
+    isEmpresaSemAgendamento,
+  );
+  const totalListagemView = totalListagem("sem-agendamento", EMPRESAS_AGENDAMENTO, CONTATOS_AGENDAMENTO);
+  assert.equal(totalDashboard, totalListagemView);
+  // a-nao-agendado, a-agendado-nao-conta — a-sem-contatos não entra (vacuamente
+  // fora, mesma regra de sem-conexao/sem-abordagem); a-em-agendamento/a-multi
+  // têm ao menos um contato "Em agendamento".
+  assert.equal(totalDashboard, 2);
+});
+
+test("empresa SEM NENHUM contato NUNCA entra em 'sem-agendamento' (mesma correção de vacuidade das demais views 'sem-X')", () => {
+  const ids = resolverIdsListagem("sem-agendamento", EMPRESAS_AGENDAMENTO, CONTATOS_AGENDAMENTO);
+  assert.ok(!ids.includes("a-sem-contatos"));
+  assert.equal(isEmpresaSemAgendamento([]), false);
+});
+
+test("'Agendado' (status posterior) NÃO basta para tirar a empresa de 'sem-agendamento' — régua estrita, só o literal 'Em agendamento' conta", () => {
+  const ids = resolverIdsListagem("sem-agendamento", EMPRESAS_AGENDAMENTO, CONTATOS_AGENDAMENTO);
+  assert.ok(ids.includes("a-agendado-nao-conta"));
+  assert.equal(isEmAgendamento("Agendado"), false);
+});
+
+test("empresa com múltiplos contatos sai de 'sem-agendamento' por um único contato 'Em agendamento' — some(), não soma ocorrências", () => {
+  const ids = resolverIdsListagem("sem-agendamento", EMPRESAS_AGENDAMENTO, CONTATOS_AGENDAMENTO);
+  assert.ok(!ids.includes("a-multi"));
 });

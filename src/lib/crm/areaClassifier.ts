@@ -291,7 +291,11 @@ export type ResultadoInferenciaArea = {
   confidence: number;
   source: CampoEntrada | null;
   matchedTerms: string[];
-  alternatives: AreaOficial[];
+  // Carrega a confiança de cada alternativa (achado de auditoria: antes só
+  // expunha o nome da área, o que tornava a checagem de "ambiguidade" em
+  // explicarClassificacaoCargo.ts uma tautologia — nunca dava para comparar a
+  // confiança da alternativa contra a da vencedora sem esse número).
+  alternatives: { area: AreaOficial; confidence: number }[];
 };
 
 export type NivelConfianca = "alta" | "media" | "baixa";
@@ -368,7 +372,7 @@ export function inferirAreaContato(input: {
   const alternatives = pontuacoes
     .slice(1)
     .filter((p) => p.confidence >= PISO_ALTERNATIVA)
-    .map((p) => p.area);
+    .map((p) => ({ area: p.area, confidence: Math.round(p.confidence * 100) / 100 }));
 
   return {
     area: vencedor.area,
@@ -422,7 +426,7 @@ export function inferirAreasPorCargo(cargo: string | null | undefined): AreaOfic
   if (!cargo) return [];
   const r = inferirAreaContato({ cargo });
   if (!r.area) return [];
-  return [r.area, ...r.alternatives.filter((a) => a !== r.area && a !== "Outro")];
+  return [r.area, ...r.alternatives.map((a) => a.area).filter((a) => a !== r.area && a !== "Outro")];
 }
 
 /**

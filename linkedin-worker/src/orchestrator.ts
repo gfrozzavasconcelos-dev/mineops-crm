@@ -61,6 +61,7 @@ export class Orquestrador {
   private jobIdAtual: string | null = null;
   private sinal: SinalCancelamento = { cancelado: false };
   private sessaoAbertaParaLogin: SessaoAberta | null = null;
+  private processarFilaPromise: Promise<void> | null = null;
 
   constructor(deps: DependenciasOrquestrador) {
     this.fila = new FilaPersistente(deps.filaArquivo);
@@ -160,6 +161,12 @@ export class Orquestrador {
   private async processarFila(): Promise<void> {
     if (this.rodando) return;
     this.rodando = true;
+    const promise = this.executarLoopFila();
+    this.processarFilaPromise = promise;
+    return promise;
+  }
+
+  private async executarLoopFila(): Promise<void> {
     try {
       while (!this.pausarSolicitado) {
         const job = await this.fila.proximo();
@@ -202,6 +209,33 @@ export class Orquestrador {
     } finally {
       this.rodando = false;
       this.pausarSolicitado = false;
+    }
+  }
+
+  /** Shutdown gracioso — chamar antes de derrubar o processo (SIGINT/SIGTERM
+   * ou o Chrome fechando o pipe do Native Messaging). Sinaliza cancelamento
+   * cooperativo, fecha uma janela de login pendente, se houver, e aguarda
+   * (com teto de tempo) o job em andamento terminar seu `finally` — que já
+   * fecha a sessão Playwright. Sem isso, matar o processo na hora deixa o
+   * Chrome dedicado (`browserSession.ts`) órfão, ainda rodando headless. */
+  async encerrar(): Promise<void> {
+    this.cancelJob();
+    if (this.sessaoAbertaParaLogin) {
+      const sessaoLogin = this.sessaoAbertaParaLogin;
+      this.sessaoAbertaParaLogin = null;
+      try {
+        await sessaoLogin.fechar();
+      } catch (err) {
+        this.logger.warn({
+          componente: "orchestrator",
+          acao: "encerrar",
+          status: "erro_fechar_login",
+          mensagem: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    if (this.processarFilaPromise) {
+      await Promise.race([this.processarFilaPromise, this.esperarFn(10_000)]);
     }
   }
 

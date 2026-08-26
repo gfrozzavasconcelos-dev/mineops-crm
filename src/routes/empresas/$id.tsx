@@ -65,9 +65,12 @@ import {
   isContatoAindaNaoAbordado,
   isContatoConectado,
   isContatoJaAbordado,
+  isContatoIniciado,
   STATUS_MENSAGEM_OU_ALEM,
-  STATUS_COMUNICACAO_ATIVA_ENVIADA,
-  STATUS_SEM_COMUNICACAO_ATIVA_ENVIADA,
+  STATUS_JA_ABORDADO,
+  STATUS_AINDA_NAO_ABORDADO,
+  STATUS_EM_AGENDAMENTO,
+  STATUS_ABORDADO_ENCERRADO,
 } from "@/lib/crm/situacao";
 import {
   protegerPatchPerdaMotivos, comSelectPerdaMotivos,
@@ -267,7 +270,7 @@ function EmpresaDetailPage() {
     conectados,
     abordadosAtivos,
     abordadosEncerrados,
-    conversaAtiva: emConversa,
+    emAgendamento,
   } = grupos;
 
   // Cards do topo "Ainda não abordados"/"Conectados"/"Já abordados" — DIMENSÕES
@@ -324,7 +327,7 @@ function EmpresaDetailPage() {
   const contatoAguardandoAceite =
     contatos.find((c) => c.status === "Convite enviado" || c.status === "Não aceitou") ?? null;
   const contatoAtualRelacionado =
-    emConversa[0] ?? contatoConectado ?? contatoAguardandoAceite ?? null;
+    emAgendamento[0] ?? contatoConectado ?? contatoAguardandoAceite ?? null;
   const proximoContatoSugerido = useMemo(
     () => getProximoContatoParaAbordagem(naoAbordados),
     [naoAbordados],
@@ -367,13 +370,25 @@ function EmpresaDetailPage() {
         .eq("id", id);
       if (error) throw error;
     },
+    // Update otimista (achado desta auditoria — inconsistência de UX): o
+    // mesmo campo "Mapeada" já é otimista em empresas/index.tsx (fieldMut) —
+    // aqui, na página de detalhe, o checkbox esperava o round-trip completo
+    // para refletir a mudança. Rollback para o valor anterior em onError.
+    onMutate: async (mapeada) => {
+      const anterior = qc.getQueryData<Empresa>(["empresa", id]);
+      qc.setQueryData<Empresa>(["empresa", id], (old) => (old ? { ...old, mapeada } : old));
+      return { anterior };
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["empresa", id] });
       qc.invalidateQueries({ queryKey: ["empresas"] });
       qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
       toast.success("Empresa atualizada");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a empresa.")),
+    onError: (e: Error, _mapeada, context) => {
+      toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a empresa."));
+      if (context?.anterior) qc.setQueryData(["empresa", id], context.anterior);
+    },
   });
 
   // Exportação de TODOS os contatos desta empresa — consulta dedicada (nunca
@@ -827,7 +842,7 @@ function EmpresaDetailPage() {
         <Indicator
           label="Ainda não abordados"
           value={cardAindaNaoAbordados}
-          search={{ empresaId: id, status: STATUS_SEM_COMUNICACAO_ATIVA_ENVIADA.join(",") }}
+          search={{ empresaId: id, status: STATUS_AINDA_NAO_ABORDADO.join(",") }}
         />
         <Indicator
           label="Conectados"
@@ -838,18 +853,19 @@ function EmpresaDetailPage() {
         <Indicator
           label="Abordados"
           value={cardJaAbordados}
-          search={{ empresaId: id, status: STATUS_COMUNICACAO_ATIVA_ENVIADA.join(",") }}
+          search={{ empresaId: id, status: STATUS_JA_ABORDADO.join(",") }}
         />
         <Indicator
-          label="Em conversa ativa"
-          value={emConversa.length}
+          label="Em agendamento"
+          value={emAgendamento.length}
           tone="success"
-          search={{ empresaId: id, view: "conversa-ativa" }}
+          search={{ empresaId: id, status: STATUS_EM_AGENDAMENTO.join(",") }}
         />
         <Indicator
           label="Encerrados"
           value={abordadosEncerrados.length}
           tone={abordadosEncerrados.length > 0 ? "destructive" : "default"}
+          search={{ empresaId: id, status: STATUS_ABORDADO_ENCERRADO.join(",") }}
         />
       </div>
 
@@ -1046,15 +1062,16 @@ function EmpresaDetailPage() {
       />
 
       <ContatoSection
-        titulo="Contatos em conversa ativa"
-        contatos={emConversa}
+        titulo="Contatos em agendamento"
+        contatos={emAgendamento}
         respMap={respMap}
         tone="success"
-        vazio="Nenhum contato em conversa ativa."
+        vazio="Nenhum contato em agendamento."
         edicao={edicaoContatos}
         modeloPorContato={modeloPorContato}
         empresaIdAtual={id}
         respMapJornada={respMap}
+        abrirLinkedins
       />
       <ContatoSection
         titulo="Contato conectado"
@@ -1066,6 +1083,7 @@ function EmpresaDetailPage() {
         modeloPorContato={modeloPorContato}
         empresaIdAtual={id}
         respMapJornada={respMap}
+        abrirLinkedins
       />
       <ContatoSection
         titulo="Contatos em nutrição"
@@ -1076,6 +1094,7 @@ function EmpresaDetailPage() {
         modeloPorContato={modeloPorContato}
         empresaIdAtual={id}
         respMapJornada={respMap}
+        abrirLinkedins
       />
       <ContatoSection
         titulo="Contatos encerrados / fechados / perdidos"
@@ -1087,6 +1106,7 @@ function EmpresaDetailPage() {
         modeloPorContato={modeloPorContato}
         empresaIdAtual={id}
         respMapJornada={respMap}
+        abrirLinkedins
       />
       <ContatoSection
         titulo="Contatos ainda não abordados"
@@ -1098,6 +1118,7 @@ function EmpresaDetailPage() {
         empresaIdAtual={id}
         respMapJornada={respMap}
         abrirLinkedins
+        linkedinsSoNaoConectado
       />
 
       <Card className="mb-4">
@@ -1344,6 +1365,7 @@ function ContatoSection({
   tone,
   edicao,
   abrirLinkedins,
+  linkedinsSoNaoConectado,
   modeloPorContato,
   respMapJornada,
   empresaIdAtual,
@@ -1361,6 +1383,19 @@ function ContatoSection({
    * componente ("quem chama já aplicou busca/filtros").
    */
   abrirLinkedins?: boolean;
+  /**
+   * Restringe o LOTE de "Abrir LinkedIns" a contatos "Não conectado" — nunca
+   * a lista VISÍVEL da seção (essa continua mostrando tudo que
+   * agruparContatosEmpresa colocou aqui). Só a seção "Contatos ainda não
+   * abordados" precisa disso: ela mistura "Não conectado" e "Convite
+   * enviado" de propósito (mesma régua de isContatoAindaNaoAbordado/
+   * naoAbordados, situacao.ts) — mas reabrir o LinkedIn de quem já recebeu
+   * convite não faz sentido ali. As outras 4 seções com `abrirLinkedins`
+   * (emAgendamento/conectados/abordadosAtivos/abordadosEncerrados) nunca
+   * contêm "Não conectado" (partição exclusiva de agruparContatosEmpresa) —
+   * omitem esta prop de propósito, comportamento inalterado.
+   */
+  linkedinsSoNaoConectado?: boolean;
   /** Modelo comercial derivado, por contato — vem pronto do pai (1 consulta só). */
   modeloPorContato?: Record<string, ModeloComercialContato>;
   /** id -> nome do responsável, para o tooltip da jornada não mostrar UUID. */
@@ -1437,7 +1472,15 @@ function ContatoSection({
         <CardTitle className="text-base flex items-center justify-between flex-wrap gap-1">
           <span>{titulo}</span>
           <span className="flex items-center gap-2">
-            {abrirLinkedins && <AbrirLinkedinsButton contatos={filtrados} />}
+            {abrirLinkedins && (
+              <AbrirLinkedinsButton
+                contatos={
+                  linkedinsSoNaoConectado
+                    ? filtrados.filter((c) => !isContatoIniciado(c.status))
+                    : filtrados
+                }
+              />
+            )}
             <span className="text-xs text-muted-foreground font-normal">
               {visiveis.length} de {filtrados.length}
             </span>

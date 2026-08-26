@@ -8,8 +8,13 @@
 // Nada aqui exclui, arquiva, transfere vínculo ou grava decisão. A mesclagem
 // depende da proposta E (RPC transacional) e a persistência do "não são
 // duplicadas" depende da proposta D — nenhuma das duas aplicada.
+//
+// Redesenho de 2026-08-22 (pedido explícito — "ta ruim e pouco intuitivo",
+// "sem exagero de dados"): mesmo padrão de DuplicadosContatosView — campos
+// iguais colapsam numa linha de resumo, vínculos saem de 3 linhas para 1, e
+// os nomes comparados aparecem mesmo com o card recolhido.
 // ---------------------------------------------------------------------------
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
@@ -17,29 +22,24 @@ import { QueryState } from "@/components/PageShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
-import { Building2, EyeOff } from "lucide-react";
+import { Building2, EyeOff, ChevronDown, ChevronUp } from "lucide-react";
 import { formatDateBR } from "@/lib/crm/format";
 import { useEmpresasParaRevisao } from "@/hooks/useEmpresasParaRevisao";
 import {
   detectarDuplicadosEmpresas,
   sugerirEmpresaPrincipal,
   simularMesclagemEmpresas,
-  resumirDuplicadosEmpresas,
   dominioDeWebsite,
   LABEL_CLASSIFICACAO_EMPRESA,
+  NIVEL_POR_CLASSIFICACAO_EMPRESA,
   type EmpresaDuplicavel,
   type ClassificacaoDuplicadoEmpresa,
   type VinculosEmpresa,
+  type NivelConfiancaDuplicadoEmpresa,
+  type GrupoDuplicadoEmpresa,
 } from "@/lib/crm/duplicadosEmpresas";
 
 const POR_PAGINA = 10;
@@ -52,18 +52,35 @@ const TOM: Record<ClassificacaoDuplicadoEmpresa, string> = {
   possivel: "bg-secondary text-secondary-foreground",
   nao_duplicado: "bg-secondary text-secondary-foreground",
 };
+/** Mesmo tom do badge, aplicado como faixa esquerda do card — permite escanear a fila por confiança sem ler texto. */
+const FAIXA: Record<ClassificacaoDuplicadoEmpresa, string> = {
+  confirmado: "border-l-destructive",
+  provavel: "border-l-warning",
+  ambiguo: "border-l-warning",
+  possivel: "border-l-border",
+  nao_duplicado: "border-l-border",
+};
 
-export function DuplicadosEmpresasView() {
+/**
+ * `nivelFiltro` (opcional) — deep-link dos cards "Empresas duplicadas"/
+ * "Possíveis empresas duplicadas" do BI (Indicadores Comerciais → Qualidade
+ * dos dados): quando presente, só mostra os grupos daquele nível de
+ * confiança (confirmado, ou provável+ambíguo+possível juntos).
+ */
+export function DuplicadosEmpresasView({
+  nivelFiltro,
+}: {
+  nivelFiltro?: NivelConfiancaDuplicadoEmpresa;
+}) {
   const [descartados, setDescartados] = useState<Set<string>>(new Set());
   const [expandido, setExpandido] = useState<string | null>(null);
   const [pagina, setPagina] = useState(1);
+  useEffect(() => setPagina(1), [nivelFiltro]);
 
   // Base inteira: a duplicata pode estar em qualquer página, então paginar no
   // servidor esconderia grupos. A paginação acontece sobre os GRUPOS formados.
-  //
-  // A consulta é COMPARTILHADA com a aba de candidatos a alias
-  // (useEmpresasParaRevisao): as duas liam a mesma tabela com chaves
-  // diferentes, e alternar de aba rebaixava tudo sem dado novo.
+  // Consulta no hook compartilhado (useEmpresasParaRevisao) — outras telas
+  // (Indicadores Comerciais) também a consomem, nunca uma busca própria aqui.
   const {
     data: empresas = [],
     isLoading,
@@ -73,17 +90,24 @@ export function DuplicadosEmpresasView() {
   } = useEmpresasParaRevisao();
 
   const grupos = useMemo(() => detectarDuplicadosEmpresas(empresas), [empresas]);
-  const visiveis = useMemo(
-    () => grupos.filter((g) => !descartados.has(g.chave)),
-    [grupos, descartados],
-  );
-  const resumo = useMemo(() => resumirDuplicadosEmpresas(visiveis), [visiveis]);
+  const visiveis = useMemo(() => {
+    const semDescartados = grupos.filter((g) => !descartados.has(g.chave));
+    return nivelFiltro
+      ? semDescartados.filter((g) => NIVEL_POR_CLASSIFICACAO_EMPRESA[g.classificacao] === nivelFiltro)
+      : semDescartados;
+  }, [grupos, descartados, nivelFiltro]);
 
   const totalPaginas = Math.max(1, Math.ceil(visiveis.length / POR_PAGINA));
+  // Descartar grupos da última página reduz `totalPaginas` sem nunca reduzir
+  // `pagina` sozinho — sem isso, a tela ficava em branco (página > total,
+  // `daPagina` vazio) sem indicar o motivo (achado desta auditoria, mesmo
+  // bug de DuplicadosContatosView).
+  useEffect(() => setPagina((p) => Math.min(p, totalPaginas)), [totalPaginas]);
   const daPagina = visiveis.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
 
   // Vínculos SÓ das empresas dos grupos exibidos — 3 consultas agregadas,
-  // nunca uma por linha.
+  // nunca uma por linha. Buscado para a PÁGINA inteira porque o resumo
+  // aparece já no cabeçalho recolhido de cada card.
   const idsVisiveis = useMemo(
     () => daPagina.flatMap((g) => g.empresas.map((e) => e.id)).sort(),
     [daPagina],
@@ -116,6 +140,22 @@ export function DuplicadosEmpresasView() {
     },
   });
 
+  // Campos de comparação — fonte única para dividir "o que diverge" (mostrado
+  // sempre) de "o que é igual" (resumido numa linha só).
+  const campos = useMemo(
+    () => [
+      { rotulo: "Domínio", valor: (e: EmpresaDuplicavel) => dominioDeWebsite(e.website) },
+      { rotulo: "Website", valor: (e: EmpresaDuplicavel) => e.website },
+      { rotulo: "LinkedIn", valor: (e: EmpresaDuplicavel) => e.linkedin },
+      { rotulo: "Segmento", valor: (e: EmpresaDuplicavel) => e.segmento },
+      { rotulo: "País", valor: (e: EmpresaDuplicavel) => e.pais },
+      { rotulo: "Estado", valor: (e: EmpresaDuplicavel) => e.estado },
+      { rotulo: "Situação", valor: (e: EmpresaDuplicavel) => e.status },
+      { rotulo: "Criada em", valor: (e: EmpresaDuplicavel) => formatDateBR(e.created_at ?? null) },
+    ],
+    [],
+  );
+
   return (
     <>
       {/* Carregando, erro e vazio são estados SEPARADOS: falha de leitura não
@@ -132,43 +172,33 @@ export function DuplicadosEmpresasView() {
 
       {!isLoading && !isError && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
-            <Indicador rotulo="Grupos suspeitos" valor={resumo.grupos} />
-            <Indicador rotulo="Empresas envolvidas" valor={resumo.empresasEnvolvidas} />
-            <Indicador
-              rotulo="Confirmadas"
-              valor={resumo.porClassificacao.confirmado ?? 0}
-              tom="destructive"
-            />
-            <Indicador rotulo="Ambíguas" valor={resumo.porClassificacao.ambiguo ?? 0} />
-          </div>
-
           {visiveis.length === 0 ? (
             <EmptyState
               icon={Building2}
               title="Nenhuma empresa suspeita"
-              description="Nenhum cadastro foi agrupado como possível duplicidade. Nome parecido sozinho não confirma — é preciso domínio, LinkedIn ou nome equivalente após normalizar."
+              description={
+                nivelFiltro
+                  ? "Nenhum grupo nesse nível de confiança agora — pode ter sido descartado nesta sessão ou a base mudou desde que você clicou no card."
+                  : "Nenhum cadastro foi agrupado como possível duplicidade. Nome parecido sozinho não confirma — é preciso domínio, LinkedIn ou nome equivalente após normalizar."
+              }
             />
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {daPagina.map((g) => {
                 const principal = sugerirEmpresaPrincipal(g, vinculos);
                 const impacto = simularMesclagemEmpresas(g, principal.id, vinculos);
                 const aberto = expandido === g.chave;
+                const { divergentes, iguais } = compararCampos(g, campos);
                 return (
-                  <Card key={g.chave}>
+                  <Card key={g.chave} className={`border-l-4 ${FAIXA[g.classificacao]}`}>
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm flex items-center justify-between flex-wrap gap-2">
                         <span className="inline-flex items-center gap-2 flex-wrap">
-                          <Badge
-                            variant="outline"
-                            className={`${TOM[g.classificacao]} text-[10px]`}
-                          >
+                          <Badge variant="outline" className={`${TOM[g.classificacao]} text-[10px]`}>
                             {LABEL_CLASSIFICACAO_EMPRESA[g.classificacao]}
                           </Badge>
                           <span className="text-xs text-muted-foreground font-normal">
-                            confiança {Math.round(g.confianca * 100)}% · {g.empresas.length}{" "}
-                            cadastros
+                            confiança {Math.round(g.confianca * 100)}%
                           </span>
                         </span>
                         <span className="flex items-center gap-1">
@@ -179,7 +209,11 @@ export function DuplicadosEmpresasView() {
                             onClick={() => setExpandido(aberto ? null : g.chave)}
                             aria-expanded={aberto}
                           >
-                            {aberto ? "Ocultar comparação" : "Comparar"}
+                            {aberto ? (
+                              <>Ocultar <ChevronUp className="h-3.5 w-3.5 ml-1" /></>
+                            ) : (
+                              <>Comparar <ChevronDown className="h-3.5 w-3.5 ml-1" /></>
+                            )}
                           </Button>
                           <Button
                             variant="ghost"
@@ -193,104 +227,101 @@ export function DuplicadosEmpresasView() {
                           </Button>
                         </span>
                       </CardTitle>
+                      {/* Nomes visíveis mesmo recolhido — antes só apareciam clicando em
+                          "Comparar", obrigando a abrir todo card só para saber QUAIS
+                          cadastros estão sendo comparados. */}
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
+                        {g.empresas.map((e, i) => (
+                          <span key={e.id} className="inline-flex items-center gap-1">
+                            {i > 0 && <span className="text-muted-foreground">↔</span>}
+                            <Link to="/empresas/$id" params={{ id: e.id }} className="hover:underline hover:text-accent">
+                              {e.nome}
+                            </Link>
+                            {e.id === principal.id && g.empresas.length > 1 && (
+                              <Badge variant="outline" className="text-[9px] bg-success/15 text-success border-success/30">
+                                principal sugerido
+                              </Badge>
+                            )}
+                          </span>
+                        ))}
+                      </div>
                       <div className="text-xs text-muted-foreground">
                         {g.evidencias.join(" · ") || "sem evidência forte"}
                         {g.conflitos.length > 0 && (
-                          <span className="text-destructive">
-                            {" "}
-                            · conflitos: {g.conflitos.join(", ")}
-                          </span>
+                          <span className="text-destructive"> · conflitos: {g.conflitos.join(", ")}</span>
                         )}
                       </div>
                     </CardHeader>
 
                     {aberto && (
-                      <CardContent className="pt-0">
+                      <CardContent className="pt-0 space-y-3">
+                        {iguais.length > 0 && (
+                          <p className="text-xs text-muted-foreground">
+                            Campos iguais nos {g.empresas.length} cadastros:{" "}
+                            {iguais.map((l) => `${l.rotulo} (${l.valorComum})`).join(", ")}.
+                          </p>
+                        )}
                         <div className="overflow-x-auto">
                           <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead className="text-xs">Campo</TableHead>
-                                {g.empresas.map((e) => (
-                                  <TableHead key={e.id} className="text-xs">
-                                    <span className="inline-flex items-center gap-1 flex-wrap">
-                                      <Link
-                                        to="/empresas/$id"
-                                        params={{ id: e.id }}
-                                        className="hover:underline hover:text-accent"
-                                      >
-                                        {e.nome}
-                                      </Link>
-                                      {e.id === principal.id && (
-                                        <Badge
-                                          variant="outline"
-                                          className="text-[9px] bg-success/15 text-success border-success/30"
-                                        >
-                                          principal sugerido
-                                        </Badge>
-                                      )}
-                                    </span>
-                                  </TableHead>
-                                ))}
-                              </TableRow>
-                            </TableHeader>
                             <TableBody>
-                              <Linha
-                                rotulo="Domínio"
-                                grupo={g}
-                                valor={(e) => dominioDeWebsite(e.website)}
-                              />
-                              <Linha rotulo="Website" grupo={g} valor={(e) => e.website} />
-                              <Linha rotulo="LinkedIn" grupo={g} valor={(e) => e.linkedin} />
-                              <Linha rotulo="Segmento" grupo={g} valor={(e) => e.segmento} />
-                              <Linha rotulo="País" grupo={g} valor={(e) => e.pais} />
-                              <Linha rotulo="Estado" grupo={g} valor={(e) => e.estado} />
-                              <Linha rotulo="Situação" grupo={g} valor={(e) => e.status} />
-                              <Linha
-                                rotulo="Criada em"
-                                grupo={g}
-                                valor={(e) => formatDateBR(e.created_at ?? null)}
-                              />
-                              <Linha
-                                rotulo="Contatos"
-                                grupo={g}
-                                valor={(e) => String(vinculos[e.id]?.contatos ?? 0)}
-                              />
-                              <Linha
-                                rotulo="Oportunidades"
-                                grupo={g}
-                                valor={(e) => String(vinculos[e.id]?.oportunidades ?? 0)}
-                              />
-                              <Linha
-                                rotulo="Negócios"
-                                grupo={g}
-                                valor={(e) => String(vinculos[e.id]?.negocios ?? 0)}
-                              />
+                              {divergentes.length === 0 ? (
+                                <TableRow>
+                                  <TableCell className="text-xs text-muted-foreground p-2">
+                                    Nenhum campo diverge entre os cadastros — só o nome os separa.
+                                  </TableCell>
+                                </TableRow>
+                              ) : (
+                                divergentes.map((l) => (
+                                  <TableRow key={l.rotulo}>
+                                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                      {l.rotulo}
+                                    </TableCell>
+                                    {l.valores.map((v, i) => (
+                                      <TableCell key={g.empresas[i].id} className="text-xs text-destructive font-medium">
+                                        {v || "—"}
+                                      </TableCell>
+                                    ))}
+                                  </TableRow>
+                                ))
+                              )}
+                              <TableRow>
+                                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                  Vínculos
+                                </TableCell>
+                                {g.empresas.map((e) => {
+                                  const v = vinculos[e.id];
+                                  return (
+                                    <TableCell key={e.id} className="text-xs text-muted-foreground">
+                                      {v?.contatos ?? 0} contatos · {v?.oportunidades ?? 0} oportunidades ·{" "}
+                                      {v?.negocios ?? 0} negócios
+                                    </TableCell>
+                                  );
+                                })}
+                              </TableRow>
                             </TableBody>
                           </Table>
                         </div>
 
-                        <div className="mt-3 text-xs border rounded p-2 bg-muted/40 space-y-1">
-                          <div className="font-medium">
-                            Se estes cadastros fossem mesclados em {principal.nome}:
-                          </div>
-                          <div className="text-muted-foreground">
-                            {impacto.contatosMovidos} contato(s), {impacto.oportunidadesMovidas}{" "}
-                            oportunidade(s) e {impacto.negociosMovidos} negócio(s) passariam para o
-                            cadastro principal; {impacto.duplicadasIds.length} cadastro(s) seriam
-                            arquivados.
-                          </div>
-                          {impacto.camposEmConflito.length > 0 && (
-                            <div className="text-destructive">
-                              Campos divergentes que exigiriam decisão:{" "}
-                              {impacto.camposEmConflito.map((c) => c.campo).join(", ")}.
+                        {g.empresas.length > 1 && (
+                          <div className="text-xs border rounded p-2 bg-muted/40 space-y-1">
+                            <div className="font-medium">
+                              Se mesclados em {principal.nome}: {impacto.contatosMovidos} contato(s),{" "}
+                              {impacto.oportunidadesMovidas} oportunidade(s) e {impacto.negociosMovidos} negócio(s)
+                              passariam para o cadastro principal; {impacto.duplicadasIds.length} cadastro(s)
+                              seriam arquivados.
                             </div>
-                          )}
-                          <div className="text-muted-foreground">
-                            Simulação. A mesclagem de empresas depende de uma RPC transacional ainda
-                            não criada — ver PROPOSTAS_BANCO.md, proposta E.
+                            {impacto.camposEmConflito.length > 0 && (
+                              <div className="text-destructive">
+                                Campos divergentes que exigiriam decisão:{" "}
+                                {impacto.camposEmConflito.map((c) => c.campo).join(", ")}.
+                              </div>
+                            )}
+                            <div className="text-muted-foreground">
+                              Simulação — mesclagem de empresas depende de uma RPC transacional ainda não criada
+                              (proposta E).
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </CardContent>
                     )}
                   </Card>
@@ -312,43 +343,23 @@ export function DuplicadosEmpresasView() {
   );
 }
 
-function Indicador({ rotulo, valor, tom }: { rotulo: string; valor: number; tom?: "destructive" }) {
-  return (
-    <div className="rounded border px-3 py-2">
-      <div
-        className={`text-lg font-semibold ${tom === "destructive" && valor > 0 ? "text-destructive" : ""}`}
-      >
-        {valor}
-      </div>
-      <div className="text-xs text-muted-foreground">{rotulo}</div>
-    </div>
-  );
-}
-
-/** Linha da comparação lado a lado; destaca quando os valores divergem. */
-function Linha({
-  rotulo,
-  grupo,
-  valor,
-}: {
-  rotulo: string;
-  grupo: { empresas: EmpresaDuplicavel[] };
-  valor: (e: EmpresaDuplicavel) => string | null | undefined;
-}) {
-  const valores = grupo.empresas.map((e) => (valor(e) ?? "").trim());
-  const preenchidos = valores.filter(Boolean);
-  const divergem = new Set(preenchidos).size > 1;
-  return (
-    <TableRow>
-      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{rotulo}</TableCell>
-      {grupo.empresas.map((e, i) => (
-        <TableCell
-          key={e.id}
-          className={`text-xs ${divergem ? "text-destructive font-medium" : ""}`}
-        >
-          {valores[i] || "—"}
-        </TableCell>
-      ))}
-    </TableRow>
-  );
+/**
+ * Separa os campos de comparação em "divergentes" (aparecem sempre) e
+ * "iguais" (resumidos numa frase só) — nunca despejar as duas coisas juntas
+ * na mesma tabela (achado de 2026-08-22: "sem exagero de dados").
+ */
+function compararCampos(
+  grupo: GrupoDuplicadoEmpresa,
+  campos: { rotulo: string; valor: (e: EmpresaDuplicavel) => string | null | undefined }[],
+) {
+  const linhas = campos.map((campo) => {
+    const valores = grupo.empresas.map((e) => (campo.valor(e) ?? "").trim());
+    const preenchidos = valores.filter(Boolean);
+    const divergem = new Set(preenchidos).size > 1;
+    return { rotulo: campo.rotulo, valores, divergem, valorComum: preenchidos[0] ?? "" };
+  });
+  return {
+    divergentes: linhas.filter((l) => l.divergem),
+    iguais: linhas.filter((l) => !l.divergem && l.valorComum),
+  };
 }

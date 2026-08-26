@@ -340,6 +340,33 @@ export const STATUS_CONVERSA_ATIVA = [
 ] as const;
 
 /**
+ * Qualquer status (oficial atual OU legado) que só faz sentido existir DEPOIS
+ * de "Conectado" — usado pelo Controle BI (indicadores.ts,
+ * `filtrarContatosQueAlcancaramEtapa`) para decidir "este contato aceitou a
+ * conexão em algum momento?" a partir de uma linha de histórico, mesmo
+ * quando o literal exato "Conectado" nunca aparece nela. Achado real
+ * (2026-08-20): um contato cujo histórico só tem "Convite enviado" -> "Em
+ * conversa" (status LEGADO, pré-reestruturação) -> "Respondeu" -> "Perdido"
+ * claramente aceitou a conexão (não dá pra "responder"/estar "em conversa"
+ * sem antes ter conectado) — mas o literal "Conectado" nunca foi gravado.
+ * Diferente de STATUS_CONVERSA_ATIVA (que decide "conversa ativa AGORA", um
+ * conceito de status ATUAL): aqui qualquer OCORRÊNCIA passada already vale
+ * como prova, mesmo que o status atual já tenha mudado para "Perdido" depois.
+ * "Em nutrição"/"Ganho" entram aqui (diferente de STATUS_CONVERSA_ATIVA, que
+ * os exclui de propósito por não serem "conversa ativa") porque o objetivo
+ * aqui é só "passou por Conectado", não "está em conversa ativa hoje".
+ */
+export const STATUS_IMPLICAM_CONECTADO = new Set<string>([
+  "Conectado",
+  "Em nutrição",
+  "Em agendamento",
+  "Agendado",
+  "Em proposta",
+  "Ganho",
+  ...STATUS_CONVERSA_ATIVA,
+]);
+
+/**
  * Status negativos/encerramento de CONTATO — fonte central única (não espalhar esta
  * lista pelo projeto). Sempre prevalece sobre qualquer outra condição de "em
  * conversa" (mesmo com histórico de resposta ou negócio ativo vinculado).
@@ -586,25 +613,27 @@ export function isConversaAtiva(status: string): boolean {
 }
 
 /**
- * "Em conversa" (card do Dashboard, redefinição de 2026-08-12, a pedido
- * explícito do diretor comercial): SUBCONJUNTO ESTRITO de
- * STATUS_CONVERSA_ATIVA — só os 3 status oficiais de estágio avançado do
- * funil (agendamento em curso, reunião agendada, proposta em curso). SEM
- * nenhum legado ("Apresentação enviada", "Respondeu", "Em conversa" antigo,
- * "E-mail enviado" etc. NÃO contam aqui, mesmo contando em
+ * "Em agendamento" (card do Dashboard e do Controle BI — renomeado de "Em
+ * conversa" e RESTRITO em 2026-08-20, a pedido explícito do usuário):
+ * ESTRITAMENTE o status oficial "Em agendamento", nunca mais "Agendado"/"Em
+ * proposta" juntos (essa era a régua anterior, "Em conversa" — os dois
+ * agora têm cards/telas separados: "Em proposta" ganhou card próprio no
+ * Controle BI). SEM nenhum legado ("Apresentação enviada", "Respondeu", "Em
+ * conversa" antigo, "E-mail enviado" etc. NÃO contam aqui, mesmo contando em
  * STATUS_CONVERSA_ATIVA/isConversaAtiva). Distinta de propósito de
  * isConversaAtiva (mais ampla, usada por "Responderam", /responderam, pelo
  * badge "Em conversa ativa" de contatos/$id.tsx, pelos indicadores de
  * empresa e por /contatos?view=conversa-ativa — nenhum desses lugares foi
  * alterado por esta redefinição). Único outro consumidor desta régua mais
- * estrita: /em-conversa (destino do card do Dashboard) — precisa usar a
- * MESMA lista, nunca uma cópia, para o clique no card nunca divergir do
- * que a lista mostra.
+ * estrita: /em-conversa (destino do card do Dashboard, URL mantida por
+ * estabilidade de link apesar do rótulo mudar) — precisa usar a MESMA
+ * lista, nunca uma cópia, para o clique no card nunca divergir do que a
+ * lista mostra.
  */
-export const STATUS_EM_CONVERSA = ["Em agendamento", "Agendado", "Em proposta"] as const;
+export const STATUS_EM_AGENDAMENTO = ["Em agendamento"] as const;
 
-export function isEmConversa(status: string): boolean {
-  return (STATUS_EM_CONVERSA as readonly string[]).includes(status);
+export function isEmAgendamento(status: string): boolean {
+  return (STATUS_EM_AGENDAMENTO as readonly string[]).includes(status);
 }
 
 export function isEncerrado(status: string): boolean {
@@ -795,10 +824,54 @@ export function isEmpresaComAbordagemEmAndamento(contatosDaEmpresa: { status: st
  * (STATUS_CONVERSA_ATIVA), preservada sem alteração.
  */
 export function isEmpresaSemAbordagem(contatosDaEmpresa: { status: string }[]): boolean {
+  // isContatoJaAbordado (nunca isComunicacaoAtivaEnviada isolado) — MESMA
+  // régua do card "Abordados"/"Ainda não abordados" de contato (2026-08-20, a
+  // pedido explícito do usuário): um só contato "Perdido" na empresa já
+  // desqualifica ela de "sem abordagem" (perder pressupõe que já houve
+  // abordagem, mesmo sem uma mensagem especificamente registrada).
   return (
     contatosDaEmpresa.length > 0 &&
-    !contatosDaEmpresa.some((c) => isComunicacaoAtivaEnviada(c.status))
+    !contatosDaEmpresa.some((c) => isContatoJaAbordado(c))
   );
+}
+
+/**
+ * "Empresas sem conexão" (Dashboard, seção Empresas): reusa
+ * `isContatoConectadoOuAbordado` — universo de "conectados" já usado pelo card
+ * "Sem abordagem comercial" da página de Contatos (Seção 5) — nunca o literal
+ * `status === "Conectado"`, pois todo status igual ou posterior a "Abordado"
+ * (isComunicacaoAtivaEnviada) já implica conexão prévia por definição.
+ *
+ * Limitação já conhecida e documentada (não introduzida por esta métrica):
+ * "Perdido" fica de fora de `isContatoConectadoOuAbordado` porque é alcançável
+ * a partir de QUALQUER etapa, inclusive direto de "Convite enviado" sem nunca
+ * ter conectado — então uma empresa cujo único contato passou por
+ * Conectado → Perdido aparece aqui como "sem conexão", mesma limitação que já
+ * existe em STATUS_COM_CONEXAO (modeloComercial.ts) e em isSemAbordagemComercial.
+ */
+export function isEmpresaComConexao(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.some((c) => isContatoConectadoOuAbordado(c.status));
+}
+
+/** Empresa com contatos vinculados, porém nenhum conectado (empresas sem contato ficam de fora — ver isEmpresaComConexao). */
+export function isEmpresaSemConexao(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.length > 0 && !isEmpresaComConexao(contatosDaEmpresa);
+}
+
+/**
+ * Empresa com pelo menos um contato no status literal "Em agendamento"
+ * (isEmAgendamento — régua ESTRITA, restrita em 2026-08-20, nunca
+ * "Agendado"/"Em proposta" nem legado). Card "Empresas sem agendamento"
+ * (Dashboard, 2026-08-22): empresas com contatos vinculados, porém nenhum em
+ * agendamento — mesmo padrão de isEmpresaSemConexao (empresas sem contato
+ * ficam de fora, vacuamente).
+ */
+export function isEmpresaComAgendamento(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.some((c) => isEmAgendamento(c.status));
+}
+
+export function isEmpresaSemAgendamento(contatosDaEmpresa: { status: string }[]): boolean {
+  return contatosDaEmpresa.length > 0 && !isEmpresaComAgendamento(contatosDaEmpresa);
 }
 
 /** Empresa com pelo menos um contato abordado (status diferente de "Não conectado"). */
@@ -926,20 +999,46 @@ export function isMensagemEnviadaOuAlem(status: string): boolean {
  * comunicação ativa enviada pela EC. Substitui a antiga régua "confirmada"
  * (só reunião/oportunidade/cliente) — não existe mais categoria indeterminada
  * para separar em duas gavetas.
+ *
+ * "Perdido" SEMPRE conta como já abordado (regra geral do CRM, 2026-08-20, a
+ * pedido explícito do usuário): perder um contato pressupõe que ele já foi
+ * trabalhado antes (aceite de conexão, envio de convite, alguma abordagem) —
+ * não dá pra "perder" quem nunca foi contatado. Antes disto, um "Perdido"
+ * sem nenhuma mensagem registrada (ex.: perdido logo após "Convite enviado")
+ * caía incorretamente em "ainda não abordado".
  */
 export function isContatoJaAbordado(contato: { status: string }): boolean {
-  return isComunicacaoAtivaEnviada(contato.status);
+  return contato.status === "Perdido" || isComunicacaoAtivaEnviada(contato.status);
 }
 
 /**
  * Card "Ainda não abordados" — complemento exato de isContatoJaAbordado
- * (binário, sem categoria indeterminada). Inclui quem nunca foi trabalhado,
- * quem só está conectado e qualquer status legado sem evidência de
- * comunicação.
+ * (binário, sem categoria indeterminada, nunca uma segunda régua — ver ali
+ * para a regra de "Perdido"). Inclui quem nunca foi trabalhado, quem só está
+ * conectado e qualquer status legado sem evidência de comunicação.
  */
 export function isContatoAindaNaoAbordado(contato: { status: string }): boolean {
-  return !isComunicacaoAtivaEnviada(contato.status);
+  return !isContatoJaAbordado(contato);
 }
+
+/**
+ * Listas de status para os LINKS dos cards "Abordados"/"Ainda não abordados"
+ * da página da Empresa — precisam ser a MESMA régua de isContatoJaAbordado/
+ * isContatoAindaNaoAbordado (inclui "Perdido" em "já abordado"), nunca
+ * STATUS_COMUNICACAO_ATIVA_ENVIADA/STATUS_SEM_COMUNICACAO_ATIVA_ENVIADA
+ * (que documentadamente EXCLUEM "Perdido" de propósito — corretas para o
+ * significado mais estreito "teve mensagem confirmada", usado por outros
+ * consumidores como o card "Mensagens enviadas"). Sem isto, o número do
+ * card e o conjunto que o link abre voltariam a divergir (achado de
+ * 2026-08-13 que este arquivo já documentava, ver comentário em
+ * empresas/$id.tsx).
+ */
+export const STATUS_JA_ABORDADO = STATUS_ABORDAGEM_OFICIAIS.filter((s) =>
+  isContatoJaAbordado({ status: s }),
+);
+export const STATUS_AINDA_NAO_ABORDADO = STATUS_ABORDAGEM_OFICIAIS.filter(
+  (s) => !isContatoJaAbordado({ status: s }),
+);
 
 /**
  * Card "Conectados" — status literal "Conectado" (conexão aceita), independente
@@ -956,8 +1055,37 @@ export type GruposContatosEmpresa<T> = {
   conectados: T[];
   abordadosAtivos: T[];
   abordadosEncerrados: T[];
-  conversaAtiva: T[];
+  emAgendamento: T[];
 };
+
+/**
+ * Card "Encerrados" da página da Empresa — contato já abordado
+ * (isContatoJaAbordado) mas SEM trabalho ativo em curso: nem em agendamento,
+ * nem conectado aguardando mensagem, nem conversa ativa (literal ou legado).
+ * Cobre "Perdido" (sempre, regra geral do CRM de 2026-08-20) e qualquer
+ * status de mensagem/além que isContatoComunicacaoEmAndamento não considera
+ * "em andamento" (ex.: "Ganho", legados terminais como "Sem interesse"/"Sem
+ * fit"/"Cliente"). Mesma condição usada dentro de agruparContatosEmpresa —
+ * fonte única para o card e para STATUS_ABORDADO_ENCERRADO (link), nunca
+ * reescrita à mão em outro lugar.
+ */
+export function isContatoAbordadoEncerrado(status: string): boolean {
+  if (isEmAgendamento(status)) return false;
+  if (status === "Conectado") return false;
+  if (status === "Perdido") return true;
+  if (isConversaAtiva(status)) return false;
+  if (!(STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(status)) return false;
+  return !isContatoComunicacaoEmAndamento(status);
+}
+
+/**
+ * Derivada, nunca digitada à mão — para o link do card "Encerrados" filtrar
+ * exatamente o mesmo conjunto que o card conta (mesmo princípio de
+ * STATUS_JA_ABORDADO/STATUS_AINDA_NAO_ABORDADO acima).
+ */
+export const STATUS_ABORDADO_ENCERRADO = STATUS_ABORDAGEM_OFICIAIS.filter(
+  isContatoAbordadoEncerrado,
+);
 
 /**
  * Classificação dos contatos de uma empresa nos 5 BLOCOS DE LISTA exibidos na
@@ -972,22 +1100,29 @@ export type GruposContatosEmpresa<T> = {
  * Seção 7/9 da tarefa: um contato "Conectado" sem mensagem conta ao mesmo
  * tempo em "Conectados" E em "Ainda não abordados"). Esta função continua
  * sendo a fonte única só para QUAL BLOCO DE LISTA exibir cada contato — nunca
- * para os contadores desses 3 cards especificamente. "conversaAtiva" nos
- * cards ainda usa exatamente este grupo (sem divergência).
+ * para os contadores desses 3 cards especificamente. "emAgendamento" no card
+ * do topo ainda usa exatamente este grupo (sem divergência).
  *
  * Partição COMPLETA e SEM sobreposição de STATUS_ABORDAGEM_OFICIAIS, nesta ordem
  * de prioridade (cada contato cai em exatamente um grupo):
- * 1. conversaAtiva — isConversaAtiva(status) (Apresentação enviada, Em
- *    agendamento, Agendado, Em proposta + legado). Sempre prevalece sobre
- *    "já abordado".
+ * 1. emAgendamento — isEmAgendamento(status), ESTRITAMENTE só o literal "Em
+ *    agendamento" (renomeado de "conversaAtiva"/isConversaAtiva e RESTRINGIDO
+ *    em 2026-08-20, a pedido explícito do usuário — antes também incluía
+ *    "Agendado"/"Em proposta"/legado; esses agora caem em abordadosAtivos,
+ *    junto com o restante da comunicação em andamento). Sempre prevalece
+ *    sobre "já abordado".
  * 2. conectados — status === "Conectado" exclusivamente (card próprio; nunca
  *    duplicado em "ainda não abordados" nem em "já abordados").
- * 3. naoAbordados — "Não conectado", "Convite enviado": nenhum dos dois teve
+ * 3. abordadosEncerrados — "Perdido" SEMPRE cai aqui (regra geral do CRM,
+ *    2026-08-20: perder pressupõe abordagem prévia — nunca em "ainda não
+ *    abordados", mesmo sem uma mensagem especificamente registrada).
+ * 4. naoAbordados — "Não conectado", "Convite enviado": nenhum dos dois teve
  *    mensagem enviada.
- * 4/5. abordados (STATUS_MENSAGEM_OU_ALEM, exceto o que já foi para conversaAtiva)
- *    — split em abordadosAtivos (ainda em andamento) vs. abordadosEncerrados
- *    (Perdido/Ganho/Sem interesse/Sem fit/Cliente legado), mantendo o mesmo
- *    critério "fechado" usado por isContatoSemAtividade (atividades.ts).
+ * 5/6. abordados (STATUS_MENSAGEM_OU_ALEM, exceto o que já foi para
+ *    emAgendamento) — split em abordadosAtivos (ainda em andamento, agora
+ *    incluindo "Agendado"/"Em proposta") vs. abordadosEncerrados (Ganho/Sem
+ *    interesse/Sem fit/Cliente legado), mantendo o mesmo critério "fechado"
+ *    usado por isContatoSemAtividade (atividades.ts).
  */
 export function agruparContatosEmpresa<T extends { status: string }>(
   contatosDaEmpresa: T[],
@@ -997,23 +1132,44 @@ export function agruparContatosEmpresa<T extends { status: string }>(
     conectados: [],
     abordadosAtivos: [],
     abordadosEncerrados: [],
-    conversaAtiva: [],
+    emAgendamento: [],
   };
   for (const c of contatosDaEmpresa) {
-    if (isConversaAtiva(c.status)) {
-      grupos.conversaAtiva.push(c);
+    if (isEmAgendamento(c.status)) {
+      grupos.emAgendamento.push(c);
       continue;
     }
     if (c.status === "Conectado") {
       grupos.conectados.push(c);
       continue;
     }
+    // isContatoAbordadoEncerrado já cobre "Perdido" (SEMPRE encerrado — regra
+    // geral do CRM, 2026-08-20) e os status de mensagem/além que
+    // isContatoComunicacaoEmAndamento não considera em andamento (Ganho,
+    // legados terminais). Checado ANTES de isConversaAtiva/STATUS_MENSAGEM_OU_ALEM
+    // porque ela mesma já exclui conversaAtiva internamente — fonte única,
+    // nunca duas réguas divergentes para o mesmo bucket.
+    if (isContatoAbordadoEncerrado(c.status)) {
+      grupos.abordadosEncerrados.push(c);
+      continue;
+    }
+    // Status que eram "conversaAtiva" (STATUS_CONVERSA_ATIVA, régua AMPLA)
+    // antes da restrição de 2026-08-20 mas não são o literal estrito "Em
+    // agendamento" (ex.: "Agendado", "Em proposta", "Respondeu"/"Em conversa"
+    // legado) continuam sendo trabalho ATIVO em andamento — nunca "encerrado"
+    // só por terem saído do bucket restrito.
+    if (isConversaAtiva(c.status)) {
+      grupos.abordadosAtivos.push(c);
+      continue;
+    }
     if (!(STATUS_MENSAGEM_OU_ALEM as readonly string[]).includes(c.status)) {
       grupos.naoAbordados.push(c);
       continue;
     }
-    if (isContatoComunicacaoEmAndamento(c.status)) grupos.abordadosAtivos.push(c);
-    else grupos.abordadosEncerrados.push(c);
+    // Chegou até aqui: está em STATUS_MENSAGEM_OU_ALEM, não é conversaAtiva e
+    // isContatoAbordadoEncerrado já disse que não é terminal — só resta ser
+    // comunicação em andamento.
+    grupos.abordadosAtivos.push(c);
   }
   return grupos;
 }
@@ -1041,6 +1197,8 @@ export const VIEWS_EMPRESA_COM_AGREGACAO = new Set([
   "sem-conversa-ativa",
   "conversa-ativa",
   "abordagem-em-andamento",
+  "sem-conexao",
+  "sem-agendamento",
 ]);
 
 /**
@@ -1090,6 +1248,8 @@ export function resolverIdsPorViewAgregada(
     "sem-conversa-ativa": isEmpresaSemConversaAtiva,
     "conversa-ativa": isEmpresaEmConversaAtiva,
     "abordagem-em-andamento": isEmpresaComAbordagemEmAndamento,
+    "sem-conexao": isEmpresaSemConexao,
+    "sem-agendamento": isEmpresaSemAgendamento,
   };
   const predicado = preditos[view];
   const idsComContatoQueCasam = Object.entries(contatosPorEmpresa)

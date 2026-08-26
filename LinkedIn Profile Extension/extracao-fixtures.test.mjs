@@ -54,6 +54,7 @@ function criarNo(desc, pai = null) {
     parentElement: pai,
     children: filhos,
     _top: typeof desc.top === "number" ? desc.top : 0,
+    _left: typeof desc.left === "number" ? desc.left : 0,
     _texto: desc.texto || "",
     _attrs: {
       ...(desc.href !== undefined ? { href: desc.href } : {}),
@@ -63,7 +64,7 @@ function criarNo(desc, pai = null) {
       return Object.prototype.hasOwnProperty.call(this._attrs, nome) ? this._attrs[nome] : null;
     },
     getBoundingClientRect() {
-      return { top: this._top };
+      return { top: this._top, left: this._left };
     },
     get textContent() {
       // Igual ao DOM real: concatena o texto de toda a subárvore.
@@ -391,6 +392,39 @@ test("heading acima da dobra (top 0) é ignorado — pega o do perfil", () => {
     ],
   });
   assert.equal(r.nome, "Joana Ribeiro");
+});
+
+// Bug real (2026-08-21, perfil de Salatiel Ferreira Junior): um heading de
+// verdade (<h2>) de um card da BARRA LATERAL ("Conheça perfis Premium") tinha
+// `top` MENOR que o nome real — a barra lateral fica ao LADO do cabeçalho
+// (mesma altura ou mais alta), não abaixo dele, então "topo mais alto"
+// sozinho escolhia o card errado como nome. A coluna principal do perfil
+// sempre tem o menor `left` da página; a barra lateral sempre fica bem mais
+// à direita — por isso `left` decide o empate que `top` sozinho não resolve.
+test("heading de card da BARRA LATERAL com top menor que o do perfil é ignorado (left maior = coluna errada)", () => {
+  const r = extrairDe({
+    tag: "main",
+    filhos: [
+      {
+        tag: "aside",
+        left: 700,
+        filhos: [
+          { tag: "h2", texto: "Conheça perfis Premium", top: 20, left: 700 },
+          { tag: "span", texto: "Alana Maiumy", top: 50, left: 700 },
+        ],
+      },
+      {
+        tag: "section",
+        filhos: [
+          { tag: "h1", texto: "Salatiel Ferreira Junior", top: 100, left: 0 },
+          { tag: "div", texto: "Engenheiro Mecânico", top: 130, left: 0 },
+          { tag: "a", href: "/overlay/contact-info/", texto: "Dados de contato", top: 190, left: 0 },
+        ],
+      },
+    ],
+  });
+  assert.equal(r.nome, "Salatiel Ferreira Junior");
+  assert.notEqual(r.nome, "Conheça perfis Premium");
 });
 
 // ---------------------------------------------------------------------------

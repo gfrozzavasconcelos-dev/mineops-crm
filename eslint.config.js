@@ -79,7 +79,7 @@ export default tseslint.config(
     // background.js — por definição nada aqui tem uso "local". Os nomes NÃO
     // podem ser declarados como globals para este arquivo, senão cada definição
     // vira `no-redeclare` (mesma divisão usada para linkedin-utils.js).
-    files: ["LinkedIn Scr Extension/scraper-core.js", "LinkedIn Scr Extension/regra-crm.js"],
+    files: ["LinkedIn Scr Extension/scraper-core.js"],
     rules: { "no-unused-vars": "off" },
   },
   {
@@ -117,26 +117,9 @@ export default tseslint.config(
         scrCargoDoCartao: "readonly",
         scrPareceNaoSerNome: "readonly",
         scrValidarPagina: "readonly",
-        scrGerarCsvLeads: "readonly",
-        scrGerarCsvDescartes: "readonly",
-        scrGerarTextoParaCopiar: "readonly",
+        scrGerarTextoLeads: "readonly",
+        scrGerarTextoDescartes: "readonly",
         scrParsearKeywords: "readonly",
-        // regra-crm.js — espelho GERADO da régua do CRM (npm run
-        // sync:extension-simul8), carregado antes de content.js/background.js.
-        CRM_AREAS_OFICIAIS: "readonly",
-        CRM_AREA_TERMOS: "readonly",
-        CRM_SENIORIDADE_PRECEDENCIA: "readonly",
-        CRM_DESCARTAR: "readonly",
-        CRM_TECNICO: "readonly",
-        CRM_SENIORIDADES_LIDERANCA: "readonly",
-        CRM_PRESIDENTE: "readonly",
-        CRM_VICE_PRESIDENTE_REGEX_FONTE: "readonly",
-        crmNormalizarTextoProfissional: "readonly",
-        crmInferirAreaPorCargo: "readonly",
-        crmClassificarSenioridade: "readonly",
-        crmClassificarPrioridade: "readonly",
-        crmClassificarCargoCompleto: "readonly",
-        crmEnriquecerLote: "readonly",
       },
     },
   },

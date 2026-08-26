@@ -7,6 +7,11 @@
 // Cadência oficial de abordagem, desde a reestruturação de ponta a ponta da
 // régua comercial (2026-08-08):
 //   Convite enviado                     → +2 dias → verificar aceite
+//   Conectado                           → +2 dias → enviar primeira mensagem
+//     (regra adicionada em 2026-08-20, a pedido explícito do usuário: dá
+//     tempo antes de cobrar a abordagem, mas garante que o contato reapareça
+//     em Atividades para mover para "Em nutrição" — nunca fica esquecido
+//     "Conectado" indefinidamente)
 //   Em agendamento / Apresentação enviada → +7 dias, depois +7 dias (2 ciclos,
 //     MESMA config — ver DIAS_CADENCIA_AGENDAMENTO) → verificar confirmação/resposta
 //   2ª verificação vencida sem retorno → contato sai para a categoria
@@ -15,10 +20,10 @@
 // "Em nutrição" (comunicação mais passiva — material, artigo, case, convite
 // para webinar) NUNCA gera cadência automática — só marca que houve contato.
 //
-// Decisão de escopo (documentada por pedido explícito do usuário, reestruturação
-// original): "Conexão aceita" continua NÃO reintroduzido como status —
-// "Convite enviado" cobre convite + conexão aceita como um único estágio
-// ("Verificar aceite da conexão e enviar primeira mensagem").
+// "Conexão aceita" continua NÃO reintroduzido como status PRÓPRIO distinto de
+// "Conectado" — o status oficial já se chama "Conectado" (régua vigente desde
+// antes desta tarefa); a decisão histórica era sobre não criar um TERCEIRO
+// status só para o momento exato do aceite.
 //
 // Decisão de nomenclatura para "Lost/Fechado/Sem resposta" (contato sem retorno
 // após a última verificação): o CRM já tem o status "Perdido" na régua oficial de
@@ -35,7 +40,7 @@
 // CHECK constraint.
 // ---------------------------------------------------------------------------
 
-import { isContatoEmConversaAtiva, STATUS_ENCERRADO } from "./situacao";
+import { isContatoEmConversaAtiva, isContatoIniciado, STATUS_ENCERRADO } from "./situacao";
 
 /** Contato mínimo aceito por este módulo — Dashboard usa uma projeção enxuta; Contatos/Empresa usam o tipo completo. */
 export type ContatoParaAtividade = {
@@ -97,22 +102,100 @@ export function somarDias(dataISO: string, dias: number): string {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
-/** Dias corridos entre uma data prevista e hoje — positivo quando já venceu (atrasado há N dias). */
-export function diasDeAtraso(dataPrevista: string): number {
-  const [y1, m1, d1] = apenasData(dataPrevista).split("-").map(Number);
-  const [y2, m2, d2] = hojeISO().split("-").map(Number);
-  const ms = Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1);
-  return Math.round(ms / 86400000);
+function diaDaSemana(dataISO: string): number {
+  const [y, m, d] = dataISO.split("-").map(Number);
+  return new Date(y, m - 1, d).getDay(); // 0 = domingo, 6 = sábado
 }
 
-export function isFollowupHoje(contato: { proximo_followup?: string | null }): boolean {
-  if (!contato.proximo_followup) return false;
-  return apenasData(contato.proximo_followup) === hojeISO();
+/** true quando a data (YYYY-MM-DD, calendário local) cai em sábado ou domingo. */
+export function ehFimDeSemana(dataISO: string): boolean {
+  const dia = diaDaSemana(dataISO);
+  return dia === 0 || dia === 6;
 }
 
-export function isFollowupVencido(contato: { proximo_followup?: string | null }): boolean {
+/**
+ * Empurra uma data de fim de semana para a segunda-feira seguinte; dias úteis
+ * (segunda a sexta) voltam inalterados. Fonte única da regra de 2026-08-21 (a
+ * pedido explícito do usuário): "o CRM não pode contar sábado e domingo como
+ * dias a ser contados para fins de atraso, apenas de segunda a sexta-feira" —
+ * um prazo que cai num fim de semana só é exigível a partir da segunda.
+ */
+export function proximoDiaUtil(dataISO: string): string {
+  const dia = diaDaSemana(dataISO);
+  if (dia !== 0 && dia !== 6) return dataISO;
+  return somarDias(dataISO, dia === 6 ? 2 : 1); // sábado -> +2 (segunda); domingo -> +1 (segunda)
+}
+
+/** Dia útil mais recente ANTERIOR a uma data — recua sábado/domingo até cair numa segunda-a-sexta. */
+function diaUtilAnterior(dataISO: string): string {
+  let cursor = somarDias(dataISO, -1);
+  while (ehFimDeSemana(cursor)) cursor = somarDias(cursor, -1);
+  return cursor;
+}
+
+/**
+ * Dias ÚTEIS (segunda a sexta) estritamente entre `inicioISO` (exclusivo) e
+ * `fimISO` (inclusivo) — sábado/domingo nunca incrementam a contagem, e um
+ * `fimISO` que caia num fim de semana nunca soma além do que já valia na
+ * sexta-feira anterior (o "relógio" de atraso fica congelado no fim de
+ * semana, tanto para a contagem quanto para a transição hoje -> atrasada).
+ */
+function diasUteisEntre(inicioISO: string, fimISO: string): number {
+  if (fimISO <= inicioISO) return 0;
+  let cursor = inicioISO;
+  let contagem = 0;
+  while (cursor < fimISO) {
+    cursor = somarDias(cursor, 1);
+    if (!ehFimDeSemana(cursor)) contagem++;
+  }
+  return contagem;
+}
+
+export type EstadoDataPrevista = "futura" | "hoje" | "atrasada";
+
+/**
+ * Motor único de classificação de uma data prevista contra "hoje", já
+ * considerando fins de semana (2026-08-21, a pedido explícito do usuário: "o
+ * CRM não pode contar sábado e domingo como dias a ser contados para fins de
+ * atraso, apenas de segunda a sexta-feira"). Uma data que cai em sábado/
+ * domingo só é exigível a partir da segunda-feira seguinte (proximoDiaUtil),
+ * e nenhum sábado/domingo entre a data e hoje soma à contagem de atraso — ex.:
+ * um follow-up de sábado continua "hoje" no sábado, no domingo E na segunda,
+ * só vira "atrasada" na terça. Fonte única usada por diasDeAtraso/
+ * isFollowupHoje/isFollowupVencido/isAtividadeHoje/isAtividadeAtrasada/
+ * classificarTarefaPorData/getIntervaloFollowupPreset — nunca duplicar.
+ */
+function classificarDataPrevista(
+  dataISO: string,
+  hoje: string,
+): { estado: EstadoDataPrevista; diasUteisAtraso: number } {
+  if (dataISO > hoje) return { estado: "futura", diasUteisAtraso: 0 };
+  const diasUteisAtraso = diasUteisEntre(proximoDiaUtil(dataISO), hoje);
+  return { estado: diasUteisAtraso > 0 ? "atrasada" : "hoje", diasUteisAtraso };
+}
+
+/**
+ * Dias ÚTEIS entre uma data prevista e hoje — positivo quando já venceu
+ * (atrasado há N dias). Sábado/domingo nunca contam (ver classificarDataPrevista).
+ */
+export function diasDeAtraso(dataPrevista: string, hoje: string = hojeISO()): number {
+  return classificarDataPrevista(apenasData(dataPrevista), hoje).diasUteisAtraso;
+}
+
+export function isFollowupHoje(
+  contato: { proximo_followup?: string | null },
+  hoje: string = hojeISO(),
+): boolean {
   if (!contato.proximo_followup) return false;
-  return apenasData(contato.proximo_followup) < hojeISO();
+  return classificarDataPrevista(apenasData(contato.proximo_followup), hoje).estado === "hoje";
+}
+
+export function isFollowupVencido(
+  contato: { proximo_followup?: string | null },
+  hoje: string = hojeISO(),
+): boolean {
+  if (!contato.proximo_followup) return false;
+  return classificarDataPrevista(apenasData(contato.proximo_followup), hoje).estado === "atrasada";
 }
 
 /** Dias até a 1ª verificação de aceite, contados do envio do convite. */
@@ -140,16 +223,30 @@ export const DIAS_2A_VERIFICACAO_ACEITE = 7;
 export const DIAS_CADENCIA_AGENDAMENTO = 7;
 
 /**
+ * Dias até "Conectado" reaparecer em Atividades para enviar a primeira
+ * mensagem — regra adicionada em 2026-08-20, a pedido explícito do usuário:
+ * "toda vez que um contato passar para 'Conectado' ele é agendado para
+ * aparecer em atividades depois de dois dias, para que possamos executar
+ * abordagem para mover para 'Em nutrição'". Mesmo valor numérico de
+ * DIAS_1A_VERIFICACAO_ACEITE por coincidência, nunca reaproveitar essa
+ * constante aqui — são conceitos distintos (verificar aceite de convite vs.
+ * enviar a primeira mensagem pós-conexão) que podem divergir no futuro.
+ */
+export const DIAS_CADENCIA_PRIMEIRA_MENSAGEM = 2;
+
+/**
  * proximo_followup calculado a partir do novo status — null quando o status não
- * define regra automática. "Conectado" (aceitou a conexão, ainda sem mensagem)
- * NUNCA entra aqui de propósito — não inventa prazo para "enviar primeira
- * mensagem". "Em nutrição" também nunca entra — comunicação deliberadamente
- * mais passiva, sem cadência agressiva (Seção 6 da tarefa).
+ * define regra automática. "Em nutrição" nunca entra — comunicação
+ * deliberadamente mais passiva, sem cadência agressiva (Seção 6 da tarefa).
  *
  * "Convite enviado" agenda a 1ª verificação (+2 dias); "Não aceitou" (legado,
  * removido como status oficial em 2026-08-07, mantido aqui só como leitura de
  * dado real que ainda possa existir) agenda a 2ª e ÚLTIMA (+7 dias) — ver
- * verificacoesAceite.ts, régua independente desta.
+ * verificacoesAceite.ts, régua independente desta. "Conectado" agenda o envio
+ * da primeira mensagem (+2 dias, DIAS_CADENCIA_PRIMEIRA_MENSAGEM — regra de
+ * 2026-08-20): antes disto, "Conectado" nunca gerava prazo (ficava visível em
+ * Atividades imediatamente e para sempre, sem nunca sair de lá sozinho); agora
+ * some de "Hoje"/"Atrasadas" por 2 dias e reaparece automaticamente.
  *
  * "Em agendamento" e "Apresentação enviada" compartilham a MESMA config
  * (DIAS_CADENCIA_AGENDAMENTO, +7 dias) — o 1º follow-up é calculado aqui, na
@@ -164,6 +261,7 @@ export function calcularProximoFollowupPorStatus(
 ): string | null {
   if (status === "Convite enviado") return somarDias(dataBase, DIAS_1A_VERIFICACAO_ACEITE);
   if (status === "Não aceitou") return somarDias(dataBase, DIAS_2A_VERIFICACAO_ACEITE);
+  if (status === "Conectado") return somarDias(dataBase, DIAS_CADENCIA_PRIMEIRA_MENSAGEM);
   if (status === "Em agendamento" || status === "Apresentação enviada") {
     return somarDias(dataBase, DIAS_CADENCIA_AGENDAMENTO);
   }
@@ -184,6 +282,7 @@ export function calcularProximoFollowupPorStatus(
 export const STATUS_COM_CADENCIA_AUTOMATICA = [
   "Convite enviado",
   "Não aceitou",
+  "Conectado",
   "Em agendamento",
   "Apresentação enviada",
 ];
@@ -206,6 +305,9 @@ export function getRotuloReagendarCadencia(status: string): string | null {
   }
   if (status === "Não aceitou") {
     return `Ainda não aceitou — reagendar +${DIAS_2A_VERIFICACAO_ACEITE} dias`;
+  }
+  if (status === "Conectado") {
+    return `Ainda sem primeira mensagem — reagendar +${DIAS_CADENCIA_PRIMEIRA_MENSAGEM} dias`;
   }
   if (status === "Em agendamento") {
     return `Ainda sem confirmação da agenda — reagendar +${DIAS_CADENCIA_AGENDAMENTO} dias`;
@@ -247,7 +349,10 @@ export function getIntervaloFollowupPreset(
 ): { de: string | null; ate: string | null } {
   switch (preset) {
     case "vencido":
-      return { de: null, ate: somarDias(hoje, -1) };
+      // Não é sempre "ontem": um follow-up de sábado/domingo só conta como
+      // vencido a partir de terça (ver classificarDataPrevista) — o limite
+      // superior é o dia útil anterior a hoje, pulando o fim de semana.
+      return { de: null, ate: diaUtilAnterior(hoje) };
     case "hoje":
       return { de: hoje, ate: hoje };
     case "proximos7":
@@ -267,10 +372,10 @@ export type PatchRegraFollowup = {
 
 /**
  * Monta o patch a salvar quando o status de um contato muda: aplica a cadência
- * automática (Convite enviado → +2 dias; Em agendamento/Apresentação enviada →
- * +7 dias) e preenche data_primeira_abordagem na primeira vez que o contato
- * deixa de ser "Não conectado". "Em nutrição" NUNCA entra em
- * calcularProximoFollowupPorStatus — não agenda nada.
+ * automática (Convite enviado → +2 dias; Conectado → +2 dias; Em agendamento/
+ * Apresentação enviada → +7 dias) e preenche data_primeira_abordagem na
+ * primeira vez que o contato deixa de ser "Não conectado". "Em nutrição"
+ * NUNCA entra em calcularProximoFollowupPorStatus — não agenda nada.
  *
  * Se o novo status SAI da cadência automática (ex.: contato foi agendado, ou
  * foi encerrado) e o status ANTERIOR estava na cadência, limpa proximo_followup
@@ -426,6 +531,30 @@ export function getDescricaoAtividadeContato(contato: ContatoParaAtividade): str
 }
 
 /**
+ * Contato JÁ INICIADO (isContatoIniciado — nunca "Não conectado": um lead
+ * ainda não abordado não tem cadência nenhuma por desenho, não é uma falha de
+ * cobertura, é o estoque normal de prospecção ainda não trabalhado) e
+ * comercialmente ATIVO (getTipoAtividadeContato !== null — exclui também
+ * encerrado/Ganho/Cliente e "Em nutrição", que por desenho nunca gera prazo
+ * automático) mas sem NENHUM `proximo_followup` definido — indicador de
+ * COBERTURA (BI "Qualidade da Operação"): diferente de "vencido" (que exige
+ * uma data no passado), este é o caso em que a cadência nunca foi agendada
+ * para um contato que JÁ está em andamento. Cobre tanto quem deveria ter
+ * cadência automática (status em STATUS_COM_CADENCIA_AUTOMATICA, mas por
+ * algum motivo ficou sem data — ex.: edição manual de status) quanto quem
+ * depende de próxima ação MANUAL ("Agendado"/"Em proposta"/conversa ativa,
+ * que nunca geram data sozinhas — ver aplicarRegraFollowupPorStatus) e ainda
+ * não recebeu uma.
+ */
+export function contatoAtivoSemProximaAcao(contato: ContatoParaAtividade): boolean {
+  return (
+    isContatoIniciado(contato.status) &&
+    getTipoAtividadeContato(contato) !== null &&
+    !contato.proximo_followup
+  );
+}
+
+/**
  * Ação comercial recomendada para a página individual do contato e para a central
  * de atividades — cobre o ciclo inteiro (inclusive "Não conectado" e status
  * encerrados/Ganho), com o texto mais detalhado de cada etapa da cadência.
@@ -502,10 +631,11 @@ export function classificarTarefaPorData(
 ): FlagsTarefa {
   const inativa = isTarefaSemAtividade(t.status);
   const data = t.data_vencimento ? apenasData(t.data_vencimento) : null;
+  const estado = !inativa && data ? classificarDataPrevista(data, hoje).estado : null;
   return {
-    vencida: !inativa && !!data && data < hoje,
-    hoje: !inativa && data === hoje,
-    futura: !inativa && !!data && data > hoje,
+    vencida: estado === "atrasada",
+    hoje: estado === "hoje",
+    futura: estado === "futura",
     concluida: t.status === "Concluída",
   };
 }
@@ -564,16 +694,21 @@ export type NaturezaAtividade = "abordagem" | "tarefa" | "oportunidade";
 
 export type AtividadeComData = { dataPrevista: string | null };
 
-export function isAtividadeHoje(a: AtividadeComData): boolean {
-  return !!a.dataPrevista && apenasData(a.dataPrevista) === hojeISO();
+export function isAtividadeHoje(a: AtividadeComData, hoje: string = hojeISO()): boolean {
+  return (
+    !!a.dataPrevista && classificarDataPrevista(apenasData(a.dataPrevista), hoje).estado === "hoje"
+  );
 }
 
-export function isAtividadeAtrasada(a: AtividadeComData): boolean {
-  return !!a.dataPrevista && apenasData(a.dataPrevista) < hojeISO();
+export function isAtividadeAtrasada(a: AtividadeComData, hoje: string = hojeISO()): boolean {
+  return (
+    !!a.dataPrevista &&
+    classificarDataPrevista(apenasData(a.dataPrevista), hoje).estado === "atrasada"
+  );
 }
 
-export function isAtividadeFutura(a: AtividadeComData): boolean {
-  return !!a.dataPrevista && apenasData(a.dataPrevista) > hojeISO();
+export function isAtividadeFutura(a: AtividadeComData, hoje: string = hojeISO()): boolean {
+  return !!a.dataPrevista && apenasData(a.dataPrevista) > hoje;
 }
 
 /**
@@ -589,18 +724,19 @@ export function isAtividadeFutura(a: AtividadeComData): boolean {
  */
 export function podeReagendarCadencia(
   a: AtividadeComData & { rotuloReagendar: string | null },
+  hoje: string = hojeISO(),
 ): boolean {
-  return Boolean(a.rotuloReagendar) && (isAtividadeHoje(a) || isAtividadeAtrasada(a));
+  return Boolean(a.rotuloReagendar) && (isAtividadeHoje(a, hoje) || isAtividadeAtrasada(a, hoje));
 }
 
 /** Só as atividades (de qualquer natureza) com data_prevista === hoje. Nunca inclui atrasadas. */
 export function getAtividadesHoje<T extends AtividadeComData>(atividades: T[]): T[] {
-  return atividades.filter(isAtividadeHoje);
+  return atividades.filter((a) => isAtividadeHoje(a));
 }
 
 /** Só as atividades (de qualquer natureza) com data_prevista < hoje. Nunca inclui as de hoje. */
 export function getAtividadesAtrasadas<T extends AtividadeComData>(atividades: T[]): T[] {
-  return atividades.filter(isAtividadeAtrasada);
+  return atividades.filter((a) => isAtividadeAtrasada(a));
 }
 
 export type ResumoAtividades = {
@@ -624,11 +760,12 @@ export type ResumoAtividades = {
  */
 export function getResumoAtividades(
   atividades: Array<AtividadeComData & { natureza: NaturezaAtividade }>,
+  hoje: string = hojeISO(),
 ): ResumoAtividades {
   return {
-    totalHoje: atividades.filter(isAtividadeHoje).length,
-    totalAtrasadas: atividades.filter(isAtividadeAtrasada).length,
-    totalFuturas: atividades.filter(isAtividadeFutura).length,
+    totalHoje: atividades.filter((a) => isAtividadeHoje(a, hoje)).length,
+    totalAtrasadas: atividades.filter((a) => isAtividadeAtrasada(a, hoje)).length,
+    totalFuturas: atividades.filter((a) => isAtividadeFutura(a, hoje)).length,
     totalPendentes: atividades.length,
     totalAbordagens: atividades.filter((a) => a.natureza === "abordagem").length,
     totalTarefas: atividades.filter((a) => a.natureza === "tarefa").length,

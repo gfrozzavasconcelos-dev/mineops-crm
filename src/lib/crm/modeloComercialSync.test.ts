@@ -50,6 +50,10 @@ import {
   getRotuloVerificacaoAceiteComPrazo,
 } from "./verificacoesAceite";
 import { TIPOS_EVENTO_COMERCIAL } from "./constants";
+import {
+  TIPOS_EVENTO_EXECUCAO_CADENCIA,
+  isEventoExecucaoCadencia,
+} from "./execucaoCadencia";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(__dirname, "../../..");
@@ -73,6 +77,8 @@ type Ext = {
   estaNaCategoriaEspecialVerificacaoExt: (contagem: number, status: string) => boolean;
   getRotuloVerificacaoAceiteComPrazoExt: (status: string, contagem: number) => string;
   chaveIdempotenciaInteracaoExt: (c: string, t: string, d: string) => string;
+  TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT: string[];
+  isEventoExecucaoCadenciaExt: (tipo: string | null | undefined) => boolean;
 };
 
 function carregarSandbox(): Ext {
@@ -90,7 +96,9 @@ function carregarSandbox(): Ext {
       "this.getMaxVerificacoesAceiteExt = getMaxVerificacoesAceiteExt;" +
       "this.estaNaCategoriaEspecialVerificacaoExt = estaNaCategoriaEspecialVerificacaoExt;" +
       "this.getRotuloVerificacaoAceiteComPrazoExt = getRotuloVerificacaoAceiteComPrazoExt;" +
-      "this.chaveIdempotenciaInteracaoExt = chaveIdempotenciaInteracaoExt;",
+      "this.chaveIdempotenciaInteracaoExt = chaveIdempotenciaInteracaoExt;" +
+      "this.TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT = TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT;" +
+      "this.isEventoExecucaoCadenciaExt = isEventoExecucaoCadenciaExt;",
     sandbox,
   );
   return sandbox as unknown as Ext;
@@ -560,5 +568,34 @@ test("rótulo com prazo da verificação de aceite é idêntico entre CRM e exte
         `"${status}" / contagem ${contagem}`,
       );
     }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Registro PROSPECTIVO de execução de cadência (fechamento de 2026-08-25) —
+// mesmo vocabulário de tipo técnico nos dois lados. Divergência aqui
+// contaminaria derivarModeloComercial(Ext). A gravação em si (incluindo
+// `prazo_anterior`, coluna própria de `interacoes` desde a versão atômica)
+// acontece dentro das RPCs Postgres, nunca mais em JS/TS de cada lado — nada
+// a comparar aqui além do vocabulário e do rótulo.
+// ---------------------------------------------------------------------------
+
+test("vocabulário de tipos técnicos de execução de cadência é idêntico entre CRM e extensão", () => {
+  assert.deepEqual([...ext.TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT], [...TIPOS_EVENTO_EXECUCAO_CADENCIA]);
+  const grafias = [...TIPOS_EVENTO_EXECUCAO_CADENCIA, "apresentacao_enviada", "Outro", null, undefined, ""];
+  for (const tipo of grafias) {
+    assert.equal(
+      ext.isEventoExecucaoCadenciaExt(tipo),
+      isEventoExecucaoCadencia(tipo),
+      `isEventoExecucaoCadencia divergente para "${tipo}"`,
+    );
+  }
+});
+
+test("rótulo humano dos tipos técnicos de execução de cadência é idêntico entre CRM e extensão, e nunca é confundido com marco comercial", () => {
+  for (const tipo of TIPOS_EVENTO_EXECUCAO_CADENCIA) {
+    assert.equal(ext.reconhecerEventoComercialExt(tipo), reconhecerEventoComercial(tipo), `"${tipo}" não pode ser reconhecido como marco comercial`);
+    assert.equal(ext.rotuloTipoInteracaoExt(tipo), rotuloTipoInteracao(tipo), `rótulo divergente para "${tipo}"`);
+    assert.notEqual(rotuloTipoInteracao(tipo), tipo, `"${tipo}" caiu no fallback genérico (slug cru) em vez de um rótulo humano`);
   }
 });

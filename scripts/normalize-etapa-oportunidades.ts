@@ -46,14 +46,14 @@ const restHeaders = {
   "Content-Type": "application/json",
 };
 
-type OportunidadeEtapa = { id: string; etapa: string };
+type OportunidadeEtapa = { id: string; etapa: string; empresa_id: string | null; contato_id: string | null };
 
 async function supaGetAllOportunidades(): Promise<OportunidadeEtapa[]> {
   const pageSize = 1000;
   let offset = 0;
   const all: OportunidadeEtapa[] = [];
   for (;;) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/oportunidades?select=id,etapa&order=id`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/oportunidades?select=id,etapa,empresa_id,contato_id&order=id`, {
       headers: { ...restHeaders, Range: `${offset}-${offset + pageSize - 1}` },
     });
     if (!res.ok) throw new Error(`GET oportunidades falhou: ${res.status} ${await res.text()}`);
@@ -74,6 +74,31 @@ async function supaUpdateEtapa(id: string, etapa: string): Promise<void> {
   if (!res.ok) throw new Error(`PATCH oportunidades/${id} falhou: ${res.status} ${await res.text()}`);
 }
 
+/**
+ * GAP corrigido (2ª auditoria de histórico operacional, 2026-08-25/26): este
+ * script fazia PATCH direto de oportunidades.etapa sem nunca gravar
+ * historico_transicoes_oportunidade — a tabela não existia quando o script
+ * foi escrito. Mesmo padrão já usado do lado Contato (normalize-status-
+ * abordagem.ts): best-effort, uma falha aqui nunca desfaz o PATCH já
+ * confirmado, só entra na lista de erros de histórico reportada ao final.
+ */
+async function supaInsertHistoricoEtapa(o: OportunidadeEtapa, etapaNova: string): Promise<void> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/historico_transicoes_oportunidade`, {
+    method: "POST",
+    headers: { ...restHeaders, Prefer: "return=minimal" },
+    body: JSON.stringify({
+      oportunidade_id: o.id,
+      contato_id: o.contato_id,
+      empresa_id: o.empresa_id,
+      etapa_anterior: o.etapa,
+      etapa_nova: etapaNova,
+      origem_alteracao: "automacao",
+      observacao: "normalize-etapa-oportunidades.ts: normalização de etapa legada/fora da régua oficial.",
+    }),
+  });
+  if (!res.ok) throw new Error(`POST historico_transicoes_oportunidade (oportunidade ${o.id}) falhou: ${res.status} ${await res.text()}`);
+}
+
 async function main() {
   console.log(`${APLICAR ? "[REAL] " : "[DRY-RUN] "}Normalizando Etapa de oportunidades existentes no Supabase…\n`);
 
@@ -87,11 +112,11 @@ async function main() {
     console.log(`  - "${etapa}": ${qtd} oportunidade(s)`);
   });
 
-  const mudancas: { id: string; de: string; para: string }[] = [];
+  const mudancas: { id: string; de: string; para: string; empresa_id: string | null; contato_id: string | null }[] = [];
   const semMudanca: string[] = [];
   for (const o of oportunidades) {
     const nova = normalizarEtapaOportunidade(o.etapa);
-    if (nova !== o.etapa) mudancas.push({ id: o.id, de: o.etapa, para: nova });
+    if (nova !== o.etapa) mudancas.push({ id: o.id, de: o.etapa, para: nova, empresa_id: o.empresa_id, contato_id: o.contato_id });
     else semMudanca.push(o.id);
   }
 
@@ -125,13 +150,23 @@ async function main() {
   console.log(`\nGravando ${mudancas.length} atualizações de etapa no Supabase…`);
   let atualizados = 0;
   const erros: { id: string; motivo: string }[] = [];
+  const errosHistorico: { id: string; motivo: string }[] = [];
   for (const m of mudancas) {
     try {
       await supaUpdateEtapa(m.id, m.para);
       atualizados++;
+      try {
+        await supaInsertHistoricoEtapa({ id: m.id, etapa: m.de, empresa_id: m.empresa_id, contato_id: m.contato_id }, m.para);
+      } catch (eHistorico) {
+        errosHistorico.push({ id: m.id, motivo: eHistorico instanceof Error ? eHistorico.message : String(eHistorico) });
+      }
     } catch (e) {
       erros.push({ id: m.id, motivo: e instanceof Error ? e.message : String(e) });
     }
+  }
+  if (errosHistorico.length > 0) {
+    console.log(`\n[aviso] histórico não registrado para ${errosHistorico.length} oportunidade(s) (PATCH já confirmado, não bloqueante):`);
+    errosHistorico.slice(0, 10).forEach((e) => console.log(`  - ${e.id}: ${e.motivo}`));
   }
 
   console.log("\n================ RESULTADO ================");

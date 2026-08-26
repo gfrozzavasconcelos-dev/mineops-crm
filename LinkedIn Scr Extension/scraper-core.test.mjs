@@ -47,15 +47,14 @@ const {
   scrNovaProvaFimDeLista,
   scrAvaliarProvaFimDeLista,
   scrValidarPagina,
-  scrGerarCsvLeads,
-  scrGerarCsvDescartes,
-  scrGerarTextoParaCopiar,
+  scrGerarTextoLeads,
+  scrGerarTextoDescartes,
   scrParsearKeywords,
 } = core;
 
 // `const` de topo NÃO vai para o global do vm (só `function` vai) — constantes
 // só chegam aqui pelo module.exports do próprio arquivo.
-const { SCR_COPIAR_CABECALHO } = core.module.exports;
+const { SCR_LEADS_CABECALHO } = core.module.exports;
 
 // ---------------------------------------------------------------------------
 // DOM falso mínimo: só o que scrEncontrarCartao/scrExtrairPerfis usam
@@ -437,40 +436,49 @@ test("página válida passa", () => {
 });
 
 // ---------------------------------------------------------------------------
-// CSV
+// TXT de leads/descartes (substituíram o CSV em 2026-08-20)
 // ---------------------------------------------------------------------------
 
-test("CSV escapa vírgula, aspas e quebra de linha (RFC 4180)", () => {
-  const csv = scrGerarCsvLeads([
+test("TXT neutraliza vírgula, aspas e quebra de linha dentro de um campo, sem nenhum escape RFC 4180 (formato de blocos, não CSV)", () => {
+  const txt = scrGerarTextoLeads([
     {
       empresa: 'Acme, "A"',
       nome: "Linha1\nLinha2",
       cargo: "Gerente",
       link: "l",
-      slug: "s",
-      coletadoEm: "d",
     },
   ]);
-  assert.ok(csv.includes('"Acme, ""A"""'));
-  assert.ok(csv.includes('"Linha1\nLinha2"'));
+  assert.ok(
+    txt.includes('Acme, "A"'),
+    "vírgula/aspas passam direto — não é CSV, não precisa escapar",
+  );
+  assert.ok(
+    !txt.includes("Linha1\nLinha2"),
+    "quebra de linha dentro do campo vira espaço, nunca linha nova",
+  );
+  assert.equal(
+    txt.split("\n").length,
+    SCR_LEADS_CABECALHO.length,
+    "um bloco de um contato sempre tem 4 linhas, mesmo com \\n dentro de um campo",
+  );
 });
 
-test("CSV de descartes registra motivo e detalhe", () => {
-  const csv = scrGerarCsvDescartes([
+test("TXT de descartes registra motivo e detalhe", () => {
+  const txt = scrGerarTextoDescartes([
     { tipo: "empresa", referencia: "u", motivo: "TIMEOUT_PASSO", detalhe: "estourou", quando: "d" },
   ]);
-  assert.ok(csv.includes("TIMEOUT_PASSO"));
-  assert.ok(csv.includes("Tipo,Empresa/URL,Motivo,Detalhe,Quando"));
+  assert.ok(txt.includes("TIMEOUT_PASSO"));
+  assert.ok(txt.includes("Tipo\tEmpresa/URL\tMotivo\tDetalhe\tQuando"));
 });
 
-test("campos nulos/ausentes não viram 'null'/'undefined' no CSV", () => {
-  const csv = scrGerarCsvLeads([{ nome: "João", cargo: null, slug: "s" }]);
-  assert.ok(!csv.includes("null"));
-  assert.ok(!csv.includes("undefined"));
+test("campos nulos/ausentes não viram 'null'/'undefined' no TXT", () => {
+  const txt = scrGerarTextoLeads([{ nome: "João", cargo: null }]);
+  assert.ok(!txt.includes("null"));
+  assert.ok(!txt.includes("undefined"));
 });
 
 // ---------------------------------------------------------------------------
-// Keywords múltiplas e saídas compiladas (CSV do CRM + texto para copiar).
+// Keywords múltiplas e saídas compiladas (TXT de leads).
 // ---------------------------------------------------------------------------
 
 test("scrParsearKeywords aceita vírgula, ponto e vírgula e linha nova, preservando a ORDEM digitada", () => {
@@ -628,52 +636,78 @@ test("querySelector que estoura não derruba a coleta", () => {
   assert.equal(scrNomeEmpresaDaPagina(ruim, "LinkedIn"), "ACME S.A.");
 });
 
-test("texto para copiar é separado por TAB (cola em colunas no Excel/Sheets)", () => {
-  const texto = scrGerarTextoParaCopiar([
-    { nome: "João", cargo: "Gerente", empresa: "Vale", link: "l", keyword: "gerente" },
+test("scrGerarTextoLeads gera um bloco legível por contato, um campo rotulado por linha", () => {
+  const texto = scrGerarTextoLeads([
+    { nome: "João", cargo: "Gerente", empresa: "Vale", link: "l" },
   ]);
   const linhas = texto.split("\n");
-  assert.equal(linhas[0].split("\t")[0], "Nome");
-  assert.equal(linhas[1].split("	").length, SCR_COPIAR_CABECALHO.length);
   assert.equal(
-    linhas[1].split("\t")[SCR_COPIAR_CABECALHO.indexOf("Status abordagem")],
-    "Não abordado",
+    linhas.length,
+    SCR_LEADS_CABECALHO.length,
+    "um bloco de um contato tem exatamente 4 linhas rotuladas",
   );
+  assert.equal(linhas[0], "Nome: João");
+  assert.equal(linhas[1], "Cargo: Gerente");
+  assert.equal(linhas[2], "Empresa: Vale");
+  assert.equal(linhas[3], "LinkedIn: l");
 });
 
-test("texto para copiar traz área/senioridade (régua do CRM), sem nenhuma coluna de filtro comercial", () => {
-  const texto = scrGerarTextoParaCopiar([
-    {
-      nome: "João",
-      cargo: "Gerente de Operações",
-      area: "Operações",
-      senioridade: "Gerente",
-      empresa: "Vale",
-      link: "l",
-      keyword: "gerente",
-    },
-  ]);
-  const col = texto.split("\n")[1].split("\t");
-  const em = (nome) => col[SCR_COPIAR_CABECALHO.indexOf(nome)];
-  assert.equal(em("Área"), "Operações");
-  assert.equal(em("Senioridade"), "Gerente");
-  for (const removida of ["Cargo normalizado", "Filtro SIMUL8", "Termos", "Motivo"]) {
+test("SCR_LEADS_CABECALHO é EXATAMENTE Nome/Cargo/Empresa/LinkedIn — sem nenhuma coluna de classificação/filtro comercial (2026-08-20: extensão virou extração pura de dados)", () => {
+  assert.deepEqual([...SCR_LEADS_CABECALHO], ["Nome", "Cargo", "Empresa", "LinkedIn"]);
+  for (const removida of [
+    "Área",
+    "Senioridade",
+    "Status abordagem",
+    "Prioridade",
+    "Canal",
+    "Canais de conversa",
+    "Fonte",
+    "Serviço/Produto",
+    "Keyword",
+    "Cargo normalizado",
+    "Filtro SIMUL8",
+    "Termos",
+    "Motivo",
+  ]) {
     assert.ok(
-      !SCR_COPIAR_CABECALHO.includes(removida),
-      `"${removida}" era exclusiva do filtro comercial removido em 2026-08-11 — não pode voltar ao cabeçalho`,
+      !SCR_LEADS_CABECALHO.includes(removida),
+      `"${removida}" não pode voltar ao cabeçalho — a extensão não classifica/filtra mais nada`,
     );
   }
 });
 
+test("scrGerarTextoLeads: um bloco por perfil, campos na ordem nome/cargo/empresa/link, blocos separados por linha em branco", () => {
+  const texto = scrGerarTextoLeads([
+    {
+      nome: "João",
+      cargo: "Gerente de Operações",
+      empresa: "Vale",
+      link: "https://linkedin.com/in/joao",
+    },
+    {
+      nome: "Maria",
+      cargo: "Analista de Planejamento",
+      empresa: "Vale",
+      link: "https://linkedin.com/in/maria",
+    },
+  ]);
+  assert.equal(
+    texto,
+    "Nome: João\nCargo: Gerente de Operações\nEmpresa: Vale\nLinkedIn: https://linkedin.com/in/joao" +
+      "\n\n" +
+      "Nome: Maria\nCargo: Analista de Planejamento\nEmpresa: Vale\nLinkedIn: https://linkedin.com/in/maria",
+  );
+});
+
 // ---------------------------------------------------------------------------
-// REGRA COMERCIAL DEFINITIVA (2026-08-11): todo contato raspado com sucesso
-// vai para o CSV — nenhum cargo, ausência de e-mail/telefone ou "confiança"
-// de classificação pode tirar alguém da lista. scrGerarCsvLeads nunca filtra
-// (sempre foi um .map, nunca um .filter) — estes testes travam contra
-// regressão futura.
+// REGRA COMERCIAL DEFINITIVA (2026-08-11, ampliada em 2026-08-20): todo
+// contato raspado com sucesso vai para o TXT — nenhum cargo, ausência de
+// e-mail/telefone ou "confiança" de classificação pode tirar alguém da lista.
+// scrGerarTextoLeads nunca filtra (sempre foi um .map, nunca um .filter) —
+// estes testes travam contra regressão futura.
 // ---------------------------------------------------------------------------
 
-test("todo perfil da lista aparece no CSV, qualquer que seja o cargo (RH, Marketing, Jurídico, estágio, cargo vazio)", () => {
+test("todo perfil da lista aparece no TXT, qualquer que seja o cargo (RH, Marketing, Jurídico, estágio, cargo vazio)", () => {
   const perfis = [
     { nome: "Ana", cargo: "Analista de RH", empresa: "X", link: "l1" },
     { nome: "Bruno", cargo: "Estagiário de Marketing", empresa: "X", link: "l2" },
@@ -682,26 +716,22 @@ test("todo perfil da lista aparece no CSV, qualquer que seja o cargo (RH, Market
     { nome: "Elis", cargo: null, empresa: "X", link: "l5" },
     { nome: "Fábio", cargo: "cargo nunca visto em lugar nenhum", empresa: "X", link: "l6" },
   ];
-  const csv = scrGerarCsvLeads(perfis);
-  const linhas = csv.trim().split("\r\n");
-  assert.equal(
-    linhas.length,
-    perfis.length + 1,
-    "cabeçalho + uma linha por perfil, nenhum descartado",
-  );
+  const txt = scrGerarTextoLeads(perfis);
+  const blocos = txt.split("\n\n");
+  assert.equal(blocos.length, perfis.length, "um bloco por perfil, nenhum descartado");
   for (const p of perfis) {
-    assert.ok(csv.includes(p.nome), `"${p.nome}" precisa aparecer no CSV`);
+    assert.ok(txt.includes(p.nome), `"${p.nome}" precisa aparecer no TXT`);
   }
 });
 
-test("ausência de e-mail/telefone não exclui o contato do CSV", () => {
-  const csv = scrGerarCsvLeads([
+test("ausência de e-mail/telefone não exclui o contato do TXT (esses campos nem existem mais no formato)", () => {
+  const txt = scrGerarTextoLeads([
     { nome: "Sem contato", cargo: "Analista", empresa: "X", link: "l" },
   ]);
-  assert.ok(csv.includes("Sem contato"));
+  assert.ok(txt.includes("Sem contato"));
 });
 
-test("scrGerarCsvLeads não tem nenhum caminho de filtro/gating — é sempre um map 1:1", () => {
+test("scrGerarTextoLeads não tem nenhum caminho de filtro/gating — é sempre um map 1:1", () => {
   const n = 25;
   const perfis = Array.from({ length: n }, (_, i) => ({
     nome: `Pessoa ${i}`,
@@ -709,29 +739,107 @@ test("scrGerarCsvLeads não tem nenhum caminho de filtro/gating — é sempre um
     empresa: "X",
     link: `l${i}`,
   }));
-  const linhas = scrGerarCsvLeads(perfis).trim().split("\r\n");
-  assert.equal(
-    linhas.length,
-    n + 1,
-    "cabeçalho + N linhas, mesmo com cargos comercialmente divergentes",
-  );
+  const blocos = scrGerarTextoLeads(perfis).split("\n\n");
+  assert.equal(blocos.length, n, "N blocos, mesmo com cargos comercialmente divergentes");
 });
 
-test("texto para copiar neutraliza TAB/quebra dentro de um campo (nunca desalinha colunas)", () => {
-  const texto = scrGerarTextoParaCopiar([
-    { nome: "João\tSilva", cargo: "Gerente\nOperações", empresa: "X", link: "l", keyword: "" },
+test("scrGerarTextoLeads neutraliza TAB/quebra dentro de um campo (nunca quebra o bloco em linhas extras)", () => {
+  const texto = scrGerarTextoLeads([
+    { nome: "João\tSilva", cargo: "Gerente\nOperações", empresa: "X", link: "l" },
   ]);
   const linhas = texto.split("\n");
-  assert.equal(linhas.length, 2, "campo com \n não pode virar linha nova");
   assert.equal(
-    linhas[1].split("	").length,
-    SCR_COPIAR_CABECALHO.length,
-    "campo com TAB não pode virar coluna nova",
+    linhas.length,
+    SCR_LEADS_CABECALHO.length,
+    "um bloco de um contato sempre tem 4 linhas, nunca mais",
   );
+  assert.equal(linhas[0], "Nome: João Silva");
+  assert.equal(linhas[1], "Cargo: Gerente Operações");
 });
 
-test("texto para copiar de lote vazio traz só o cabeçalho", () => {
-  assert.equal(scrGerarTextoParaCopiar([]).split("\n").length, 1);
+test("scrGerarTextoLeads de lote vazio traz string vazia (nenhum bloco)", () => {
+  assert.equal(scrGerarTextoLeads([]), "");
+});
+
+// ---------------------------------------------------------------------------
+// Injeção de fórmula (CSV/formula injection, OWASP) — cargo/empresa vêm de
+// perfis públicos do LinkedIn, fora do nosso controle; um valor começando com
+// =, +, - ou @ vira fórmula/comando executável se o TXT for colado numa
+// célula de Excel/Sheets. scrGerarTextoLeads precisa neutralizar isso sem
+// alterar o texto de valores legítimos.
+// ---------------------------------------------------------------------------
+
+test("scrGerarTextoLeads neutraliza valor começando com '=' (ex.: fórmula de planilha)", () => {
+  const texto = scrGerarTextoLeads([{ nome: "A", cargo: "=SUM(A1:A2)", empresa: "X", link: "l" }]);
+  assert.equal(texto.split("\n")[1], "Cargo: '=SUM(A1:A2)");
+});
+
+test("scrGerarTextoLeads neutraliza valor começando com '+' (ex.: '+cmd|...')", () => {
+  const texto = scrGerarTextoLeads([
+    { nome: "A", cargo: "X", empresa: "+cmd|'/practice'!A1", link: "l" },
+  ]);
+  assert.equal(texto.split("\n")[2], "Empresa: '+cmd|'/practice'!A1");
+});
+
+test("scrGerarTextoLeads neutraliza valor começando com '-' (ex.: '-1+2')", () => {
+  const texto = scrGerarTextoLeads([{ nome: "-1+2", cargo: "X", empresa: "X", link: "l" }]);
+  assert.equal(texto.split("\n")[0], "Nome: '-1+2");
+});
+
+test("scrGerarTextoLeads neutraliza valor começando com '@' (ex.: função DDE do Excel)", () => {
+  const texto = scrGerarTextoLeads([
+    { nome: "A", cargo: "X", empresa: "X", link: "@SUM(1+1)*cmd|' /C calc'!A1" },
+  ]);
+  assert.equal(texto.split("\n")[3], "LinkedIn: '@SUM(1+1)*cmd|' /C calc'!A1");
+});
+
+test("scrGerarTextoLeads NUNCA prefixa texto normal (nome/cargo/empresa comuns não ganham apóstrofo)", () => {
+  const texto = scrGerarTextoLeads([
+    { nome: "João da Silva", cargo: "Diretor-Geral", empresa: "Empresa & Cia", link: "l" },
+  ]);
+  const linhas = texto.split("\n");
+  assert.equal(linhas[0], "Nome: João da Silva");
+  assert.equal(
+    linhas[1],
+    "Cargo: Diretor-Geral",
+    "hífen NO MEIO do texto não é injeção — só no início",
+  );
+  assert.equal(linhas[2], "Empresa: Empresa & Cia");
+});
+
+test("scrGerarTextoLeads: espaço antes do caractere especial também é neutralizado (trim acontece antes da checagem)", () => {
+  const texto = scrGerarTextoLeads([{ nome: "  =2+2", cargo: "X", empresa: "X", link: "l" }]);
+  assert.equal(texto.split("\n")[0], "Nome: '=2+2");
+});
+
+test("scrGerarTextoLeads: null/undefined nunca quebram a neutralização (viram string vazia, sem apóstrofo)", () => {
+  const texto = scrGerarTextoLeads([{ nome: null, cargo: undefined, empresa: "X", link: "l" }]);
+  const linhas = texto.split("\n");
+  assert.equal(linhas[0], "Nome: ");
+  assert.equal(linhas[1], "Cargo: ");
+});
+
+test("scrGerarTextoLeads: texto com acento/Unicode legítimo começando com caractere não-ASCII nunca é prefixado", () => {
+  const texto = scrGerarTextoLeads([
+    { nome: "Ángel Muñoz", cargo: "Engenheiro", empresa: "Ñ Corp", link: "l" },
+  ]);
+  const linhas = texto.split("\n");
+  assert.equal(linhas[0], "Nome: Ángel Muñoz");
+  assert.equal(linhas[2], "Empresa: Ñ Corp");
+});
+
+test("scrGerarTextoDescartes também neutraliza injeção de fórmula (TSV real — cada campo é uma célula própria)", () => {
+  const txt = scrGerarTextoDescartes([
+    {
+      tipo: "REJEITADO",
+      referencia: '=HYPERLINK("http://evil")',
+      motivo: "X",
+      detalhe: "d",
+      quando: "2026-08-26",
+    },
+  ]);
+  const linhaDados = txt.split("\n")[1];
+  assert.equal(linhaDados.split("\t")[1], '\'=HYPERLINK("http://evil")');
 });
 
 // ---------------------------------------------------------------------------
@@ -1102,120 +1210,83 @@ test("scrUrlTemKeyword: sem keyword não há o que conferir; URL sem filtro repr
 });
 
 // ---------------------------------------------------------------------------
-// CSV no formato EXATO exigido pelo CRM (especificação do usuário).
-// Ordem e nomes das colunas não podem mudar sem quebrar a importação.
+// TXT no formato EXATO de extração pura, em blocos legíveis (2026-08-20,
+// reescrito no mesmo dia — ver comentário de scrGerarTextoLeads em
+// scraper-core.js). Ordem e nomes dos campos não podem mudar sem quebrar a
+// leitura/importação manual do arquivo.
 // ---------------------------------------------------------------------------
 
 // Contrato revisado em 2026-08-05: SEM "Área" e SEM "Senioridade". Quem
-// classifica é o CRM, na importação — um valor no CSV VENCERIA a inferência e
-// congelaria no banco a conclusão de um espelho possivelmente desatualizado.
-const CABECALHO_CRM =
-  "index,Nome,Empresa,Cargo,LinkedIn,Email,Telefone," +
-  "Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Serviço/Produto";
-const COL = Object.fromEntries(CABECALHO_CRM.split(",").map((c, i) => [c, i]));
+// classifica é o CRM, na importação — um valor no arquivo VENCERIA a
+// inferência e congelaria no banco a conclusão de um espelho desatualizado.
 
-const semBom = (csv) => csv.replace(/^\ufeff/, "");
-
-test("cabeçalho do CSV é EXATAMENTE o especificado, na ordem especificada", () => {
-  assert.equal(semBom(scrGerarCsvLeads([])).split("\r\n")[0], CABECALHO_CRM);
-});
-
-test("CSV é UTF-8 com BOM e não contém a coluna Observações", () => {
-  const csv = scrGerarCsvLeads([]);
-  assert.equal(csv.charCodeAt(0), 0xfeff);
-  assert.ok(!csv.includes("Observa"));
-});
-
-test("uma linha por contato, com index sequencial começando em 1", () => {
-  const csv = semBom(
-    scrGerarCsvLeads([
-      { nome: "A", empresa: "X", cargo: "Gerente", link: "l1" },
-      { nome: "B", empresa: "X", cargo: "Diretor", link: "l2" },
-      { nome: "C", empresa: "X", cargo: "Coordenador", link: "l3" },
-    ]),
+test("bloco do TXT tem EXATAMENTE Nome/Cargo/Empresa/LinkedIn, nesta ordem", () => {
+  const linhas = scrGerarTextoLeads([
+    { nome: "A", empresa: "X", cargo: "Gerente", link: "l1" },
+  ]).split("\n");
+  assert.deepEqual(
+    linhas.map((l) => l.split(":")[0]),
+    ["Nome", "Cargo", "Empresa", "LinkedIn"],
   );
-  const linhas = csv.trim().split("\r\n");
-  assert.equal(linhas.length, 4); // cabeçalho + 3
-  assert.equal(linhas[1].split(",")[0], "1");
-  assert.equal(linhas[3].split(",")[0], "3");
 });
 
-test("Prioridade sempre 'Média' e Serviço/Produto sempre 'SIMUL8'", () => {
-  const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
-    .split("\r\n")[1]
-    .split(",");
-  assert.equal(linha[COL["Prioridade"]], "Média");
-  assert.equal(linha[COL["Serviço/Produto"]], "SIMUL8");
+test("TXT é texto puro, sem BOM e sem campo Observações", () => {
+  const txt = scrGerarTextoLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l1" }]);
+  assert.notEqual(txt.charCodeAt(0), 0xfeff);
+  assert.ok(!txt.includes("Observa"));
 });
 
-test("Status abordagem vem preenchido com o valor oficial do CRM", () => {
-  const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
-    .split("\r\n")[1]
-    .split(",");
-  assert.equal(linha[COL["Status abordagem"]], "Não abordado");
+test("um bloco por contato, um bloco para cada perfil coletado", () => {
+  const txt = scrGerarTextoLeads([
+    { nome: "A", empresa: "X", cargo: "Gerente", link: "l1" },
+    { nome: "B", empresa: "X", cargo: "Diretor", link: "l2" },
+    { nome: "C", empresa: "X", cargo: "Coordenador", link: "l3" },
+  ]);
+  const blocos = txt.split("\n\n");
+  assert.equal(blocos.length, 3);
+  assert.ok(blocos[0].startsWith("Nome: A"));
+  assert.ok(blocos[2].startsWith("Nome: C"));
 });
 
-test("campos sem informação ficam VAZIOS (Email, Telefone, Canal, Canais, Fonte)", () => {
-  const linha = semBom(scrGerarCsvLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l" }]))
-    .split("\r\n")[1]
-    .split(",");
-  for (const nome of ["Email", "Telefone", "Canal", "Canais de conversa", "Fonte"]) {
-    const i = COL[nome];
-    assert.equal(linha[i], "", `coluna ${i} deveria ficar vazia`);
-  }
+test("o TXT NÃO tem campo Área nem Senioridade — a extensão não classifica mais nada", () => {
+  const bloco = scrGerarTextoLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l1" }]);
+  assert.ok(!bloco.includes("Área"), "Área não pertence mais ao contrato");
+  assert.ok(!bloco.includes("Senioridade"), "Senioridade não pertence mais ao contrato");
 });
 
-const QUEBRA = "\r\n";
-
-test("o CSV NÃO tem coluna Área nem Senioridade — quem classifica é o CRM", () => {
-  const cab = semBom(scrGerarCsvLeads([])).split(QUEBRA)[0];
-  assert.ok(!cab.includes("Área"), "Área não pertence mais ao contrato");
-  assert.ok(!cab.includes("Senioridade"), "Senioridade não pertence mais ao contrato");
-});
-
-test("perfil classificado internamente não vaza Área/Senioridade para o CSV", () => {
-  // crmEnriquecerLote continua anexando area/senioridade ao perfil (o painel e o
-  // texto de conferência usam) — mas isso NÃO pode chegar ao arquivo do CRM.
-  const csv = semBom(
-    scrGerarCsvLeads([
-      {
-        nome: "A",
-        empresa: "X",
-        cargo: "Gerente de Manutenção",
-        link: "l",
-        area: "Operações",
-        senioridade: "Gerente",
-      },
-    ]),
-  );
-  assert.ok(!csv.includes("Operações"), "área não pode aparecer no CSV");
-  assert.equal(csv.split(QUEBRA)[1].split(",").length, CABECALHO_CRM.split(",").length);
-});
-
-test("coluna LinkedIn traz a URL normalizada do perfil", () => {
+test("campo LinkedIn traz a URL normalizada do perfil", () => {
   const p = scrAvaliarPerfil({
     nome: "João",
     cargo: "Gerente",
     link: "https://br.linkedin.com/in/joao-silva/?trk=x",
   }).perfil;
-  const linha = semBom(scrGerarCsvLeads([p]))
-    .split("\r\n")[1]
-    .split(",");
-  assert.equal(linha[COL["LinkedIn"]], "https://www.linkedin.com/in/joao-silva");
+  const linhaLinkedIn = scrGerarTextoLeads([p])
+    .split("\n")
+    .find((l) => l.startsWith("LinkedIn: "));
+  assert.equal(linhaLinkedIn, "LinkedIn: https://www.linkedin.com/in/joao-silva");
 });
 
-test("vírgula e aspas no conteúdo são escapadas sem deslocar colunas", () => {
-  const csv = semBom(
-    scrGerarCsvLeads([{ nome: "Ana, Souza", empresa: "X", cargo: 'Coord "PMO"', link: "l" }]),
-  );
-  const linha = csv.split("\r\n")[1];
-  assert.ok(linha.includes('"Ana, Souza"'));
-  assert.ok(linha.includes('"Coord ""PMO"""'));
+test("vírgula e aspas no conteúdo passam direto — não há escape de CSV para desalinhar", () => {
+  const txt = scrGerarTextoLeads([
+    { nome: "Ana, Souza", empresa: "X", cargo: 'Coord "PMO"', link: "l" },
+  ]);
+  const linhas = txt.split("\n");
+  assert.equal(linhas.length, 4, "vírgula/aspas no conteúdo não podem criar linha extra");
+  assert.equal(linhas[0], "Nome: Ana, Souza");
+  assert.equal(linhas[1], 'Cargo: Coord "PMO"');
 });
 
-test("as colunas de auditoria do filtro NÃO entram no CSV do CRM", () => {
-  const cab = semBom(scrGerarCsvLeads([])).split("\r\n")[0];
-  for (const proibida of ["resultado_filtro", "termos_inclusao", "motivo", "cargo_normalizado"]) {
-    assert.ok(!cab.includes(proibida), `${proibida} não pertence ao formato do CRM`);
+test("nenhum campo de classificação/filtro comercial entra no TXT", () => {
+  const bloco = scrGerarTextoLeads([{ nome: "A", empresa: "X", cargo: "Gerente", link: "l1" }]);
+  for (const proibida of [
+    "resultado_filtro",
+    "termos_inclusao",
+    "motivo",
+    "cargo_normalizado",
+    "Status abordagem",
+    "Prioridade",
+    "Serviço/Produto",
+  ]) {
+    assert.ok(!bloco.includes(proibida), `${proibida} não pertence mais ao formato`);
   }
 });

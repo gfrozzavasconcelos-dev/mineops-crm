@@ -119,9 +119,28 @@ test("oportunidade e negócio só são criados por submit explícito de formulá
 
 test("o card do Dashboard conta SÓ oportunidades, nunca oportunidades + negócios", () => {
   // Achado anterior da auditoria de publicação: o card somava as duas tabelas
-  // e a página de destino listava só uma. O comentário e a régua continuam.
-  const fonte = ler("src", "routes", "index.tsx");
-  assert.match(fonte, /oportunidades\.filter\(\(o\) => isOportunidadeAtiva\(o\.etapa\)\)/);
+  // e a página de destino listava só uma. Desde a agregação server-side
+  // (2026-08-26), a contagem roda dentro da RPC dashboard_kpis_agregados —
+  // oportunidades_abertas e negocios_ativos são campos SEPARADOS no retorno
+  // (nunca somados na SQL), e o card "Oportunidades abertas" no Dashboard lê
+  // só agregados?.oportunidades_abertas.
+  const indexFonte = ler("src", "routes", "index.tsx");
+  assert.match(indexFonte, /agregados\?\.oportunidades_abertas/);
+  assert.doesNotMatch(
+    indexFonte,
+    /oportunidades_abertas\s*\+\s*.*negocios/,
+    "oportunidades_abertas nunca pode ser somado a negócios no Dashboard",
+  );
+  const migracao = ler(
+    "supabase",
+    "migrations",
+    "20260826100000_dashboard_agregacao_server_side.sql",
+  );
+  assert.match(
+    migracao,
+    /'oportunidades_abertas',\s*ao\.oportunidades_abertas/,
+    "a RPC precisa devolver oportunidades_abertas como campo próprio, nunca somado a negócios",
+  );
 });
 
 test("Atividades trata oportunidade e negócio como origens distintas", () => {

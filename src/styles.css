@@ -1,11 +1,17 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
 
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Design system definition.
+ * Design system definition — direção "Precision Enterprise" (auditoria de
+ * redesign, 2026-08-23): plataforma comercial B2B madura e precisa, nunca
+ * decorativa. Cores convertidas para oklch a partir da paleta de marca
+ * (script de conversão sRGB->oklch, mesma fórmula do Tailwind/shadcn).
  *
  * The @theme inline block maps CSS custom properties to Tailwind utility
  * classes (e.g. --color-primary -> bg-primary, text-primary).
@@ -16,16 +22,25 @@
  * To add a new semantic color:
  * 1. Add the variable to :root (light value) and .dark (dark value)
  * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ *
+ * Radius: cada tier do @theme (sm/md/lg/xl) referencia um valor de PIXEL
+ * INDEPENDENTE em :root (--radius-badge/-control/-card/-panel), não mais um
+ * único --radius com offsets calc() — a "Precision Enterprise" pede valores
+ * distintos por papel (badge 5px, controle 7px, card 10px, painel 12px), que
+ * a escala calc() de 1 variável não conseguia expressar com precisão. Nomes
+ * de utilitário Tailwind (rounded-sm/md/lg/xl) continuam os mesmos — nenhum
+ * componente que já usa essas classes precisou mudar.
  */
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
-  --radius-4xl: calc(var(--radius) + 16px);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --radius-sm: var(--radius-badge);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-card);
+  --radius-xl: var(--radius-panel);
+  --radius-2xl: calc(var(--radius-panel) + 4px);
+  --radius-3xl: calc(var(--radius-panel) + 8px);
+  --radius-4xl: calc(var(--radius-panel) + 12px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -55,6 +70,8 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -66,44 +83,57 @@
 }
 
 :root {
-  --radius: 0.5rem;
-  /* Azul EC Projetos */
-  --background: oklch(0.985 0.005 240);
-  --foreground: oklch(0.22 0.05 250);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.05 250);
+  /* Radius por papel (Precision Enterprise) — ver comentário acima do @theme. */
+  --radius-badge: 0.3125rem; /* 5px */
+  --radius-control: 0.4375rem; /* 7px — botões, inputs, selects, textareas */
+  --radius-card: 0.625rem; /* 10px */
+  --radius-panel: 0.75rem; /* 12px — dialogs/sheets */
+
+  /* Marca EC Projetos — azul-marinho institucional (brand-900..500) */
+  --brand-900: oklch(0.228 0.054 252.8);
+  --brand-800: oklch(0.278 0.069 252.9);
+  --brand-700: oklch(0.351 0.09 251.8);
+  --brand-600: oklch(0.442 0.122 252.4);
+  --brand-500: oklch(0.542 0.154 252.5);
+
+  --background: oklch(0.978 0.005 258.3); /* bg-app */
+  --foreground: oklch(0.257 0.059 258); /* text-primary */
+  --card: oklch(1 0 0); /* bg-surface */
+  --card-foreground: oklch(0.257 0.059 258);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.05 250);
-  --primary: oklch(0.35 0.12 255);
+  --popover-foreground: oklch(0.257 0.059 258);
+  --primary: var(--brand-600);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.95 0.02 250);
-  --secondary-foreground: oklch(0.25 0.08 255);
-  --muted: oklch(0.96 0.008 250);
-  --muted-foreground: oklch(0.5 0.03 255);
-  --accent: oklch(0.55 0.15 245);
+  --secondary: oklch(0.968 0.007 247.9); /* bg-subtle */
+  --secondary-foreground: oklch(0.257 0.059 258);
+  --muted: oklch(0.968 0.007 247.9); /* bg-subtle */
+  --muted-foreground: oklch(0.497 0.042 253.7); /* text-secondary */
+  --accent: var(--brand-500);
   --accent-foreground: oklch(0.99 0 0);
-  --destructive: oklch(0.58 0.22 27);
+  --destructive: oklch(0.578 0.186 25.2); /* danger */
   --destructive-foreground: oklch(0.99 0 0);
-  --success: oklch(0.62 0.16 150);
+  --success: oklch(0.547 0.131 153.6);
   --success-foreground: oklch(0.99 0 0);
-  --warning: oklch(0.72 0.17 65);
-  --warning-foreground: oklch(0.2 0.05 60);
-  --border: oklch(0.9 0.01 250);
-  --input: oklch(0.93 0.012 250);
-  --ring: oklch(0.55 0.15 245);
-  --chart-1: oklch(0.55 0.15 245);
-  --chart-2: oklch(0.62 0.16 150);
-  --chart-3: oklch(0.72 0.17 65);
-  --chart-4: oklch(0.35 0.12 255);
-  --chart-5: oklch(0.65 0.2 20);
-  --sidebar: oklch(0.22 0.06 255);
-  --sidebar-foreground: oklch(0.96 0.01 250);
-  --sidebar-primary: oklch(0.55 0.15 245);
+  --warning: oklch(0.619 0.133 69.9);
+  --warning-foreground: oklch(0.257 0.059 258);
+  --info: oklch(0.495 0.124 253.2);
+  --info-foreground: oklch(0.99 0 0);
+  --border: oklch(0.932 0.011 256.7); /* border-subtle */
+  --input: oklch(0.932 0.011 256.7);
+  --ring: var(--brand-500);
+  --chart-1: var(--brand-500);
+  --chart-2: oklch(0.547 0.131 153.6);
+  --chart-3: oklch(0.619 0.133 69.9);
+  --chart-4: var(--brand-700);
+  --chart-5: oklch(0.578 0.186 25.2);
+  --sidebar: var(--brand-900);
+  --sidebar-foreground: oklch(0.94 0.012 256);
+  --sidebar-primary: var(--brand-500);
   --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.28 0.07 255);
+  --sidebar-accent: var(--brand-800);
   --sidebar-accent-foreground: oklch(0.99 0 0);
-  --sidebar-border: oklch(0.3 0.06 255);
-  --sidebar-ring: oklch(0.55 0.15 245);
+  --sidebar-border: var(--brand-800);
+  --sidebar-ring: var(--brand-500);
 }
 
 .dark {
@@ -149,5 +179,76 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Precision Enterprise — respeita prefers-reduced-motion (Fase P7). */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /*
+   * Scrollbar customizada da sidebar (data-sidebar="content" — o único
+   * elemento com overflow-auto da Sidebar, tanto na variante desktop quanto
+   * dentro do Sheet mobile; ver src/components/ui/sidebar.tsx). Reaproveita
+   * só tokens já existentes (--color-sidebar-foreground/-accent), nunca uma
+   * cor nova — trilho transparente (funde com o fundo azul-marinho da
+   * sidebar) e thumb translúcido "flutuante" (padding via border +
+   * background-clip, nunca encostando nas bordas), coerente com o resto do
+   * design "Precision Enterprise". Fora da sidebar, scrollbars continuam com
+   * a aparência nativa do navegador — escopo deliberadamente restrito.
+   */
+  /* Firefox (não suporta ::-webkit-scrollbar): fica isolado num
+     @supports para nunca competir com o path do Chrome/Edge abaixo — as
+     duas APIs de scrollbar juntas no MESMO seletor fazem o Chrome recente
+     (scrollbar "Fluent") ignorar ::-webkit-scrollbar-button e voltar a
+     mostrar as setinhas nativas, exatamente o efeito "genérico" que este
+     ajuste existe para evitar. */
+  @supports not selector(::-webkit-scrollbar) {
+    [data-sidebar="content"] {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in oklch, var(--color-sidebar-foreground) 22%, transparent) transparent;
+    }
+  }
+
+  [data-sidebar="content"]::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  [data-sidebar="content"]::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* Nunca as setinhas de rolagem nativas (estilo "navegador antigo") — só o
+     thumb flutuante, mesmo tratamento visual de apps modernos de referência. */
+  [data-sidebar="content"]::-webkit-scrollbar-button {
+    display: none;
+    height: 0;
+    width: 0;
+  }
+
+  [data-sidebar="content"]::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklch, var(--color-sidebar-foreground) 22%, transparent);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+    transition: background-color 0.15s ease-out;
+  }
+
+  [data-sidebar="content"]::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklch, var(--color-sidebar-foreground) 38%, transparent);
+  }
+
+  [data-sidebar="content"]::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in oklch, var(--color-sidebar-accent-foreground) 55%, transparent);
   }
 }

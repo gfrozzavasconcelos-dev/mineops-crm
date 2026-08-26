@@ -2,18 +2,21 @@
   "statusComCadencia": [
     "Convite enviado",
     "Não aceitou",
+    "Conectado",
     "Em agendamento",
     "Apresentação enviada"
   ],
   "diasPorStatus": {
     "Convite enviado": 2,
     "Não aceitou": 7,
+    "Conectado": 2,
     "Em agendamento": 7,
     "Apresentação enviada": 7
   },
   "rotuloPorStatus": {
     "Convite enviado": "Ainda não aceitou — reagendar +2 dias",
     "Não aceitou": "Ainda não aceitou — reagendar +7 dias",
+    "Conectado": "Ainda sem primeira mensagem — reagendar +2 dias",
     "Em agendamento": "Ainda sem confirmação da agenda — reagendar +7 dias",
     "Apresentação enviada": "Ainda sem resposta — reagendar +7 dias"
   }

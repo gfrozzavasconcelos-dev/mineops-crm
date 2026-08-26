@@ -253,9 +253,10 @@ Prioridade, Canal, Canais de conversa, Fonte, Serviço/Produto`. Sem
 classifica é o CRM, na importação, sempre com a régua viva); `Prioridade` =
 `Média`; `Serviço/Produto` = `SIMUL8`; `Status abordagem` = `Não abordado`;
 UTF-8 com BOM. Nenhuma coluna de classificação/decisão comercial entra aqui —
-o texto de conferência (TAB) e a tabela do painel ("👁 Ver") trazem
+o texto de conferência (TAB) e a tabela do painel ("👁 Ver") traziam
 área/senioridade só como informação visual (`regra-crm.js`), nunca decisão de
-quem entra ou sai do CSV.
+quem entra ou sai do CSV. **[OBSOLETO desde 2026-08-20]** — ver seção abaixo:
+o CSV/`regra-crm.js` foram substituídos por TXT sem nenhuma classificação.
 
 ## [ATUAL] Filtro comercial SIMUL8 removido por completo (2026-08-11)
 
@@ -317,6 +318,61 @@ recusou coletar — em vez de raspar a tela de login e gerar lixo.
 **Limite de verificação**: a coleta de uma página real de "Pessoas" exige sessão
 autenticada do LinkedIn e não pôde ser exercitada automaticamente. Todo o resto
 foi verificado ao vivo.
+
+## [ATUAL] Extração pura de dados — CSV/classificação removidos por completo (2026-08-20)
+
+Decisão explícita do usuário: a LinkedIn Scr Extension virou **apenas uma
+extensão de scraping de dados** — nome, cargo, empresa e link do LinkedIn de
+TODOS os funcionários da aba Pessoas, sem nenhum filtro nem classificação
+embutida. "Esqueça qualquer coisa relacionada a SIMUL8" (cotação literal do
+pedido) — nenhuma referência comercial a SIMUL8 sobrevive no código/UI da
+extensão.
+
+- **Filtro por keyword de cargo continua** (campo "Keywords de cargo",
+  popup.html — decisão explícita do usuário, revertendo uma remoção
+  intermediária desta mesma tarefa): a extensão delega o filtro ao próprio
+  campo de busca do LinkedIn (`content.js`, `aplicarFiltroKeyword`) — controle
+  TÉCNICO de escopo da coleta, nunca um filtro comercial. O que É garantido
+  sem exceção: **tudo que a extensão raspa da aba Pessoas para aquela(s)
+  keyword(s) vai para o TXT/"Copiar tudo", sem nenhum filtro adicional
+  depois** — `scrGerarTextoLeads`/`scrGerarTextoDescartes` continuam sendo um
+  `.map` 1:1, nunca um `.filter`.
+- **Sem mais CSV**: `scrGerarCsvLeads`/`scrGerarCsvDescartes`/
+  `SCR_CSV_CABECALHO`/`SCR_PRIORIDADE_PADRAO`/`SCR_SERVICO_PRODUTO_PADRAO`/
+  `SCR_STATUS_INICIAL`/`scrCampoCsv` foram deletados de `scraper-core.js`.
+  No lugar: `scrGerarTextoLeads`/`scrGerarTextoDescartes` — TXT sem BOM, sem
+  nenhuma coluna de CRM (Status/Prioridade/Canal/Fonte/Serviço-Produto
+  desapareceram — a extensão não alimenta mais o importador do CRM
+  diretamente). Downloads/botões do painel viraram `.txt` (`text/plain`),
+  não mais `.csv`.
+  `scrGerarTextoLeads` foi reescrita no mesmo dia (2ª vez): o formato inicial
+  era uma linha por contato com colunas separadas por TAB (pensado para colar
+  em Excel/Sheets), mas ficava ilegível num editor de texto comum sempre que
+  o Cargo era longo — a linha quebrava visualmente e o LinkedIn de um contato
+  se misturava com o Nome do contato seguinte. Formato atual: **blocos
+  legíveis**, um contato por bloco, campos na ordem de
+  `SCR_LEADS_CABECALHO = ["Nome","Cargo","Empresa","LinkedIn"]`, cada um em
+  sua própria linha rotulada (`Nome: ...`, `Cargo: ...`), blocos separados por
+  linha em branco. Não cola mais como colunas prontas numa planilha — decisão
+  explícita do usuário, priorizando legibilidade em texto puro.
+- **`regra-crm.js` deletado** — espelho gerado de área/senioridade/
+  prioridade do CRM (`crmEnriquecerLote` e afins). Removido junto:
+  `scripts/sync-extension-simul8.ts` (gerador) e
+  `src/lib/crm/simul8ScrSync.test.ts` (teste de paridade). Nenhum consumidor
+  restante — `fecharEmpresa` (`background.js`) agora só ordena `brutos` por
+  nome, sem enriquecer nada.
+- **Manifest/`importScripts`/`chrome.scripting.executeScript`**: os três
+  pontos de carregamento voltaram a ter só `scraper-core.js` + `content.js`
+  (era `scraper-core.js` + `regra-crm.js` + `content.js`).
+- **Branding**: `manifest.json` (`description`) e `popup.html` (cabeçalho)
+  não mencionam mais SIMUL8.
+- **CRM (`src/lib/crm/importacao-empresas-integracao.test.ts`)**: os testes
+  que travavam o contrato do CSV/`regra-crm.js` com o CRM foram removidos —
+  esse contrato não existe mais (a extensão não é mais uma fonte de CSV para
+  importação). `classify.ts`/`areaClassifier.ts` (classificação real do CRM
+  na importação) não mudaram — continuam sendo a única fonte de
+  área/senioridade, agora só para o CRM mesmo, nunca espelhada na extensão.
+- Testes: `test:scr-extension` 107/107.
 
 ## [ATUAL] Inventário real de extensões (corrigido em 2026-07-29)
 
@@ -398,12 +454,16 @@ independente, consultando o Supabase diretamente.
 ## [ATUAL] Segurança
 
 Nunca usar `service_role` no frontend/extensão — só a chave anônima/
-publicável, com RLS (RLS hoje está aberta — `FOR ALL USING (true)` em todas
-as tabelas — pendência conhecida, conscientemente adiada; ver
-`docs/claude/supabase-e-migrations.md`). `options.html` bloqueia
-heuristicamente colar uma chave que pareça `service_role`/`secret`.
-Credenciais nunca hardcoded no código — configuradas via
-`chrome.storage.local` pelo usuário.
+publicável, com RLS. **Correção (2026-08-26): esta seção estava desatualizada
+— dizia "RLS hoje está aberta", mas a RLS foi fechada em produção em
+2026-08-03** (`20260724100000_rls_exige_autenticacao.sql` aplicada — ver
+`docs/claude/current-state.md`, seção "[ATUAL] RLS ESTÁ APLICADA em produção").
+A extensão depende de login (Supabase Auth) desde então; sem sessão válida,
+nenhuma leitura funciona. `options.html` bloqueia heuristicamente colar uma
+chave que pareça `service_role`/`secret` (`pareceChaveSensivel`,
+`handleSaveConfig` — comportamento coberto por teste dedicado em
+`background.test.mjs`). Credenciais nunca hardcoded no código — configuradas
+via `chrome.storage.local` pelo usuário.
 
 ## [ATUAL] Identidade de perfil e resolução de contatos (2026-07-19)
 
@@ -450,52 +510,21 @@ A equivalência CRM ↔ extensão (incluindo a política de vínculo automático
 travada caso a caso em `src/lib/crm/resolverContato-paridade.test.ts`, que roda
 `linkedin-utils.js` num sandbox `vm`.
 
-**Motor antigo de pontuação** `[OBSOLETO]` — `src/lib/crm/linkedinResolucao.ts`
-(`pontuarCandidato`/`resolverContato`, escala 0–100) e o espelho
-`pontuarCandidatoExt`/`resolverContatoExt`. Nenhum fluxo os chama: só os
-próprios testes. Ficaram no repositório porque excluir arquivo relevante exige
-autorização explícita (CLAUDE.md, Seção 4) — **remoção recomendada**, já que
-duas réguas para a mesma decisão é exatamente o que o projeto proíbe.
-
-### [PENDENTE DE VALIDAÇÃO] Plano de remoção do motor antigo
-
-**Evidência de que está órfão** — `src/lib/crm/codigoObsoleto.test.ts` varre o
-repositório inteiro (exceto `node_modules` e gerados) e prova, a cada execução
-de `npm run test:crm`, que:
-
-- `linkedinResolucao.ts` só é importado pelo próprio teste;
-- `resolverContatoExt`/`pontuarCandidatoExt`/`classificarNivelPorScoreExt` só
-  são chamados pelo próprio teste da extensão;
-- `resolverContatoRobustoExt` (o operacional) não depende de nenhum deles;
-- `background.js` decide pelo resolvedor novo;
-- nenhum script de build/sync nem o `package.json` os referencia.
-
-O teste tem uma guarda contra passar por vacuidade (confere que a varredura
-encontrou o repositório) e falha se alguém voltar a usar o motor antigo — o que
-transformaria esta remoção planejada numa quebra.
-
-**Arquivos a remover, num commit isolado e sem nenhuma mudança funcional junto:**
-
-| Arquivo | Ação |
-|---|---|
-| `src/lib/crm/linkedinResolucao.ts` | remover |
-| `src/lib/crm/linkedinResolucao.test.ts` | remover |
-| `LinkedIn Profile Extension/linkedin-utils.js` | remover o bloco marcado `[OBSOLETO]` (de `FAIXAS_CONFIANCA_EXT` até o fim de `resolverContatoExt`) |
-| `LinkedIn Profile Extension/linkedin-utils.test.mjs` | remover os 3 testes de `resolverContatoExt` |
-| `src/lib/crm/codigoObsoleto.test.ts` | remover junto — perde o objeto |
-| `docs/claude/extensao-linkedin.md` | remover esta seção e a de `[OBSOLETO]` |
-
-**O que precisa continuar coberto depois da remoção** (nada aqui se perde: as
-mesmas garantias já existem no motor novo, em
-`src/lib/crm/resolverContato-paridade.test.ts` e `resolverContato.test.ts`):
-
-- URL com encoding diferente reconhecida sem revisão manual;
-- 2+ homônimos nunca confirmam automaticamente;
-- homônimo único vira `possible_match`, nunca `not_found`.
-
-**Verificação após remover:** `npm run test:crm`, `npm run test:linkedin-extension`,
-`npm run typecheck`, `npm run build`. Nenhum deles deve mudar de resultado —
-se algum quebrar, o código não estava órfão.
+**[REMOVIDO em 2026-08-26]** Motor antigo de pontuação —
+`src/lib/crm/linkedinResolucao.ts` (`pontuarCandidato`/`resolverContato`,
+escala 0–100) e o espelho `pontuarCandidatoExt`/`resolverContatoExt` em
+`linkedin-utils.js`. Esta seção descrevia o plano de remoção (órfão
+confirmado por `src/lib/crm/codigoObsoleto.test.ts` varrendo o repositório);
+a remoção foi autorizada e executada na auditoria de 2026-08-26 —
+`linkedinResolucao.ts`, `linkedinResolucao.test.ts` e
+`codigoObsoleto.test.ts` foram deletados, o bloco `[OBSOLETO]` saiu de
+`linkedin-utils.js` (mantendo `removerTitulosAcademicosExt`/
+`normalizarEmpresaChaveComparacaoExt`, reaproveitados pelo resolvedor
+robusto — não fazem parte do motor antigo), e os 4 testes de
+`resolverContatoExt`/`nomesIguaisExt` saíram de `linkedin-utils.test.mjs`.
+`resolverContatoRobustoExt` (o operacional) segue como o único motor,
+travado por `src/lib/crm/resolverContato-paridade.test.ts`. Verificado sem
+regressão: `test:crm`, `test:linkedin-extension`, `typecheck`, `build`.
 
 **Funções que NÃO saem** (usadas pelo motor novo e por outros fluxos):
 `normalizeNomeChaveExt`, `nomesIguaisExt`, `similaridadeNomesExt`,

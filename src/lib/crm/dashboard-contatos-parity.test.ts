@@ -27,12 +27,12 @@ import path from "node:path";
 import {
   STATUS_ABORDAGEM_OFICIAIS,
   STATUS_CONVERSA_ATIVA,
-  STATUS_EM_CONVERSA,
+  STATUS_EM_AGENDAMENTO,
   STATUS_MENSAGEM_OU_ALEM,
   STATUS_COMUNICACAO_ATIVA_ENVIADA,
   STATUS_SEM_ABORDAGEM_COMERCIAL,
   isConversaAtiva,
-  isEmConversa,
+  isEmAgendamento,
   isComunicacaoAtivaEnviada,
   isSemAbordagemComercial,
 } from "./situacao";
@@ -48,22 +48,22 @@ const TODOS: readonly string[] = STATUS_ABORDAGEM_OFICIAIS;
 // ---------------------------------------------------------------------------
 
 test('card "Em conversa" usa a MESMA régua ESTRITA de /em-conversa (2026-08-12 — não mais isConversaAtiva/STATUS_CONVERSA_ATIVA)', () => {
-  // Dashboard: contatos.filter((c) => isEmConversa(c.status))
-  // /em-conversa: q.in("status", STATUS_EM_CONVERSA)
+  // Dashboard: contatos.filter((c) => isEmAgendamento(c.status))
+  // /em-conversa: q.in("status", STATUS_EM_AGENDAMENTO)
   for (const status of TODOS) {
     assert.equal(
-      isEmConversa(status),
-      (STATUS_EM_CONVERSA as readonly string[]).includes(status),
+      isEmAgendamento(status),
+      (STATUS_EM_AGENDAMENTO as readonly string[]).includes(status),
       `divergência em "${status}": o card contaria diferente da lista`,
     );
   }
 });
 
-test("STATUS_EM_CONVERSA (régua do card 'Em conversa') é sempre subconjunto de STATUS_CONVERSA_ATIVA (régua ampla de isConversaAtiva, ainda usada por /responderam)", () => {
-  for (const status of STATUS_EM_CONVERSA) {
+test("STATUS_EM_AGENDAMENTO (régua do card 'Em conversa') é sempre subconjunto de STATUS_CONVERSA_ATIVA (régua ampla de isConversaAtiva, ainda usada por /responderam)", () => {
+  for (const status of STATUS_EM_AGENDAMENTO) {
     assert.ok(
       isConversaAtiva(status),
-      `"${status}" está em STATUS_EM_CONVERSA mas isConversaAtiva não reconhece`,
+      `"${status}" está em STATUS_EM_AGENDAMENTO mas isConversaAtiva não reconhece`,
     );
   }
 });
@@ -142,10 +142,10 @@ test("conversa ativa e mensagem-ou-além não se contradizem", () => {
 // 2. Amarração estática — a rota usa a constante, não uma cópia
 // ---------------------------------------------------------------------------
 
-test("/em-conversa filtra por STATUS_EM_CONVERSA (régua estrita do card), não por lista própria", () => {
+test("/em-conversa filtra por STATUS_EM_AGENDAMENTO (régua estrita do card), não por lista própria", () => {
   const fonte = ler("em-conversa.tsx");
-  assert.match(fonte, /STATUS_EM_CONVERSA/);
-  assert.match(fonte, /q\.in\("status", STATUS_EM_CONVERSA\)/);
+  assert.match(fonte, /STATUS_EM_AGENDAMENTO/);
+  assert.match(fonte, /q\.in\("status", STATUS_EM_AGENDAMENTO\)/);
 });
 
 test("/mensagens-enviadas filtra por STATUS_MENSAGEM_OU_ALEM", () => {
@@ -158,20 +158,38 @@ test("/responderam filtra por STATUS_CONVERSA_ATIVA", () => {
   assert.match(fonte, /q\.in\("status", STATUS_CONVERSA_ATIVA\)/);
 });
 
-test("/convites-enviados filtra pelo status exato do card", () => {
+test("/convites-enviados usa o estoque ACUMULADO (HistoricoEtapaView sem período), não mais o status literal do dia (2026-08-22, corrigido para bater com Indicadores Comerciais)", () => {
   const fonte = ler("convites-enviados.tsx");
-  assert.match(fonte, /q\.eq\("status", "Convite enviado"\)/);
+  assert.match(fonte, /etapa="Convite enviado"/);
+  assert.match(fonte, /HistoricoEtapaView/);
+  assert.doesNotMatch(fonte, /q\.eq\("status", "Convite enviado"\)/);
 });
 
 test("o Dashboard não reescreve a régua de 'Em conversa' à mão", () => {
-  // Um `["Em agendamento", "Agendado", "Em proposta"]` solto aqui reintroduziria
-  // exatamente a classe de divergência já corrigida antes (card com régua
-  // própria, diferente da página de destino).
-  const fonte = ler("index.tsx");
-  assert.match(fonte, /isEmConversa\(c\.status\)/);
+  // Desde a agregação server-side (2026-08-26, fecha o P1 "Dashboard carrega
+  // tabelas inteiras e agrega no cliente" da auditoria Raio-X), index.tsx não
+  // calcula mais nenhum card de status em memória — delega inteiramente a
+  // construirParametrosDashboardAgregado (dashboardAgregacao.ts), que É quem
+  // chama isEmAgendamento de verdade contra o domínio real de status (nunca
+  // um array escrito à mão em nenhum dos dois arquivos).
+  const indexFonte = ler("index.tsx");
+  assert.match(
+    indexFonte,
+    /construirParametrosDashboardAgregado/,
+    "index.tsx precisa delegar a classificação de status para dashboardAgregacao.ts, nunca recalcular em memória",
+  );
   assert.ok(
-    !/status\s*===\s*"Respondeu"/.test(fonte),
+    !/status\s*===\s*"Respondeu"/.test(indexFonte),
     "comparação literal de status no Dashboard — use a régua de situacao.ts",
+  );
+  const agregacaoFonte = fs.readFileSync(
+    path.join(process.cwd(), "src", "lib", "crm", "dashboardAgregacao.ts"),
+    "utf8",
+  );
+  assert.match(
+    agregacaoFonte,
+    /isEmAgendamento\(s\)/,
+    "dashboardAgregacao.ts precisa chamar a função real isEmAgendamento, nunca uma lista de status reescrita",
   );
 });
 
@@ -183,7 +201,7 @@ test("o card 'Responderam' foi removido do Dashboard (métrica preservada em /re
   assert.doesNotMatch(
     fonte,
     /isConversaAtiva\(/,
-    "o Dashboard não deve mais chamar isConversaAtiva — só isEmConversa",
+    "o Dashboard não deve mais chamar isConversaAtiva — só isEmAgendamento",
   );
 });
 
@@ -260,20 +278,77 @@ test("/origem-prm usa a constante canônica da fonte, não a string solta", () =
   assert.match(fonte, /q\.eq\("fonte", FONTE_PRM_MINITAB\)/);
 });
 
-test("o Dashboard conta 'sem abordagem comercial' pela mesma constante DERIVADA", () => {
-  const fonte = ler("index.tsx");
-  assert.match(fonte, /STATUS_SEM_ABORDAGEM_COMERCIAL as readonly string\[\]/);
-  assert.match(fonte, /c\.fonte === FONTE_PRM_MINITAB/);
+test("o Dashboard conta 'leads do PRM Minitab' pela mesma constante FONTE_PRM_MINITAB", () => {
+  // Desde a agregação server-side (2026-08-26), a contagem em si roda dentro
+  // da RPC dashboard_kpis_agregados — dashboardAgregacao.ts é quem monta o
+  // parâmetro p_fonte_prm a partir da constante real, nunca index.tsx.
+  const fonte = fs.readFileSync(
+    path.join(process.cwd(), "src", "lib", "crm", "dashboardAgregacao.ts"),
+    "utf8",
+  );
+  assert.match(fonte, /p_fonte_prm:\s*FONTE_PRM_MINITAB/);
 });
 
-test("o Dashboard busca responsavel_id e fonte — sem isso os cards contariam zero", () => {
+test("o Dashboard NÃO busca mais responsavel_id/fonte de contatos — a agregação (fonte, verificações, prioridade etc.) roda inteira no servidor", () => {
+  // Achado real corrigido nesta auditoria (P1 "Dashboard carrega tabelas
+  // inteiras e agrega no cliente"): index.tsx buscava responsavel_id/fonte só
+  // para recalcular em memória o que agora vem pronto de
+  // dashboard_kpis_agregados. A consulta de contatos deste arquivo fica
+  // restrita a id+status — o único uso restante client-side é Convites
+  // enviados/Perdidos após agendamento, que dependem da SEQUÊNCIA real do
+  // histórico, não de responsavel_id/fonte.
   const fonte = ler("index.tsx");
-  assert.match(fonte, /status,prioridade,proximo_followup,empresa_id,responsavel_id,fonte/);
+  assert.match(fonte, /fetchAllRows<ContatoMin>\("contatos",\s*"id,status"\)/);
+  assert.doesNotMatch(
+    fonte,
+    /"id,status,prioridade,proximo_followup,empresa_id,responsavel_id,fonte"/,
+    "index.tsx não deveria mais buscar a linha inteira de contatos — a agregação roda no servidor",
+  );
+});
+
+test("o Dashboard usa uma queryKey PRÓPRIA para contatos — nunca ['dashboard','contatos'], que é de empresas/index.tsx (select bem mais largo)", () => {
+  // Regressão real quase introduzida nesta mesma auditoria (2026-08-26): ao
+  // estreitar o select do Dashboard para id+status, a chave original
+  // ["dashboard","contatos"] continuou igual por um instante — TanStack Query
+  // dedupe só pela CHAVE, nunca pelo select, então empresas/index.tsx (que
+  // usa a MESMA chave esperando status+prioridade+proximo_followup+
+  // empresa_id+verificações) passaria a herdar silenciosamente o shape
+  // estreito do Dashboard sempre que o Dashboard buscasse primeiro —
+  // quebrando os indicadores por linha/views da tela de Empresas sem
+  // nenhum erro visível. Corrigido com uma chave dedicada
+  // (["dashboard","contatos-status"]) antes de esta auditoria terminar.
+  const fonteIndex = ler("index.tsx");
+  const fonteEmpresas = ler(path.join("empresas", "index.tsx"));
+  assert.match(fonteIndex, /queryKey:\s*\["dashboard",\s*"contatos-status"\]/);
+  assert.doesNotMatch(
+    fonteIndex,
+    /queryKey:\s*\["dashboard",\s*"contatos"\]/,
+    "o Dashboard não pode voltar a usar a chave larga de empresas/index.tsx com um select estreito",
+  );
+  assert.match(fonteEmpresas, /queryKey:\s*\["dashboard",\s*"contatos"\]/);
+  assert.doesNotMatch(
+    fonteEmpresas,
+    /queryKey:\s*\["dashboard",\s*"contatos-status"\]/,
+    "empresas/index.tsx precisa continuar na chave larga original, nunca migrar para a estreita do Dashboard",
+  );
+});
+
+test("invalidarCacheContatos invalida as DUAS chaves de contatos do Dashboard (a larga de empresas/index.tsx e a própria de index.tsx)", () => {
+  const fonte = fs.readFileSync(
+    path.join(process.cwd(), "src", "lib", "crm", "cacheKeys.ts"),
+    "utf8",
+  );
+  assert.match(fonte, /\["dashboard",\s*"contatos"\]/);
+  assert.match(fonte, /\["dashboard",\s*"contatos-status"\]/);
 });
 
 test("cada card novo aponta para uma rota que existe", () => {
   const fonte = ler("index.tsx");
-  const rotas = ["/sem-abordagem-comercial", "/sem-responsavel", "/origem-prm"];
+  // "/sem-responsavel" e "/sem-abordagem-comercial" saíram do Dashboard em
+  // 2026-08-22 (cards "Contatos sem responsável"/"Sem abordagem comercial"
+  // removidos/movidos) — as rotas em si continuam existindo, só não são mais
+  // linkadas a partir do Dashboard.
+  const rotas = ["/perdidos-apos-agendamento", "/origem-prm"];
   for (const rota of rotas) {
     assert.match(fonte, new RegExp(`to="${rota}"`), `nenhum card aponta para ${rota}`);
     // O arquivo de rota precisa existir de fato — um `to` para rota inexistente
@@ -287,11 +362,33 @@ test("cada card novo aponta para uma rota que existe", () => {
 
 test("verificações sem aceite continua fora da contagem normal de atividades", () => {
   // A categoria especial sai da cadência ativa; contá-la de novo no card de
-  // atrasadas duplicaria o mesmo contato em duas filas.
-  const fonte = ler("index.tsx");
+  // atrasadas duplicaria o mesmo contato em duas filas. Desde a agregação
+  // server-side (2026-08-26), a exclusão roda dentro da RPC
+  // dashboard_kpis_agregados (migration 20260826100000) — mesmo teto por
+  // status (getMaxVerificacoesAceite) montado em dashboardAgregacao.ts, nunca
+  // hardcoded em SQL.
+  const migracao = fs.readFileSync(
+    path.join(
+      process.cwd(),
+      "supabase",
+      "migrations",
+      "20260826100000_dashboard_agregacao_server_side.sql",
+    ),
+    "utf8",
+  );
   assert.match(
-    fonte,
-    /estaNaCategoriaEspecialVerificacao\(c\.verificacoes_convite \?\? 0, c\.status\)/,
+    migracao,
+    /coalesce\(verificacoes_convite, 0\) < coalesce\(\(p_max_verificacoes_por_status->>status\)::int, 0\)/,
+    "contatos_atividade_hoje/atrasadas precisa excluir quem já está na categoria especial de verificação",
+  );
+  const agregacaoFonte = fs.readFileSync(
+    path.join(process.cwd(), "src", "lib", "crm", "dashboardAgregacao.ts"),
+    "utf8",
+  );
+  assert.match(
+    agregacaoFonte,
+    /getMaxVerificacoesAceite\(s\)/,
+    "o teto de verificações precisa vir da função real, nunca um número hardcoded",
   );
 });
 
@@ -301,27 +398,28 @@ test("verificações sem aceite continua fora da contagem normal de atividades",
 // "Comunicação em andamento" (empresas) removido do Dashboard.
 // ---------------------------------------------------------------------------
 
-test("'Em conversa' (contatos) está na seção 'Controle de contatos', não em 'Oportunidades e conversão'", () => {
+test("'Em agendamento' (contatos, renomeado de 'Em conversa' em 2026-08-20) está na seção 'Controle de contatos', não em 'Oportunidades e negócios' (seção renomeada em 2026-08-22)", () => {
   const fonte = ler("index.tsx");
   const secaoControle = fonte.slice(
     fonte.indexOf('title="Controle de contatos"'),
     fonte.indexOf("</KpiSection>", fonte.indexOf('title="Controle de contatos"')),
   );
   const secaoOportunidades = fonte.slice(
-    fonte.indexOf('title="Oportunidades e conversão"'),
-    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Oportunidades e conversão"')),
+    fonte.indexOf('title="Oportunidades e negócios"'),
+    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Oportunidades e negócios"')),
   );
-  assert.match(secaoControle, /label="Em conversa"/);
-  assert.doesNotMatch(secaoOportunidades, /label="Em conversa"/);
+  assert.match(secaoControle, /label="Em agendamento"/);
+  assert.doesNotMatch(secaoOportunidades, /label="Em agendamento"/);
 });
 
-test("'Oportunidades abertas' permanece em 'Oportunidades e conversão'", () => {
+test("'Oportunidades' (renomeado de 'Oportunidades abertas' em 2026-08-22) e 'Negócios' estão em 'Oportunidades e negócios'", () => {
   const fonte = ler("index.tsx");
   const secaoOportunidades = fonte.slice(
-    fonte.indexOf('title="Oportunidades e conversão"'),
-    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Oportunidades e conversão"')),
+    fonte.indexOf('title="Oportunidades e negócios"'),
+    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Oportunidades e negócios"')),
   );
-  assert.match(secaoOportunidades, /label="Oportunidades abertas"/);
+  assert.match(secaoOportunidades, /label="Oportunidades"/);
+  assert.match(secaoOportunidades, /label="Negócios"/);
 });
 
 test("'Comunicação em andamento' foi removido do Dashboard", () => {

@@ -192,66 +192,70 @@ test("empresas com domínios diferentes: nem alias confirmável, nem duplicidade
 // ---------------------------------------------------------------------------
 
 /** O array real de cabeçalhos, não o arquivo inteiro (que cita nomes em comentário). */
-function cabecalhoCsvScr(): string[] {
-  const scr = fs.readFileSync(
-    path.join(process.cwd(), "LinkedIn Scr Extension", "scraper-core.js"),
+// ---------------------------------------------------------------------------
+// A extensão "LinkedIn Scr Extension" deixou de gerar CSV para importação no
+// CRM (2026-08-20, a pedido explícito do usuário): virou uma extração pura de
+// dados (nome, cargo, empresa, LinkedIn) em TXT, sem classificação nem
+// filtro. Os testes que existiam aqui verificavam o contrato do CSV/
+// regra-crm.js com o CRM — esse contrato não existe mais (ambos os arquivos
+// foram deletados do lado da extensão); a cobertura do formato TXT atual vive
+// em "LinkedIn Scr Extension/scraper-core.test.mjs".
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Simplificação do modelo CSV de contatos para Nome,Cargo,LinkedIn
+// (2026-08-20, a pedido explícito do usuário). O bug que motivou a 2ª parte
+// desta seção: `sample="...\n..."` era um atributo JSX BRUTO (não uma
+// expressão `{}`), então o parser de JSX nunca interpretava o `\n` como
+// quebra de linha — o arquivo baixado saía com o caractere `\` + `n` literal
+// no meio do texto, em vez de uma quebra de linha real. A correção é sempre
+// envolver `sample` numa expressão JS (`sample={"...\n..."}`), a única forma
+// de o `\n` virar quebra de linha de verdade.
+// ---------------------------------------------------------------------------
+
+test("o modelo CSV de contatos usa expressão JS para o sample (nunca atributo JSX bruto com \\n literal)", () => {
+  const importar = fs.readFileSync(
+    path.join(process.cwd(), "src", "routes", "importar.tsx"),
     "utf8",
   );
-  const m = scr.match(/const SCR_CSV_CABECALHO = \[([\s\S]*?)\];/);
-  assert.ok(m, "SCR_CSV_CABECALHO não encontrado");
-  // Descarta as linhas de comentário ANTES de extrair: o comentário dentro do
-  // array cita "Área" e "Senioridade" justamente para explicar que elas NÃO
-  // estão lá, e uma extração ingênua leria isso como coluna.
-  const semComentarios = m[1]
-    .split("\n")
-    .filter((l) => !l.trim().startsWith("//"))
-    .join("\n");
-  return [...semComentarios.matchAll(/"([^"]+)"/g)].map((x) => x[1]);
-}
-
-test("o CSV da extensão Scr NÃO tem Observações, Área nem Senioridade", () => {
-  // Decisão de 2026-08-05: quem classifica área e senioridade é o CRM, na
-  // importação. Um valor no CSV VENCE a inferência, então um espelho
-  // desatualizado congelaria a classificação errada no banco.
-  const colunas = cabecalhoCsvScr();
-  for (const proibida of ["Observações", "Área", "Senioridade"]) {
-    assert.ok(!colunas.includes(proibida), `"${proibida}" voltou ao CSV`);
-  }
+  const inicio = importar.indexOf("<ImportCard");
+  assert.ok(inicio >= 0, "ImportCard de contatos não encontrado");
+  const bloco = importar.slice(inicio, inicio + 800);
+  assert.match(
+    bloco,
+    /sample=\{/,
+    "sample precisa estar dentro de uma expressão JS ({...}) — só assim o \\n vira quebra de linha real",
+  );
+  assert.doesNotMatch(
+    bloco,
+    /sample="[^"]*\\n/,
+    "sample voltou a ser um atributo JSX bruto contendo \\n — isso gera \\n literal no CSV baixado",
+  );
 });
 
-test("o CSV mantém ordem e nomes exatos exigidos pelo CRM", () => {
-  assert.deepEqual(cabecalhoCsvScr(), [
-    "index",
-    "Nome",
-    "Empresa",
-    "Cargo",
-    "LinkedIn",
-    "Email",
-    "Telefone",
-    "Status abordagem",
-    "Prioridade",
-    "Canal",
-    "Canais de conversa",
-    "Fonte",
-    "Serviço/Produto",
-  ]);
-});
-
-test("prioridade Média e Serviço/Produto SIMUL8 continuam fixos", () => {
-  const scr = fs.readFileSync(
-    path.join(process.cwd(), "LinkedIn Scr Extension", "scraper-core.js"),
+test("o modelo CSV de contatos tem só as 3 colunas do contrato atual (Nome,Cargo,LinkedIn)", () => {
+  const importar = fs.readFileSync(
+    path.join(process.cwd(), "src", "routes", "importar.tsx"),
     "utf8",
   );
-  assert.match(scr, /SCR_PRIORIDADE_PADRAO = "Média"/);
-  assert.match(scr, /SCR_SERVICO_PRODUTO_PADRAO = "SIMUL8"/);
+  assert.match(importar, /columns="Nome, Cargo, LinkedIn"/, "a tela não pode voltar a pedir colunas fora do contrato");
+  assert.match(
+    importar,
+    /sample=\{"Nome,Cargo,LinkedIn\\nExemplo Silva,[^"]*"\}/,
+    "o modelo baixado precisa ter exatamente o cabeçalho Nome,Cargo,LinkedIn seguido de uma quebra de linha real",
+  );
 });
 
-test("a extensão Scr NÃO duplica a classificação do CRM — usa o bloco gerado", () => {
-  const regra = fs.readFileSync(
-    path.join(process.cwd(), "LinkedIn Scr Extension", "regra-crm.js"),
+test("o modelo CSV de contatos por empresa também tem só as 3 colunas do contrato atual", () => {
+  const dialog = fs.readFileSync(
+    path.join(process.cwd(), "src", "components", "importacao", "ImportarContatosEmpresaDialog.tsx"),
     "utf8",
   );
-  assert.match(regra, /CRM_REGRA:GENERATED:START/);
+  const inicio = dialog.indexOf("const MODELO_CSV");
+  assert.ok(inicio >= 0, "MODELO_CSV não encontrado");
+  const bloco = dialog.slice(inicio, inicio + 200);
+  assert.match(bloco, /"Nome,Cargo,LinkedIn\\n"/, "o modelo desta importação por empresa também é só Nome,Cargo,LinkedIn");
+  assert.doesNotMatch(bloco, /Email,Telefone|Serviço\/Produto|Observações/, "colunas fora do contrato voltaram ao modelo desta importação");
 });
 
 // ---------------------------------------------------------------------------

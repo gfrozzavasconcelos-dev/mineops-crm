@@ -2,8 +2,8 @@
 // Travas de regressão do painel (popup.js), verificadas no FONTE.
 //
 // O bug que motivou este arquivo: `pintar()` roda a cada 1,5s (o painel se
-// atualiza em intervalo) e escrevia `campos.keyword.value = config.keyword` em
-// TODA passada. Como a config só era gravada no evento `change` — que dispara ao
+// atualiza em intervalo) e escrevia `campo.value = config.valor` em TODA
+// passada. Como a config só era gravada no evento `change` — que dispara ao
 // SAIR do campo, não enquanto digita — cada ciclo sobrescrevia o texto em
 // digitação com o valor antigo, apagando o que o usuário escrevia.
 //

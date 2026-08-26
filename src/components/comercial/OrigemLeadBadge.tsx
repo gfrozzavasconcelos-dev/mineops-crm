@@ -23,6 +23,32 @@ const DESCRICAO = "Lead recebido pelo PRM da Minitab";
 // em outra pasta): public/marcas/minitab-prm-blue.svg.
 const CAMINHO_SIMBOLO = "/marcas/minitab-prm-blue.svg";
 
+/**
+ * Só o símbolo (sem tooltip, sem checar `fonte`) — para usar fora do
+ * contexto de um contato específico, ex.: ao lado do ícone do card "Leads do
+ * PRM Minitab" no Dashboard. Mesmo asset/fallback de `OrigemLeadBadge`
+ * (nunca um ícone quebrado se o arquivo falhar ao carregar) — nunca duplicar
+ * o caminho do símbolo em outro componente.
+ */
+export function MinitabSimboloIcon({ tamanho = 16, className }: { tamanho?: number; className?: string }) {
+  const [falhou, setFalhou] = useState(false);
+  if (falhou) {
+    return <span className={`text-[9px] font-semibold leading-none text-[#0A84FF] ${className ?? ""}`}>PRM</span>;
+  }
+  return (
+    <img
+      src={CAMINHO_SIMBOLO}
+      alt="Minitab"
+      width={tamanho}
+      height={tamanho}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFalhou(true)}
+      className={`block ${className ?? ""}`}
+    />
+  );
+}
+
 export function OrigemLeadBadge({
   fonte,
   tamanho = 16,

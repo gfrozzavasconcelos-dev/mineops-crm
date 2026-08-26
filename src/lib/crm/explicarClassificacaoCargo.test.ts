@@ -21,6 +21,20 @@ test("cargo com duas áreas mostra as duas E diz qual NÃO será salva", () => {
   assert.ok(!r.areasNaoPersistidas.includes(r.areaPrincipal), "a principal É salva");
 });
 
+test("ambiguo: true só quando a alternativa tem confiança PRÓXIMA da vencedora, nunca só por existir alguma alternativa (bug real corrigido — era tautologia)", () => {
+  // "Project Engineer": Projetos vence com 0.78, Engenharia (alternativa) fica
+  // em 0.50 — gap de 0.28, bem acima da margem (0.15). É ruído, não dúvida.
+  // Com o bug antigo (comparação de `confidence` contra ela mesma, sempre
+  // verdadeira), isto reportava `ambiguo: true` incorretamente.
+  const semDuvida = explicarClassificacaoCargo("Project Engineer");
+  assert.equal(semDuvida.ambiguo, false, "alternativa muito mais fraca não é ambiguidade real");
+
+  // "Gerente de Planejamento e Projetos": Planejamento e Projetos empatam em
+  // 0.50 — gap de 0, dentro da margem. Ambiguidade real.
+  const comDuvida = explicarClassificacaoCargo("Gerente de Planejamento e Projetos");
+  assert.equal(comDuvida.ambiguo, true, "confiança empatada entre duas áreas é ambiguidade real");
+});
+
 test("cargo de uma área só não tem área não persistida", () => {
   const r = explicarClassificacaoCargo("Gerente de Manutenção");
   assert.equal(r.areaPrincipal, "Operações");

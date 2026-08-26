@@ -210,6 +210,36 @@ const state = {
   // obrigatório) + observação opcional antes de confirmar. Nunca salva nada
   // enquanto este objeto existir — só ao clicar "Confirmar perda".
   perdaPendente: null,
+  // Idioma escolhido manualmente no seletor do botão "Copiar convite" — null
+  // = detecção automática (detectarIdiomaContatoExt). Reset a cada troca de
+  // perfil (resetarEstadoParaNovoPerfil) — mesmo padrão do seletor de idioma
+  // da ficha do contato no CRM web (idiomaEscolha, contatos/$id.tsx).
+  idiomaConviteEscolha: null,
+  // Mesmo padrão de idiomaConviteEscolha, mas independente — o usuário pode
+  // corrigir o idioma de UM botão sem afetar o outro (ex.: perfil ambíguo em
+  // que só a mensagem de abordagem precisa de ajuste). Ambos partem do MESMO
+  // idioma detectado automaticamente (2026-08-20).
+  idiomaAbordagemEscolha: null,
+  idiomaConviteReuniaoEscolha: null,
+  // Editor "Mensagens" (Seção 4 do pedido) — personalização dos 3 templates
+  // direto no painel. NUNCA por perfil (ao contrário de idiomaXEscolha
+  // acima): sobrevive à troca de perfil (resetarEstadoParaNovoPerfil não
+  // toca aqui), porque o texto do template é global à conta, não ao contato
+  // observado. `overrides`: mapa "tipo:idioma" -> texto salvo no Supabase
+  // (modelos_mensagem) — ausente = usa o padrão oficial (MSG_TEMPLATE_*).
+  // `carregado`: overrides já foram buscados nesta sessão do content script
+  // (busca 1x, reaproveita depois — mesmo padrão de empresas/responsáveis).
+  modelosMensagem: {
+    aberto: false,
+    carregado: false,
+    overrides: {},
+    tipoSelecionado: "conexao_padrao",
+    idiomaSelecionado: "Português",
+    rascunho: "",
+    rascunhoSujo: false,
+    salvando: false,
+    erro: null,
+  },
 };
 
 let widgetRoot = null;
@@ -222,15 +252,50 @@ let requestGeneration = 0;
 
 // MutationObserver ativo da detecção de relacionamento (convite/aceite) —
 // no máximo um por vez; sempre desconectado antes de criar outro (troca de
-// perfil, resolução concluída, ou teto de tentativas atingido). Nunca em
-// `state` — é um handle de runtime, não dado exibível.
+// perfil, ou status deixou de pertencer ao universo elegível). Nunca em
+// `state` — são handles de runtime, não dado exibível.
+//
+// `relacionamentoGeracaoAtiva` guarda a geração (ver requestGeneration) cujo
+// ciclo de observação está rodando agora — idempotência sem depender da FASE
+// da detecção (achado real desta auditoria, ver nota grande abaixo de
+// `iniciarObservacaoRelacionamento`: a fase "confirmado"/"sincronizado" NÃO
+// significa mais "pode desligar o observer", então não serve mais de guarda
+// de reentrância).
 let observadorRelacionamento = null;
 let timeoutRelacionamento = null;
+let pollFallbackRelacionamento = null;
+let relacionamentoGeracaoAtiva = null;
 
 // ---------------------------------------------------------------------------
 // Mensageria com o background
 // ---------------------------------------------------------------------------
-function enviarMensagem(msg) {
+// Causa raiz real (achado desta auditoria, motivada por relatos de "não
+// detecta de primeira" e "falha mesmo recadastrando"): o service worker do
+// MV3 é suspenso pelo Chrome após ociosidade e precisa "acordar" antes de
+// registrar o listener de `chrome.runtime.onMessage` — uma mensagem enviada
+// bem no instante da injeção do content script (troca de perfil recém-feita,
+// ou clique logo após o Chrome já ter suspendido o worker) pode chegar ANTES
+// desse registro, e o Chrome reporta isso como `chrome.runtime.lastError`
+// ("Could not establish connection. Receiving end does not exist.") — nunca
+// um erro de negócio/permissão do CRM. Sem retry, `enviarMensagem` resolvia
+// direto para `NETWORK_ERROR` e quem chamou desistia (fase "error"/"loading"
+// parado) — indistinguível de uma falha de rede real. O clique manual
+// "funcionava" só porque, alguns segundos depois, o worker já tinha acordado
+// por outra mensagem qualquer. Nunca reciente para erro de negócio (esses já
+// chegam como `resposta.ok === false` com outro `code`, sem passar por
+// `chrome.runtime.lastError` — ver `mensagemDeErro`).
+// "extension context invalidated" fica de fora de propósito: significa que a
+// extensão foi recarregada/atualizada e este content script está órfão —
+// permanente até a página recarregar, nunca resolve com retry (retentar só
+// adicionaria ~1.7s de espera para o mesmo erro final).
+const REGEX_ERRO_TRANSIENTE_BACKGROUND = /(receiving end does not exist|could not establish connection|message port closed)/i;
+const ENVIAR_MENSAGEM_ESPERA_MS = [200, 500, 1000];
+
+function aguardarMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function enviarMensagemUmaVez(msg) {
   return new Promise((resolve) => {
     try {
       chrome.runtime.sendMessage(msg, (resposta) => {
@@ -258,6 +323,27 @@ function enviarMensagem(msg) {
       });
     }
   });
+}
+
+/** Retenta só o erro transiente de service worker dormindo (ver comentário
+ * acima) — nunca um erro de negócio/permissão, que já vem com outro `code` e
+ * é resolvido sem passar por `chrome.runtime.lastError`. Teto de tentativas
+ * curto (3, ~1.7s no total) — nunca mascara uma falha real/persistente. */
+async function enviarMensagem(msg) {
+  for (let tentativa = 0; ; tentativa++) {
+    const resposta = await enviarMensagemUmaVez(msg);
+    const transiente =
+      !resposta.ok &&
+      resposta.code === "NETWORK_ERROR" &&
+      REGEX_ERRO_TRANSIENTE_BACKGROUND.test(String(resposta.message || ""));
+    if (!transiente || tentativa >= ENVIAR_MENSAGEM_ESPERA_MS.length) return resposta;
+    logDiag(
+      "BACKGROUND",
+      `service worker parece dormindo — retentando (${tentativa + 1}/${ENVIAR_MENSAGEM_ESPERA_MS.length})`,
+      msg.type,
+    );
+    await aguardarMs(ENVIAR_MENSAGEM_ESPERA_MS[tentativa]);
+  }
 }
 
 function mensagemDeErro(resp) {
@@ -376,6 +462,16 @@ function pareceInstituicaoDeEnsino(texto) {
 // <h1>) mais alto (menor "top") de fato visível dentro de <main>: sempre
 // aparece antes de qualquer heading de seção ("Destaques", "Sobre",
 // "Atividades" etc.), que ficam mais abaixo na página.
+//
+// "Topo mais alto" sozinho não basta (bug real, 2026-08-21: perfil de
+// Salatiel Ferreira Junior extraído como "Conheça perfis Premium", nome de um
+// card da barra lateral) — o layout em colunas do LinkedIn pode posicionar um
+// heading da barra lateral (anúncios, "Conheça perfis Premium", "Pessoas que
+// você talvez conheça" — todos dentro de <main>, ao lado do cabeçalho, não
+// abaixo dele) com `top` MENOR que o nome real. Por isso o candidato também
+// precisa estar na mesma coluna (menor `left`) que o heading mais à esquerda
+// — a coluna principal do perfil sempre fica mais à esquerda que qualquer
+// barra lateral, em qualquer layout do LinkedIn.
 function acharHeadingDoNome() {
   const raiz = document.querySelector("main") || document.body;
   if (!raiz) return null;
@@ -383,8 +479,12 @@ function acharHeadingDoNome() {
     (el) => limparEspacos(el.textContent) && el.getBoundingClientRect().top > 0,
   );
   if (!candidatos.length) return null;
-  candidatos.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-  return candidatos[0];
+  const menorLeft = Math.min(...candidatos.map((el) => el.getBoundingClientRect().left));
+  const naColunaPrincipal = candidatos.filter(
+    (el) => el.getBoundingClientRect().left - menorLeft < 100,
+  );
+  naColunaPrincipal.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+  return naColunaPrincipal[0];
 }
 
 // Sobe da heading do nome até a <section> que contém o cabeçalho completo —
@@ -616,11 +716,36 @@ function garantirWidget() {
   const root = document.createElement("div");
   root.id = "mineops-crm-widget";
   root.innerHTML = `
+    <div id="mineops-crm-abordagem-linha" hidden>
+      <select id="mineops-crm-abordagem-idioma" aria-label="Idioma da mensagem de abordagem" title="Idioma da mensagem">
+        <option value="Português">PT</option>
+        <option value="Espanhol">ES</option>
+        <option value="Inglês">EN</option>
+      </select>
+      <button id="mineops-crm-copiar-abordagem" type="button" aria-label="Copiar mensagem de abordagem pós-aceite" title="Copiar mensagem de abordagem pós-aceite (nome + empresa do perfil, no idioma selecionado)">Copiar abordagem</button>
+    </div>
+    <div id="mineops-crm-convite-reuniao-linha" hidden>
+      <select id="mineops-crm-convite-reuniao-idioma" aria-label="Idioma do convite para reunião" title="Idioma da mensagem">
+        <option value="Português">PT</option>
+        <option value="Espanhol">ES</option>
+        <option value="Inglês">EN</option>
+      </select>
+      <button id="mineops-crm-copiar-convite-reuniao" type="button" aria-label="Copiar convite para reunião" title="Copiar convite para reunião (nome + empresa do perfil, no idioma selecionado)">Copiar Convite Reunião</button>
+    </div>
+    <div id="mineops-crm-convite-linha" hidden>
+      <select id="mineops-crm-convite-idioma" aria-label="Idioma da mensagem de convite" title="Idioma da mensagem">
+        <option value="Português">PT</option>
+        <option value="Espanhol">ES</option>
+        <option value="Inglês">EN</option>
+      </select>
+      <button id="mineops-crm-copiar-convite" type="button" aria-label="Copiar mensagem de pedido de conexão" title="Copiar mensagem de pedido de conexão (nome + empresa do perfil, no idioma selecionado)">Copiar convite</button>
+    </div>
     <button id="mineops-crm-toggle" type="button" aria-label="Abrir MineOps CRM" title="MineOps CRM — abrir painel">CRM</button>
     <div id="mineops-crm-panel" hidden>
       <div id="mineops-crm-panel-header">
         <span>MineOps CRM</span>
         <div id="mineops-crm-panel-header-acoes">
+          <button id="mineops-crm-mensagens-abrir" type="button" aria-label="Mensagens — editar textos dos botões de copiar" title="Mensagens — editar textos dos botões de copiar">✎</button>
           <button id="mineops-crm-minimizar" type="button" aria-label="Minimizar">&minus;</button>
           <button id="mineops-crm-close" type="button" aria-label="Fechar">&times;</button>
         </div>
@@ -633,6 +758,13 @@ function garantirWidget() {
   widgetRoot = root;
 
   root.querySelector("#mineops-crm-toggle").addEventListener("click", onToggleClick);
+  root.querySelector("#mineops-crm-copiar-convite").addEventListener("click", onCopiarConviteClick);
+  root.querySelector("#mineops-crm-convite-idioma").addEventListener("change", onConviteIdiomaChange);
+  root.querySelector("#mineops-crm-copiar-abordagem").addEventListener("click", onCopiarAbordagemClick);
+  root.querySelector("#mineops-crm-abordagem-idioma").addEventListener("change", onAbordagemIdiomaChange);
+  root.querySelector("#mineops-crm-copiar-convite-reuniao").addEventListener("click", onCopiarConviteReuniaoClick);
+  root.querySelector("#mineops-crm-convite-reuniao-idioma").addEventListener("change", onConviteReuniaoIdiomaChange);
+  root.querySelector("#mineops-crm-mensagens-abrir").addEventListener("click", onAbrirEditorMensagens);
   root.querySelector("#mineops-crm-close").addEventListener("click", () => setPanelOpen(false));
   root.querySelector("#mineops-crm-minimizar").addEventListener("click", onMinimizarClick);
   root.querySelector("#mineops-crm-panel-header").addEventListener("click", (ev) => {
@@ -723,6 +855,13 @@ function setPanelOpen(open) {
   if (painel) painel.hidden = !open;
   aplicarClasseMinimizado();
   persistirPanelOpen(open);
+  // "Copiar convite"/"Copiar abordagem"/"Copiar Convite Reunião" nunca ficam
+  // visíveis com o painel aberto (ver atualizarBotaoCopiarConvite e as duas
+  // funções irmãs) — setPanelOpen não passa por renderPanel(), então precisa
+  // atualizar isto sozinho, na hora.
+  atualizarBotaoCopiarAbordagem();
+  atualizarBotaoCopiarConviteReuniao();
+  atualizarBotaoCopiarConvite();
 }
 
 /** Restaura, ao iniciar, se o painel estava aberto na última vez (best-effort,
@@ -801,9 +940,46 @@ function onPanelBodyClick(evento) {
     abrirConfiguracoes();
     return;
   }
+  // Editor de Mensagens (Seção 4) — ações próprias, fora do guard de
+  // state.busy abaixo (state.busy é do fluxo de resolução do CONTATO; o
+  // editor tem seu próprio `state.modelosMensagem.salvando`).
+  if (acao === "mensagens-fechar") {
+    onFecharEditorMensagens();
+    return;
+  }
+  if (acao === "mensagens-salvar") {
+    salvarModeloMensagemAtual();
+    return;
+  }
+  if (acao === "mensagens-cancelar") {
+    cancelarEdicaoModeloMensagemAtual();
+    return;
+  }
+  if (acao === "mensagens-restaurar") {
+    restaurarModeloMensagemPadrao();
+    return;
+  }
+  if (acao === "mensagens-inserir-placeholder") {
+    inserirPlaceholderModeloMensagem(alvo.getAttribute("data-placeholder") || "");
+    return;
+  }
   if (state.busy) return;
 
   if (acao === "consultar-novamente") {
+    // Bug real corrigido nesta tarefa: uma vez que a detecção de
+    // relacionamento (convite/aceite) desistia ("indeterminado", teto de
+    // tentativas/tempo atingido, ou "erro") para o perfil ATUAL,
+    // `iniciarObservacaoRelacionamento` recusava reabrir (guard de fase
+    // terminal) mesmo que o usuário clicasse "Atualizar verificação" — só
+    // sair do perfil e voltar reiniciava. Resetar aqui para "ocioso" antes de
+    // consultar de novo permite que o clique manual force uma nova
+    // observação sem precisar navegar para outro perfil e voltar. Nunca
+    // reseta "confirmado"/"sincronizado" (já teve sucesso) nem "aguardando"
+    // (observação já em andamento).
+    if (state.relacionamento && (state.relacionamento.fase === "indeterminado" || state.relacionamento.fase === "erro")) {
+      pararObservacaoRelacionamento();
+      state.relacionamento = { fase: "ocioso", mensagem: null };
+    }
     consultarContatoAtual();
     return;
   }
@@ -878,11 +1054,34 @@ function onPanelBodyClick(evento) {
 
 function onPanelBodyChange(evento) {
   const alvo = evento.target;
+  // --- Editor de Mensagens — trocar Modelo/Idioma recarrega o textarea a
+  // partir do texto EFETIVO da nova seleção (override, se existir, senão o
+  // padrão) — qualquer edição não salva do template anterior é descartada
+  // (mesmo princípio de "trocar a seleção invalida a edição em andamento"). ---
+  if (alvo.id === "mineops-crm-mensagens-tipo") {
+    state.modelosMensagem.tipoSelecionado = alvo.value;
+    carregarRascunhoDaSelecaoAtual();
+    renderPanel();
+    return;
+  }
+  if (alvo.id === "mineops-crm-mensagens-idioma") {
+    state.modelosMensagem.idiomaSelecionado = alvo.value;
+    carregarRascunhoDaSelecaoAtual();
+    renderPanel();
+    return;
+  }
   // --- Formulário de cadastro (contato novo) — só atualiza state, o envio
   // real acontece no clique em "Cadastrar no CRM" (cadastrarContatoAtual). ---
   if (alvo.id === "mineops-crm-empresa-select") {
     state.empresaEscolha = alvo.value;
     renderPanel();
+    // Refaz a resolução do contato IMEDIATAMENTE com a empresa escolhida
+    // (Seção 1 do pedido) — nunca exige fechar/reabrir o painel. Só dispara
+    // para uma empresa REAL (não "" nem "+ Criar nova empresa": não há nada
+    // pra buscar por uma empresa que ainda não existe).
+    if (alvo.value && alvo.value !== OPCAO_NOVA_EMPRESA) {
+      reresolverContatoAoSelecionarEmpresa(alvo.value);
+    }
     return;
   }
   if (alvo.id === "mineops-crm-prioridade-select-novo") {
@@ -933,6 +1132,20 @@ function onPanelBodyChange(evento) {
 // indicador textual pontual, direto no DOM (sem rebuild da árvore).
 function onPanelBodyInput(evento) {
   const alvo = evento.target;
+  if (alvo.id === "mineops-crm-mensagens-texto") {
+    state.modelosMensagem.rascunho = alvo.value;
+    state.modelosMensagem.rascunhoSujo = true;
+    // Atualiza só o preview e os botões (DOM direto) — nunca renderPanel()
+    // aqui, que reconstruiria o HTML e derrubaria o foco/cursor a cada tecla.
+    atualizarPreviewModeloMensagem();
+    if (widgetRoot) {
+      const salvar = widgetRoot.querySelector('[data-action="mensagens-salvar"]');
+      const cancelar = widgetRoot.querySelector('[data-action="mensagens-cancelar"]');
+      if (salvar) salvar.disabled = !alvo.value.trim();
+      if (cancelar) cancelar.disabled = false;
+    }
+    return;
+  }
   if (alvo.id === "mineops-crm-observacoes") {
     state.observacoesEditadas = alvo.value;
     const original = (state.contact && state.contact.observacoes) || "";
@@ -1468,10 +1681,574 @@ async function carregarJornada() {
   if (state.phase === "found") renderPanel();
 }
 
+/**
+ * Sinal visual no botão flutuante "CRM" mesmo com o painel FECHADO (achado
+ * desta auditoria: a resolução automática por identidade podia funcionar
+ * 100% e o usuário não tinha nenhuma forma de perceber isso sem abrir o
+ * painel — o botão é texto estático "CRM" sempre igual, em qualquer fase).
+ * `data-fase` só controla estilo (panel.css); nunca lógica.
+ */
+function atualizarBotaoToggle() {
+  const botao = widgetRoot && widgetRoot.querySelector("#mineops-crm-toggle");
+  if (!botao) return;
+  // Best-effort, nunca crítico (mesmo padrão de persistirPanelOpen): um sinal
+  // visual a menos nunca pode derrubar renderPanel() inteiro, que faz
+  // trabalho bem mais importante logo depois.
+  try {
+    botao.setAttribute("data-fase", state.phase || "idle");
+  } catch (err) {
+    logDiag("PANEL", "falha ao atualizar sinal visual do botão (não crítico)", err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Botão "Copiar convite" — mensagem PADRÃO de pedido de conexão (nome +
+// empresa), acima do botão CRM. A extensão NUNCA monta o texto de novo: usa
+// a MESMA regra do CRM, sincronizada em linkedin-utils.js
+// (gerarMensagemConexaoPadraoExt — ver bloco MENSAGENS:GENERATED, gerado a
+// partir de src/lib/crm/mensagens.ts por `npm run sync:extension-mensagens`).
+// Só COPIA para a área de transferência — nunca abre modal, nunca insere
+// texto no LinkedIn, nunca envia nada, nunca altera status/interação.
+// ---------------------------------------------------------------------------
+
+/**
+ * Nome/empresa para a mensagem de convite — prioriza o contato já resolvido
+ * no CRM (`state.contact`, com `empresas` embutido pelo próprio select do
+ * background — ver CONTATOS_SELECT), e só cai para o texto extraído da
+ * página (`state.extracted`, mesmo dado usado pelo formulário de cadastro)
+ * quando o perfil ainda não está vinculado a um contato. Nunca lê o DOM
+ * diretamente aqui — reaproveita os dois mecanismos já existentes.
+ */
+function dadosParaMensagemConexao() {
+  if (state.contact) {
+    return {
+      nome: state.contact.nome,
+      empresa: (state.contact.empresas && state.contact.empresas.nome) || null,
+    };
+  }
+  if (state.extracted) {
+    return { nome: state.extracted.nome, empresa: state.extracted.empresa };
+  }
+  return null;
+}
+
+/** Mesmos dados (cargo/empresa/observações) que `detectarIdiomaContatoExt` usa para sugerir o idioma — país/idioma não existem no contato da extensão (ver CONTATOS_SELECT), então cargo/empresa carregam o peso da detecção (caso real: cargo em inglês sem país preenchido). */
+function dadosParaDeteccaoIdiomaConvite() {
+  if (state.contact) {
+    return {
+      empresa: (state.contact.empresas && state.contact.empresas.nome) || null,
+      observacoes: state.contact.observacoes || null,
+      cargo: state.contact.cargo || null,
+    };
+  }
+  if (state.extracted) {
+    return { empresa: state.extracted.empresa || null, observacoes: null, cargo: state.extracted.cargo || null };
+  }
+  return null;
+}
+
+/**
+ * Idioma da mensagem de convite — o escolhido manualmente no seletor
+ * (`state.idiomaConviteEscolha`) tem prioridade; sem escolha manual, sugere
+ * automaticamente via `detectarIdiomaContatoExt` (MESMA regra do CRM, nunca
+ * uma segunda heurística). Usuário sempre pode trocar — a extensão nunca
+ * decide um idioma "certo" sem opção de troca (3 idiomas oficiais: PT/ES/EN).
+ */
+function idiomaConviteAtual() {
+  if (state.idiomaConviteEscolha) return state.idiomaConviteEscolha;
+  const dados = dadosParaDeteccaoIdiomaConvite();
+  return dados ? detectarIdiomaContatoExt(dados) : "Português";
+}
+
+/**
+ * Aplica o override PERSONALIZADO do usuário (editor "Mensagens", Seção 4)
+ * quando existir — só quando nome E empresa estão presentes (as variantes
+ * "_SEM_EMPRESA"/"_SEM_NOME" continuam sempre o texto oficial de sistema,
+ * nunca editáveis por aqui — são um caso estrutural diferente, não coberto
+ * pelos 3 botões nomeados no pedido). Sem override, delega inteiramente ao
+ * gerador padrão de sempre (`gerarPadrao`, um dos 3 gerarMensagem*Ext) —
+ * nunca reimplementa a régua de qual template escolher.
+ */
+function mensagemComOverride(tipoReservado, dados, idioma, gerarPadrao) {
+  const override = dados && dados.nome && dados.empresa ? obterModeloOverride(tipoReservado, idioma) : null;
+  if (!override) return gerarPadrao(dados, idioma);
+  const nome = primeiroNomeExt(dados.nome);
+  if (!nome) return null; // mesma defesa do gerador padrão — nunca copia texto quebrado
+  return interpolarTemplateSimplesExt(override, { NOME: nome, EMPRESA: dados.empresa.trim() });
+}
+
+/** Mensagem pronta para o perfil e idioma atuais, ou `null` se nem o nome puder ser determinado com segurança (nunca copia texto quebrado). */
+function mensagemConexaoAtual() {
+  const dados = dadosParaMensagemConexao();
+  if (!dados) return null;
+  return mensagemComOverride("conexao_padrao", dados, idiomaConviteAtual(), gerarMensagemConexaoPadraoExt);
+}
+
+/** Troca manual de idioma (seletor) — nunca recalcula/substitui nome ou empresa, só qual dos 3 templates já prontos usar na próxima cópia. */
+function onConviteIdiomaChange(evento) {
+  state.idiomaConviteEscolha = evento.target.value || null;
+}
+
+let timeoutFeedbackCopiarConvite = null;
+const TEXTO_BOTAO_COPIAR_CONVITE = "Copiar convite";
+
+/** Mostra feedback breve ("Copiado ✓"/erro) e volta ao rótulo normal — nunca deixa dois timeouts concorrentes (troca de perfil rápida, cliques repetidos). */
+function mostrarFeedbackCopiarConvite(botao, texto) {
+  if (timeoutFeedbackCopiarConvite) clearTimeout(timeoutFeedbackCopiarConvite);
+  botao.textContent = texto;
+  botao.disabled = true;
+  timeoutFeedbackCopiarConvite = setTimeout(() => {
+    botao.textContent = TEXTO_BOTAO_COPIAR_CONVITE;
+    botao.disabled = false;
+    timeoutFeedbackCopiarConvite = null;
+  }, 1500);
+}
+
+/**
+ * Único efeito do clique: copiar. Nunca abre o modal de conexão do LinkedIn,
+ * nunca insere texto na página, nunca envia convite/mensagem, nunca altera
+ * status do contato nem registra interação — recalcula a mensagem NA HORA a
+ * partir do `state` atual (nunca um valor cacheado de uma renderização
+ * anterior, que poderia já pertencer a outro perfil ou idioma).
+ */
+async function onCopiarConviteClick() {
+  const botao = widgetRoot && widgetRoot.querySelector("#mineops-crm-copiar-convite");
+  if (!botao || botao.disabled) return;
+  const mensagem = mensagemConexaoAtual();
+  if (!mensagem) return; // defensivo — o botão não deveria estar visível/habilitado neste caso
+  try {
+    await navigator.clipboard.writeText(mensagem);
+    mostrarFeedbackCopiarConvite(botao, "Copiado ✓");
+  } catch (err) {
+    logDiag("PANEL", "falha ao copiar mensagem de convite (clipboard indisponível/negado)", err);
+    mostrarFeedbackCopiarConvite(botao, "Erro ao copiar");
+  }
+}
+
+/**
+ * Visibilidade da linha (seletor de idioma + botão) — some quando: o painel
+ * CRM está aberto (evita sobrepor o painel, que ocupa a mesma área acima do
+ * botão CRM), ou quando não há dado suficiente para uma mensagem válida
+ * (nunca mostra o botão só para o clique falhar depois). Recalculado a cada
+ * renderPanel() — troca de perfil (SPA) e resolução automática do contato
+ * atualizam isto sozinhas. O `<select>` só é realinhado ao idioma sugerido
+ * enquanto o usuário não tiver escolhido manualmente (nunca sobrescreve uma
+ * escolha manual já feita para o MESMO perfil).
+ */
+function atualizarBotaoCopiarConvite() {
+  const linha = widgetRoot && widgetRoot.querySelector("#mineops-crm-convite-linha");
+  if (!linha) return;
+  if (state.panelOpen) {
+    linha.hidden = true;
+    return;
+  }
+  const mensagemDisponivel = Boolean(mensagemConexaoAtual());
+  linha.hidden = !mensagemDisponivel;
+  if (mensagemDisponivel && state.idiomaConviteEscolha === null) {
+    const select = widgetRoot.querySelector("#mineops-crm-convite-idioma");
+    if (select) select.value = idiomaConviteAtual();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Botão "Copiar abordagem" — mensagem de ABORDAGEM pós-aceite (nome + empresa,
+// modelo de nutrição), acima do botão "Copiar convite" (2026-08-20, a pedido
+// explícito do usuário). MESMO modelo do botão de convite: mesma extração de
+// dados (dadosParaMensagemConexao/dadosParaDeteccaoIdiomaConvite — nunca uma
+// segunda leitura divergente do contato/extração atual), seletor de idioma
+// PRÓPRIO (independente de idiomaConviteEscolha — o usuário pode ajustar um
+// sem afetar o outro), mesma regra sincronizada com o CRM
+// (gerarMensagemPrimeiroContatoExt, bloco MENSAGENS:GENERATED). Só COPIA —
+// nunca abre modal, nunca insere texto no LinkedIn, nunca altera status.
+// ---------------------------------------------------------------------------
+
+/** Idioma da mensagem de abordagem — mesma prioridade de idiomaConviteAtual, mas com escolha manual PRÓPRIA (idiomaAbordagemEscolha). */
+function idiomaAbordagemAtual() {
+  if (state.idiomaAbordagemEscolha) return state.idiomaAbordagemEscolha;
+  const dados = dadosParaDeteccaoIdiomaConvite();
+  return dados ? detectarIdiomaContatoExt(dados) : "Português";
+}
+
+/** Mensagem de abordagem pronta para o perfil e idioma atuais, ou `null` se nem o nome puder ser determinado com segurança. */
+function mensagemAbordagemAtual() {
+  const dados = dadosParaMensagemConexao();
+  if (!dados) return null;
+  return mensagemComOverride("primeiro_contato", dados, idiomaAbordagemAtual(), gerarMensagemPrimeiroContatoExt);
+}
+
+/** Troca manual de idioma (seletor) — nunca recalcula/substitui nome ou empresa, só qual dos 3 templates já prontos usar na próxima cópia. */
+function onAbordagemIdiomaChange(evento) {
+  state.idiomaAbordagemEscolha = evento.target.value || null;
+}
+
+let timeoutFeedbackCopiarAbordagem = null;
+const TEXTO_BOTAO_COPIAR_ABORDAGEM = "Copiar abordagem";
+
+/** Mostra feedback breve ("Copiado ✓"/erro) e volta ao rótulo normal — nunca deixa dois timeouts concorrentes. */
+function mostrarFeedbackCopiarAbordagem(botao, texto) {
+  if (timeoutFeedbackCopiarAbordagem) clearTimeout(timeoutFeedbackCopiarAbordagem);
+  botao.textContent = texto;
+  botao.disabled = true;
+  timeoutFeedbackCopiarAbordagem = setTimeout(() => {
+    botao.textContent = TEXTO_BOTAO_COPIAR_ABORDAGEM;
+    botao.disabled = false;
+    timeoutFeedbackCopiarAbordagem = null;
+  }, 1500);
+}
+
+/** Único efeito do clique: copiar. Nunca abre modal, nunca insere texto na página, nunca altera status/interação — recalcula a mensagem NA HORA a partir do `state` atual. */
+async function onCopiarAbordagemClick() {
+  const botao = widgetRoot && widgetRoot.querySelector("#mineops-crm-copiar-abordagem");
+  if (!botao || botao.disabled) return;
+  const mensagem = mensagemAbordagemAtual();
+  if (!mensagem) return; // defensivo — o botão não deveria estar visível/habilitado neste caso
+  try {
+    await navigator.clipboard.writeText(mensagem);
+    mostrarFeedbackCopiarAbordagem(botao, "Copiado ✓");
+  } catch (err) {
+    logDiag("PANEL", "falha ao copiar mensagem de abordagem (clipboard indisponível/negado)", err);
+    mostrarFeedbackCopiarAbordagem(botao, "Erro ao copiar");
+  }
+}
+
+/** Mesma regra de visibilidade de atualizarBotaoCopiarConvite (some com o painel aberto ou sem dado suficiente para a mensagem). */
+function atualizarBotaoCopiarAbordagem() {
+  const linha = widgetRoot && widgetRoot.querySelector("#mineops-crm-abordagem-linha");
+  if (!linha) return;
+  if (state.panelOpen) {
+    linha.hidden = true;
+    return;
+  }
+  const mensagemDisponivel = Boolean(mensagemAbordagemAtual());
+  linha.hidden = !mensagemDisponivel;
+  if (mensagemDisponivel && state.idiomaAbordagemEscolha === null) {
+    const select = widgetRoot.querySelector("#mineops-crm-abordagem-idioma");
+    if (select) select.value = idiomaAbordagemAtual();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Botão "Copiar Convite Reunião" — pedido direto de reunião para apresentar o
+// SIMUL8, nome + empresa interpolados (2026-08-24, a pedido explícito do
+// usuário — passou a citar nome/empresa do contato, igual ao botão "Copiar
+// abordagem"). MESMA regra sincronizada com o CRM (gerarMensagemConviteReuniaoExt),
+// MESMA extração de dados (dadosParaMensagemConexao — nunca uma segunda
+// leitura divergente do contato/extração atual). `null` quando nem o nome
+// pode ser determinado com segurança — quem chama decide o estado (ver
+// atualizarBotaoCopiarConviteReuniao), nunca copia mensagem quebrada.
+// ---------------------------------------------------------------------------
+
+function idiomaConviteReuniaoAtual() {
+  if (state.idiomaConviteReuniaoEscolha) return state.idiomaConviteReuniaoEscolha;
+  const dados = dadosParaDeteccaoIdiomaConvite();
+  return dados ? detectarIdiomaContatoExt(dados) : "Português";
+}
+
+function mensagemConviteReuniaoAtual() {
+  const dados = dadosParaMensagemConexao();
+  if (!dados) return null;
+  return mensagemComOverride("convite_reuniao", dados, idiomaConviteReuniaoAtual(), gerarMensagemConviteReuniaoExt);
+}
+
+function onConviteReuniaoIdiomaChange(evento) {
+  state.idiomaConviteReuniaoEscolha = evento.target.value || null;
+}
+
+let timeoutFeedbackCopiarConviteReuniao = null;
+const TEXTO_BOTAO_COPIAR_CONVITE_REUNIAO = "Copiar Convite Reunião";
+
+function mostrarFeedbackCopiarConviteReuniao(botao, texto) {
+  if (timeoutFeedbackCopiarConviteReuniao) clearTimeout(timeoutFeedbackCopiarConviteReuniao);
+  botao.textContent = texto;
+  botao.disabled = true;
+  timeoutFeedbackCopiarConviteReuniao = setTimeout(() => {
+    botao.textContent = TEXTO_BOTAO_COPIAR_CONVITE_REUNIAO;
+    botao.disabled = false;
+    timeoutFeedbackCopiarConviteReuniao = null;
+  }, 1500);
+}
+
+async function onCopiarConviteReuniaoClick() {
+  const botao = widgetRoot && widgetRoot.querySelector("#mineops-crm-copiar-convite-reuniao");
+  if (!botao || botao.disabled) return;
+  const mensagem = mensagemConviteReuniaoAtual();
+  if (!mensagem) return; // defensivo — o botão não deveria estar visível/habilitado neste caso
+  try {
+    await navigator.clipboard.writeText(mensagem);
+    mostrarFeedbackCopiarConviteReuniao(botao, "Copiado ✓");
+  } catch (err) {
+    logDiag("PANEL", "falha ao copiar convite de reunião (clipboard indisponível/negado)", err);
+    mostrarFeedbackCopiarConviteReuniao(botao, "Erro ao copiar");
+  }
+}
+
+/** Some quando o painel CRM está aberto, ou quando não há dado suficiente para uma mensagem válida (nunca mostra o botão só para o clique falhar depois) — mesma regra de atualizarBotaoCopiarConvite/atualizarBotaoCopiarAbordagem. */
+function atualizarBotaoCopiarConviteReuniao() {
+  const linha = widgetRoot && widgetRoot.querySelector("#mineops-crm-convite-reuniao-linha");
+  if (!linha) return;
+  if (state.panelOpen) {
+    linha.hidden = true;
+    return;
+  }
+  const mensagemDisponivel = Boolean(mensagemConviteReuniaoAtual());
+  linha.hidden = !mensagemDisponivel;
+  if (mensagemDisponivel && state.idiomaConviteReuniaoEscolha === null) {
+    const select = widgetRoot.querySelector("#mineops-crm-convite-reuniao-idioma");
+    if (select) select.value = idiomaConviteReuniaoAtual();
+  }
+}
+
+/**
+ * Rótulo do botão "reagendar" do painel — null quando o botão não deve
+ * aparecer. "Conectado" (rótulo "Ainda sem primeira mensagem — reagendar +N
+ * dias") nunca aparece no painel da extensão, a pedido explícito do usuário
+ * (2026-08-21): o CRM continua exibindo esse mesmo rótulo normalmente
+ * (getRotuloReagendarCadencia, em linkedin-utils.js, inalterado) — só a
+ * extensão suprime esse botão específico.
+ */
+function calcularRotuloReagendar(status, podeVerificarAceite, emCategoriaEspecial) {
+  if (podeVerificarAceite || emCategoriaEspecial || status === "Conectado") return null;
+  return getRotuloReagendarCadencia(status);
+}
+
+// ---------------------------------------------------------------------------
+// Editor "Mensagens" — personalização dos 3 templates direto no painel
+// (Seção 4 do pedido). Fonte de verdade: `modelos_mensagem` no Supabase
+// (mesma tabela de `/modelos` no CRM web — nenhuma segunda fonte). Sem
+// override salvo, o botão continua usando o texto oficial (MSG_TEMPLATE_*,
+// bloco MENSAGENS:GENERATED, gerado a partir de src/lib/crm/mensagens.ts).
+// Motor de interpolação reaproveitado (interpolarTemplateSimplesExt,
+// primeiroNomeExt) — nenhuma sintaxe de placeholder nova.
+// ---------------------------------------------------------------------------
+
+const MODELOS_MENSAGEM_TIPOS = [
+  { tipo: "conexao_padrao", rotulo: "Convite de conexão", botao: "Copiar convite" },
+  { tipo: "primeiro_contato", rotulo: "Abordagem (pós-aceite)", botao: "Copiar abordagem" },
+  { tipo: "convite_reuniao", rotulo: "Convite de reunião", botao: "Copiar Convite Reunião" },
+];
+const MODELOS_MENSAGEM_PLACEHOLDERS = ["{NOME}", "{EMPRESA}"];
+
+function textoPadraoModeloMensagem(tipo, idioma) {
+  const tabela = {
+    conexao_padrao: MSG_TEMPLATE_CONEXAO_PADRAO,
+    primeiro_contato: MSG_TEMPLATE_PRIMEIRO_CONTATO,
+    convite_reuniao: MSG_TEMPLATE_CONVITE_REUNIAO,
+  }[tipo];
+  return (tabela && tabela[idioma]) || "";
+}
+
+/** Override salvo pelo usuário para (tipo, idioma), ou null se ainda usa o padrão. */
+function obterModeloOverride(tipo, idioma) {
+  return state.modelosMensagem.overrides[`${tipo}:${idioma}`] || null;
+}
+
+/** Texto que os botões "Copiar X" realmente usam hoje — override quando existir, senão o padrão oficial. */
+function textoEfetivoModeloMensagem(tipo, idioma) {
+  return obterModeloOverride(tipo, idioma) || textoPadraoModeloMensagem(tipo, idioma);
+}
+
+/** Busca os overrides salvos 1x por carregamento do content script (mesmo padrão de garantirEmpresasCarregadas/garantirResponsaveisCarregados). */
+async function garantirModelosMensagemCarregados() {
+  if (state.modelosMensagem.carregado) return;
+  const resp = await enviarMensagem({ type: "GET_MODELOS_MENSAGEM_OVERRIDES" });
+  if (!resp.ok) {
+    state.modelosMensagem.erro = mensagemDeErro(resp);
+    renderPanel();
+    return;
+  }
+  const overrides = {};
+  for (const m of resp.modelos || []) overrides[`${m.tipo}:${m.idioma}`] = m.texto;
+  state.modelosMensagem.overrides = overrides;
+  state.modelosMensagem.carregado = true;
+  state.modelosMensagem.erro = null;
+  carregarRascunhoDaSelecaoAtual();
+  renderPanel();
+}
+
+/** Recarrega o textarea a partir do texto EFETIVO atual (override ou padrão) — descarta qualquer edição não salva do template anterior. */
+function carregarRascunhoDaSelecaoAtual() {
+  const { tipoSelecionado, idiomaSelecionado } = state.modelosMensagem;
+  state.modelosMensagem.rascunho = textoEfetivoModeloMensagem(tipoSelecionado, idiomaSelecionado);
+  state.modelosMensagem.rascunhoSujo = false;
+}
+
+function onAbrirEditorMensagens() {
+  state.modelosMensagem.aberto = true;
+  state.modelosMensagem.erro = null;
+  carregarRascunhoDaSelecaoAtual();
+  renderPanel();
+  garantirModelosMensagemCarregados();
+}
+
+function onFecharEditorMensagens() {
+  state.modelosMensagem.aberto = false;
+  renderPanel();
+}
+
+/** Dados do perfil atual para o preview — mesma extração dos botões de copiar, nunca uma segunda leitura. Preview NUNCA copia/envia nada, só mostra. */
+function dadosParaPreviewMensagem() {
+  return dadosParaMensagemConexao(); // { nome, empresa } | null — mesma fonte dos botões reais
+}
+
+function previewModeloMensagem(texto) {
+  const dados = dadosParaPreviewMensagem();
+  if (!dados) return "Abra um perfil do LinkedIn para ver o preview com nome/empresa reais.";
+  const nome = primeiroNomeExt(dados.nome);
+  if (!nome) return "Nome do perfil não determinado — preview indisponível.";
+  return interpolarTemplateSimplesExt(texto, { NOME: nome, EMPRESA: (dados.empresa || "").trim() });
+}
+
+/** Atualiza só o texto do preview, sem re-renderizar o painel (evita perder o foco/cursor do textarea a cada tecla — mesmo motivo de atualizarIndicadorObservacoes). */
+function atualizarPreviewModeloMensagem() {
+  const el = widgetRoot && widgetRoot.querySelector("#mineops-crm-mensagens-preview-texto");
+  if (el) el.textContent = previewModeloMensagem(state.modelosMensagem.rascunho);
+}
+
+async function salvarModeloMensagemAtual() {
+  const { tipoSelecionado, idiomaSelecionado, rascunho, salvando } = state.modelosMensagem;
+  if (salvando) return;
+  const texto = rascunho.trim();
+  if (!texto) {
+    state.modelosMensagem.erro = "O texto não pode ficar vazio.";
+    renderPanel();
+    return;
+  }
+  state.modelosMensagem.salvando = true;
+  state.modelosMensagem.erro = null;
+  renderPanel();
+  const resp = await enviarMensagem({
+    type: "SAVE_MODELO_MENSAGEM_OVERRIDE",
+    tipo: tipoSelecionado,
+    idioma: idiomaSelecionado,
+    texto,
+  });
+  state.modelosMensagem.salvando = false;
+  if (!resp.ok) {
+    // Erro de salvamento preserva a edição em `rascunho` — nunca perde o que
+    // o usuário digitou, nunca reverte silenciosamente para o texto antigo.
+    state.modelosMensagem.erro = mensagemDeErro(resp);
+    renderPanel();
+    return;
+  }
+  state.modelosMensagem.overrides[`${tipoSelecionado}:${idiomaSelecionado}`] = texto;
+  state.modelosMensagem.rascunhoSujo = false;
+  renderPanel();
+}
+
+function cancelarEdicaoModeloMensagemAtual() {
+  carregarRascunhoDaSelecaoAtual();
+  state.modelosMensagem.erro = null;
+  renderPanel();
+}
+
+async function restaurarModeloMensagemPadrao() {
+  const { tipoSelecionado, idiomaSelecionado, salvando } = state.modelosMensagem;
+  if (salvando) return;
+  if (!obterModeloOverride(tipoSelecionado, idiomaSelecionado)) {
+    // Já é o padrão — nada a apagar no Supabase, só garante o textarea limpo.
+    carregarRascunhoDaSelecaoAtual();
+    renderPanel();
+    return;
+  }
+  state.modelosMensagem.salvando = true;
+  state.modelosMensagem.erro = null;
+  renderPanel();
+  const resp = await enviarMensagem({
+    type: "RESTORE_MODELO_MENSAGEM_PADRAO",
+    tipo: tipoSelecionado,
+    idioma: idiomaSelecionado,
+  });
+  state.modelosMensagem.salvando = false;
+  if (!resp.ok) {
+    state.modelosMensagem.erro = mensagemDeErro(resp);
+    renderPanel();
+    return;
+  }
+  delete state.modelosMensagem.overrides[`${tipoSelecionado}:${idiomaSelecionado}`];
+  carregarRascunhoDaSelecaoAtual();
+  renderPanel();
+}
+
+/** Insere um placeholder na posição do cursor do textarea (nunca substitui o texto inteiro) — chips clicáveis, sem exigir digitar `{NOME}`/`{EMPRESA}` de cabeça. */
+function inserirPlaceholderModeloMensagem(placeholder) {
+  const textarea = widgetRoot && widgetRoot.querySelector("#mineops-crm-mensagens-texto");
+  if (!textarea) return;
+  const inicio = textarea.selectionStart ?? textarea.value.length;
+  const fim = textarea.selectionEnd ?? textarea.value.length;
+  const novoValor = textarea.value.slice(0, inicio) + placeholder + textarea.value.slice(fim);
+  textarea.value = novoValor;
+  state.modelosMensagem.rascunho = novoValor;
+  state.modelosMensagem.rascunhoSujo = true;
+  const novaPosicao = inicio + placeholder.length;
+  textarea.focus();
+  textarea.setSelectionRange(novaPosicao, novaPosicao);
+  atualizarPreviewModeloMensagem();
+  const salvar = widgetRoot.querySelector('[data-action="mensagens-salvar"]');
+  const cancelar = widgetRoot.querySelector('[data-action="mensagens-cancelar"]');
+  if (salvar) salvar.disabled = !novoValor.trim();
+  if (cancelar) cancelar.disabled = false;
+}
+
+function renderEditorModelosMensagem() {
+  const { tipoSelecionado, idiomaSelecionado, rascunho, rascunhoSujo, salvando, erro } = state.modelosMensagem;
+  const infoTipo = MODELOS_MENSAGEM_TIPOS.find((t) => t.tipo === tipoSelecionado) || MODELOS_MENSAGEM_TIPOS[0];
+  const temOverride = Boolean(obterModeloOverride(tipoSelecionado, idiomaSelecionado));
+  const opcoesTipo = MODELOS_MENSAGEM_TIPOS.map(
+    (t) => `<option value="${t.tipo}" ${t.tipo === tipoSelecionado ? "selected" : ""}>${escapeHtml(t.rotulo)}</option>`,
+  ).join("");
+  const opcoesIdioma = MSG_IDIOMAS.map(
+    (i) => `<option value="${escapeHtml(i)}" ${i === idiomaSelecionado ? "selected" : ""}>${escapeHtml(i)}</option>`,
+  ).join("");
+  const chipsHtml = MODELOS_MENSAGEM_PLACEHOLDERS.map(
+    (p) => `<button type="button" class="mineops-crm-btn-secundario" data-action="mensagens-inserir-placeholder" data-placeholder="${escapeHtml(p)}" ${salvando ? "disabled" : ""}>${escapeHtml(p)}</button>`,
+  ).join(" ");
+  return `
+    <div class="mineops-crm-titulo">Mensagens — editar textos dos botões</div>
+    <p class="mineops-crm-feedback" style="margin:0 0 8px">
+      Editando o texto usado pelo botão "<strong>${escapeHtml(infoTipo.botao)}</strong>". A alteração vale
+      só para a extensão (usa a mesma tabela do CRM, "/modelos") e tem efeito imediato no próximo clique
+      em "${escapeHtml(infoTipo.botao)}" — sem precisar recarregar a página.
+    </p>
+    ${erro ? `<div class="mineops-crm-aviso mineops-crm-aviso-erro">${escapeHtml(erro)}</div>` : ""}
+    <label class="mineops-crm-label">Modelo</label>
+    <select id="mineops-crm-mensagens-tipo" class="mineops-crm-select" ${salvando ? "disabled" : ""}>${opcoesTipo}</select>
+    <label class="mineops-crm-label">Idioma</label>
+    <select id="mineops-crm-mensagens-idioma" class="mineops-crm-select" ${salvando ? "disabled" : ""}>${opcoesIdioma}</select>
+    <div class="mineops-crm-campo"><span>Estado</span><strong>${temOverride ? "Personalizado" : "Padrão oficial"}</strong></div>
+    <label class="mineops-crm-label">Texto</label>
+    <textarea id="mineops-crm-mensagens-texto" class="mineops-crm-textarea" ${salvando ? "disabled" : ""}>${escapeHtml(rascunho)}</textarea>
+    <div class="mineops-crm-campo" style="margin:4px 0"><span>Inserir placeholder</span></div>
+    ${chipsHtml}
+    <label class="mineops-crm-label" style="margin-top:8px">Preview (perfil atual — nunca copia nem altera o CRM)</label>
+    <div id="mineops-crm-mensagens-preview-texto" class="mineops-crm-feedback">${escapeHtml(previewModeloMensagem(rascunho))}</div>
+    <div class="mineops-crm-acoes">
+      <button type="button" class="mineops-crm-btn-primario" data-action="mensagens-salvar" ${salvando || !rascunhoSujo ? "disabled" : ""}>${salvando ? "Salvando…" : "Salvar"}</button>
+      <button type="button" class="mineops-crm-btn-secundario" data-action="mensagens-cancelar" ${salvando || !rascunhoSujo ? "disabled" : ""}>Cancelar</button>
+      <button type="button" class="mineops-crm-btn-secundario" data-action="mensagens-restaurar" ${salvando || !temOverride ? "disabled" : ""}>Restaurar padrão</button>
+    </div>
+    <div class="mineops-crm-acoes">
+      <button type="button" class="mineops-crm-btn-secundario" data-action="mensagens-fechar">&larr; Voltar</button>
+    </div>
+  `;
+}
+
 function renderPanel() {
   atualizarDiagnostico();
+  atualizarBotaoToggle();
+  atualizarBotaoCopiarAbordagem();
+  atualizarBotaoCopiarConviteReuniao();
+  atualizarBotaoCopiarConvite();
   const corpo = widgetRoot && widgetRoot.querySelector("#mineops-crm-panel-body");
   if (!corpo) return;
+
+  // Editor de Mensagens tem prioridade sobre qualquer fase do contato — é uma
+  // configuração da CONTA, não do perfil aberto (Seção 4 do pedido: "área
+  // compacta... não ocupar permanentemente a sidebar" — some assim que
+  // "Voltar" é clicado, volta a mostrar a fase normal do painel).
+  if (state.modelosMensagem.aberto) {
+    corpo.innerHTML = renderEditorModelosMensagem();
+    return;
+  }
 
   if (state.phase === "loading") {
     corpo.innerHTML = `<div class="mineops-crm-loading">${escapeHtml(FEEDBACK.consultando)}</div>`;
@@ -1604,7 +2381,7 @@ function renderPanel() {
     const rotuloVerificacaoAceite = podeVerificarAceite
       ? getRotuloVerificacaoAceiteComPrazoExt(c.status, c.verificacoes_convite || 0)
       : null;
-    const rotuloReagendar = podeVerificarAceite || emCategoriaEspecial ? null : getRotuloReagendarCadencia(c.status);
+    const rotuloReagendar = calcularRotuloReagendar(c.status, podeVerificarAceite, emCategoriaEspecial);
     corpo.innerHTML = `
       ${msgHtml}
       <div class="mineops-crm-titulo">Contato já cadastrado</div>
@@ -1712,8 +2489,22 @@ function aplicarContatoEncontrado(resp) {
  * "loading"` durante os dois passos (slug-only + fallback) — nunca declara
  * "não encontrado" enquanto a resolução automática ainda está em andamento.
  */
+// Bug real corrigido nesta tarefa: antes, se uma troca de perfil chegasse
+// enquanto a resolução automática do perfil ANTERIOR ainda estava em voo, o
+// guard `state.busy` simplesmente descartava a chamada nova — e nada
+// reagendava a resolução do perfil ATUAL depois que a antiga terminasse
+// (`consultarContatoAtual`, o fluxo manual, já se reagenda num caso
+// equivalente; este não se reagendava). Resultado prático: um perfil aberto
+// logo em seguida de outro podia nunca ter sua identificação automática
+// disparada — só um clique manual (ou uma navegação de volta) resolvia.
+let reagendarAutoResolucao = false;
+
 async function autoResolverIdentidade() {
-  if (state.busy) return;
+  if (state.busy) {
+    reagendarAutoResolucao = true;
+    return;
+  }
+  reagendarAutoResolucao = false;
   const linkedinUrl = state.currentUrl;
   if (!linkedinUrl) return;
 
@@ -1725,40 +2516,55 @@ async function autoResolverIdentidade() {
   state.ambiguousContacts = [];
   renderPanel();
 
-  logDiag("BUSCA", "resolução automática por slug (sem DOM)", { url: linkedinUrl });
-  const resp = await enviarMensagem({
-    type: "GET_CONTACT_BY_LINKEDIN",
-    linkedinUrl,
-    nome: null,
-    empresa: null,
-    somenteSlug: true,
-  });
-  state.busy = false;
+  let delegouParaFallback = false;
+  try {
+    logDiag("BUSCA", "resolução automática por slug (sem DOM)", { url: linkedinUrl });
+    const resp = await enviarMensagem({
+      type: "GET_CONTACT_BY_LINKEDIN",
+      linkedinUrl,
+      nome: null,
+      empresa: null,
+      somenteSlug: true,
+    });
+    state.busy = false;
 
-  // Perfil trocou durante a consulta — descarta; se o novo perfil ainda não
-  // tiver disparado a própria resolução (não devia acontecer, mas nunca
-  // deixa o painel travado em "loading" por um perfil que já saiu de cena).
-  if (minhaGeracao !== requestGeneration) return;
+    // Perfil trocou durante a consulta — descarta; o reagendamento no
+    // `finally` abaixo garante que o perfil atual tenha a própria tentativa.
+    if (minhaGeracao !== requestGeneration) return;
 
-  if (!resp.ok) {
-    aplicarErro(resp);
-    renderPanel();
-    return;
+    if (!resp.ok) {
+      aplicarErro(resp);
+      renderPanel();
+      return;
+    }
+
+    if (
+      resp.status === "exact_linkedin" ||
+      resp.status === "linkedin_original_match" ||
+      resp.status === "linkedin_and_name"
+    ) {
+      aplicarContatoEncontrado(resp);
+      renderPanel();
+      return;
+    }
+
+    // Slug sozinho não bastou — cai para o fluxo completo (lê o DOM agora,
+    // como fallback/enriquecimento), que cobre Níveis 3/4 e o cadastro.
+    // `consultarContatoAtual` passa a ser dono de `state.busy` a partir daqui.
+    delegouParaFallback = true;
+    consultarContatoAtual();
+  } finally {
+    // Defensivo: qualquer exceção inesperada acima (nunca deveria acontecer)
+    // nunca deixa `state.busy` travado em `true` para sempre — sem isto, o
+    // painel ficaria preso em "loading" e nem o clique manual funcionaria.
+    if (!delegouParaFallback) {
+      state.busy = false;
+      if (reagendarAutoResolucao) {
+        reagendarAutoResolucao = false;
+        setTimeout(autoResolverIdentidade, 0);
+      }
+    }
   }
-
-  if (
-    resp.status === "exact_linkedin" ||
-    resp.status === "linkedin_original_match" ||
-    resp.status === "linkedin_and_name"
-  ) {
-    aplicarContatoEncontrado(resp);
-    renderPanel();
-    return;
-  }
-
-  // Slug sozinho não bastou — cai para o fluxo completo (lê o DOM agora,
-  // como fallback/enriquecimento), que cobre Níveis 3/4 e o cadastro.
-  consultarContatoAtual();
 }
 
 /**
@@ -1834,6 +2640,20 @@ async function consultarContatoAtual({ background = false } = {}) {
     status: resp.status,
     candidatos: Array.isArray(resp.candidates) ? resp.candidates.length : resp.contact ? 1 : 0,
   });
+  aplicarStatusResolucao(resp, dadosExtraidos, linkedinUrl, minhaGeracao);
+}
+
+/**
+ * Único ponto que traduz uma resposta de GET_CONTACT_BY_LINKEDIN em fase do
+ * painel — extraído de `consultarContatoAtual` para ser reaproveitado
+ * também por `reresolverContatoAoSelecionarEmpresa` (o usuário seleciona a
+ * Empresa e o painel refaz a resolução imediatamente, com o mesmo critério
+ * de decisão, nunca uma segunda régua). `dadosExtraidos` preenche o
+ * formulário de cadastro quando o resultado ainda não é um contato
+ * confirmado; sempre o retrato mais atual da tela (extraído do DOM ou, na
+ * re-resolução por empresa, o que já estava em `state.extracted`).
+ */
+function aplicarStatusResolucao(resp, dadosExtraidos, linkedinUrl, minhaGeracao) {
   state.criterio = resp.status;
   state.confianca = resp.confianca || null;
   state.conflitos = Array.isArray(resp.conflitos) ? resp.conflitos : [];
@@ -1887,6 +2707,68 @@ async function consultarContatoAtual({ background = false } = {}) {
     });
   }
   renderPanel();
+}
+
+// Geração PRÓPRIA da re-resolução por empresa (não `requestGeneration`, que
+// conta troca de PERFIL) — trocar a empresa rapidamente (A depois B, antes da
+// resposta de A voltar) nunca deixa a resposta desatualizada de A sobrescrever
+// o resultado de B. Mesmo princípio de `minhaGeracao`/`requestGeneration` já
+// usado no resto do arquivo, só que escopado a "última seleção de empresa".
+let empresaResolucaoGeracao = 0;
+
+/**
+ * Dispara ao selecionar uma Empresa no formulário de cadastro (fases
+ * "not_found"/"possible_match") — Seção 1 do pedido: refaz a resolução do
+ * contato IMEDIATAMENTE com a empresa escolhida como sinal forte (mesmo
+ * Nível 3 de handleGetContact/background.js, nunca uma segunda régua de
+ * dedupe/resolução aqui). Nunca exige fechar/reabrir o painel nem recarregar
+ * a página — a troca de valor do <select> já é o gatilho.
+ */
+async function reresolverContatoAoSelecionarEmpresa(empresaId) {
+  if (state.phase !== "not_found" && state.phase !== "possible_match") return;
+  const linkedinUrl = state.extracted.linkedinUrl;
+  if (!linkedinUrl) return;
+
+  const minhaGeracaoEmpresa = ++empresaResolucaoGeracao;
+  const minhaGeracaoPerfil = requestGeneration;
+  state.busy = true;
+  renderPanel();
+
+  logDiag("BUSCA", "re-resolução por empresa selecionada", { url: linkedinUrl, empresaId });
+  const resp = await enviarMensagem({
+    type: "GET_CONTACT_BY_LINKEDIN",
+    linkedinUrl,
+    nome: state.extracted.nome || null,
+    empresa: null,
+    empresaId,
+  });
+  state.busy = false;
+
+  // Perfil trocou (navegação) OU o usuário já escolheu outra empresa antes
+  // desta resposta voltar — descarta, é resposta velha de qualquer jeito.
+  if (minhaGeracaoPerfil !== requestGeneration || minhaGeracaoEmpresa !== empresaResolucaoGeracao) {
+    logDiag("BUSCA", "resposta de re-resolução por empresa descartada — geração mudou", { empresaId });
+    return;
+  }
+
+  if (!resp.ok) {
+    aplicarErro(resp);
+    renderPanel();
+    return;
+  }
+
+  const dadosAtuais = { nome: state.extracted.nome, cargo: state.extracted.cargo, empresa: state.extracted.empresa };
+  aplicarStatusResolucao(resp, dadosAtuais, linkedinUrl, minhaGeracaoPerfil);
+  // aplicarDadosExtraidosParaCadastro (chamada dentro de aplicarStatusResolucao
+  // para not_found/possible_match) zera state.empresaEscolha de propósito —
+  // correto quando o PERFIL mudou (perfil novo, nenhuma empresa faz sentido
+  // mais), errado aqui: o usuário ACABOU de escolher esta empresa: mesmo sem
+  // candidato encontrado nela, a escolha continua válida (é exatamente o
+  // cenário "cadastrar contato novo nesta empresa") — restaura.
+  if (state.phase === "not_found" || state.phase === "possible_match") {
+    state.empresaEscolha = empresaId;
+    renderPanel();
+  }
 }
 
 /** Preenche o rascunho do formulário de cadastro (fases "not_found" e
@@ -2083,6 +2965,8 @@ async function atualizarStatusContatoAtual(novoStatus) {
     statusAnterior: state.contact.status,
     dataPrimeiraAbordagemAnterior: state.contact.data_primeira_abordagem,
     linkedinNormalizado: state.contact.linkedin_normalizado,
+    empresaId: state.contact.empresa_id ?? null,
+    responsavelId: state.contact.responsavel_id ?? null,
   });
   state.busy = false;
 
@@ -2129,6 +3013,8 @@ async function confirmarPerdaContatoAtual() {
     linkedinNormalizado: state.contact.linkedin_normalizado,
     perdaMotivos: motivos,
     motivoPerda: observacao || null,
+    empresaId: state.contact.empresa_id ?? null,
+    responsavelId: state.contact.responsavel_id ?? null,
   });
   state.busy = false;
 
@@ -2226,11 +3112,17 @@ async function reagendarFollowupContatoAtual() {
 
   // statusAtual: o próprio painel já exibe esse status — informar aqui
   // elimina o SELECT prévio que o background faria de outro modo (achado de
-  // performance desta auditoria).
+  // performance desta auditoria). proximoFollowupAtual (fechamento de
+  // 2026-08-25, 3ª reavaliação): mesmo valor já exibido pelo painel — vira
+  // trava de concorrência (CAS) e "prazo anterior" do registro histórico no
+  // background, sem round-trip extra.
   const resp = await enviarMensagem({
     type: "REAGENDAR_FOLLOWUP",
     id: state.contact.id,
     statusAtual: state.contact.status,
+    proximoFollowupAtual: state.contact.proximo_followup ?? null,
+    empresaId: state.contact.empresa_id ?? null,
+    responsavelId: state.contact.responsavel_id ?? null,
   });
   state.busy = false;
 
@@ -2271,6 +3163,12 @@ async function registrarVerificacaoAceiteContatoAtual() {
     id: state.contact.id,
     status: state.contact.status,
     contagemAtual,
+    // Prazo vigente antes desta verificação — vira "prazo anterior" do
+    // registro histórico no background (mesmo padrão de
+    // reagendarFollowupContatoAtual acima).
+    proximoFollowupAtual: state.contact.proximo_followup ?? null,
+    empresaId: state.contact.empresa_id ?? null,
+    responsavelId: state.contact.responsavel_id ?? null,
   });
   state.busy = false;
 
@@ -2371,9 +3269,17 @@ const REL_ALIASES_MENSAGEM = ["mensagem", "message"];
 // lados) — nunca um número solto em outro contexto (ex.: "500+ conexões").
 const REL_REGEX_GRAU_1 = /(^|[\s•·(,])1\s*(st|º|o|°)(?=$|[\s•·).,])/i;
 
-/** Todo elemento clicável (texto OU aria-label) dentro da SECTION do cabeçalho — nunca fora dela (cards laterais, "Pessoas que você talvez conheça", anúncios). Só tag (nunca seletor de atributo — mais portável e o LinkedIn real usa <button>/<a> puros para essas ações). */
+/** Todo elemento clicável (texto OU aria-label) dentro da SECTION do
+ * cabeçalho — nunca fora dela (cards laterais, "Pessoas que você talvez
+ * conheça", anúncios). Inclui `[role="button"]` além de `<button>/<a>`
+ * (endurecimento desta auditoria: nunca validado ao vivo contra o LinkedIn
+ * real — várias ações de UI de apps React/Ember modernos, LinkedIn incluso,
+ * são `<div role="button">`/componente customizado em vez de `<button>`
+ * nativo; excluir esse caso faria `perfilProntoParaRelacionamento` nunca
+ * ficar `true` e a observação nunca confirmar nada, mesmo com o cabeçalho
+ * carregado). */
 function coletarAcoesRelacionamento(secao) {
-  const nodos = secao.querySelectorAll("button, a");
+  const nodos = secao.querySelectorAll('button, a, [role="button"]');
   const acoes = [];
   for (const nodo of nodos) {
     const texto = normalizarTextoRelacionamento(nodo.textContent);
@@ -2443,6 +3349,23 @@ function detectarRelacionamentoLinkedin() {
 const REL_MAX_TENTATIVAS = 20;
 const REL_ESPERA_MAX_MS = 8000;
 const REL_DEBOUNCE_MS = 150;
+// CAUSA-RAIZ REAL (auditoria 2026-08-25, motivada por relatos recorrentes de
+// "a extensão não percebe o convite que acabei de enviar, só depois de sair
+// e voltar no perfil"): a versão anterior desligava o MutationObserver para
+// sempre assim que a PRIMEIRA leitura CONFIRMED aparecia — inclusive uma
+// leitura sem nenhuma ação real a tomar (CONNECT_AVAILABLE, "sem_alteracao"
+// no background). Um perfil "Não conectado" quase sempre confirma
+// CONNECT_AVAILABLE no primeiro scan (o botão "Conectar" já está lá), então
+// o observer morria em ~150ms e nunca mais via nada — inclusive o próprio
+// "Conectar" virando "Pendente" segundos depois, na MESMA aba, por ação do
+// usuário. O ciclo agora só termina quando o status deixa de pertencer a
+// REL_STATUS_ELEGIVEIS (ex.: acabou de confirmar "Conectado" — nada mais a
+// observar) ou o perfil muda — nunca só por ter classificado uma vez.
+const REL_ESTABILIDADE_MIN_LEITURAS = 2;
+const REL_CONFIRMACAO_DELAY_MS = 250;
+const REL_ESTABILIDADE_MAX_TENTATIVAS = 4;
+const REL_POLL_FALLBACK_MS = 5000;
+const REL_DETECTOR_VERSION = "2026-08-25.1";
 
 function pararObservacaoRelacionamento() {
   if (observadorRelacionamento) {
@@ -2453,12 +3376,20 @@ function pararObservacaoRelacionamento() {
     clearTimeout(timeoutRelacionamento);
     timeoutRelacionamento = null;
   }
+  if (pollFallbackRelacionamento) {
+    clearInterval(pollFallbackRelacionamento);
+    pollFallbackRelacionamento = null;
+  }
+  relacionamentoGeracaoAtiva = null;
 }
 
 /**
- * Envia a observação CONFIRMADA ao background — só ele decide a regra
- * comercial (transição de status, cadência, idempotência, CAS). Resultado
- * vira feedback curto no painel, nunca um estado que bloqueia o resto dele.
+ * Envia a observação CONFIRMADA E ESTÁVEL ao background — só ele decide a
+ * regra comercial (transição de status, cadência, idempotência, CAS). Nunca
+ * reimplementa isso aqui. Devolve o contato ATUALIZADO (ou `null` se a
+ * sincronização falhou/o perfil já trocou) para o chamador decidir se o
+ * ciclo de observação continua — a próxima chamada de CAS precisa do
+ * `statusAtual` fresco, não do valor com que o ciclo começou.
  */
 async function sincronizarRelacionamentoObservado(contato, resultado, minhaGeracao) {
   const resp = await enviarMensagem({
@@ -2469,59 +3400,35 @@ async function sincronizarRelacionamentoObservado(contato, resultado, minhaGerac
     proximoFollowup: contato.proximo_followup || null,
     dataPrimeiraAbordagem: contato.data_primeira_abordagem || null,
     observado: resultado.estado,
+    empresaId: contato.empresa_id || null,
+    responsavelId: contato.responsavel_id || null,
   });
-  if (minhaGeracao !== requestGeneration) return; // perfil trocou enquanto a sincronização estava em voo
+  if (minhaGeracao !== requestGeneration) return null; // perfil trocou enquanto a sincronização estava em voo
 
   state.relacionamento.fase = resp.ok ? "sincronizado" : "erro";
   if (!resp.ok) {
     state.relacionamento.mensagem = "Perfil não pôde ser classificado com segurança — CRM não alterado.";
-  } else if (resp.acao === "transicao_convite_enviado") {
+    renderPanel();
+    return null;
+  }
+  let contatoAtualizado = contato;
+  if (resp.acao === "transicao_convite_enviado") {
     state.relacionamento.mensagem = "Convite enviado detectado — CRM sincronizado.";
-    if (state.contact && state.contact.id === contato.id) state.contact = resp.contact || state.contact;
+    contatoAtualizado = resp.contact || contato;
   } else if (resp.acao === "transicao_conectado") {
     state.relacionamento.mensagem = "Conectado detectado — CRM sincronizado.";
-    if (state.contact && state.contact.id === contato.id) state.contact = resp.contact || state.contact;
+    contatoAtualizado = resp.contact || contato;
   } else if (resp.acao === "verificacao_registrada") {
     state.relacionamento.mensagem = "Convite ainda pendente — verificação de aceite registrada.";
-    if (state.contact && state.contact.id === contato.id) state.contact = resp.contact || state.contact;
+    contatoAtualizado = resp.contact || contato;
   } else {
     // sem_alteracao: NO-OP (já sincronizado, verificação ainda não devida, ou
     // status atual fora do universo desta detecção) — nunca tratado como erro.
     state.relacionamento.mensagem = "Convite continua pendente — nenhuma alteração.";
   }
+  if (state.contact && state.contact.id === contato.id) state.contact = contatoAtualizado;
   renderPanel();
-}
-
-/**
- * Avalia o relacionamento AGORA (chamado no início e a cada mutação
- * relevante, sempre com debounce). Nunca roda se o contato não estiver
- * elegível (fora do universo "família convite") — nem observa DOM à toa.
- */
-function avaliarRelacionamentoAgora(contato, minhaGeracao, tentativa) {
-  if (minhaGeracao !== requestGeneration) return; // perfil já trocou — nunca continua um ciclo velho
-  if (!contato || contato.id == null) return;
-
-  const resultado = detectarRelacionamentoLinkedin();
-  if (resultado.confianca === "CONFIRMED") {
-    pararObservacaoRelacionamento();
-    state.relacionamento.fase = "confirmado";
-    logDiag("RELACIONAMENTO", "confirmado", resultado);
-    sincronizarRelacionamentoObservado(contato, resultado, minhaGeracao);
-    return;
-  }
-
-  if (tentativa >= REL_MAX_TENTATIVAS) {
-    pararObservacaoRelacionamento();
-    state.relacionamento.fase = "indeterminado";
-    state.relacionamento.mensagem = "Perfil não pôde ser classificado com segurança — CRM não alterado.";
-    logDiag("RELACIONAMENTO", "indeterminado após o teto de tentativas", resultado);
-    renderPanel();
-    return;
-  }
-  // Ainda sem confiança suficiente — nunca converte isso em "não aceitou".
-  // O MutationObserver (já ativo) chama de novo quando o DOM mudar; o
-  // timeout de segurança cobre o caso de a página nunca mais mutar.
-  state.relacionamento.fase = "aguardando";
+  return contatoAtualizado;
 }
 
 /**
@@ -2529,39 +3436,203 @@ function avaliarRelacionamentoAgora(contato, minhaGeracao, tentativa) {
  * 1-4), só quando o status atual pertence ao universo que uma observação de
  * LinkedIn pode legitimamente afetar (família convite: "Não conectado",
  * "Convite enviado", "Não aceitou" — nunca a família agendamento, que já
- * está conectada no LinkedIn por definição). Nunca cria um 2º observer para
- * o mesmo ciclo de vida do content script.
+ * está conectada no LinkedIn por definição).
+ *
+ * Idempotência via `relacionamentoGeracaoAtiva` (nunca mais via "fase
+ * terminal" — ver nota grande acima das constantes REL_*): evita 2 ciclos
+ * concorrentes para o MESMO perfil sem impedir que o ciclo já em andamento
+ * continue vivo entre uma sincronização e a próxima.
+ *
+ * Arquitetura do ciclo (uma chamada = um perfil = uma geração):
+ *   leitura -> CONFIRMED? -> estável em N leituras seguidas? -> sincroniza
+ *   -> status ainda elegível? -> continua observando : encerra
+ * Nunca decide nada sozinho: só produz um ESTADO OBSERVADO estável e manda
+ * para o background, que já mirrora a regra central de src/lib/crm.
  */
-const REL_FASES_TERMINAIS = ["confirmado", "sincronizado", "indeterminado"];
-
 function iniciarObservacaoRelacionamento(contato, minhaGeracao) {
-  // Idempotência: se este mesmo ciclo (mesma geração/perfil) já alcançou uma
-  // fase terminal, nunca reabre — evita reprocessar/reenviar caso
-  // aplicarContatoEncontrado rode de novo para o mesmo perfil (ex.: resposta
-  // de background chegando após o painel já ter sido reaberto).
-  if (minhaGeracao === requestGeneration && REL_FASES_TERMINAIS.includes(state.relacionamento.fase)) return;
+  if (minhaGeracao !== requestGeneration) return; // geração já obsoleta — perfil trocou antes mesmo de começar
+  if (relacionamentoGeracaoAtiva === minhaGeracao) return; // já observando este mesmo perfil, nunca duplica
   pararObservacaoRelacionamento();
   if (!REL_STATUS_ELEGIVEIS.includes(contato.status)) return;
+  relacionamentoGeracaoAtiva = minhaGeracao;
 
+  // Bookkeeping do CICLO — fechado sobre esta chamada, nunca em `state` (é
+  // controle interno do detector, não algo que a UI renderiza). `contatoAtual`
+  // é atualizado a cada sincronização bem-sucedida para que uma 2ª transição
+  // na mesma aba (ex.: Convite enviado -> Conectado) use o `statusAtual`
+  // fresco no CAS, nunca o valor com que o ciclo começou.
+  let contatoAtual = contato;
   let tentativa = 0;
-  let debounce = null;
-  const rodar = () => {
-    tentativa++;
-    avaliarRelacionamentoAgora(contato, minhaGeracao, tentativa);
-  };
-  const rodarComDebounce = () => {
-    if (debounce) clearTimeout(debounce);
-    debounce = setTimeout(rodar, REL_DEBOUNCE_MS);
-  };
+  let candidato = null;
+  let candidatoContagem = 0;
+  let tentativasEstabilidade = 0;
+  let ultimoEstadoSincronizado = null;
+  // Serialização por contato (achado real desta auditoria): sem isto, uma
+  // mutação real chegando enquanto a sincronização anterior ainda está em
+  // voo (o round-trip até o background/Supabase nunca é instantâneo) podia
+  // disparar uma 2ª chamada concorrente para o MESMO contato. O CAS do
+  // background já impede corrupção (só uma das duas escritas vence), mas
+  // nunca deveria nem tentar a 2ª — aqui ela é coalescida: só a leitura mais
+  // recente sobrevive, reavaliada assim que a 1ª terminar.
+  let sincronizacaoEmVoo = false;
+  let reavaliarAoTerminar = null;
 
-  rodar(); // tentativa imediata — o cabeçalho pode já estar pronto
-  if (minhaGeracao !== requestGeneration || state.relacionamento.fase !== "aguardando") return;
+  function ativo() {
+    return minhaGeracao === requestGeneration && relacionamentoGeracaoAtiva === minhaGeracao;
+  }
+
+  function agendar(fn, ms) {
+    if (timeoutRelacionamento) clearTimeout(timeoutRelacionamento);
+    timeoutRelacionamento = setTimeout(fn, ms);
+  }
+
+  function iniciarPollFallback() {
+    if (pollFallbackRelacionamento) return;
+    // Rede de segurança LEVE — nunca a estratégia primária. O MutationObserver
+    // já ativo cobre praticamente toda mudança real (childList/subtree/
+    // characterData); isto só existe para o caso patológico de uma
+    // atualização que não dispare nenhuma mutação observável.
+    pollFallbackRelacionamento = setInterval(() => {
+      if (!ativo()) {
+        clearInterval(pollFallbackRelacionamento);
+        pollFallbackRelacionamento = null;
+        return;
+      }
+      rodar("fallback-poll");
+    }, REL_POLL_FALLBACK_MS);
+  }
+
+  function registrarEvidenciaFraca(origem, resultado) {
+    candidato = null;
+    candidatoContagem = 0;
+    tentativasEstabilidade = 0;
+    if (tentativa < REL_MAX_TENTATIVAS) {
+      state.relacionamento.fase = "aguardando";
+      // Nunca depende só de mutação real: um cabeçalho incompleto pode parar
+      // de mutar antes de ter evidência suficiente. Mesmo orçamento de tempo
+      // do comportamento anterior (REL_ESPERA_MAX_MS / REL_MAX_TENTATIVAS).
+      agendar(() => rodar("retry-inicial"), REL_ESPERA_MAX_MS / REL_MAX_TENTATIVAS);
+      return;
+    }
+    state.relacionamento.fase = "indeterminado";
+    state.relacionamento.mensagem = "Perfil não pôde ser classificado com segurança — CRM não alterado.";
+    logDiag("RELACIONAMENTO", "indeterminado apos a rajada inicial — observação continua em segundo plano", {
+      url: state.currentUrl, detectorVersion: REL_DETECTOR_VERSION, origem, resultado,
+    });
+    renderPanel();
+    iniciarPollFallback();
+  }
+
+  function processarConfirmado(origem, resultado) {
+    if (candidato && candidato.estado === resultado.estado) candidatoContagem++;
+    else {
+      candidato = resultado;
+      candidatoContagem = 1;
+    }
+
+    if (candidatoContagem < REL_ESTABILIDADE_MIN_LEITURAS) {
+      tentativasEstabilidade++;
+      if (tentativasEstabilidade >= REL_ESTABILIDADE_MAX_TENTATIVAS) {
+        // Evidência oscilando entre classificações diferentes (rerender em
+        // andamento) — nunca decide no impulso, prefere indeterminado a um
+        // status errado ("Desconhecido é melhor que status errado").
+        state.relacionamento.fase = "indeterminado";
+        state.relacionamento.mensagem = "Perfil não pôde ser classificado com segurança — CRM não alterado.";
+        logDiag("RELACIONAMENTO", "instavel — evidencia oscilando entre estados confirmados", {
+          url: state.currentUrl, detectorVersion: REL_DETECTOR_VERSION, origem, resultado,
+        });
+        renderPanel();
+        candidato = null;
+        candidatoContagem = 0;
+        tentativasEstabilidade = 0;
+        iniciarPollFallback();
+        return;
+      }
+      state.relacionamento.fase = "aguardando";
+      agendar(() => rodar("confirmacao"), REL_CONFIRMACAO_DELAY_MS);
+      return;
+    }
+
+    tentativasEstabilidade = 0;
+    state.relacionamento.fase = "confirmado";
+    logDiag("RELACIONAMENTO", "estavel", {
+      url: state.currentUrl, detectorVersion: REL_DETECTOR_VERSION, origem,
+      estado: resultado.estado, evidencias: resultado.evidencias, confirmacoes: candidatoContagem,
+    });
+
+    if (resultado.estado === ultimoEstadoSincronizado) {
+      // Já em dia — NO-OP, mas continua observando (nunca desliga só porque
+      // esta leitura não mudou nada; o próximo evento real pode mudar).
+      candidato = null;
+      candidatoContagem = 0;
+      renderPanel();
+      return;
+    }
+
+    despacharSincronizacao(origem, resultado);
+  }
+
+  /**
+   * Único ponto de disparo de SYNC_RELATIONSHIP_OBSERVATION — nunca duas
+   * chamadas em voo ao mesmo tempo para este ciclo/contato. Se uma leitura
+   * estável nova chegar enquanto a anterior ainda não voltou, fica só a mais
+   * recente (`reavaliarAoTerminar`), processada assim que a atual terminar.
+   */
+  function despacharSincronizacao(origem, resultado) {
+    if (sincronizacaoEmVoo) {
+      reavaliarAoTerminar = { origem, resultado };
+      return;
+    }
+    sincronizacaoEmVoo = true;
+    sincronizarRelacionamentoObservado(contatoAtual, resultado, minhaGeracao).then((atualizado) => {
+      sincronizacaoEmVoo = false;
+      if (!ativo()) return;
+      ultimoEstadoSincronizado = resultado.estado;
+      candidato = null;
+      candidatoContagem = 0;
+      if (atualizado) contatoAtual = atualizado;
+      // Só encerra quando o status deixou de ser elegível DE VERDADE (ex.:
+      // acabou de confirmar "Conectado") — "Convite enviado" continua
+      // elegível para um futuro aceite observado na mesma aba.
+      if (!atualizado || !REL_STATUS_ELEGIVEIS.includes(contatoAtual.status)) {
+        pararObservacaoRelacionamento();
+        return;
+      }
+      if (reavaliarAoTerminar) {
+        const pendente = reavaliarAoTerminar;
+        reavaliarAoTerminar = null;
+        if (pendente.resultado.estado !== ultimoEstadoSincronizado) {
+          despacharSincronizacao(pendente.origem, pendente.resultado);
+        }
+      }
+    });
+  }
+
+  function rodar(origem) {
+    if (!ativo()) return;
+    tentativa++;
+    const resultado = detectarRelacionamentoLinkedin();
+    // Reconfere DEPOIS da leitura (defensivo): a leitura em si é síncrona e
+    // pura (nunca navega sozinha), mas nunca custa garantir que o resultado
+    // de um perfil não seja processado em nome de outro.
+    if (!ativo()) return;
+    if (resultado.confianca === "CONFIRMED") processarConfirmado(origem, resultado);
+    else registrarEvidenciaFraca(origem, resultado);
+  }
+
+  function rodarComDebounce() {
+    agendar(() => rodar("mutation"), REL_DEBOUNCE_MS);
+  }
+
+  rodar("initial"); // tentativa imediata — o cabeçalho pode já estar pronto
+  if (!ativo()) return;
 
   observadorRelacionamento = new MutationObserver(rodarComDebounce);
-  observadorRelacionamento.observe(document.body, { childList: true, subtree: true, characterData: true });
-  timeoutRelacionamento = setTimeout(() => {
-    avaliarRelacionamentoAgora(contato, minhaGeracao, REL_MAX_TENTATIVAS); // força o teto -> indeterminado, nunca "não aceitou"
-  }, REL_ESPERA_MAX_MS);
+  observadorRelacionamento.observe(document.querySelector("main") || document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
 }
 
 /** Família convite — único universo em que um sinal de LinkedIn (conexão/
@@ -2605,6 +3676,9 @@ function resetarEstadoParaNovoPerfil() {
   state.verificacaoDesatualizada = false;
   state.ultimaConsultaEm = null;
   state.extractionEditadoManualmente = false;
+  state.idiomaConviteEscolha = null;
+  state.idiomaAbordagemEscolha = null;
+  state.idiomaConviteReuniaoEscolha = null;
   state.relacionamento = { fase: "ocioso", mensagem: null };
   pararObservacaoRelacionamento();
 }

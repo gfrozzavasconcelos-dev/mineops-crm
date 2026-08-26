@@ -18,12 +18,14 @@ import {
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { EmptyState } from "@/components/EmptyState";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, MessageSquareText } from "lucide-react";
+import { Plus, MessageSquareText } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { CANAIS, resultadosParaTipo } from "@/lib/crm/constants";
 import { rotuloTipoInteracao as rotulo, getOpcoesTipoInteracaoComLegado } from "@/lib/crm/modeloComercial";
+import { TIPOS_EVENTO_EXECUCAO_CADENCIA } from "@/lib/crm/execucaoCadencia";
 import {
   temMarcaDataManual,
   resumoSemMarcaDataManual,
@@ -36,6 +38,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatDateBR, sanitizeSearchText, escapeIlike, mensagemErroAmigavel } from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
+import { FormSection, FormSectionDivider } from "@/components/FormSection";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
@@ -113,7 +116,10 @@ function InteracoesPage() {
     },
   });
   // `responsaveis` agora vem de useResponsavelAtual() (acima) — que já consulta
-  // ["responsaveis"] com id/nome/email/ativo. Ter uma segunda query PRÓPRIA
+  // ["responsaveis", "email-ativo"] (chave composta, para não colidir com as
+  // ~14 telas que usam ["responsaveis"] com select "id,nome" — comentário
+  // corrigido nesta auditoria, citava a chave simples por engano). Ter uma
+  // segunda query PRÓPRIA
   // aqui com select mais estreito ("id,nome") sob a MESMA chave seria a exata
   // colisão que a auditoria de performance já apontou (3 shapes divergentes
   // competindo pelo mesmo cache) — agora que esta página também precisa do
@@ -190,13 +196,25 @@ function InteracoesPage() {
     return contatosNomes.filter((c) => c.nome.toLowerCase().includes(q)).map((c) => c.id);
   }, [buscaSan, contatosNomes]);
 
+  // Eventos técnicos de execução de cadência (execucaoCadencia.ts,
+  // 2026-08-25) NUNCA aparecem nesta página — esta é a tela de GESTÃO manual
+  // de interações (editar/excluir/exportar em lote), e essas linhas são
+  // bookkeeping automático, não um registro humano; excluí-las daqui evita
+  // inflar "N interações" com verificações/reagendamentos e evita que um
+  // clique de exclusão em massa apague o histórico de execução de cadência
+  // (que continua visível, só leitura, em contatos/$id.tsx).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  function excluirEventosTecnicos(q: any) {
+    return q.not("tipo", "in", `(${TIPOS_EVENTO_EXECUCAO_CADENCIA.join(",")})`);
+  }
+
   // Total geral (sem filtro) — só para o texto "N interações" do cabeçalho.
   const { data: totalInteracoesCount = 0 } = useQuery({
     queryKey: ["interacoes-total-count"],
     queryFn: async () => {
-      const { count, error } = await supabase
-        .from("interacoes")
-        .select("id", { count: "exact", head: true });
+      const { count, error } = await excluirEventosTecnicos(
+        supabase.from("interacoes").select("id", { count: "exact", head: true }),
+      );
       if (error) throw error;
       return count ?? 0;
     },
@@ -204,6 +222,7 @@ function InteracoesPage() {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function aplicarFiltrosInteracoes(q: any) {
+    q = excluirEventosTecnicos(q);
     if (fCanal !== "all") q = q.eq("canal", fCanal);
     if (fResp !== "all") q = q.eq("responsavel_id", fResp);
     if (buscaSan) {
@@ -247,10 +266,15 @@ function InteracoesPage() {
     queryFn: async ({ signal }) => {
       // Embed do contato vinculado (só id+nome+linkedin) via FK — nunca carrega a
       // base inteira de contatos só para exibir/buscar este nome aqui.
+      // Colunas explícitas — mesma lista do type Interacao acima, nunca "*"
+      // (achado da auditoria de performance: "*" arrasta toda coluna futura
+      // de interacoes, incluindo texto longo que a listagem nem usa).
       const q = aplicarFiltrosInteracoes(
         supabase
           .from("interacoes")
-          .select("*, contato:contatos(id,nome,linkedin,fonte)")
+          .select(
+            "id,contato_id,empresa_id,data,canal,tipo,resumo,resultado,proxima_acao,proximo_followup,responsavel_id,contato:contatos(id,nome,linkedin,fonte)",
+          )
           .abortSignal(signal),
       );
 
@@ -560,9 +584,12 @@ function InteracoesPage() {
                   )}
                 </TableCell>
                 <TableCell>
-                  <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" aria-label={`Editar interação de ${rotulo(i.tipo)}`} onClick={() => { setEditing(i); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" aria-label={`Excluir interação de ${rotulo(i.tipo)}`} onClick={() => setToDelete(i)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  <div className="flex justify-end">
+                    <RowActionsMenu
+                      label={`interação de ${rotulo(i.tipo)}`}
+                      onEdit={() => { setEditing(i); setOpenDlg(true); }}
+                      onDelete={() => setToDelete(i)}
+                    />
                   </div>
                 </TableCell>
               </TableRow>
@@ -606,87 +633,97 @@ function InteracaoDialog({
   return (
     <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
       <DialogHeader><DialogTitle>{value.id ? "Editar interação" : "Nova interação"}</DialogTitle></DialogHeader>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <Label>Contato</Label>
-          <ContatoCombobox
-            value={value.contato_id}
-            placeholder="Buscar contato…"
-            ariaLabel="Contato"
-            onChange={(c) => {
-              // "Auto pelo contato": só preenche a empresa se ela ainda não tiver sido
-              // escolhida manualmente — mesma regra que antes rodava em saveMut, agora
-              // aplicada no momento da seleção (o combobox já traz o empresa_id junto).
-              const next: Partial<Interacao> = { ...value, contato_id: c?.id ?? null };
-              if (c && !value.empresa_id) next.empresa_id = c.empresa_id;
-              onChange(next);
-            }}
-          />
-        </div>
-        <div>
-          <Label id="interacao-empresa-label">Empresa</Label>
-          <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger aria-labelledby="interacao-empresa-label"><SelectValue placeholder="Auto pelo contato" /></SelectTrigger>
-            <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div><Label htmlFor="interacao-data">Data</Label><Input id="interacao-data" type="datetime-local" value={value.data?.slice(0,16) ?? ""} onChange={(e) => set("data", e.target.value)} /></div>
-        <div>
-          <Label id="interacao-canal-label">Canal</Label>
-          <Select value={value.canal ?? ""} onValueChange={(v) => set("canal", v)}>
-            <SelectTrigger aria-labelledby="interacao-canal-label"><SelectValue /></SelectTrigger>
-            <SelectContent>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label id="interacao-tipo-label">Tipo</Label>
-          <Select
-            value={value.tipo ?? ""}
-            onValueChange={(v) => {
-              // Troca de Tipo pode invalidar o Resultado atual (lista contextual
-              // diferente) — nunca deixa um Resultado que não faz mais sentido
-              // gravado em silêncio.
-              const resultadosDoNovoTipo = resultadosParaTipo(v);
-              const resultadoAindaValido = !!value.resultado && (resultadosDoNovoTipo as readonly string[]).includes(value.resultado);
-              onChange({ ...value, tipo: v, resultado: resultadoAindaValido ? value.resultado : null });
-            }}
-          >
-            <SelectTrigger aria-labelledby="interacao-tipo-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>
-              {/* value = canônico gravado no banco; label = rótulo humano. Tipo
-                  representa exclusivamente O QUE ACONTECEU comercialmente — canal
-                  (LinkedIn/E-mail/…) e desfecho (Resultado) vivem nos campos ao
-                  lado, nunca aqui (reformulação de 2026-08-13). Legado (edição de
-                  registro antigo fora da lista oficial) aparece via
-                  getOpcoesTipoInteracaoComLegado, nunca em branco. */}
-              {getOpcoesTipoInteracaoComLegado(value.tipo).map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label id="interacao-resultado-label">Resultado</Label>
-          <Select value={value.resultado ?? ""} onValueChange={(v) => set("resultado", v)}>
-            <SelectTrigger aria-labelledby="interacao-resultado-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{resultadosParaTipo(value.tipo).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label id="interacao-responsavel-label">Responsável comercial</Label>
-          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger aria-labelledby="interacao-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Sem responsável</SelectItem>
-              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="col-span-2"><Label htmlFor="interacao-resumo">Resumo</Label><Textarea id="interacao-resumo" rows={3} value={value.resumo ?? ""} onChange={(e) => set("resumo", e.target.value)} /></div>
-        <div className="col-span-2"><Label htmlFor="interacao-proxima-acao">Próxima ação</Label><Input id="interacao-proxima-acao" value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
-        <div><Label htmlFor="interacao-proximo-followup">Próximo follow-up</Label><Input id="interacao-proximo-followup" type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
+      {/* Só 2 grupos (não 5) — este é o formulário de uso mais frequente do CRM
+          e precisa continuar rápido de preencher; agrupar demais aqui seria
+          fricção, não clareza. */}
+      <div className="space-y-4">
+        <FormSection title="Quem e quando">
+          <div>
+            <Label>Contato</Label>
+            <ContatoCombobox
+              value={value.contato_id}
+              placeholder="Buscar contato…"
+              ariaLabel="Contato"
+              onChange={(c) => {
+                // "Auto pelo contato": só preenche a empresa se ela ainda não tiver sido
+                // escolhida manualmente — mesma regra que antes rodava em saveMut, agora
+                // aplicada no momento da seleção (o combobox já traz o empresa_id junto).
+                const next: Partial<Interacao> = { ...value, contato_id: c?.id ?? null };
+                if (c && !value.empresa_id) next.empresa_id = c.empresa_id;
+                onChange(next);
+              }}
+            />
+          </div>
+          <div>
+            <Label id="interacao-empresa-label">Empresa</Label>
+            <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
+              <SelectTrigger aria-labelledby="interacao-empresa-label"><SelectValue placeholder="Auto pelo contato" /></SelectTrigger>
+              <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div><Label htmlFor="interacao-data">Data</Label><Input id="interacao-data" type="datetime-local" value={value.data?.slice(0,16) ?? ""} onChange={(e) => set("data", e.target.value)} /></div>
+          <div>
+            <Label id="interacao-canal-label">Canal</Label>
+            <Select value={value.canal ?? ""} onValueChange={(v) => set("canal", v)}>
+              <SelectTrigger aria-labelledby="interacao-canal-label"><SelectValue /></SelectTrigger>
+              <SelectContent>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+        </FormSection>
+
+        <FormSectionDivider />
+
+        <FormSection title="Registro">
+          <div>
+            <Label id="interacao-tipo-label">Tipo</Label>
+            <Select
+              value={value.tipo ?? ""}
+              onValueChange={(v) => {
+                // Troca de Tipo pode invalidar o Resultado atual (lista contextual
+                // diferente) — nunca deixa um Resultado que não faz mais sentido
+                // gravado em silêncio.
+                const resultadosDoNovoTipo = resultadosParaTipo(v);
+                const resultadoAindaValido = !!value.resultado && (resultadosDoNovoTipo as readonly string[]).includes(value.resultado);
+                onChange({ ...value, tipo: v, resultado: resultadoAindaValido ? value.resultado : null });
+              }}
+            >
+              <SelectTrigger aria-labelledby="interacao-tipo-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectContent>
+                {/* value = canônico gravado no banco; label = rótulo humano. Tipo
+                    representa exclusivamente O QUE ACONTECEU comercialmente — canal
+                    (LinkedIn/E-mail/…) e desfecho (Resultado) vivem nos campos ao
+                    lado, nunca aqui (reformulação de 2026-08-13). Legado (edição de
+                    registro antigo fora da lista oficial) aparece via
+                    getOpcoesTipoInteracaoComLegado, nunca em branco. */}
+                {getOpcoesTipoInteracaoComLegado(value.tipo).map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label id="interacao-resultado-label">Resultado</Label>
+            <Select value={value.resultado ?? ""} onValueChange={(v) => set("resultado", v)}>
+              <SelectTrigger aria-labelledby="interacao-resultado-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectContent>{resultadosParaTipo(value.tipo).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="col-span-2">
+            <Label id="interacao-responsavel-label">Responsável comercial</Label>
+            <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
+              <SelectTrigger aria-labelledby="interacao-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Sem responsável</SelectItem>
+                {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="col-span-2"><Label htmlFor="interacao-resumo">Resumo</Label><Textarea id="interacao-resumo" rows={3} value={value.resumo ?? ""} onChange={(e) => set("resumo", e.target.value)} /></div>
+          <div className="col-span-2"><Label htmlFor="interacao-proxima-acao">Próxima ação</Label><Input id="interacao-proxima-acao" value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
+          <div><Label htmlFor="interacao-proximo-followup">Próximo follow-up</Label><Input id="interacao-proximo-followup" type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
+        </FormSection>
       </div>
       <DialogFooter>
         <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>

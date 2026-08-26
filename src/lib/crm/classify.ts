@@ -7,8 +7,71 @@ import { inferirAreaPorCargo } from "./areaClassifier";
 // classificarAreaContatoDetalhado() (ver função abaixo) para não manter duas réguas
 // de classificação divergentes (ver auditoria F-07). DESCARTAR/TECNICO continuam
 // locais porque não têm equivalente nos classificadores de área/senioridade.
-const DESCARTAR = ["rh","recursos humanos","jurídic","juridic","financeir","contab","comunica","marketing","esg","hse","meio ambiente","assistente","estagi","trainee","administrativ"];
-const TECNICO = ["operador","técnico","tecnico"];
+//
+// Achado real (2026-08-22, ao ligar "Cargo incompatível com SIMUL8" no BI):
+// "rh" batia como SUBSTRING pura dentro de "RHI Magnesita" (nome real de
+// empresa/cliente na base) — todo cargo com "RHI Magnesita" no texto
+// (headline do LinkedIn costuma incluir a empresa) virava "Descartar" por
+// engano, mesmo sendo claramente operacional (ex.: "Coordenador de produção
+// RHI Magnesita"). `contemComoPalavraOuPrefixo` corrige isso: só conta uma
+// chave se ela começar num limite real de palavra (nunca no meio de uma
+// palavra maior). Acrônimos curtos e ambíguos ("rh"/"esg"/"hse") também
+// exigem limite de palavra NO FIM — sem isso "rh" ainda bateria dentro de
+// "rhi". Os demais radicais (jurídic/financeir/comunica/contab/administrativ/
+// estagi/trainee) continuam propositalmente sem limite no fim — servem para
+// bater várias flexões de gênero/número do mesmo radical (jurídico/jurídica,
+// financeiro/financeira etc.), only o início precisa ser uma palavra real.
+const DESCARTAR_ACRONIMO = ["rh", "esg", "hse"];
+const DESCARTAR_RADICAL = [
+  "recursos humanos",
+  "jurídic",
+  "juridic",
+  "financeir",
+  "contab",
+  "comunica",
+  "marketing",
+  "meio ambiente",
+  "assistente",
+  "estagi",
+  "trainee",
+  "administrativ",
+];
+const TECNICO = ["operador", "técnico", "tecnico"];
+
+/**
+ * Qualquer letra Unicode (não só a-z/acentuação latina) — único critério de
+ * "isto é letra" usado para decidir limite de palavra abaixo. `\p{L}` (e não
+ * um intervalo manual tipo `[a-zà-öø-ÿ]`) cobre nomes reais fora do alfabeto
+ * latino-1 (ex.: "ı" turco, achado real ao testar "Rhı Magnesita" — um
+ * intervalo manual trataria esse caractere como NÃO-letra, reabrindo o mesmo
+ * bug de falso positivo que esta função existe para corrigir).
+ */
+const LETRA = /\p{L}/u;
+
+/**
+ * `chave` conta como achada em `texto` só quando começa num limite real de
+ * palavra (início do texto ou precedida por um caractere que não é letra) —
+ * nunca no meio de uma palavra maior (ver achado real no comentário acima).
+ * `exigirFimDePalavra` também checa o caractere seguinte ao match — usado só
+ * para os acrônimos curtos, que precisam ser a palavra INTEIRA, nunca um
+ * prefixo (diferente dos radicais, que servem exatamente para casar prefixo).
+ */
+function contemComoPalavraOuPrefixo(
+  texto: string,
+  chave: string,
+  exigirFimDePalavra: boolean,
+): boolean {
+  let de = 0;
+  while (true) {
+    const i = texto.indexOf(chave, de);
+    if (i === -1) return false;
+    const inicioOk = i === 0 || !LETRA.test(texto[i - 1]);
+    const fim = i + chave.length;
+    const fimOk = !exigirFimDePalavra || fim >= texto.length || !LETRA.test(texto[fim]);
+    if (inicioOk && fimOk) return true;
+    de = i + 1;
+  }
+}
 
 export type Prioridade = "Alta" | "Média" | "Baixa" | "Descartar";
 
@@ -138,18 +201,17 @@ const SENIORIDADES_LIDERANCA: SenioridadeOficial[] = [
 ];
 
 /**
- * Fonte de dados da régua de senioridade/prioridade, exposta para o gerador
- * `scripts/sync-extension-simul8.ts` espelhar na extensão de scraping (script
- * clássico, sem import de TS).
+ * Fonte de dados da régua de senioridade/prioridade, usada pela classificação
+ * do CRM na importação (`prepararContatoImportacao.ts`). Não tem mais espelho
+ * na extensão de scraping (`LinkedIn Scr Extension/regra-crm.js`, deletado em
+ * 2026-08-20 — a extensão virou extração pura, sem classificação nenhuma).
  *
- * NUNCA redigitar estes valores em outro lugar. A ORDEM de
- * `senioridadePorPrecedencia` É a ordem oficial de checagem (a primeira que
- * bater vence) e o espelho depende dela — trocar a ordem aqui muda o resultado
- * nos dois lados, que é exatamente o que se quer.
+ * A ORDEM de `senioridadePorPrecedencia` É a ordem oficial de checagem (a
+ * primeira que bater vence).
  */
 export function lerFonteDeClassificacao() {
   return {
-    descartar: [...DESCARTAR],
+    descartar: [...DESCARTAR_ACRONIMO, ...DESCARTAR_RADICAL],
     tecnico: [...TECNICO],
     lideranca: [...SENIORIDADES_LIDERANCA],
     // Termos que fazem C-Level por serem "presidente", tratados fora da lista
@@ -226,7 +288,11 @@ export function classificarContato(cargo: string, area?: string | null): Priorid
   const a = (area || "").toLowerCase();
   const texto = `${c} ${a}`;
 
-  if (DESCARTAR.some((k) => texto.includes(k))) return "Descartar";
+  if (
+    DESCARTAR_ACRONIMO.some((k) => contemComoPalavraOuPrefixo(texto, k, true)) ||
+    DESCARTAR_RADICAL.some((k) => contemComoPalavraOuPrefixo(texto, k, false))
+  )
+    return "Descartar";
 
   const senioridade = classificarSenioridadeContato({ cargo, areaOriginal: area ?? null });
   // "Especialista" (sem qualificador) fica de fora de propósito — só "Especialista
@@ -249,7 +315,12 @@ export function classificarContato(cargo: string, area?: string | null): Priorid
   // "Diretor Técnico" e "Gerente de Serviços Técnicos" caíam em Baixa só por
   // conterem "técnic" — liderança de área operacional classificada como
   // descartável (lacuna real corrigida em 2026-08-03).
-  if (!isLideranca && !isEspecialistaSenior && TECNICO.some((k) => c.includes(k))) return "Baixa";
+  if (
+    !isLideranca &&
+    !isEspecialistaSenior &&
+    TECNICO.some((k) => contemComoPalavraOuPrefixo(c, k, false))
+  )
+    return "Baixa";
 
   if (isLideranca && isAreaRelevante) return "Alta";
   if (isEspecialistaSenior && isAreaRelevante) return "Alta";

@@ -80,6 +80,36 @@ async function supaUpdateStatus(id: string, status: string): Promise<void> {
   if (!res.ok) throw new Error(`PATCH contatos/${id} falhou: ${res.status} ${await res.text()}`);
 }
 
+/**
+ * GAP 3 corrigido (auditoria de histórico operacional, 2026-08-25): este
+ * script fazia PATCH direto de contatos.status sem nunca gravar
+ * historico_transicoes_status — ao contrário de
+ * scripts/backfill-abordado-para-em-nutricao.ts, o padrão correto já
+ * existente no repositório. Best-effort: uma falha aqui nunca desfaz o PATCH
+ * já confirmado, só entra na lista de erros de histórico reportada ao final.
+ */
+async function supaInsertHistorico(
+  contatoId: string,
+  empresaId: string | null,
+  statusAnterior: string,
+  statusNovo: string,
+): Promise<void> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/historico_transicoes_status`, {
+    method: "POST",
+    headers: restHeaders,
+    body: JSON.stringify({
+      contato_id: contatoId,
+      empresa_id: empresaId,
+      status_anterior: statusAnterior,
+      status_novo: statusNovo,
+      responsavel_id: null,
+      origem_alteracao: "importacao",
+      observacao: "Atualização de status a partir de CSV do Notion (update-contact-status-from-csv.ts).",
+    }),
+  });
+  if (!res.ok) throw new Error(`POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`);
+}
+
 /** Roda até `limit` promessas simultâneas, preservando a ordem dos resultados. */
 async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);
@@ -197,6 +227,7 @@ type Resultado = {
   statusAtual?: string | null;
   metodo: MetodoMatch | null;
   contatoId: string | null;
+  contatoEmpresaId?: string | null;
   acao: Acao;
   detalhe?: string;
 };
@@ -338,14 +369,35 @@ async function main() {
 
     const contato = candidatos[0];
     if (!recognized) {
-      resultados.push({ ...base, statusAtual: contato.status, metodo, contatoId: contato.id, acao: "status-nao-reconhecido" });
+      resultados.push({
+        ...base,
+        statusAtual: contato.status,
+        metodo,
+        contatoId: contato.id,
+        contatoEmpresaId: contato.empresa_id,
+        acao: "status-nao-reconhecido",
+      });
       continue;
     }
     if (statusMapeado === contato.status) {
-      resultados.push({ ...base, statusAtual: contato.status, metodo, contatoId: contato.id, acao: "sem-alteracao" });
+      resultados.push({
+        ...base,
+        statusAtual: contato.status,
+        metodo,
+        contatoId: contato.id,
+        contatoEmpresaId: contato.empresa_id,
+        acao: "sem-alteracao",
+      });
       continue;
     }
-    resultados.push({ ...base, statusAtual: contato.status, metodo, contatoId: contato.id, acao: "atualizar" });
+    resultados.push({
+      ...base,
+      statusAtual: contato.status,
+      metodo,
+      contatoId: contato.id,
+      contatoEmpresaId: contato.empresa_id,
+      acao: "atualizar",
+    });
   }
 
   // --- Relatório (Escopo 6 / 9) ------------------------------------------------
@@ -419,12 +471,27 @@ async function main() {
   // --- Atualização real (Escopo 8) --------------------------------------------
   console.log(`\nGravando ${paraAtualizar.length} atualizações de status no Supabase…`);
   let atualizados = 0;
+  let historicoOk = 0;
   const errosGravacao: { linha: number; nome: string; motivo: string }[] = [];
+  const errosHistorico: { linha: number; nome: string; motivo: string }[] = [];
 
   await pMap(paraAtualizar, 8, async (r, i) => {
     try {
       await supaUpdateStatus(r.contatoId!, r.statusCsvMapeado!);
       atualizados++;
+      // Best-effort (GAP 3 corrigido, 2026-08-25): falha aqui nunca desfaz o
+      // PATCH já confirmado — só entra em errosHistorico, reportado ao final.
+      try {
+        await supaInsertHistorico(
+          r.contatoId!,
+          r.contatoEmpresaId ?? null,
+          r.statusAtual!,
+          r.statusCsvMapeado!,
+        );
+        historicoOk++;
+      } catch (eHist) {
+        errosHistorico.push({ linha: r.linha, nome: r.nome, motivo: eHist instanceof Error ? eHist.message : String(eHist) });
+      }
     } catch (e) {
       errosGravacao.push({ linha: r.linha, nome: r.nome, motivo: e instanceof Error ? e.message : String(e) });
     }
@@ -432,19 +499,25 @@ async function main() {
   });
 
   console.log("\n================ RESULTADO DA ATUALIZAÇÃO ================");
-  console.log(`Contatos atualizados:     ${atualizados}`);
-  console.log(`Sem alteração:            ${porAcao("sem-alteracao")}`);
-  console.log(`Não encontrados:          ${porAcao("nao-encontrado")}`);
-  console.log(`Ambíguos (ignorados):     ${porAcao("ambiguo")}`);
-  console.log(`Status não reconhecido:   ${porAcao("status-nao-reconhecido")}`);
-  console.log(`Erros de gravação:        ${errosGravacao.length}`);
+  console.log(`Contatos atualizados:      ${atualizados}`);
+  console.log(`Sem alteração:             ${porAcao("sem-alteracao")}`);
+  console.log(`Não encontrados:           ${porAcao("nao-encontrado")}`);
+  console.log(`Ambíguos (ignorados):      ${porAcao("ambiguo")}`);
+  console.log(`Status não reconhecido:    ${porAcao("status-nao-reconhecido")}`);
+  console.log(`Erros de gravação:         ${errosGravacao.length}`);
+  console.log(`Histórico gravado:         ${historicoOk}`);
+  console.log(`Erros de gravação (hist.): ${errosHistorico.length}`);
   if (errosGravacao.length > 0) {
     console.log("Erros de gravação (amostra):");
     errosGravacao.slice(0, 10).forEach((e) => console.log(`  - Linha ${e.linha} (${e.nome}): ${e.motivo}`));
   }
+  if (errosHistorico.length > 0) {
+    console.log("Erros de histórico (amostra):");
+    errosHistorico.slice(0, 10).forEach((e) => console.log(`  - Linha ${e.linha} (${e.nome}): ${e.motivo}`));
+  }
 
   const resultPath = `${logDir}/update-status-real-result-${stamp}.json`;
-  writeFileSync(resultPath, JSON.stringify({ atualizados, errosGravacao }, null, 2), "utf8");
+  writeFileSync(resultPath, JSON.stringify({ atualizados, errosGravacao, historicoOk, errosHistorico }, null, 2), "utf8");
   console.log(`\nResultado salvo em: ${resultPath}`);
 }
 

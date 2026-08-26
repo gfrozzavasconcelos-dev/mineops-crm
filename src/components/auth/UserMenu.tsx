@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { LogOut, User as UserIcon } from "lucide-react";
+import { ChevronsUpDown, LogOut, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -31,16 +31,19 @@ export function UserMenu() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
           aria-label="Menu do usuário"
         >
-          <Avatar className="h-7 w-7">
+          <Avatar className="h-7 w-7 shrink-0">
             <AvatarFallback className="text-[11px] font-semibold">{iniciais(nome)}</AvatarFallback>
           </Avatar>
-          <span className="hidden md:inline max-w-[140px] truncate text-muted-foreground">{nome}</span>
+          <span className="flex-1 truncate text-left text-sidebar-foreground/80 group-data-[collapsible=icon]:hidden">
+            {nome}
+          </span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/50 group-data-[collapsible=icon]:hidden" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent side="top" align="start" className="w-56">
         <DropdownMenuLabel className="flex items-center gap-1.5 font-medium">
           <UserIcon className="h-3.5 w-3.5" /> {nome}
         </DropdownMenuLabel>

@@ -112,6 +112,45 @@ function NegocioDetailPage() {
 
   const fieldMut = useMutation({
     mutationFn: async (patch: Partial<Negocio>) => {
+      // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
+      // operacional): quando o patch inclui `status`, delega inteiramente à
+      // RPC crm_transicao_status_negocio (migration 20260825200000,
+      // homologada contra o banco real) — CAS em negocios.status + INSERT em
+      // historico_transicoes_negocio na mesma transação. Antes, a troca de
+      // status por aqui não tinha NENHUMA trava de concorrência — achado
+      // real desta auditoria. Demais campos (valor, prazo, checkboxes etc.)
+      // continuam UPDATE comum, sem CAS/histórico (nunca foram uma
+      // transição).
+      if (patch.status !== undefined) {
+        const { status: statusNovo, motivo_perda, perda_motivos, proximo_followup, ...resto } = patch;
+        const atualizarPerda = motivo_perda !== undefined || perda_motivos !== undefined;
+        const { data, error } = await supabase.rpc("crm_transicao_status_negocio", {
+          p_negocio_id: id,
+          p_status_anterior: negocio!.status,
+          p_status_novo: statusNovo!,
+          p_atualizar_perda: atualizarPerda,
+          p_motivo_perda: motivo_perda ?? undefined,
+          p_perda_motivos: perda_motivos ?? undefined,
+          p_empresa_id: negocio!.empresa_id ?? undefined,
+          p_responsavel_id: negocio!.responsavel_id ?? undefined,
+          p_origem_alteracao: "pagina_negocio",
+        });
+        if (error) throw error;
+        if (!(data as { ok?: boolean } | null)?.ok) {
+          throw new Error("Este negócio já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+        }
+        // proximo_followup é agendamento incidental (nunca parte da
+        // transição de status em si) — fora do escopo atômico acima.
+        const restoComFollowup = proximo_followup !== undefined ? { ...resto, proximo_followup } : resto;
+        if (Object.keys(restoComFollowup).length > 0) {
+          const { error: erroResto } = await supabase
+            .from("negocios")
+            .update(protegerPatchPrazoNegocios(restoComFollowup) as never)
+            .eq("id", id);
+          if (erroResto) throw erroResto;
+        }
+        return;
+      }
       const clean = protegerPatchPrazoNegocios(protegerPatchPerdaMotivos(patch));
       const { error } = await supabase.from("negocios").update(clean as never).eq("id", id);
       if (error) throw error;

@@ -69,7 +69,7 @@ async function autenticar(): Promise<string> {
   return json.access_token;
 }
 
-type ContatoStatus = { id: string; status: string };
+type ContatoStatus = { id: string; status: string; empresa_id: string | null };
 
 async function supaGetAllContatos(token: string): Promise<ContatoStatus[]> {
   const pageSize = 1000;
@@ -77,7 +77,7 @@ async function supaGetAllContatos(token: string): Promise<ContatoStatus[]> {
   const all: ContatoStatus[] = [];
   const headers = { apikey: SUPABASE_KEY!, Authorization: `Bearer ${token}` };
   for (;;) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/contatos?select=id,status&order=id`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/contatos?select=id,status,empresa_id&order=id`, {
       headers: { ...headers, Range: `${offset}-${offset + pageSize - 1}` },
     });
     if (!res.ok) throw new Error(`GET contatos falhou: ${res.status} ${await res.text()}`);
@@ -107,6 +107,43 @@ async function supaUpdateStatus(id: string, status: string, token: string): Prom
     body: JSON.stringify({ status }),
   });
   if (!res.ok) throw new Error(`PATCH contatos/${id} falhou: ${res.status} ${await res.text()}`);
+}
+
+/**
+ * GAP 3 corrigido (auditoria de histórico operacional, 2026-08-25): este
+ * script fazia PATCH direto de contatos.status sem nunca gravar
+ * historico_transicoes_status — ao contrário de
+ * scripts/backfill-abordado-para-em-nutricao.ts, o padrão correto já
+ * existente no repositório (mesmo formato de INSERT, origem_alteracao
+ * "automacao"). Best-effort: uma falha aqui nunca desfaz o PATCH já
+ * confirmado, só entra na lista de erros de histórico reportada ao final.
+ */
+async function supaInsertHistorico(
+  contatoId: string,
+  empresaId: string | null,
+  statusAnterior: string,
+  statusNovo: string,
+  token: string,
+): Promise<void> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/historico_transicoes_status`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_KEY!,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify({
+      contato_id: contatoId,
+      empresa_id: empresaId,
+      status_anterior: statusAnterior,
+      status_novo: statusNovo,
+      responsavel_id: null,
+      origem_alteracao: "automacao",
+      observacao: "Normalização de status legado para a régua oficial (normalize-status-abordagem.ts).",
+    }),
+  });
+  if (!res.ok) throw new Error(`POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`);
 }
 
 async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
@@ -139,11 +176,11 @@ async function main() {
   });
 
   // 2/3. Aplica o mapeamento oficial e calcula quem mudaria.
-  const mudancas: { id: string; de: string; para: string }[] = [];
+  const mudancas: { id: string; empresaId: string | null; de: string; para: string }[] = [];
   const semMudanca: string[] = [];
   for (const c of contatos) {
     const novo = normalizarStatusAbordagem(c.status);
-    if (novo !== c.status) mudancas.push({ id: c.id, de: c.status, para: novo });
+    if (novo !== c.status) mudancas.push({ id: c.id, empresaId: c.empresa_id, de: c.status, para: novo });
     else semMudanca.push(c.id);
   }
 
@@ -186,11 +223,21 @@ async function main() {
 
   console.log(`\nGravando ${mudancas.length} atualizações de status no Supabase…`);
   let atualizados = 0;
+  let historicoOk = 0;
   const erros: { id: string; motivo: string }[] = [];
+  const errosHistorico: { id: string; motivo: string }[] = [];
   await pMap(mudancas, 8, async (m, i) => {
     try {
       await supaUpdateStatus(m.id, m.para, token);
       atualizados++;
+      // Best-effort (GAP 3 corrigido, 2026-08-25): falha aqui nunca desfaz o
+      // PATCH já confirmado — só entra em errosHistorico, reportado ao final.
+      try {
+        await supaInsertHistorico(m.id, m.empresaId, m.de, m.para, token);
+        historicoOk++;
+      } catch (eHist) {
+        errosHistorico.push({ id: m.id, motivo: eHist instanceof Error ? eHist.message : String(eHist) });
+      }
     } catch (e) {
       erros.push({ id: m.id, motivo: e instanceof Error ? e.message : String(e) });
     }
@@ -198,15 +245,21 @@ async function main() {
   });
 
   console.log("\n================ RESULTADO ================");
-  console.log(`Contatos atualizados: ${atualizados}`);
-  console.log(`Erros de gravação:    ${erros.length}`);
+  console.log(`Contatos atualizados:        ${atualizados}`);
+  console.log(`Erros de gravação (status):  ${erros.length}`);
+  console.log(`Histórico gravado:           ${historicoOk}`);
+  console.log(`Erros de gravação (hist.):   ${errosHistorico.length}`);
   if (erros.length > 0) {
-    console.log("Erros (amostra):");
+    console.log("Erros de status (amostra):");
     erros.slice(0, 10).forEach((e) => console.log(`  - ${e.id}: ${e.motivo}`));
+  }
+  if (errosHistorico.length > 0) {
+    console.log("Erros de histórico (amostra):");
+    errosHistorico.slice(0, 10).forEach((e) => console.log(`  - ${e.id}: ${e.motivo}`));
   }
 
   const resultPath = `${logDir}/normalize-status-real-result-${stamp}.json`;
-  writeFileSync(resultPath, JSON.stringify({ atualizados, erros }, null, 2), "utf8");
+  writeFileSync(resultPath, JSON.stringify({ atualizados, erros, historicoOk, errosHistorico }, null, 2), "utf8");
   console.log(`\nResultado salvo em: ${resultPath}`);
 }
 

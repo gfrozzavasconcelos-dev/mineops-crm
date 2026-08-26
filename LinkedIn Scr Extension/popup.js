@@ -119,9 +119,9 @@ function escaparHtml(texto) {
  * Preenche os campos de configuração UMA ÚNICA VEZ, ao abrir o painel.
  *
  * BUG REAL corrigido aqui: `pintar()` roda a cada 1,5s (o painel se atualiza em
- * intervalo) e antes escrevia `campos.keyword.value = config.keyword` em TODA
- * passada. Como a config só era gravada no evento `change` — que dispara ao SAIR
- * do campo, não enquanto digita — cada ciclo sobrescrevia o texto em digitação
+ * intervalo) e antes escrevia `campo.value = config.valor` em TODA passada.
+ * Como a config só era gravada no evento `change` — que dispara ao SAIR do
+ * campo, não enquanto digita — cada ciclo sobrescrevia o texto em digitação
  * com o valor antigo. Na prática: o que o usuário digitava era apagado a cada
  * segundo e meio.
  *
@@ -217,7 +217,7 @@ function pintar(estado, config) {
     );
   }
   if ((estado.falhas || []).length) {
-    avisos.push(`${estado.falhas.length} empresa(s) falharam — veja o CSV de descartes.`);
+    avisos.push(`${estado.falhas.length} empresa(s) falharam — veja o TXT de descartes.`);
   }
   el("avisos").innerHTML = avisos.map((a) => `<div class="aviso">${a}</div>`).join("");
 
@@ -227,7 +227,7 @@ function pintar(estado, config) {
 
 /**
  * Lista de entregas POR EMPRESA. Cada empresa concluída aparece aqui na hora,
- * sem esperar o fim da fila — o CSV dela já foi baixado automaticamente pelo
+ * sem esperar o fim da fila — o TXT dela já foi baixado automaticamente pelo
  * service worker, e daqui é possível rebaixar ou copiar o texto.
  *
  * Renderiza só nome/contagem: o conteúdo é buscado sob demanda, para o painel
@@ -246,7 +246,7 @@ function atualizarEntregas(estado) {
   painel.classList.add("visivel");
   const totalContatos = itens.reduce((s, i) => s + (i.total || 0), 0);
   el("entregasTitulo").textContent =
-    `${itens.length} empresa(s) concluída(s) · ${totalContatos} contato(s) — CSV por empresa`;
+    `${itens.length} empresa(s) concluída(s) · ${totalContatos} contato(s) — TXT por empresa`;
 
   el("listaEntregas").innerHTML = itens
     .map(
@@ -255,7 +255,7 @@ function atualizarEntregas(estado) {
         <span class="entrega-nome" title="${escaparHtml(i.empresa)}">${escaparHtml(i.empresa)}</span>
         <span class="entrega-qtd">${i.total}</span>
         <button type="button" data-acao="ver-empresa" data-indice="${idx}">👁 Ver</button>
-        <button type="button" data-acao="csv-empresa" data-indice="${idx}">⤓ CSV</button>
+        <button type="button" data-acao="txt-empresa" data-indice="${idx}">⤓ TXT</button>
         <button type="button" data-acao="texto-empresa" data-indice="${idx}">⎘ Texto</button>
       </div>`,
     )
@@ -263,11 +263,11 @@ function atualizarEntregas(estado) {
 }
 
 /**
- * Tabela de conferência de UMA empresa: mostra todo contato raspado, com
- * área/senioridade (mesma régua do CRM) para conferência visual. Aparece só
- * quando pedida ("Ver") — é o que mantém o painel leve com 40 empresas na
- * fila. Sem filtro comercial desde 2026-08-11: esta lista é exatamente o que
- * está no CSV, sem exceção.
+ * Tabela de conferência de UMA empresa: mostra todo contato raspado — nome,
+ * cargo e LinkedIn, sem nenhuma classificação (área/senioridade removidas em
+ * 2026-08-20 junto com o resto da régua comercial). Aparece só quando pedida
+ * ("Ver") — é o que mantém o painel leve com 40 empresas na fila. Esta lista é
+ * exatamente o que está no TXT, sem exceção.
  */
 function desenharTabela(resp) {
   const alvo = el("tabelaResultados");
@@ -282,17 +282,16 @@ function desenharTabela(resp) {
       <tr>
         <td title="${escaparHtml(l.nome)}">${escaparHtml(l.nome)}</td>
         <td title="${escaparHtml(l.cargo)}">${escaparHtml(l.cargo)}</td>
-        <td title="${escaparHtml(l.area)}">${escaparHtml(l.area)}</td>
-        <td title="${escaparHtml(l.senioridade)}">${escaparHtml(l.senioridade)}</td>
+        <td title="${escaparHtml(l.link)}">${escaparHtml(l.link)}</td>
       </tr>`,
     )
     .join("");
   alvo.innerHTML = `
     <div class="tabela-titulo">
-      ${escaparHtml(resp.empresa)} — ${linhas.length} contato(s), todos no CSV.
+      ${escaparHtml(resp.empresa)} — ${linhas.length} contato(s), todos no TXT.
     </div>
     <table class="resultados">
-      <thead><tr><th>Nome</th><th>Cargo</th><th>Área</th><th>Senioridade</th></tr></thead>
+      <thead><tr><th>Nome</th><th>Cargo</th><th>LinkedIn</th></tr></thead>
       <tbody>${corpo}</tbody>
     </table>`;
 }
@@ -306,8 +305,8 @@ el("listaEntregas").addEventListener("click", async (ev) => {
   if (!resp.ok) return definirStatus("error", resp.message || "Falha ao ler a empresa.");
 
   const acao = botao.getAttribute("data-acao");
-  if (acao === "csv-empresa") {
-    baixar(resp.nomeArquivo, resp.csv);
+  if (acao === "txt-empresa") {
+    baixar(resp.nomeArquivo, resp.txt);
     return;
   }
   if (acao === "ver-empresa") {
@@ -315,11 +314,11 @@ el("listaEntregas").addEventListener("click", async (ev) => {
     return;
   }
   // Texto: joga na caixa de cópia e já copia.
-  el("saidaTexto").value = resp.texto || "";
+  el("saidaTexto").value = resp.txt || "";
   el("resultado").classList.add("visivel");
   el("resultadoTitulo").textContent = `${resp.empresa} — ${resp.total} contato(s)`;
   try {
-    await navigator.clipboard.writeText(resp.texto || "");
+    await navigator.clipboard.writeText(resp.txt || "");
     botao.textContent = "✔";
     setTimeout(() => {
       botao.textContent = "⎘ Texto";
@@ -331,9 +330,9 @@ el("listaEntregas").addEventListener("click", async (ev) => {
 
 /**
  * Resultado COMPILADO. Só aparece como "pronto" quando a fila termina — é o que
- * o fluxo pede: nada de entregar parcial por keyword. Se houver leads mas a
- * coleta ainda estiver rodando, mostra como PARCIAL em vez de esconder (dado
- * coletado nunca fica inacessível por causa de uma falha no meio).
+ * o fluxo pede: nada de entregar parcial. Se houver leads mas a coleta ainda
+ * estiver rodando, mostra como PARCIAL em vez de esconder (dado coletado
+ * nunca fica inacessível por causa de uma falha no meio).
  */
 async function atualizarResultado(estado) {
   const painel = el("resultado");
@@ -346,11 +345,11 @@ async function atualizarResultado(estado) {
   painel.classList.add("visivel");
   painel.classList.toggle("parcial", !concluido);
   el("resultadoTitulo").textContent = concluido
-    ? `Resultado compilado — ${leads} contato(s) únicos, prontos para o CRM.`
+    ? `Resultado compilado — ${leads} contato(s) únicos.`
     : `Parcial — ${leads} contato(s) até agora. A coleta ainda não terminou.`;
 
   const resp = await enviar({ type: "SCR_RESULTADO" });
-  if (resp.ok) el("saidaTexto").value = resp.texto || "";
+  if (resp.ok) el("saidaTexto").value = resp.txt || "";
 }
 
 async function atualizar() {
@@ -363,7 +362,7 @@ async function atualizar() {
 }
 
 function baixar(nome, conteudo) {
-  const blob = new Blob([conteudo], { type: "text/csv;charset=utf-8" });
+  const blob = new Blob([conteudo], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -439,12 +438,12 @@ el("btnParar").addEventListener("click", async () => {
   atualizar();
 });
 
-el("btnCsv").addEventListener("click", async () => {
+el("btnTxt").addEventListener("click", async () => {
   const resp = await enviar({ type: "SCR_RESULTADO" });
-  if (!resp.ok) return definirStatus("error", resp.message || "Falha ao gerar CSV.");
+  if (!resp.ok) return definirStatus("error", resp.message || "Falha ao gerar o TXT.");
   if (!resp.total) return definirStatus("error", "Nenhum contato para exportar.");
   const sufixo = resp.concluido ? "" : "_parcial";
-  baixar(`ec_leads_${dataArquivo()}${sufixo}.csv`, resp.csv);
+  baixar(`ec_leads_${dataArquivo()}${sufixo}.txt`, resp.txt);
 });
 
 el("btnCopiar").addEventListener("click", async () => {
@@ -464,10 +463,10 @@ el("btnCopiar").addEventListener("click", async () => {
   }, 2000);
 });
 
-el("btnCsvDescartes").addEventListener("click", async () => {
-  const resp = await enviar({ type: "SCR_CSV" });
-  if (!resp.ok) return definirStatus("error", resp.message || "Falha ao gerar CSV.");
-  baixar(`ec_descartes_${dataArquivo()}.csv`, resp.descartes);
+el("btnTxtDescartes").addEventListener("click", async () => {
+  const resp = await enviar({ type: "SCR_DESCARTES" });
+  if (!resp.ok) return definirStatus("error", resp.message || "Falha ao gerar o TXT.");
+  baixar(`ec_descartes_${dataArquivo()}.txt`, resp.descartes);
 });
 
 el("btnLimpar").addEventListener("click", async () => {

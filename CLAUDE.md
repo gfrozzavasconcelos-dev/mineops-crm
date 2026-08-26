@@ -1,252 +1,246 @@
-# MineOps CRM — Instruções do Claude Code
+# MineOps CRM — CLAUDE.md
 
-Este arquivo contém só regras operacionais permanentes, que se aplicam à
-maioria das tarefas. Documentação especializada (negócio, entidades,
-extensão, Supabase, testes, UI) vive em `docs/claude/` e só deve ser lida
-quando a tarefa precisar dela — ver Seção 2.
+> Instruções operacionais do Claude Code no repositório `mineops-crm`.
+> Objetivo: executar o máximo de trabalho útil por ciclo, com baixa fricção, sem perder segurança, integridade de dados ou verificabilidade.
 
-Para o Claude Code, este arquivo tem precedência sobre outras fontes de
-instrução do repositório. Isso não invalida `AGENTS.md` (instruções para
-outras ferramentas, ex.: Lovable) — as duas coexistem; não alterar
-`AGENTS.md` sem necessidade.
+## 1. Ordem de decisão
 
-## 1. Projeto
+Ao receber uma tarefa:
 
-MineOps CRM é o CRM comercial B2B da EC Projetos: prospecção, contatos,
-empresas, follow-ups, atividades e oportunidades para a venda consultiva do
-software **SIMUL8**. O CRM web e a extensão Chrome usam o **mesmo
-Supabase**. Contexto comercial completo, priorização de perfis e roadmap:
-`docs/claude/crm-negocio.md`. Stack técnica: confirmar sempre pelo
-`package.json` real do projeto, não presumir.
+1. resolva o objetivo prático, não a redação literal se ela induzir solução pior;
+2. verifique o estado real antes de editar;
+3. reutilize arquitetura/código/ferramentas existentes;
+4. faça a menor mudança coerente que conclua o objetivo;
+5. teste e homologue no mesmo ciclo;
+6. interrompa apenas por bloqueio real.
 
-## 2. Início de sessão
+Não transforme desenvolvimento normal em sequência de pedidos de autorização.
 
-Toda nova sessão começa apenas com:
+## 2. Início rápido de sessão
+
+Sempre comece com:
 
 ```bash
 git branch --show-current
+git rev-parse --short HEAD
 git status --short
 ```
 
-Depois ler, nesta ordem: (1) este `CLAUDE.md`; (2)
-`docs/claude/current-state.md`; (3) **somente** o documento especializado em
-`docs/claude/` diretamente relacionado à tarefa pedida.
+Depois:
 
-Não ler automaticamente: todo o repositório, todo o diretório `docs/`,
-todas as migrations, todos os arquivos de arquitetura, ou `package.json` —
-exceto quando a tarefa envolver comandos, dependências ou stack.
+1. leia este `CLAUDE.md`;
+2. leia somente o contexto especializado necessário para a tarefa;
+3. se a tarefa envolver comandos, dependências ou stack, confirme `package.json`, lockfile e scripts reais;
+4. se envolver estado mutável, prefira código/ambiente atual a documentação histórica.
 
-## 3. Branch e Git
+Não varra automaticamente todo o repositório, `docs/`, migrations, backups ou `node_modules`.
 
-- Continuar na branch atual. Se a branch atual for `main`, **interromper e
-  pedir autorização** antes de editar qualquer coisa.
-- Não criar branch nova quando já existir uma branch de trabalho válida.
-- Não fazer `checkout`, `pull`, `push`, `merge`, `rebase`, `reset` nem force
-  push sem autorização explícita.
-- Commits locais podem ser feitos quando solicitados ou previstos no
-  próprio pedido do usuário. **Nunca fazer push automaticamente** —
-  push sempre exige autorização explícita, mesmo depois de comitar.
-- **Nunca usar `git add .`** Adicionar somente arquivos revisados
-  individualmente. Antes de comitar: `git status --short` e
-  `git diff --stat`; confirmar que nada em CSV, XLSX, log, backup ou `.env`
-  está incluído.
+## 3. Git
 
-## 4. Segurança
+- Continue na branch atual.
+- Se estiver em `main`, não faça edição versionada sem autorização explícita.
+- Preserve alterações pré-existentes.
+- Não faça `checkout`, `pull`, `push`, `merge`, `rebase`, `reset` destrutivo ou force push sem autorização.
+- Commit local é permitido quando fizer parte do pedido/fluxo aprovado.
+- Nunca use `git add .`; adicione arquivos revisados individualmente.
+- Antes de commit: `git status --short` + `git diff --stat`.
+- Nunca inclua `.env`, dumps, logs, CSV/XLSX reais, cookies, storage state ou credenciais.
 
-### 4.1 Ações locais, reversíveis e não destrutivas — NÃO exigem parar para autorização
+## 4. Zona autônoma: execute sem pedir autorização extra
 
-(Ajustado em 2026-08-19, a pedido explícito do usuário, para que
-desenvolvimento/homologação local normal — ex.: extensões LinkedIn e
-`linkedin-worker` — não trave em pontos que não são de fato sensíveis.)
+Quando pertinente à tarefa e reversível/local:
 
-Não interromper para pedir autorização em: rodar testes; typecheck/build;
-instalar/atualizar dependências locais já declaradas em `package.json`
-(`npm install`, `npx playwright install` etc.); registrar/desregistrar um
-Native Messaging Host no Windows via `HKCU` (nunca `HKLM`, nunca exige
-admin); carregar/recarregar uma extensão no Chrome em modo desenvolvedor;
-abrir/fechar um navegador ou perfil dedicado local; executar um worker/
-processo local em modo headed ou headless; scraping local controlado de
-pequeno escopo para homologação (nunca prospecção real em volume, nunca
-grava no CRM/Supabase); diagnóstico e leitura de estado operacional não
-sensível (logs locais, status de fila, status de sessão, `git status`);
-criar/remover arquivo temporário local de teste; corrigir bug encontrado
-durante a própria homologação (e atualizar os testes correspondentes);
-atualizar documentação técnica; commit local na branch de trabalho atual,
-quando previsto no fluxo normal do pedido (nunca `git add .` — ver Seção 3).
+- leitura, busca e diagnóstico;
+- edição de código/documentação;
+- testes;
+- typecheck/build;
+- lint focado;
+- instalação de dependência já declarada;
+- execução local do CRM;
+- reload de extensão;
+- registro/desregistro de Native Messaging Host em escopo do usuário;
+- worker local;
+- browser/perfil local;
+- DevTools;
+- homologação local;
+- scraping local controlado e de pequeno escopo;
+- criação/remoção de artefato temporário da própria tarefa;
+- correção de bug descoberto durante a homologação, se diretamente relacionado;
+- commit local quando já autorizado pelo fluxo.
 
-Instalar uma biblioteca **nova**, ainda não declarada em nenhum
-`package.json` do repositório, continua exigindo motivo explicado (Seção
-6.2) — o que deixa de exigir parada é reinstalar/atualizar o que já está
-declarado.
+Se uma ação acima for necessária para concluir o objetivo, faça-a no mesmo ciclo.
 
-### 4.2 Ações que exigem autorização explícita, sempre
+## 5. Gate de autorização obrigatória
 
-Nunca executar sem autorização explícita, em nenhuma circunstância:
-migration ou alteração de schema; alteração de RLS; alteração de foreign
-keys; backfill; escrita, alteração ou exclusão de dado real no
-Supabase/CRM (`insert`/`update`/`delete` fora de um ambiente de teste
-isolado); deploy; `push`, merge, rebase, `reset` destrutivo ou qualquer
-reescrita de histórico Git; uso ou exposição de `service_role` ou outra
-credencial administrativa; leitura ou exposição de secret; alteração de
-credenciais; exclusão de arquivo relevante que não tenha sido criado como
-temporário pela própria tarefa em andamento; qualquer técnica de evasão
-anti-bot, bypass de CAPTCHA ou fingerprint spoofing.
+Pare e peça autorização explícita antes de:
 
-Nunca, em nenhuma circunstância (independente de qualquer autorização):
-expor credenciais (terminal, logs, commits, respostas); commitar `.env`/CSV
-real/XLSX com dado comercial/relatório ou log com dado pessoal; hardcodar
-lead real no frontend; usar `service_role` no frontend ou na extensão;
-digitar, armazenar, interceptar ou automatizar login/senha/MFA de qualquer
-serviço (LinkedIn, Supabase, e-mail etc.) em nome do usuário — autenticar
-num serviço externo é sempre uma ação humana, nunca delegada à IA, mesmo
-quando o restante do fluxo está pré-autorizado.
+- aplicar migration ou alterar schema vivo;
+- alterar RLS/policies;
+- backfill;
+- escrever, alterar ou excluir dados reais;
+- deploy/publicação;
+- usar credencial administrativa ou `service_role`;
+- acessar/expor secret;
+- alterar credenciais;
+- push/merge/rebase/reset destrutivo;
+- excluir arquivo relevante não temporário;
+- qualquer evasão anti-bot, CAPTCHA ou fingerprint spoofing.
 
-Se encontrar uma credencial exposta no repositório ou no histórico do Git,
-avisar imediatamente e recomendar rotação da chave no serviço
-correspondente (especialmente Supabase).
+Nunca exponha segredo em terminal, log, resposta, commit ou screenshot.
 
-## 5. Economia de contexto
+## 6. Autenticação sem fricção desnecessária
 
-- Começar pelos arquivos indicados no próprio pedido; ampliar a busca só
-  quando necessário — nunca varredura completa do repositório por padrão.
-- Não reler arquivo já inspecionado na mesma sessão sem motivo concreto.
-- Preferir busca específica por símbolo, rota, função, tabela ou
-  componente a busca genérica.
-- Não colar logs extensos na conversa — resumir saída longa.
-- Não gerar relatório com dezenas de seções, salvo pedido explícito do
-  usuário (ver Seção 8).
+A regra não é "reautentique toda hora". A regra é: **sessão persistente por mecanismos oficiais, sem automatizar senha/MFA nem copiar credenciais**.
 
-Ignorar por padrão (não impedir acesso quando forem diretamente
-necessários à tarefa): `node_modules`, `.output`, `.wrangler`, backups,
-`.local-backups`, `imports/notion`, `imports/notion/logs`, CSV/XLSX reais,
-arquivos gerados, builds, caches, migrations antigas sem relação com a
-tarefa atual.
+### CRM / Supabase
 
-## 6. Implementação
+Quando o código atual suportar, prefira:
 
-### 6.1 Execução: maximizar o que é concluído por ciclo
+- sessão persistente do SDK;
+- refresh automático de access token;
+- PKCE/cookies adequados em SSR;
+- reuso da sessão válida já existente;
+- validação de identidade com mecanismo apropriado antes de autorização sensível.
 
-Regra permanente (formalizada em 2026-08-11, a pedido explícito do
-usuário): maximizar o desenvolvimento concluído em um único prompt/tarefa,
-sempre que os itens pertencerem ao mesmo objetivo funcional e puderem ser
-executados com segurança no mesmo ciclo.
+Não implemente armazenamento manual de senha. Não copie refresh token para logs/arquivos. Não use `service_role` no cliente.
 
-Fluxo preferencial: diagnóstico → implementação completa → ajustes
-relacionados → testes → typecheck/build → validação → limpeza → relatório.
-Não fragmentar artificialmente um mesmo objetivo em sucessivos "próximos
-passos" — se o Claude Code já tem informação e autorização suficientes para
-concluir um subitem dentro do mesmo ciclo, conclui-lo, não reportá-lo como
-pendência.
+### LinkedIn / Playwright
 
-"Mudanças pequenas e testáveis" (bullet abaixo) significa limitar o
-**escopo** ao objetivo pedido — não recortar esse objetivo num prompt por
-subitem. Dentro de um mesmo objetivo, rodar testes e validações no mesmo
-ciclo faz parte de concluir a tarefa, não é uma etapa separada a adiar.
+- Use perfil dedicado persistente do worker (`userDataDir`) para manter sessão após um login humano inicial.
+- Não recrie perfil a cada execução se o perfil dedicado válido já existir.
+- Não copie cookies/storage do Chrome pessoal.
+- Não automatize preenchimento de senha, CAPTCHA ou MFA.
+- Se a sessão expirar, abra a janela e deixe o usuário autenticar; depois reutilize a sessão persistida oficialmente pelo browser.
 
-Só dividir em mais de um ciclo quando houver bloqueio real: autorização
-sensível pendente (Seção 4), decisão de produto/negócio ainda não definida
-pelo usuário, dependência externa indisponível, contradição grave no estado
-real do repositório, ou risco técnico que torne a execução conjunta
-insegura. "Próximo passo", no relatório final (Seção 8), só pode conter um
-desses bloqueios reais ou algo explicitamente fora do escopo pedido — nunca
-um subitem que já poderia ter sido executado neste mesmo ciclo.
+### Extensões Chrome
 
-Qualidade, segurança, testes, reversibilidade e evidência continuam
-obrigatórios — esta regra maximiza escopo concluído por ciclo, nunca abre
-exceção para pular validação (Seção 7) ou para os limites da Seção 4.
+- Reutilize sessão autenticada da própria extensão quando a arquitetura atual já faz isso.
+- Nunca envie token para content script se o background/service worker puder intermediar.
+- Se armazenar material sensível em `chrome.storage`, restrinja acesso a contextos confiáveis quando suportado.
+- Evite `storage.sync` para tokens.
+- Não exiba tokens em options/debug/log.
 
-### 6.2 Padrões de código
+Objetivo operacional: login humano raro; renovação e persistência automáticas; zero manuseio inseguro de credenciais.
 
-- Alterações pequenas e testáveis (ver 6.1 — "pequenas" é sobre escopo, não
-  sobre fragmentar em vários prompts); não refatorar área não relacionada à
-  tarefa.
-- Reutilizar componente, hook, helper, constante e mutation já existentes
-  antes de criar algo novo — verificar `src/lib/crm/` primeiro.
-- Centralizar regra de negócio numa fonte única (nunca duas réguas
-  divergentes entre CRM e extensão — ver `docs/claude/extensao-linkedin.md`).
-- Evitar N+1 e lógica duplicada.
-- TypeScript consistente; evitar `any` sem necessidade real; tipar
-  entidades principais.
-- Preservar compatibilidade com Supabase e, quando ainda relevante, com
-  Lovable — não alterar estrutura que impeça sincronização/publicação.
-- Não alterar schema sem diagnóstico prévio (ver
-  `docs/claude/supabase-e-migrations.md`).
-- Não instalar biblioteca pesada sem autorização e motivo explicado.
-- Não executar formatação global (`npm run format`) nem `eslint --fix` no
-  repositório inteiro.
+## 7. Arquitetura do domínio
 
-## 7. Estratégia de testes
+`src/lib/crm/*.ts` é a fonte única de regra de negócio.
 
-Durante o desenvolvimento: teste focado no que foi alterado, type-check
-relevante, revisão do diff, correção só de regressão diretamente
-relacionada.
+Antes de criar regra/helper equivalente, procure ali.
 
-No fechamento de uma funcionalidade ou pacote maior:
+Invariantes:
 
-```bash
-npm run test:crm
-npm run test:linkedin-extension
-npm run test:scr-extension
-npm run typecheck
-npm run build
-```
+- Empresa ≠ Contato ≠ Oportunidade ≠ Negócio.
+- Oportunidade ≠ Negócio.
+- Status de Contato representa prospecção/abordagem.
+- Coorte datada ≠ estoque acumulado.
+- Perdidos de Contato/Oportunidade/Negócio não são somados.
+- Fit comercial não exclui automaticamente contato tecnicamente válido.
+- Dedupe/merge não resolve ambiguidade automaticamente.
+- Nunca invente data, responsável ou vínculo.
+- Regra espelhada em extensão deve ter sync/paridade testada.
 
-`test:linkedin-extension` (conector CRM) e `test:scr-extension` (extrator de
-páginas de empresa) devem rodar quando a mudança impactar a extensão
-correspondente, ou no fechamento de um pacote maior. **São duas extensões
-separadas por decisão explícita** — ver `docs/claude/extensao-linkedin.md`. `npm run lint` global não é padrão; lint
-focado nos arquivos alterados é permitido, sem despejar a saída inteira na
-conversa. Detalhes adicionais e convenções por camada: `docs/claude/testes.md`.
+## 8. Extensões e worker
 
-> Nomes corrigidos em 2026-07-29: este bloco mandava rodar `test:extension` e
-> `test:extension-extrator`, que **não existem** no `package.json` (foram
-> removidos na consolidação de 2026-07-17, junto com as pastas antigas). O
-> script real da extensão é `test:linkedin-extension`. `npm run typecheck`
-> (`tsc --noEmit` + `typecheck:scripts`) substitui o `npx tsc --noEmit` solto,
-> que não cobria os scripts.
+Enquanto o repositório atual confirmar esta arquitetura:
 
-## 8. Formato da resposta final
+### LinkedIn Profile Extension
+- perfil individual;
+- pode integrar com Supabase autenticado;
+- background/service worker é a fronteira de escrita;
+- transições sensíveis mantêm validação/CAS quando existente.
 
-Ao final de uma tarefa, informar apenas:
+### LinkedIn Scr Extension
+- extrai listas;
+- não fala com Supabase;
+- não recebe regra comercial apenas por conveniência.
 
-1. Mudanças realizadas.
-2. Arquivos modificados.
-3. Testes executados e resultado.
-4. Riscos ou pendências.
-5. `git status`.
-6. Próximo passo — só preencher com um bloqueio real (ver Seção 6.1); se
-   todo o escopo pedido foi concluído neste ciclo, dizer isso em vez de
-   inventar uma continuação.
+### `linkedin-worker`
+- Node/TypeScript + Playwright;
+- Native Messaging;
+- perfil dedicado persistente;
+- não fala com Supabase.
 
-Relatório detalhado (mais seções, respostas objetivas SIM/NÃO, etc.) só
-quando: solicitado pelo usuário; houver migration; houver risco de perda de
-dado; houver auditoria ou investigação de segurança; houver mudança
-arquitetural relevante.
+Não una responsabilidades só para reduzir arquivos.
 
-## 9. Documentação modular
+## 9. Implementação ponta a ponta
 
-`docs/claude/` contém a documentação especializada, lida sob demanda (ver
-Seção 2):
+Para cada objetivo:
 
-- `current-state.md` — estado atual (branch, testes conhecidos, migrations,
-  pendências).
-- `code-map.md` — mapa rápido de onde está cada parte do código.
-- `crm-negocio.md` — contexto comercial EC Projetos/SIMUL8, priorização,
-  roadmap.
-- `contatos-e-cadencia.md` — status, normalizações, conversa ativa,
-  follow-up.
-- `empresas.md` — campos, situação, filtros, exportação por empresa.
-- `tarefas-e-atividades.md` — tarefas, atividades, cadência, Dashboard.
-- `oportunidades.md` — Oportunidades vs. Negócios, funil, etapas.
-- `importacao-exportacao.md` — importação (completa e mínima), exportação,
-  regras de deduplicação.
-- `extensao-linkedin.md` — arquitetura da extensão Chrome ativa, inventário
-  das extensões arquivadas (`extensions/archive/`) e limites de automação.
-- `supabase-e-migrations.md` — migrations, RLS, backup, dry-run.
-- `testes.md` — comandos, política de quando rodar cada um.
-- `ui-ux.md` — princípios visuais e de UX.
+1. reproduza/diagnostique;
+2. localize padrão existente;
+3. implemente;
+4. ajuste impactos diretamente correlatos;
+5. atualize testes;
+6. sincronize artefatos derivados;
+7. rode validações;
+8. homologue no ambiente real mais simples disponível;
+9. faça limpeza decorrente;
+10. atualize somente documentação vigente que tenha ficado incorreta;
+11. reporte.
 
-Cada documento marca o conhecimento como `[ATUAL]`, `[DECIDIDO]`,
-`[FUTURO]`, `[OBSOLETO]` ou `[PENDENTE DE VALIDAÇÃO]` — não tratar conteúdo
-`[FUTURO]` como já implementado, nem decidir sozinho um item
-`[PENDENTE DE VALIDAÇÃO]`.
+Não pare após diagnóstico se a implementação segura já puder seguir.
+
+## 10. Dependências e ferramentas
+
+Antes de adicionar biblioteca, serviço, MCP, extensão, agente, worker ou camada:
+
+1. confirme que não há equivalente existente;
+2. prove ganho material;
+3. prefira dependência pequena, ativa e bem mantida;
+4. limite permissões;
+5. evite ferramenta que duplique capacidade nativa.
+
+Dependência nova ainda não declarada exige justificativa no relatório; se trouxer risco relevante, peça autorização antes.
+
+## 11. Banco e Supabase
+
+- Migration criada ≠ aplicada.
+- Arquivo de schema ≠ banco vivo.
+- `types.ts` ≠ introspecção atual.
+- Nunca altere RLS para "fazer funcionar".
+- Prefira mudanças aditivas, idempotentes e reversíveis.
+- Se schema/RLS forem parte da tarefa, confirme o estado vivo antes de decidir.
+- Backfill: dry-run, contagem, lotes, idempotência, retomada e rollback.
+
+## 12. Testes e validação
+
+Descubra scripts reais no `package.json`; não confie em nomes históricos.
+
+Por impacto:
+
+- regra em `src/lib/crm`: teste específico + suíte CRM pertinente;
+- Profile Extension: suíte própria + paridade;
+- Scr Extension: suíte própria;
+- worker: testes/typecheck próprios + fila/cancelamento/Native Messaging quando afetados;
+- UI: typecheck + build + homologação dirigida;
+- banco: revisar migration/tipos/chamadas; não considerar aplicada sem prova;
+- BI: numerador, denominador, fonte, período, nulls e invariantes.
+
+No fechamento de pacote maior, execute todas as suítes pertinentes realmente existentes.
+
+Falha preexistente fora do escopo: isole e registre; não mascare e não use como desculpa para deixar de concluir mudança não relacionada.
+
+## 13. Economia de contexto e velocidade
+
+- Busque por símbolo/arquivo/rota/tabela, não por varredura ampla.
+- Não releia arquivo já entendido sem motivo.
+- Não despeje logs longos; resuma e cite a falha principal.
+- Use subagentes apenas para investigação paralela que reduza tempo real.
+- Use hooks/permissions para enforcement mecânico; não repita a mesma proibição em dezenas de prompts.
+- Prefira uma sessão focada por objetivo funcional.
+
+## 14. Formato final obrigatório
+
+Ao terminar, informe apenas:
+
+1. mudanças realizadas;
+2. arquivos modificados;
+3. testes/comandos e resultados;
+4. homologação realizada;
+5. ações sensíveis executadas ou não;
+6. riscos/pendências reais;
+7. `git status`;
+8. conclusão: objetivo concluído ou bloqueio real.
+
+Se tudo executável foi concluído, diga isso. Não invente "próximo passo".

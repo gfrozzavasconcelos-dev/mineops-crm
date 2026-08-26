@@ -996,6 +996,13 @@ async function handleGetContact(msg) {
   const nome = !somenteSlug && typeof msg.nome === "string" && msg.nome.trim() ? msg.nome.trim() : null;
   const empresa = !somenteSlug && typeof msg.empresa === "string" && msg.empresa.trim() ? msg.empresa.trim() : null;
   const cargo = !somenteSlug && typeof msg.cargo === "string" && msg.cargo.trim() ? msg.cargo.trim() : null;
+  // Empresa ESCOLHIDA pelo usuário no seletor do painel (não confundir com
+  // `empresa`, o texto extraído do DOM) — quando presente, participa do
+  // Nível 3 com prioridade sobre o texto do DOM (buscarContatosPorNomeEmpresa
+  // já prefere empresaId a empresaTexto). Nunca em somenteSlug: a checagem
+  // automática por troca de perfil não tem seleção manual nenhuma ainda.
+  const empresaId =
+    !somenteSlug && typeof msg.empresaId === "string" && msg.empresaId.trim() ? msg.empresaId.trim() : null;
 
   // O que foi OBSERVADO na pagina. E o mesmo objeto em todos os niveis: o
   // resolvedor precisa ver o perfil inteiro para pesar evidencia contra
@@ -1052,8 +1059,12 @@ async function handleGetContact(msg) {
   }
 
   // NÍVEL 3 — nome + empresa (exige os dois; nunca confirma só por nome).
-  if (nome && empresa) {
-    const porNomeEmpresa = await buscarContatosPorNomeEmpresa(nome, { empresaTexto: empresa });
+  // "Empresa" aqui é `empresaId` (seleção explícita do usuário no painel,
+  // prioridade) OU `empresa` (texto extraído do DOM) — qualquer um dos dois
+  // basta para satisfazer a exigência de "empresa" deste nível; nunca precisa
+  // dos dois ao mesmo tempo.
+  if (nome && (empresaId || empresa)) {
+    const porNomeEmpresa = await buscarContatosPorNomeEmpresa(nome, { empresaId, empresaTexto: empresa });
     if (!porNomeEmpresa.ok) return porNomeEmpresa;
     if (porNomeEmpresa.matches.length > 0) {
       // Nome+empresa nunca alcanca vinculo automatico no resolvedor (score
@@ -1497,6 +1508,18 @@ async function handleCreateContactPayload(msg, normalized, slug) {
   }
 
   const criado = Array.isArray(resp.data) ? resp.data[0] : resp.data;
+  // GAP corrigido (auditoria de histórico operacional, 2026-08-25): contato
+  // criado pela extensão nunca registrava a transição inicial (null ->
+  // "Não conectado") em historico_transicoes_status — ao contrário do
+  // cadastro manual/import CSV no CRM (historico-integridade.test.ts), que já
+  // corrige esse mesmo bug do lado web. Best-effort (mesmo contrato de
+  // registrarTransicaoStatusExt): nunca bloqueia o cadastro já confirmado.
+  await registrarTransicaoStatusExt({
+    contatoId: criado.id,
+    empresaId: criado.empresa_id ?? null,
+    statusAnterior: null,
+    statusNovo: "Não conectado",
+  });
   await logExtensionEvent({
     action: "CREATE_CONTACT_IF_NOT_EXISTS",
     linkedin_normalizado: slug,
@@ -1566,12 +1589,14 @@ async function handleUpdateStatus(msg) {
     return { ok: false, code: "INVALID_STATUS", message: "Status não reconhecido." };
   }
 
-  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
   let statusAnterior = msg.statusAnterior;
   let dataPrimeiraAbordagemAnterior = msg.dataPrimeiraAbordagemAnterior;
   let linkedinNormalizado = msg.linkedinNormalizado;
+  let empresaId = msg.empresaId;
+  let responsavelId = msg.responsavelId;
 
   if (statusAnterior === undefined) {
+    const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
     const atualResp = await supabaseRequest(path);
     if (!atualResp.ok) return atualResp;
     const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
@@ -1581,6 +1606,8 @@ async function handleUpdateStatus(msg) {
     statusAnterior = atual.status;
     dataPrimeiraAbordagemAnterior = atual.data_primeira_abordagem;
     linkedinNormalizado = atual.linkedin_normalizado;
+    empresaId = atual.empresa_id;
+    responsavelId = atual.responsavel_id;
   }
 
   const patch = { status };
@@ -1604,46 +1631,44 @@ async function handleUpdateStatus(msg) {
     if (typeof msg.motivoPerda === "string" && msg.motivoPerda.trim()) patch.motivo_perda = msg.motivoPerda.trim();
   }
 
-  // PATCH com select= devolve a linha já atualizada (com embeds) no próprio
-  // corpo da resposta (Prefer: return=representation, ver supabaseRequest) —
-  // nunca precisa de um SELECT de confirmação separado.
-  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
-  if (!patchResp.ok) {
-    await logExtensionEvent({
-      action: "UPDATE_CONTACT_STATUS",
-      linkedin_normalizado: linkedinNormalizado,
-      status,
-      result: "error",
-      code: patchResp.code,
-    });
-    return patchResp;
-  }
-  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
-
-  if (!confirmado || confirmado.status !== status) {
-    await logExtensionEvent({
-      action: "UPDATE_CONTACT_STATUS",
-      linkedin_normalizado: linkedinNormalizado,
-      status,
-      result: "not_confirmed",
-      code: "UPDATE_NOT_CONFIRMED",
-    });
-    return {
-      ok: false,
-      code: "UPDATE_NOT_CONFIRMED",
-      contact: confirmado,
-      message: "A atualização não foi confirmada pelo CRM.",
-    };
-  }
-
-  // Best-effort — nunca bloqueia a confirmação já obtida acima, mesmo padrão
-  // do lado CRM (registrarTransicaoStatus).
-  await registrarTransicaoStatusExt({
-    contatoId: id,
-    empresaId: confirmado.empresa_id,
-    statusAnterior,
-    statusNovo: status,
+  // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
+  // operacional): delega inteiramente à RPC crm_transicao_status_contato
+  // (migration 20260825220000, homologada contra o banco real — mesma RPC
+  // usada pelo CRM web, ver src/lib/crm/historico.ts). Substitui o par
+  // PATCH(sem CAS nenhuma antes!)+POST(historico_transicoes_status)
+  // best-effort anterior — achado real desta auditoria: esta função nunca
+  // teve nenhuma trava de concorrência, ao contrário de
+  // handleTransicaoRelacionamento (que já usava CAS via query string).
+  const rpcResp = await supabaseRequest("rpc/crm_transicao_status_contato", {
+    method: "POST",
+    body: {
+      p_contato_id: id,
+      p_patch: patch,
+      p_status_anterior: statusAnterior,
+      p_status_novo: status,
+      p_empresa_id: empresaId ?? null,
+      p_origem_alteracao: "extensao_linkedin",
+      p_responsavel_id: responsavelId ?? null,
+    },
   });
+  if (!rpcResp.ok) {
+    const ehConcorrencia = /CONCORRENCIA/.test(String(rpcResp.message || ""));
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_STATUS",
+      linkedin_normalizado: linkedinNormalizado,
+      status,
+      result: ehConcorrencia ? "not_confirmed" : "error",
+      code: ehConcorrencia ? "CONCORRENCIA" : rpcResp.code,
+    });
+    if (ehConcorrencia) {
+      return {
+        ok: false,
+        code: "CONCORRENCIA",
+        message: "Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
+      };
+    }
+    return rpcResp;
+  }
 
   await logExtensionEvent({
     action: "UPDATE_CONTACT_STATUS",
@@ -1654,7 +1679,7 @@ async function handleUpdateStatus(msg) {
   });
   return {
     ok: true,
-    contact: confirmado,
+    contact: rpcResp.data.contato,
     code: "CONTACT_UPDATED",
     message: "Status atualizado e confirmado no CRM.",
   };
@@ -1724,12 +1749,12 @@ async function handleReagendarFollowup(msg) {
     return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
   }
 
-  const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
   // msg.statusAtual (opcional): o content script já exibe esse status —
   // informar aqui elimina o SELECT prévio (3 requests -> 1, mesma otimização
   // de handleUpdateStatus). Sem ele, cai no fallback de buscar antes.
   let statusAtual = msg.statusAtual;
   if (statusAtual === undefined) {
+    const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
     const atualResp = await supabaseRequest(path);
     if (!atualResp.ok) return atualResp;
     const atual = Array.isArray(atualResp.data) ? atualResp.data[0] : null;
@@ -1748,29 +1773,40 @@ async function handleReagendarFollowup(msg) {
   }
   const novaData = calcularProximoFollowupPorStatus(statusAtual, hojeISO());
 
-  const patchResp = await supabaseRequest(path, { method: "PATCH", body: { proximo_followup: novaData } });
-  if (!patchResp.ok) {
+  // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
+  // operacional): CAS em proximo_followup + INSERT em interacoes viram UMA
+  // transação Postgres via crm_reagendar_followup_contato (migration
+  // 20260825200000, homologada contra o banco real — mesma RPC usada pelo
+  // CRM web, ver useAtividadesData.ts). Substitui o par PATCH(CAS)+POST
+  // best-effort anterior. msg.proximoFollowupAtual é o mesmo valor que o
+  // content script já exibe no momento do clique (nunca uma 2ª consulta só
+  // para isso).
+  const rpcResp = await supabaseRequest("rpc/crm_reagendar_followup_contato", {
+    method: "POST",
+    body: {
+      p_contato_id: id,
+      p_prazo_anterior: msg.proximoFollowupAtual ?? null,
+      p_novo_prazo: novaData,
+      p_empresa_id: msg.empresaId ?? null,
+      p_responsavel_id: msg.responsavelId ?? null,
+      p_origem: "extensao_linkedin",
+    },
+  });
+  if (!rpcResp.ok) {
+    const ehConcorrencia = /CONCORRENCIA/.test(String(rpcResp.message || ""));
     await logExtensionEvent({
       action: "REAGENDAR_FOLLOWUP",
-      result: "error",
-      code: patchResp.code,
+      result: ehConcorrencia ? "not_confirmed" : "error",
+      code: ehConcorrencia ? "CONCORRENCIA" : rpcResp.code,
     });
-    return patchResp;
-  }
-  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
-
-  if (!confirmado || confirmado.proximo_followup !== novaData) {
-    await logExtensionEvent({
-      action: "REAGENDAR_FOLLOWUP",
-      result: "not_confirmed",
-      code: "UPDATE_NOT_CONFIRMED",
-    });
-    return {
-      ok: false,
-      code: "UPDATE_NOT_CONFIRMED",
-      contact: confirmado,
-      message: "O reagendamento não foi confirmado pelo CRM.",
-    };
+    if (ehConcorrencia) {
+      return {
+        ok: false,
+        code: "CONCORRENCIA",
+        message: "Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
+      };
+    }
+    return rpcResp;
   }
 
   await logExtensionEvent({
@@ -1780,7 +1816,7 @@ async function handleReagendarFollowup(msg) {
   });
   return {
     ok: true,
-    contact: confirmado,
+    contact: rpcResp.data.contato,
     code: "CONTACT_UPDATED",
     message: "Follow-up reagendado e confirmado no CRM.",
   };
@@ -1936,45 +1972,176 @@ async function handleRegistrarVerificacaoAceite(msg) {
     return {
       ok: false,
       code: "STATUS_NAO_ELEGIVEL",
-      message: 'Só "Convite enviado", "Em agendamento" e "Apresentação enviada" aceitam registrar verificação.',
+      // Mensagem gerada a partir de VA_STATUS_ELEGIVEIS (achado desta
+      // auditoria — bug real corrigido): antes era um texto hardcoded que
+      // omitia "Não aceitou", apesar da validação já aceitar esse status —
+      // nunca mais dessincroniza da lista real.
+      message: `Só ${VA_STATUS_ELEGIVEIS.map((s) => `"${s}"`).join(", ").replace(/, ([^,]*)$/, " e $1")} aceitam registrar verificação.`,
     };
   }
 
   const contagemAtual = Number(msg.contagemAtual) || 0;
+  const agora = agoraISO();
   // status decide o teto/intervalo (família convite vs. agendamento) — nunca
   // mais calcularProximoFollowupPorStatus sozinho, que é status-only e não
   // distinguia a 1ª da 2ª verificação da mesma família (ver
-  // getIntervaloProximaVerificacaoAceiteExt).
-  const montado = registrarVerificacaoAceiteExt(contagemAtual, status, agoraISO());
+  // getIntervaloProximaVerificacaoAceiteExt). O patch em si continua 100%
+  // decidido aqui (JS puro, testável sem rede) — a RPC abaixo só executa
+  // atomicamente o que já foi decidido.
+  const montado = registrarVerificacaoAceiteExt(contagemAtual, status, agora);
+  const atualizarProximoFollowup = Object.prototype.hasOwnProperty.call(montado.patch, "proximo_followup");
 
-  const path =
-    `contatos?id=eq.${encodeURIComponent(id)}` +
-    `&verificacoes_convite=eq.${encodeURIComponent(String(contagemAtual))}` +
-    `&select=${encodeURIComponent(CONTATOS_SELECT)}`;
-  const patchResp = await supabaseRequest(path, { method: "PATCH", body: montado.patch });
-  if (!patchResp.ok) {
-    await logExtensionEvent({ action: "REGISTRAR_VERIFICACAO_ACEITE", result: "error", code: patchResp.code });
-    return patchResp;
-  }
-  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
-  if (!confirmado) {
+  // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
+  // operacional): CAS em verificacoes_convite + INSERT em interacoes viram
+  // UMA transação Postgres via crm_registrar_verificacao_aceite_contato
+  // (migration 20260825200000, homologada contra o banco real — mesma RPC
+  // usada pelo CRM web). Substitui o par PATCH(CAS)+POST best-effort
+  // anterior.
+  const rpcResp = await supabaseRequest("rpc/crm_registrar_verificacao_aceite_contato", {
+    method: "POST",
+    body: {
+      p_contato_id: id,
+      p_contagem_atual: contagemAtual,
+      p_nova_contagem: montado.resultado.novaContagem,
+      p_verificacao_convite_em: montado.patch.verificacao_convite_em,
+      p_atualizar_proximo_followup: atualizarProximoFollowup,
+      p_novo_proximo_followup: atualizarProximoFollowup ? montado.patch.proximo_followup : null,
+      p_resultado: montado.resultado.moverParaCategoriaEspecial
+        ? `Sem retorno — verificação ${montado.resultado.novaContagem} de ${getMaxVerificacoesAceiteExt(status)} (encerrada)`
+        : `Sem retorno — verificação ${montado.resultado.novaContagem} de ${getMaxVerificacoesAceiteExt(status)}`,
+      // Prazo vigente antes desta execução — msg.proximoFollowupAtual é o
+      // mesmo valor que o content script já exibe no momento do clique
+      // (mesma origem de statusAtual acima), nunca uma 2ª consulta só para
+      // isso.
+      p_prazo_anterior: msg.proximoFollowupAtual ?? null,
+      p_empresa_id: msg.empresaId ?? null,
+      p_responsavel_id: msg.responsavelId ?? null,
+      p_origem: "extensao_linkedin",
+    },
+  });
+  if (!rpcResp.ok) {
+    const ehConcorrencia = /CONCORRENCIA/.test(String(rpcResp.message || ""));
     await logExtensionEvent({
       action: "REGISTRAR_VERIFICACAO_ACEITE",
-      result: "not_confirmed",
-      code: "CONCORRENCIA",
+      result: ehConcorrencia ? "not_confirmed" : "error",
+      code: ehConcorrencia ? "CONCORRENCIA" : rpcResp.code,
     });
-    return {
-      ok: false,
-      code: "CONCORRENCIA",
-      message: "Este contato já foi atualizado por outra ação — atualize a verificação antes de tentar de novo.",
-    };
+    if (ehConcorrencia) {
+      return {
+        ok: false,
+        code: "CONCORRENCIA",
+        message: "Este contato já foi atualizado por outra ação — atualize a verificação antes de tentar de novo.",
+      };
+    }
+    return rpcResp;
   }
   await logExtensionEvent({
     action: "REGISTRAR_VERIFICACAO_ACEITE",
     result: "updated",
     code: `VERIFICACAO_${montado.resultado.novaContagem}_DE_${getMaxVerificacoesAceiteExt(status)}`,
   });
-  return { ok: true, contact: confirmado, resultado: montado.resultado };
+  return { ok: true, contact: rpcResp.data.contato, resultado: montado.resultado };
+}
+
+// ---------------------------------------------------------------------------
+// Modelos de mensagem PERSONALIZADOS pelo usuário, direto no painel da
+// extensão (Seção 4 do pedido) — armazenados na MESMA tabela `modelos_mensagem`
+// já usada por `/modelos` no CRM web (nunca uma segunda fonte de verdade;
+// `chrome.storage.local` nunca guarda o texto do template em si, só o cache
+// de leitura de curta duração, igual a LIST_EMPRESAS/LIST_RESPONSAVEIS).
+//
+// Os 3 templates cobertos pelos botões "Copiar convite"/"Copiar
+// abordagem"/"Copiar Convite Reunião" são identificados por um `tipo`
+// RESERVADO (nunca os rótulos livres que `/modelos` já usa para os próprios
+// modelos do usuário) + a coluna `idioma` já existente — (tipo, idioma) é a
+// chave natural de cada um dos 3×3 possíveis overrides. Nenhuma migration:
+// reaproveita exatamente as colunas que a tabela já tem.
+//
+// Sem override salvo para um (tipo, idioma): o botão continua usando o texto
+// oficial de sempre (MSG_TEMPLATE_*, gerado a partir de src/lib/crm/
+// mensagens.ts) — só existe uma linha em modelos_mensagem quando o usuário
+// efetivamente salva uma personalização; nada é pré-semeado.
+// ---------------------------------------------------------------------------
+const MODELOS_MENSAGEM_TIPOS_RESERVADOS = ["conexao_padrao", "primeiro_contato", "convite_reuniao"];
+const MODELOS_MENSAGEM_NOME_AMIGAVEL = {
+  conexao_padrao: "Convite de conexão",
+  primeiro_contato: "Abordagem (pós-aceite)",
+  convite_reuniao: "Convite de reunião",
+};
+
+/** Lê os overrides salvos (todos os idiomas dos 3 tipos reservados, numa única consulta) — chamado ao abrir o editor no painel. */
+async function handleGetModelosMensagemOverrides() {
+  const path = `modelos_mensagem?select=id,tipo,idioma,texto&tipo=in.(${MODELOS_MENSAGEM_TIPOS_RESERVADOS.map(encodeURIComponent).join(",")})`;
+  const resp = await supabaseRequest(path);
+  if (!resp.ok) return resp;
+  return { ok: true, modelos: Array.isArray(resp.data) ? resp.data : [] };
+}
+
+/**
+ * Salva (cria ou atualiza) o override de UM (tipo, idioma). Upsert manual —
+ * `modelos_mensagem` não tem constraint de unicidade em (tipo, idioma) (a
+ * tabela nasceu para snippets livres de `/modelos`, onde duplicar nome/tipo é
+ * normal), então primeiro CONSULTA se já existe uma linha reservada para este
+ * par antes de decidir entre PATCH e POST — nunca cria uma segunda linha
+ * "fantasma" para o mesmo (tipo, idioma) a cada salvamento.
+ */
+async function handleSaveModeloMensagemOverride(msg) {
+  const tipo = typeof msg.tipo === "string" ? msg.tipo : "";
+  const idioma = typeof msg.idioma === "string" ? msg.idioma : "";
+  const texto = typeof msg.texto === "string" ? msg.texto.trim() : "";
+  if (!MODELOS_MENSAGEM_TIPOS_RESERVADOS.includes(tipo)) {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Tipo de modelo desconhecido." };
+  }
+  if (!MSG_IDIOMAS.includes(idioma)) {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Idioma desconhecido." };
+  }
+  if (!texto) {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "O texto não pode ficar vazio." };
+  }
+  const existenteResp = await supabaseRequest(
+    `modelos_mensagem?select=id&tipo=eq.${encodeURIComponent(tipo)}&idioma=eq.${encodeURIComponent(idioma)}&limit=1`,
+  );
+  if (!existenteResp.ok) return existenteResp;
+  const existente = Array.isArray(existenteResp.data) ? existenteResp.data[0] : null;
+  if (existente) {
+    const patchResp = await supabaseRequest(`modelos_mensagem?id=eq.${encodeURIComponent(existente.id)}`, {
+      method: "PATCH",
+      body: { texto },
+    });
+    if (!patchResp.ok) return patchResp;
+    return { ok: true, id: existente.id };
+  }
+  const insertResp = await supabaseRequest("modelos_mensagem", {
+    method: "POST",
+    body: {
+      tipo,
+      idioma,
+      canal: "LinkedIn",
+      texto,
+      nome: `${MODELOS_MENSAGEM_NOME_AMIGAVEL[tipo] || tipo} (${idioma}) — personalizado na extensão`,
+    },
+  });
+  if (!insertResp.ok) return insertResp;
+  const criado = Array.isArray(insertResp.data) ? insertResp.data[0] : insertResp.data;
+  return { ok: true, id: criado && criado.id };
+}
+
+/** Restaura o padrão (apaga o override) — o botão volta a usar MSG_TEMPLATE_* na hora, sem nenhuma data nova inventada. */
+async function handleRestoreModeloMensagemPadrao(msg) {
+  const tipo = typeof msg.tipo === "string" ? msg.tipo : "";
+  const idioma = typeof msg.idioma === "string" ? msg.idioma : "";
+  if (!MODELOS_MENSAGEM_TIPOS_RESERVADOS.includes(tipo)) {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Tipo de modelo desconhecido." };
+  }
+  if (!MSG_IDIOMAS.includes(idioma)) {
+    return { ok: false, code: "INVALID_PAYLOAD", message: "Idioma desconhecido." };
+  }
+  const resp = await supabaseRequest(
+    `modelos_mensagem?tipo=eq.${encodeURIComponent(tipo)}&idioma=eq.${encodeURIComponent(idioma)}`,
+    { method: "DELETE" },
+  );
+  if (!resp.ok) return resp;
+  return { ok: true };
 }
 
 /**
@@ -2001,10 +2168,10 @@ async function handleRegistrarVerificacaoAceite(msg) {
 // vive só aqui (content.js só observa a interface e manda o ESTADO
 // OBSERVADO). Reaproveita: transicaoRelacionamentoValidaExt/
 // verificacaoAceiteDevidaExt (linkedin-utils.js, espelho de atividades.ts/
-// verificacoesAceite.ts), aplicarRegraFollowupPorStatus,
-// registrarTransicaoStatusExt (já grava origem_alteracao:"extensao_linkedin"
-// — nenhuma migration/coluna nova) e o MESMO padrão de compare-and-swap já
-// usado por handleRegistrarVerificacaoAceite.
+// verificacoesAceite.ts), aplicarRegraFollowupPorStatus, e delega a
+// transição em si à mesma RPC atômica crm_transicao_status_contato usada
+// por handleUpdateStatus (migration 20260825220000) — nunca mais o par
+// PATCH+POST best-effort de registrarTransicaoStatusExt.
 // ---------------------------------------------------------------------------
 
 /** Observabilidade do LOTE (~10 perfis) — contador leve em memória, nunca
@@ -2050,7 +2217,7 @@ function relRegistrarResultado(contatoId, categoria) {
  * Só chamada depois de transicaoRelacionamentoValidaExt confirmar que a
  * transição é uma das duas que esta detecção pode legitimamente propor.
  */
-async function handleTransicaoRelacionamento(id, statusAnterior, novoStatus, dataPrimeiraAbordagemAnterior) {
+async function handleTransicaoRelacionamento(id, statusAnterior, novoStatus, dataPrimeiraAbordagemAnterior, empresaId, responsavelId) {
   const patch = { status: novoStatus };
   const followup = aplicarRegraFollowupPorStatus(statusAnterior, novoStatus, hojeISO());
   if (followup !== undefined) patch.proximo_followup = followup;
@@ -2058,32 +2225,39 @@ async function handleTransicaoRelacionamento(id, statusAnterior, novoStatus, dat
     patch.data_primeira_abordagem = hojeISO();
   }
 
-  const path =
-    `contatos?id=eq.${encodeURIComponent(id)}` +
-    `&status=eq.${encodeURIComponent(statusAnterior)}` +
-    `&select=${encodeURIComponent(CONTATOS_SELECT)}`;
-  const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
-  if (!patchResp.ok) {
-    await logExtensionEvent({ action: "SYNC_RELATIONSHIP_OBSERVATION", result: "error", code: patchResp.code });
-    relRegistrarResultado(id, "erros");
-    return patchResp;
-  }
-  const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
-  if (!confirmado) {
-    // CAS perdeu a corrida — outra ação (manual ou outra aba) já mudou o
-    // status entre a leitura e agora. Nunca é erro técnico nem sobrescreve;
-    // é exatamente o comportamento esperado de concorrência segura.
-    await logExtensionEvent({ action: "SYNC_RELATIONSHIP_OBSERVATION", result: "not_confirmed", code: "CONCORRENCIA" });
-    relRegistrarResultado(id, "semAlteracao");
-    return { ok: true, acao: "sem_alteracao" };
-  }
-
-  await registrarTransicaoStatusExt({
-    contatoId: id,
-    empresaId: confirmado.empresa_id,
-    statusAnterior,
-    statusNovo: novoStatus,
+  // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
+  // operacional): CAS + histórico viram UMA transação Postgres via
+  // crm_transicao_status_contato (migration 20260825220000, homologada
+  // contra o banco real). Substitui o par PATCH(CAS via query string)+POST
+  // best-effort anterior.
+  const rpcResp = await supabaseRequest("rpc/crm_transicao_status_contato", {
+    method: "POST",
+    body: {
+      p_contato_id: id,
+      p_patch: patch,
+      p_status_anterior: statusAnterior,
+      p_status_novo: novoStatus,
+      p_empresa_id: empresaId ?? null,
+      p_origem_alteracao: "extensao_linkedin",
+      p_responsavel_id: responsavelId ?? null,
+    },
   });
+  if (!rpcResp.ok) {
+    const ehConcorrencia = /CONCORRENCIA/.test(String(rpcResp.message || ""));
+    if (ehConcorrencia) {
+      // CAS perdeu a corrida — outra ação (manual ou outra aba) já mudou o
+      // status entre a leitura e agora. Nunca é erro técnico nem sobrescreve;
+      // é exatamente o comportamento esperado de concorrência segura.
+      await logExtensionEvent({ action: "SYNC_RELATIONSHIP_OBSERVATION", result: "not_confirmed", code: "CONCORRENCIA" });
+      relRegistrarResultado(id, "semAlteracao");
+      return { ok: true, acao: "sem_alteracao" };
+    }
+    await logExtensionEvent({ action: "SYNC_RELATIONSHIP_OBSERVATION", result: "error", code: rpcResp.code });
+    relRegistrarResultado(id, "erros");
+    return rpcResp;
+  }
+  const confirmado = rpcResp.data.contato;
+
   await logExtensionEvent({
     action: "SYNC_RELATIONSHIP_OBSERVATION",
     result: "updated",
@@ -2113,10 +2287,12 @@ async function handleSyncRelationshipObservation(msg) {
   const verificacoesConvite = Number(msg.verificacoesConvite) || 0;
   const proximoFollowup = typeof msg.proximoFollowup === "string" ? msg.proximoFollowup : null;
   const dataPrimeiraAbordagemAnterior = typeof msg.dataPrimeiraAbordagem === "string" ? msg.dataPrimeiraAbordagem : null;
+  const empresaId = msg.empresaId ?? null;
+  const responsavelId = msg.responsavelId ?? null;
 
   if (observado === "CONNECTED") {
     if (transicaoRelacionamentoValidaExt(statusAtual, "Conectado")) {
-      return handleTransicaoRelacionamento(id, statusAtual, "Conectado", dataPrimeiraAbordagemAnterior);
+      return handleTransicaoRelacionamento(id, statusAtual, "Conectado", dataPrimeiraAbordagemAnterior, empresaId, responsavelId);
     }
     // Fora do universo (já Conectado, já avançou mais, ou família
     // agendamento) — NO-OP, nunca rebaixa nem reconfirma o que já é fato.
@@ -2126,7 +2302,7 @@ async function handleSyncRelationshipObservation(msg) {
 
   if (observado === "INVITATION_PENDING") {
     if (transicaoRelacionamentoValidaExt(statusAtual, "Convite enviado")) {
-      return handleTransicaoRelacionamento(id, statusAtual, "Convite enviado", dataPrimeiraAbordagemAnterior);
+      return handleTransicaoRelacionamento(id, statusAtual, "Convite enviado", dataPrimeiraAbordagemAnterior, empresaId, responsavelId);
     }
     // Já está na família convite ("Convite enviado"/"Não aceitou") — só
     // registra "ainda sem retorno" se a verificação estiver REALMENTE devida
@@ -2134,7 +2310,17 @@ async function handleSyncRelationshipObservation(msg) {
     // dia não pode queimar as 2 verificações permitidas).
     const contatoParaChecagem = { status: statusAtual, verificacoes_convite: verificacoesConvite, proximo_followup: proximoFollowup };
     if (verificacaoAceiteDevidaExt(contatoParaChecagem)) {
-      const resultado = await handleRegistrarVerificacaoAceite({ id, status: statusAtual, contagemAtual: verificacoesConvite });
+      const resultado = await handleRegistrarVerificacaoAceite({
+        id,
+        status: statusAtual,
+        contagemAtual: verificacoesConvite,
+        // Mesmo proximo_followup já lido acima (linha 2191) — a detecção
+        // automática também precisa do "prazo anterior" para o registro
+        // histórico, sem 2ª consulta.
+        proximoFollowupAtual: proximoFollowup,
+        empresaId,
+        responsavelId,
+      });
       relRegistrarResultado(id, resultado.ok ? "sincronizados" : "erros");
       return resultado.ok ? { ...resultado, acao: "verificacao_registrada" } : resultado;
     }
@@ -2376,6 +2562,12 @@ async function handleMessage(msg) {
       return handleGetContactJourney(msg);
     case "REGISTRAR_VERIFICACAO_ACEITE":
       return handleRegistrarVerificacaoAceite(msg);
+    case "GET_MODELOS_MENSAGEM_OVERRIDES":
+      return handleGetModelosMensagemOverrides();
+    case "SAVE_MODELO_MENSAGEM_OVERRIDE":
+      return handleSaveModeloMensagemOverride(msg);
+    case "RESTORE_MODELO_MENSAGEM_PADRAO":
+      return handleRestoreModeloMensagemPadrao(msg);
     case "SYNC_RELATIONSHIP_OBSERVATION":
       return handleSyncRelationshipObservation(msg);
     case "REGISTRAR_INTERACAO":

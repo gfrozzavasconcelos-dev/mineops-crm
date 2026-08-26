@@ -113,76 +113,77 @@ test("registrarTransicaoStatus: preserva a origem informada (pagina_contato/pagi
 });
 
 // ---------------------------------------------------------------------------
-// atualizarContatoComTransicaoStatus — compare-and-swap (Seção 17 do pedido de
-// consolidação: protege contra clique duplo/resposta fora de ordem
-// sobrescrevendo uma transição mais nova ou duplicando histórico).
+// atualizarContatoComTransicaoStatus — ATÔMICO desde 2026-08-25 (fechamento
+// definitivo do histórico operacional): com `transicao`, delega inteiramente
+// à RPC `crm_transicao_status_contato` (migration
+// 20260825220000_transicao_status_contato_atomica.sql, homologada contra o
+// banco real — ver relatório da tarefa). Sem `transicao`, continua um
+// `.update()` comum via PostgREST, sem CAS nem histórico, sem mudança de
+// comportamento.
 //
-// `statusAtual` simula o valor real já gravado no banco no momento do UPDATE
-// — o fake só "afeta" a linha quando o filtro `.eq("status", ...)` (se
-// presente) bate com esse valor, do mesmo jeito que um UPDATE real com WHERE
-// status = X só afeta linhas onde isso é verdade.
+// `statusAtual` simula o valor real já gravado no banco: o fake RPC só
+// "sucede" quando `p_status_anterior` bate com esse valor — mesmo
+// comportamento do CAS real dentro da função Postgres.
 // ---------------------------------------------------------------------------
 function supabaseContatoFake({
   statusAtual = null as string | null,
   erroUpdate = null as { message: string } | null,
 }: { statusAtual?: string | null; erroUpdate?: { message: string } | null } = {}) {
-  const chamadas: { tipo: "update" | "insert-historico"; patch?: unknown; filtros?: Record<string, unknown>; linha?: unknown }[] = [];
+  const chamadas: { tipo: "update" | "rpc"; patch?: unknown; args?: Record<string, unknown> }[] = [];
   const client = {
-    from(tabela: string) {
-      if (tabela === "historico_transicoes_status") {
-        return {
-          insert: async (linha: unknown) => {
-            chamadas.push({ tipo: "insert-historico", linha });
-            return { error: null };
-          },
-        };
-      }
+    from(_tabela: string) {
       return {
         update(patch: unknown) {
-          const filtros: Record<string, unknown> = {};
-          const builder = {
-            eq(coluna: string, valor: unknown) {
-              filtros[coluna] = valor;
-              return builder;
-            },
-            select: async (_colunas: string) => {
-              chamadas.push({ tipo: "update", patch, filtros });
-              if (erroUpdate) return { data: null, error: erroUpdate };
-              if ("status" in filtros && filtros.status !== statusAtual) return { data: [], error: null };
-              return { data: [{ id: filtros.id }], error: null };
+          return {
+            eq: async (_coluna: string, _valor: unknown) => {
+              chamadas.push({ tipo: "update", patch });
+              return { error: null };
             },
           };
-          return builder;
         },
       };
+    },
+    rpc: async (nome: string, args: Record<string, unknown>) => {
+      chamadas.push({ tipo: "rpc", args });
+      if (nome !== "crm_transicao_status_contato") throw new Error(`RPC inesperada: ${nome}`);
+      if (erroUpdate) return { data: null, error: erroUpdate };
+      if (args.p_status_anterior !== statusAtual) {
+        return { data: null, error: { message: "P0001: CONCORRENCIA: contato já foi atualizado" } };
+      }
+      return { data: { ok: true }, error: null };
     },
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return { client: client as any, chamadas };
 }
 
-test("atualizarContatoComTransicaoStatus: sem transição, atualiza sem CAS e nunca grava histórico (campo comum, não é troca de status)", async () => {
+test("atualizarContatoComTransicaoStatus: sem transição, faz UPDATE comum via PostgREST — nunca chama a RPC", async () => {
   const { client, chamadas } = supabaseContatoFake();
   await atualizarContatoComTransicaoStatus(client, { id: "c1", patch: { prioridade: "Alta" } });
   assert.equal(chamadas.length, 1);
   assert.equal(chamadas[0].tipo, "update");
-  assert.equal((chamadas[0].filtros as Record<string, unknown>).status, undefined);
 });
 
-test("atualizarContatoComTransicaoStatus: com transição e status ainda igual ao lido na tela, aplica o UPDATE e grava o histórico", async () => {
+test("atualizarContatoComTransicaoStatus: com transição e status ainda igual ao lido na tela, chama a RPC atômica com os parâmetros corretos", async () => {
   const { client, chamadas } = supabaseContatoFake({ statusAtual: "Não abordado" });
   await atualizarContatoComTransicaoStatus(client, {
     id: "c1",
     patch: { status: "Convite enviado" },
     transicao: { statusAnterior: "Não abordado", statusNovo: "Convite enviado", empresaId: "e1", origemAlteracao: "pagina_contato" },
   });
-  assert.equal(chamadas.length, 2);
-  assert.equal(chamadas[0].tipo, "update");
-  assert.equal((chamadas[0].filtros as Record<string, unknown>).status, "Não abordado");
-  assert.equal(chamadas[1].tipo, "insert-historico");
+  assert.equal(chamadas.length, 1, "tudo numa única chamada de RPC — nunca 2 round-trips separados");
+  assert.equal(chamadas[0].tipo, "rpc");
+  assert.deepEqual(chamadas[0].args, {
+    p_contato_id: "c1",
+    p_patch: { status: "Convite enviado" },
+    p_status_anterior: "Não abordado",
+    p_status_novo: "Convite enviado",
+    p_empresa_id: "e1",
+    p_origem_alteracao: "pagina_contato",
+  });
 });
 
-test("atualizarContatoComTransicaoStatus: status já mudou por outra ação (CAS falha) — lança erro claro e NUNCA grava histórico duplicado", async () => {
+test("atualizarContatoComTransicaoStatus: status já mudou por outra ação (CAS falha dentro da RPC) — lança erro claro", async () => {
   const { client, chamadas } = supabaseContatoFake({ statusAtual: "Convite enviado" });
   await assert.rejects(
     () =>
@@ -193,16 +194,16 @@ test("atualizarContatoComTransicaoStatus: status já mudou por outra ação (CAS
       }),
     /já foi atualizado por outra ação/,
   );
-  assert.equal(chamadas.length, 1, "nunca deve chegar a gravar histórico depois de um CAS que falhou");
+  assert.equal(chamadas.length, 1, "uma única chamada de RPC — a atomicidade do rollback é garantida pelo Postgres, não por 2 chamadas client-side");
 });
 
-test("atualizarContatoComTransicaoStatus: erro do Supabase no UPDATE propaga e nunca é engolido silenciosamente", async () => {
-  const { client } = supabaseContatoFake({ erroUpdate: { message: "RLS negou" } });
+test("atualizarContatoComTransicaoStatus: erro genérico do Supabase na RPC propaga e nunca é engolido silenciosamente", async () => {
+  const { client } = supabaseContatoFake({ statusAtual: "Não abordado", erroUpdate: { message: "RLS negou" } });
   await assert.rejects(() =>
     atualizarContatoComTransicaoStatus(client, {
       id: "c1",
       patch: { status: "Conectado" },
-      transicao: { statusAnterior: "Não abordado", statusNovo: "Conectado", empresaId: null, origemAlteracao: "pagina_contato" },
+      transicao: { statusAnterior: "Outro status qualquer", statusNovo: "Conectado", empresaId: null, origemAlteracao: "pagina_contato" },
     }),
   );
 });

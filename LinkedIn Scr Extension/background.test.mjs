@@ -19,7 +19,6 @@ import vm from "node:vm";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const backgroundSource = readFileSync(path.join(__dirname, "background.js"), "utf8");
 const scraperCoreSource = readFileSync(path.join(__dirname, "scraper-core.js"), "utf8");
-const regraCrmSource = readFileSync(path.join(__dirname, "regra-crm.js"), "utf8");
 const manifest = JSON.parse(readFileSync(path.join(__dirname, "manifest.json"), "utf8"));
 
 function criarPortaFake() {
@@ -88,15 +87,14 @@ function carregarSandbox({ connectNativeImpl, storageInicial = {} } = {}) {
     },
     importScripts: () => {
       vm.runInContext(scraperCoreSource, sandbox, { filename: "scraper-core.js" });
-      vm.runInContext(regraCrmSource, sandbox, { filename: "regra-crm.js" });
     },
     __listenersOnMessage: listenersOnMessage,
     __storage: storage,
   };
   vm.createContext(sandbox);
-  // background.js chama importScripts("scraper-core.js","regra-crm.js") no
-  // próprio topo — é o ÚNICO lugar que deve carregá-los (replicando a ordem
-  // real do manifest); carregar de novo aqui causaria "já declarado".
+  // background.js chama importScripts("scraper-core.js") no próprio topo — é
+  // o ÚNICO lugar que deve carregá-lo (replicando a ordem real do manifest);
+  // carregar de novo aqui causaria "já declarado".
   vm.runInContext(backgroundSource, sandbox, { filename: "background.js" });
   return sandbox;
 }

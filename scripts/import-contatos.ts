@@ -1,9 +1,13 @@
 /**
  * Importa contatos de um CSV exportado do Notion para o Supabase do CRM.
  *
- * Uso:
- *   npm run import:contatos -- imports/notion/contatos_lovable.csv --dry-run
+ * Uso (padrão é SEMPRE dry-run — nenhum dado é gravado sem --apply explícito,
+ * mesma convenção de todos os outros scripts de escrita do repositório, ex.:
+ * update-contact-status-from-csv.ts, normalize-status-abordagem.ts,
+ * import-to-new-supabase.ts, os backfill-*.ts — corrigido nesta auditoria,
+ * antes era o inverso aqui: gravava por padrão, exigia --dry-run p/ simular):
  *   npm run import:contatos -- imports/notion/contatos_lovable.csv
+ *   npm run import:contatos -- imports/notion/contatos_lovable.csv --apply
  *
  * Sem argumento de caminho, usa imports/notion/contatos_lovable.csv por padrão.
  * Requer VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY no .env (mesma chave
@@ -15,6 +19,10 @@ import { classificarAreaContato, normalizarCanaisConversa } from "../src/lib/crm
 import { isValidUrl } from "../src/lib/crm/format";
 import { extrairSlugLinkedin } from "../src/lib/crm/dedupe";
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "../src/lib/crm/situacao";
+import {
+  resolverResponsavelPorPrimeiroNome,
+  RESPONSAVEL_PADRAO_IMPORTACAO_NOME,
+} from "../src/lib/crm/responsaveis";
 import {
   classificarLoteMinimo,
   resolverCabecalhosMinimo,
@@ -28,7 +36,11 @@ import {
 // CLI args
 // ---------------------------------------------------------------------------
 const args = process.argv.slice(2);
-const DRY_RUN = args.includes("--dry-run");
+// Padrão SEMPRE dry-run — precisa de --apply explícito para gravar de verdade
+// (bug real corrigido nesta auditoria: a lógica estava invertida em relação a
+// todo o resto do repositório, gravando por padrão sem flag nenhuma).
+const APLICAR = args.includes("--apply");
+const DRY_RUN = !APLICAR;
 // --minimo: importação mínima (nome/cargo/empresa/e-mail/telefone apenas — ver
 // rodarImportacaoMinima). Aceita 1+ caminhos de CSV; sem --minimo, o
 // comportamento é EXATAMENTE o de antes (só o primeiro caminho, ou o default).
@@ -102,6 +114,21 @@ async function supaPatchOne<T>(table: string, id: string, patch: Record<string, 
   if (!res.ok) throw new Error(`PATCH ${table} falhou: ${res.status} ${await res.text()}`);
   const data = (await res.json()) as T[];
   return data[0];
+}
+
+// ---------------------------------------------------------------------------
+// Regra obrigatória da importação (2026-08-25, pedido explícito do usuário):
+// todo contato CRIADO por este script (modo padrão e --minimo) entra com
+// produto de interesse SIMUL8, canal LinkedIn e responsável Guilherme —
+// mesmo que o CSV traga outro valor. Guilherme é resolvido por nome contra
+// `responsaveis` (nunca UUID hardcoded, ver src/lib/crm/responsaveis.ts,
+// mesma regra do backfill scripts/backfill-simul8-responsavel-guilherme.ts);
+// se não resolver de forma inequívoca, uma execução --apply é abortada ANTES
+// de gravar qualquer coisa — nunca importa com responsável nulo/errado.
+// ---------------------------------------------------------------------------
+async function resolverResponsavelObrigatorio(): Promise<{ id: string; nome: string } | null> {
+  const responsaveis = await supaGetAll<{ id: string; nome: string }>("responsaveis", "id,nome");
+  return resolverResponsavelPorPrimeiroNome(responsaveis, RESPONSAVEL_PADRAO_IMPORTACAO_NOME);
 }
 
 // ---------------------------------------------------------------------------
@@ -216,8 +243,17 @@ function resolveEmpresaAlias(nome: string): string {
 // fluxo antigo (acima) — nada abaixo altera o comportamento de import:contatos
 // sem --minimo.
 // ---------------------------------------------------------------------------
-async function rodarImportacaoMinima(caminhos: string[]) {
+async function rodarImportacaoMinima(
+  caminhos: string[],
+  guilherme: { id: string; nome: string } | null,
+) {
   console.log(`${DRY_RUN ? "[DRY-RUN] " : ""}[MÍNIMO] Importando contatos (nome/cargo/empresa/e-mail/telefone) de: ${caminhos.join(", ")}\n`);
+  if (APLICAR && !guilherme) {
+    console.error(
+      `\nERRO: não foi possível resolver o responsável "${RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" de forma inequívoca em \`responsaveis\` — regra obrigatória da importação. Nada será gravado.`,
+    );
+    process.exit(1);
+  }
 
   const linhas: LinhaBrutaMinima[] = [];
   const arquivosComErro: { caminho: string; motivo: string }[] = [];
@@ -312,7 +348,7 @@ async function rodarImportacaoMinima(caminhos: string[]) {
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (DRY_RUN) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode sem --dry-run para importar de verdade.");
+    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para importar de verdade.");
     return;
   }
 
@@ -339,14 +375,20 @@ async function rodarImportacaoMinima(caminhos: string[]) {
             empresasCriadas++;
           }
         }
-        // Só os 5 campos permitidos (Seção 6) — status/área/prioridade/fonte/tags
+        // Só os 5 campos do CSV (Seção 6) — status/área/prioridade/fonte/tags
         // nunca entram aqui; ficam com o valor padrão já definido pelo schema.
+        // servicos_produtos/canal_principal/responsavel_id SÃO fixados
+        // (regra obrigatória da importação, 2026-08-25) — `guilherme` já
+        // validado não-nulo no topo desta função quando APLICAR é true.
         await supaInsertOne("contatos", {
           nome: r.nome,
           cargo: r.cargo || "",
           empresa_id: empresaId,
           email: r.email,
           telefone: r.telefone,
+          servicos_produtos: ["SIMUL8"],
+          canal_principal: "LinkedIn",
+          responsavel_id: guilherme!.id,
         });
         contatosCriados++;
       } else if (r.tipo === "atualizacao") {
@@ -383,7 +425,11 @@ async function rodarImportacaoMinima(caminhos: string[]) {
 
 async function main() {
   if (MODO_MINIMO) {
-    await rodarImportacaoMinima(csvPaths);
+    // Resolvido aqui (não dentro de rodarImportacaoMinima) para poder
+    // continuar em dry-run mesmo sem responsável resolvido — só bloqueia de
+    // fato quando --apply for usado (checagem no topo da função).
+    const guilherme = await resolverResponsavelObrigatorio();
+    await rodarImportacaoMinima(csvPaths, guilherme);
     return;
   }
 
@@ -607,11 +653,22 @@ async function main() {
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (DRY_RUN) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode sem --dry-run para importar de verdade.");
+    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para importar de verdade.");
     return;
   }
 
   // --- Importação real ----------------------------------------------------------
+  // Regra obrigatória da importação (2026-08-25) — resolve o responsável ANTES
+  // de gravar qualquer contato; sem ele, aborta (nunca grava com responsável
+  // nulo/errado).
+  const guilherme = await resolverResponsavelObrigatorio();
+  if (!guilherme) {
+    console.error(
+      `\nERRO: não foi possível resolver o responsável "${RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" de forma inequívoca em \`responsaveis\` — regra obrigatória da importação. Nada será gravado.`,
+    );
+    process.exit(1);
+  }
+
   console.log("\nGravando no Supabase…");
   const empresaIdCache = new Map<string, string>();
   let empresasCriadas = 0;
@@ -636,7 +693,7 @@ async function main() {
           empresasCriadas++;
         }
       }
-      await supaInsertOne("contatos", {
+      const criado = await supaInsertOne<{ id: string; empresa_id: string | null }>("contatos", {
         nome: c.nome,
         cargo: c.cargo,
         empresa_id: empresaId,
@@ -647,7 +704,30 @@ async function main() {
         data_primeira_abordagem: c.data_primeira_abordagem,
         fonte: "LinkedIn",
         canais_conversa: c.canaisConversa,
+        // Regra obrigatória da importação (2026-08-25) — nunca lida do CSV.
+        servicos_produtos: ["SIMUL8"],
+        canal_principal: "LinkedIn",
+        responsavel_id: guilherme.id,
       });
+      // GAP corrigido (2ª auditoria de histórico operacional, 2026-08-25/26):
+      // este script nunca registrava a transição inicial (null -> status) em
+      // historico_transicoes_status, ao contrário do cadastro manual/CSV via
+      // /importar (registrarTransicoesStatusEmLote) e do cadastro pela
+      // extensão (handleCreateContactPayload). Best-effort a partir do ID
+      // REAL devolvido pelo INSERT (nunca de `c`, que pode não ter sido
+      // gravado) — nunca bloqueia a importação já confirmada.
+      try {
+        await supaInsertOne("historico_transicoes_status", {
+          contato_id: criado.id,
+          empresa_id: criado.empresa_id,
+          status_anterior: null,
+          status_novo: c.status,
+          responsavel_id: guilherme.id,
+          origem_alteracao: "importacao",
+        });
+      } catch (eHistorico) {
+        console.error(`  [aviso] histórico inicial não registrado para "${c.nome}" (linha ${c.linha}, não bloqueante): ${eHistorico instanceof Error ? eHistorico.message : String(eHistorico)}`);
+      }
       contatosImportados++;
     } catch (e) {
       errosGravacao.push({ linha: c.linha, nome: c.nome, motivo: e instanceof Error ? e.message : String(e) });

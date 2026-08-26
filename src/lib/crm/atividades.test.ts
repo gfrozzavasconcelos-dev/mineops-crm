@@ -26,6 +26,8 @@ import {
   isAtividadeAtrasada,
   isAtividadeFutura,
   diasDeAtraso,
+  contatoAtivoSemProximaAcao,
+  hojeISO,
   type NaturezaAtividade,
 } from "./atividades";
 
@@ -89,17 +91,25 @@ test("STATUS_TAREFA_SEM_ATIVIDADE bate exatamente com isTarefaSemAtividade (usad
 });
 
 test("Atividades de hoje/atrasadas: tarefa concluída ou cancelada nunca entra na contagem, mesmo com data de hoje/atrasada", () => {
-  const hoje = new Date();
-  const dataHoje = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
-  const ontem = new Date(hoje);
-  ontem.setDate(ontem.getDate() - 1);
-  const dataOntem = `${ontem.getFullYear()}-${String(ontem.getMonth() + 1).padStart(2, "0")}-${String(ontem.getDate()).padStart(2, "0")}`;
+  // "hoje"/"ontem" FIXOS (quarta e terça-feira, nunca `new Date()` real) —
+  // achado real de 2026-08-22 (uma sexta-feira vista de um sábado real):
+  // classificarDataPrevista é DELIBERADAMENTE ciente de fim de semana ("o CRM
+  // não pode contar sábado e domingo como dias de atraso" — ver docstring em
+  // atividades.ts) — uma tarefa vencida numa sexta continua "hoje" no
+  // sábado/domingo, só vira "atrasada" na terça seguinte. Usar `new Date()`
+  // real tornava este teste dependente do dia da semana em que rodasse
+  // (passava de segunda a sexta, falhava se rodado num fim de semana ou na
+  // segunda seguinte a uma sexta) — nunca um bug da régua em si, só do teste
+  // não fixar uma data de referência. Duas datas úteis consecutivas (terça/
+  // quarta) eliminam a ambiguidade, sempre.
+  const hoje = "2026-08-19"; // quarta-feira
+  const ontem = "2026-08-18"; // terça-feira
 
   const tarefas = [
-    { status: "Aberta", data_vencimento: dataHoje }, // conta em "hoje"
-    { status: "Concluída", data_vencimento: dataHoje }, // NÃO deve contar, mesmo vencendo hoje
-    { status: "Aberta", data_vencimento: dataOntem }, // conta em "atrasadas"
-    { status: "Cancelada", data_vencimento: dataOntem }, // NÃO deve contar, mesmo atrasada
+    { status: "Aberta", data_vencimento: hoje }, // conta em "hoje"
+    { status: "Concluída", data_vencimento: hoje }, // NÃO deve contar, mesmo vencendo hoje
+    { status: "Aberta", data_vencimento: ontem }, // conta em "atrasadas"
+    { status: "Cancelada", data_vencimento: ontem }, // NÃO deve contar, mesmo atrasada
   ];
 
   // Mesma composição usada em src/routes/index.tsx: filtra ANTES de montar o resumo.
@@ -107,6 +117,7 @@ test("Atividades de hoje/atrasadas: tarefa concluída ou cancelada nunca entra n
     tarefas
       .filter((t) => !isTarefaSemAtividade(t.status))
       .map((t) => ({ dataPrevista: t.data_vencimento, natureza: "tarefa" as NaturezaAtividade })),
+    hoje,
   );
 
   assert.equal(resumo.totalHoje, 1); // só a tarefa "Aberta" de hoje
@@ -130,7 +141,10 @@ test("cadência: legado '1º/2º MENSAGEM ENVIADA' também não calcula data (se
 });
 
 test("cadência: 'Apresentação enviada' calcula +7 dias (gatilho transferido de '1º/2º MENSAGEM ENVIADA')", () => {
-  assert.equal(calcularProximoFollowupPorStatus("Apresentação enviada", "2026-01-10"), "2026-01-17");
+  assert.equal(
+    calcularProximoFollowupPorStatus("Apresentação enviada", "2026-01-10"),
+    "2026-01-17",
+  );
 });
 
 test("cadência: 'Convite enviado' continua +2 dias (não alterado nesta revisão)", () => {
@@ -254,12 +268,18 @@ test("classificarTarefaPorData: sem data de vencimento -> não é hoje/vencida/f
 });
 
 test("classificarTarefaPorData: 'Concluída' nunca é vencida/hoje/futura, mesmo com data vencida, e conta como concluída", () => {
-  const flags = classificarTarefaPorData({ status: "Concluída", data_vencimento: "2026-03-01" }, HOJE);
+  const flags = classificarTarefaPorData(
+    { status: "Concluída", data_vencimento: "2026-03-01" },
+    HOJE,
+  );
   assert.deepEqual(flags, { vencida: false, hoje: false, futura: false, concluida: true });
 });
 
 test("classificarTarefaPorData: 'Cancelada' nunca é vencida/hoje/futura E não conta como concluída (só aparece na aba Todas)", () => {
-  const flags = classificarTarefaPorData({ status: "Cancelada", data_vencimento: "2026-03-01" }, HOJE);
+  const flags = classificarTarefaPorData(
+    { status: "Cancelada", data_vencimento: "2026-03-01" },
+    HOJE,
+  );
   assert.deepEqual(flags, { vencida: false, hoje: false, futura: false, concluida: false });
 });
 
@@ -274,8 +294,13 @@ test("classificarTarefaPorData: 'Cancelada' nunca é vencida/hoje/futura E não 
 
 test("removerFlagsClienteTarefa remove as 4 decorações de classificarTarefaPorData", () => {
   const linhaDecorada = {
-    id: "1", titulo: "Ligar para o cliente", status: "Aberta",
-    _vencida: true, _hoje: false, _futura: false, _concluida: false,
+    id: "1",
+    titulo: "Ligar para o cliente",
+    status: "Aberta",
+    _vencida: true,
+    _hoje: false,
+    _futura: false,
+    _concluida: false,
   };
   const limpo = removerFlagsClienteTarefa(linhaDecorada);
   assert.deepEqual(limpo, { id: "1", titulo: "Ligar para o cliente", status: "Aberta" });
@@ -283,7 +308,11 @@ test("removerFlagsClienteTarefa remove as 4 decorações de classificarTarefaPor
 
 test("removerFlagsClienteTarefa preserva campos reais de tarefas intactos", () => {
   const limpo = removerFlagsClienteTarefa({
-    id: "1", titulo: "X", empresa_id: "e1", prioridade: "Alta", _concluida: true,
+    id: "1",
+    titulo: "X",
+    empresa_id: "e1",
+    prioridade: "Alta",
+    _concluida: true,
   });
   assert.equal(limpo.id, "1");
   assert.equal(limpo.empresa_id, "e1");
@@ -297,22 +326,66 @@ test("removerFlagsClienteTarefa não lança e devolve objeto igual quando não h
 });
 
 test("tarefaPertenceView: 'hoje-atrasadas' inclui hoje OU vencida, nunca futura/concluída", () => {
-  assert.equal(tarefaPertenceView("hoje-atrasadas", { vencida: true, hoje: false, futura: false, concluida: false }), true);
-  assert.equal(tarefaPertenceView("hoje-atrasadas", { vencida: false, hoje: true, futura: false, concluida: false }), true);
-  assert.equal(tarefaPertenceView("hoje-atrasadas", { vencida: false, hoje: false, futura: true, concluida: false }), false);
-  assert.equal(tarefaPertenceView("hoje-atrasadas", { vencida: false, hoje: false, futura: false, concluida: true }), false);
+  assert.equal(
+    tarefaPertenceView("hoje-atrasadas", {
+      vencida: true,
+      hoje: false,
+      futura: false,
+      concluida: false,
+    }),
+    true,
+  );
+  assert.equal(
+    tarefaPertenceView("hoje-atrasadas", {
+      vencida: false,
+      hoje: true,
+      futura: false,
+      concluida: false,
+    }),
+    true,
+  );
+  assert.equal(
+    tarefaPertenceView("hoje-atrasadas", {
+      vencida: false,
+      hoje: false,
+      futura: true,
+      concluida: false,
+    }),
+    false,
+  );
+  assert.equal(
+    tarefaPertenceView("hoje-atrasadas", {
+      vencida: false,
+      hoje: false,
+      futura: false,
+      concluida: true,
+    }),
+    false,
+  );
 });
 
 test("tarefaPertenceView: 'concluidas' usa o flag 'concluida' (status exato 'Concluída', não 'Cancelada')", () => {
-  const canceladaFlags = classificarTarefaPorData({ status: "Cancelada", data_vencimento: null }, HOJE);
-  const concluidaFlags = classificarTarefaPorData({ status: "Concluída", data_vencimento: null }, HOJE);
+  const canceladaFlags = classificarTarefaPorData(
+    { status: "Cancelada", data_vencimento: null },
+    HOJE,
+  );
+  const concluidaFlags = classificarTarefaPorData(
+    { status: "Concluída", data_vencimento: null },
+    HOJE,
+  );
   assert.equal(tarefaPertenceView("concluidas", canceladaFlags), false);
   assert.equal(tarefaPertenceView("concluidas", concluidaFlags), true);
 });
 
 test("tarefaPertenceView: 'todas' sempre true, independente dos flags", () => {
-  assert.equal(tarefaPertenceView("todas", { vencida: false, hoje: false, futura: false, concluida: false }), true);
-  assert.equal(tarefaPertenceView("todas", { vencida: true, hoje: true, futura: true, concluida: true }), true);
+  assert.equal(
+    tarefaPertenceView("todas", { vencida: false, hoje: false, futura: false, concluida: false }),
+    true,
+  );
+  assert.equal(
+    tarefaPertenceView("todas", { vencida: true, hoje: true, futura: true, concluida: true }),
+    true,
+  );
 });
 
 test("tarefaPertenceView: 'atrasadas'/'hoje'/'futuras' mapeiam 1:1 para o flag homônimo, nada mais", () => {
@@ -330,25 +403,45 @@ test("tarefaPertenceView: 'atrasadas'/'hoje'/'futuras' mapeiam 1:1 para o flag h
 // verificação de aceite de conexão e edição de status nas Atividades.
 // ---------------------------------------------------------------------------
 
-test("(3) 'Conectado' nunca inventa prazo — calcularProximoFollowupPorStatus retorna null", () => {
-  assert.equal(calcularProximoFollowupPorStatus("Conectado", "2026-01-10"), null);
-  assert.ok(!STATUS_COM_CADENCIA_AUTOMATICA.includes("Conectado"));
+test("(2026-08-20) 'Conectado' agenda a primeira mensagem para daqui a 2 dias — pedido explícito do usuário: 'toda vez que um contato passar para Conectado ele é agendado para aparecer em atividades depois de dois dias'", () => {
+  assert.equal(calcularProximoFollowupPorStatus("Conectado", "2026-01-10"), "2026-01-12");
+  assert.ok(STATUS_COM_CADENCIA_AUTOMATICA.includes("Conectado"));
 });
 
-test("(3) ao mudar de 'Convite enviado' (cadência) para 'Conectado', proximo_followup é limpo — sai imediatamente de atrasadas", () => {
-  const patch = aplicarRegraFollowupPorStatus({ status: "Convite enviado", data_primeira_abordagem: "2026-01-01" }, "Conectado");
+test("(2026-08-20) ao mudar de 'Convite enviado' (cadência) para 'Conectado', proximo_followup passa a ser hoje+2 dias — nunca fica null nem herda a data antiga", () => {
+  const patch = aplicarRegraFollowupPorStatus(
+    { status: "Convite enviado", data_primeira_abordagem: "2026-01-01" },
+    "Conectado",
+  );
   assert.equal(patch.status, "Conectado");
-  assert.equal(patch.proximo_followup, null);
+  assert.equal(patch.proximo_followup, calcularProximoFollowupPorStatus("Conectado"));
 });
 
-test("aceite NA 2ª verificação ('Não aceitou' -> 'Conectado') também limpa proximo_followup e encerra a cadência", () => {
-  // Mesma regra genérica de saída da cadência (STATUS_COM_CADENCIA_AUTOMATICA
-  // inclui 'Não aceitou'), mas vale a prova explícita: aceite depois da 1ª
-  // verificação (já em 'Não aceitou', aguardando a 2ª) precisa encerrar a
-  // cadência do mesmo jeito que aceite antes da 1ª — nenhum resíduo de +7 dias.
-  const patch = aplicarRegraFollowupPorStatus({ status: "Não aceitou", data_primeira_abordagem: "2026-01-01" }, "Conectado");
+test("aceite NA 2ª verificação ('Não aceitou' -> 'Conectado') também recalcula proximo_followup para +2 dias a partir de hoje", () => {
+  // Mesma regra genérica de entrada na cadência (STATUS_COM_CADENCIA_AUTOMATICA
+  // inclui 'Conectado' desde 2026-08-20), mas vale a prova explícita: aceite
+  // depois da 1ª verificação (já em 'Não aceitou', aguardando a 2ª) precisa
+  // agendar a primeira mensagem do mesmo jeito que aceite antes da 1ª.
+  const patch = aplicarRegraFollowupPorStatus(
+    { status: "Não aceitou", data_primeira_abordagem: "2026-01-01" },
+    "Conectado",
+  );
   assert.equal(patch.status, "Conectado");
-  assert.equal(patch.proximo_followup, null);
+  assert.equal(patch.proximo_followup, calcularProximoFollowupPorStatus("Conectado"));
+});
+
+test("(2026-08-20) vencimento da cadência de 'Conectado' entra em Atividades corretamente (data vencida = atrasada, com tipo definido) — mesmo padrão de 'Apresentação enviada'", () => {
+  const prazo = calcularProximoFollowupPorStatus("Conectado", "2020-01-01");
+  const contato = { status: "Conectado", proximo_followup: prazo };
+  assert.equal(isAtividadeAtrasada({ dataPrevista: contato.proximo_followup }), true);
+  assert.equal(getTipoAtividadeContato(contato), "enviar_primeira_mensagem");
+});
+
+test("(2026-08-20) 'Conectado' ganha botão de reagendar cadência, igual às outras etapas com cadência automática", () => {
+  assert.equal(
+    getRotuloReagendarCadencia("Conectado"),
+    "Ainda sem primeira mensagem — reagendar +2 dias",
+  );
 });
 
 test("(6) 'Não aceitou' reagenda para exatamente 7 dias corridos (a 2ª e última verificação; era 2)", () => {
@@ -359,7 +452,10 @@ test("(6) 'Não aceitou' reagenda para exatamente 7 dias corridos (a 2ª e últi
 });
 
 test("(7) mudar para 'Não aceitou' recalcula proximo_followup a partir de hoje — remove a atividade da lista de atrasadas atual", () => {
-  const patch = aplicarRegraFollowupPorStatus({ status: "Convite enviado", data_primeira_abordagem: "2026-01-01" }, "Não aceitou");
+  const patch = aplicarRegraFollowupPorStatus(
+    { status: "Convite enviado", data_primeira_abordagem: "2026-01-01" },
+    "Não aceitou",
+  );
   assert.equal(patch.status, "Não aceitou");
   // proximo_followup passa a ser hoje+2 dias — sempre no futuro, nunca herda uma data já vencida.
   assert.equal(patch.proximo_followup, calcularProximoFollowupPorStatus("Não aceitou"));
@@ -380,11 +476,54 @@ test("'Convite enviado' e 'Não aceitou' mapeiam para o mesmo tipo de atividade 
 });
 
 test("'Apresentação enviada' mapeia para 'verificar_resposta_apresentacao'; 'Abordado' nunca gera tipo de atividade (sem cadência automática)", () => {
-  assert.equal(getTipoAtividadeContato({ status: "Apresentação enviada" }), "verificar_resposta_apresentacao");
+  assert.equal(
+    getTipoAtividadeContato({ status: "Apresentação enviada" }),
+    "verificar_resposta_apresentacao",
+  );
   assert.equal(getTipoAtividadeContato({ status: "Abordado" }), null);
   // Legado — mesmo tratamento de "Abordado": nunca reaparece em Atividades.
   assert.equal(getTipoAtividadeContato({ status: "1º MENSAGEM ENVIADA" }), null);
   assert.equal(getTipoAtividadeContato({ status: "2º MENSAGEM ENVIADA" }), null);
+});
+
+test("contatoAtivoSemProximaAcao: true para status ativo sem NENHUM proximo_followup (nem passado, nem futuro)", () => {
+  assert.equal(contatoAtivoSemProximaAcao({ status: "Conectado", proximo_followup: null }), true);
+  assert.equal(
+    contatoAtivoSemProximaAcao({ status: "Agendado", proximo_followup: null }),
+    true,
+    "'Agendado' não tem cadência automática — próxima ação é sempre manual",
+  );
+  assert.equal(
+    contatoAtivoSemProximaAcao({ status: "Em proposta", proximo_followup: undefined }),
+    true,
+  );
+});
+
+test("contatoAtivoSemProximaAcao: false quando já existe proximo_followup, mesmo vencido (isso é 'vencido', não 'sem próxima ação')", () => {
+  assert.equal(
+    contatoAtivoSemProximaAcao({ status: "Conectado", proximo_followup: "2020-01-02" }),
+    false,
+  );
+  assert.equal(
+    contatoAtivoSemProximaAcao({ status: "Conectado", proximo_followup: hojeISO() }),
+    false,
+  );
+});
+
+test("contatoAtivoSemProximaAcao: false para 'Em nutrição' (nunca gera prazo por desenho, não é uma falha de cobertura) e para status encerrado/Ganho", () => {
+  assert.equal(
+    contatoAtivoSemProximaAcao({ status: "Em nutrição", proximo_followup: null }),
+    false,
+  );
+  assert.equal(contatoAtivoSemProximaAcao({ status: "Ganho", proximo_followup: null }), false);
+  assert.equal(contatoAtivoSemProximaAcao({ status: "Perdido", proximo_followup: null }), false);
+});
+
+test("contatoAtivoSemProximaAcao: false para 'Não conectado' mesmo sem proximo_followup — lead ainda não abordado é estoque normal de prospecção, não uma falha de cobertura", () => {
+  assert.equal(
+    contatoAtivoSemProximaAcao({ status: "Não conectado", proximo_followup: null }),
+    false,
+  );
 });
 
 test("idempotência: reagendar 'Apresentação enviada' duas vezes seguidas produz o MESMO patch (nunca duplica follow-up)", () => {
@@ -412,16 +551,34 @@ test("getTransicoesValidasStatus: nunca oferece a lista completa de STATUS_CONTA
 });
 
 test("getTransicoesValidasStatus: 'Perdido' (único status de encerramento por perda, escape hatch) sempre disponível em qualquer etapa; 'Sem interesse'/'Sem fit' não são mais status", () => {
-  for (const statusAtual of ["Não abordado", "Conectado", "1º MENSAGEM ENVIADA", "Em conversa", "Oportunidade criada"]) {
+  for (const statusAtual of [
+    "Não abordado",
+    "Conectado",
+    "1º MENSAGEM ENVIADA",
+    "Em conversa",
+    "Oportunidade criada",
+  ]) {
     const opcoes = getTransicoesValidasStatus(statusAtual);
-    assert.ok(opcoes.includes("Perdido"), `Perdido deveria estar disponível a partir de "${statusAtual}"`);
-    assert.ok(!opcoes.includes("Sem interesse"), "'Sem interesse' deixou de ser status — agora é motivo estruturado de 'Perdido'");
-    assert.ok(!opcoes.includes("Sem fit"), "'Sem fit' deixou de ser status — agora é motivo estruturado de 'Perdido'");
+    assert.ok(
+      opcoes.includes("Perdido"),
+      `Perdido deveria estar disponível a partir de "${statusAtual}"`,
+    );
+    assert.ok(
+      !opcoes.includes("Sem interesse"),
+      "'Sem interesse' deixou de ser status — agora é motivo estruturado de 'Perdido'",
+    );
+    assert.ok(
+      !opcoes.includes("Sem fit"),
+      "'Sem fit' deixou de ser status — agora é motivo estruturado de 'Perdido'",
+    );
   }
 });
 
 test("(14) patch de mudança para 'Perdido' pode ser combinado com motivo_perda no mesmo objeto (persistência atômica)", () => {
-  const patch = { ...aplicarRegraFollowupPorStatus({ status: "1º MENSAGEM ENVIADA" }, "Perdido"), motivo_perda: "Optou por concorrente" };
+  const patch = {
+    ...aplicarRegraFollowupPorStatus({ status: "1º MENSAGEM ENVIADA" }, "Perdido"),
+    motivo_perda: "Optou por concorrente",
+  };
   assert.equal(patch.status, "Perdido");
   assert.equal(patch.motivo_perda, "Optou por concorrente");
 });
@@ -445,26 +602,44 @@ const DATA_ONTEM = diaRelativoISO(-1);
 const DATA_AMANHA = diaRelativoISO(1);
 
 test("(9) botão aparece: atividade de HOJE + status 'Convite enviado' (cadência) -> rotuloReagendar presente", () => {
-  const a = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("Convite enviado") };
+  const a = {
+    dataPrevista: DATA_HOJE,
+    rotuloReagendar: getRotuloReagendarCadencia("Convite enviado"),
+  };
   assert.equal(isAtividadeHoje(a), true);
   assert.equal(podeReagendarCadencia(a), true);
 });
 
 test("(10) botão aparece: atividade ATRASADA + status 'Convite enviado' (comportamento já existente, preservado)", () => {
-  const a = { dataPrevista: DATA_ONTEM, rotuloReagendar: getRotuloReagendarCadencia("Convite enviado") };
-  assert.equal(isAtividadeAtrasada(a), true);
-  assert.equal(podeReagendarCadencia(a), true);
+  // Datas fixas (terça -> quarta, dois dias úteis normais) — nunca DATA_ONTEM aqui:
+  // se "ontem" caísse num fim de semana, isAtividadeAtrasada mudaria de resultado
+  // (ver regra de 2026-08-21), tornando o teste dependente do dia real de execução.
+  const a = {
+    dataPrevista: "2026-02-10",
+    rotuloReagendar: getRotuloReagendarCadencia("Convite enviado"),
+  };
+  assert.equal(isAtividadeAtrasada(a, "2026-02-11"), true);
+  assert.equal(podeReagendarCadencia(a, "2026-02-11"), true);
 });
 
 test("(11) botão NÃO aparece: atividade FUTURA, mesmo com status de cadência", () => {
-  const a = { dataPrevista: DATA_AMANHA, rotuloReagendar: getRotuloReagendarCadencia("Convite enviado") };
+  const a = {
+    dataPrevista: DATA_AMANHA,
+    rotuloReagendar: getRotuloReagendarCadencia("Convite enviado"),
+  };
   assert.equal(isAtividadeFutura(a), true);
   assert.equal(podeReagendarCadencia(a), false);
 });
 
 test("(12) botão NÃO aparece: status fora da cadência automática (rotuloReagendar null), mesmo Hoje ou Atrasada", () => {
-  const hojeSemCadencia = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("Em conversa") };
-  const atrasadaSemCadencia = { dataPrevista: DATA_ONTEM, rotuloReagendar: getRotuloReagendarCadencia("Respondeu") };
+  const hojeSemCadencia = {
+    dataPrevista: DATA_HOJE,
+    rotuloReagendar: getRotuloReagendarCadencia("Em conversa"),
+  };
+  const atrasadaSemCadencia = {
+    dataPrevista: DATA_ONTEM,
+    rotuloReagendar: getRotuloReagendarCadencia("Respondeu"),
+  };
   assert.equal(podeReagendarCadencia(hojeSemCadencia), false);
   assert.equal(podeReagendarCadencia(atrasadaSemCadencia), false);
 });
@@ -475,8 +650,14 @@ test("(13) botão NÃO aparece: sem dataPrevista (nunca é Hoje nem Atrasada)", 
 });
 
 test("(15) a exibição depende da ETAPA DA CADÊNCIA, não apenas da janela — 'Apresentação enviada' habilita o botão em Hoje; 'Abordado' nunca (sem cadência)", () => {
-  const apresentacaoHoje = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("Apresentação enviada") };
-  const abordadoHoje = { dataPrevista: DATA_HOJE, rotuloReagendar: getRotuloReagendarCadencia("Abordado") };
+  const apresentacaoHoje = {
+    dataPrevista: DATA_HOJE,
+    rotuloReagendar: getRotuloReagendarCadencia("Apresentação enviada"),
+  };
+  const abordadoHoje = {
+    dataPrevista: DATA_HOJE,
+    rotuloReagendar: getRotuloReagendarCadencia("Abordado"),
+  };
   assert.equal(podeReagendarCadencia(apresentacaoHoje), true);
   assert.equal(podeReagendarCadencia(abordadoHoje), false);
 });
@@ -504,7 +685,10 @@ test("(18) reagendar duas vezes seguidas (duplo clique) é idempotente — mesmo
 
 test("(19) coluna 'Próxima ação' continua 'Verificar aceite da conexão' para 'Convite enviado', em Hoje e em Atrasada — o rótulo do botão não depende da janela", () => {
   assert.equal(getTipoAtividadeContato({ status: "Convite enviado" }), "verificar_aceite");
-  assert.equal(getRotuloReagendarCadencia("Convite enviado"), "Ainda não aceitou — reagendar +2 dias");
+  assert.equal(
+    getRotuloReagendarCadencia("Convite enviado"),
+    "Ainda não aceitou — reagendar +2 dias",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -523,11 +707,15 @@ test("(33/35/37) oportunidade/negócio com dataPrevista=null nunca é Hoje, Atra
 });
 
 test("(38/43) getResumoAtividades: oportunidade sem data conta em totalPendentes/totalOportunidades mas NUNCA em totalHoje/totalAtrasadas/totalFuturas — nunca usa data_prevista_fechamento (forecast) como substituto", () => {
-  const resumo = getResumoAtividades([
-    { dataPrevista: null, natureza: "oportunidade" as NaturezaAtividade },
-    { dataPrevista: DATA_HOJE, natureza: "oportunidade" as NaturezaAtividade },
-    { dataPrevista: DATA_ONTEM, natureza: "oportunidade" as NaturezaAtividade },
-  ]);
+  // Datas fixas (segunda/terça) — nunca DATA_ONTEM aqui, mesmo motivo do teste (10)/(34/39).
+  const resumo = getResumoAtividades(
+    [
+      { dataPrevista: null, natureza: "oportunidade" as NaturezaAtividade },
+      { dataPrevista: "2026-02-10", natureza: "oportunidade" as NaturezaAtividade },
+      { dataPrevista: "2026-02-09", natureza: "oportunidade" as NaturezaAtividade },
+    ],
+    "2026-02-10",
+  );
   assert.equal(resumo.totalOportunidades, 3);
   assert.equal(resumo.totalPendentes, 3);
   assert.equal(resumo.totalHoje, 1);
@@ -536,9 +724,75 @@ test("(38/43) getResumoAtividades: oportunidade sem data conta em totalPendentes
 });
 
 test("(34/39) oportunidade/negócio com data anterior a hoje entra em Atrasadas com dias de atraso calculados corretamente", () => {
-  const atrasada = { dataPrevista: DATA_ONTEM };
-  assert.equal(isAtividadeAtrasada(atrasada), true);
-  assert.equal(diasDeAtraso(DATA_ONTEM), 1);
+  // Datas fixas de segunda a terça (dois dias úteis normais, sem fim de semana
+  // no meio) — nunca DATA_ONTEM/hojeISO() real aqui, pelo mesmo motivo do teste (10).
+  const atrasada = { dataPrevista: "2026-02-09" };
+  assert.equal(isAtividadeAtrasada(atrasada, "2026-02-10"), true);
+  assert.equal(diasDeAtraso("2026-02-09", "2026-02-10"), 1);
+});
+
+// ---------------------------------------------------------------------------
+// Fim de semana nunca conta para fins de atraso (2026-08-21, a pedido
+// explícito do usuário): "o CRM não pode contar sábado e domingo como dias a
+// ser contados para fins de atraso, apenas de segunda a sexta-feira" — e,
+// especificamente, "se o follow-up cair sábado ou domingo, ele continua
+// aparecendo em atividades de HOJE até segunda-feira, não será movido para
+// atividades atrasadas". Datas fixas: 2026-02-14=sábado, 02-15=domingo,
+// 02-16=segunda, 02-17=terça, 02-13=sexta (ver classificarDataPrevista).
+// ---------------------------------------------------------------------------
+
+test("follow-up de SÁBADO continua 'Hoje' no sábado, no domingo E na segunda — só vira 'Atrasada' na terça", () => {
+  const a = { dataPrevista: "2026-02-14" }; // sábado
+  assert.equal(isAtividadeHoje(a, "2026-02-14"), true, "sábado (o próprio dia)");
+  assert.equal(isAtividadeHoje(a, "2026-02-15"), true, "domingo");
+  assert.equal(isAtividadeHoje(a, "2026-02-16"), true, "segunda-feira");
+  assert.equal(isAtividadeAtrasada(a, "2026-02-14"), false);
+  assert.equal(isAtividadeAtrasada(a, "2026-02-15"), false);
+  assert.equal(isAtividadeAtrasada(a, "2026-02-16"), false);
+  assert.equal(isAtividadeAtrasada(a, "2026-02-17"), true, "terça — agora sim atrasada");
+  assert.equal(
+    diasDeAtraso("2026-02-14", "2026-02-17"),
+    1,
+    "só a terça conta — segunda não é 'novo' dia útil aqui, é o prazo em si",
+  );
+});
+
+test("follow-up de DOMINGO segue a mesma regra do sábado — 'Hoje' até segunda, 'Atrasada' só na terça", () => {
+  const a = { dataPrevista: "2026-02-15" }; // domingo
+  assert.equal(isAtividadeHoje(a, "2026-02-15"), true);
+  assert.equal(isAtividadeHoje(a, "2026-02-16"), true);
+  assert.equal(isAtividadeAtrasada(a, "2026-02-16"), false);
+  assert.equal(isAtividadeAtrasada(a, "2026-02-17"), true);
+});
+
+test("follow-up de SEXTA (dia útil normal) não fica 'preso' no fim de semana: sexta/sábado/domingo são 'Hoje', mas a segunda JÁ conta como 1º dia útil de atraso", () => {
+  const a = { dataPrevista: "2026-02-13" }; // sexta
+  assert.equal(isAtividadeHoje(a, "2026-02-13"), true, "a própria sexta");
+  assert.equal(isAtividadeHoje(a, "2026-02-14"), true, "sábado — nenhum dia útil passou ainda");
+  assert.equal(isAtividadeHoje(a, "2026-02-15"), true, "domingo — nenhum dia útil passou ainda");
+  assert.equal(
+    isAtividadeAtrasada(a, "2026-02-16"),
+    true,
+    "segunda — 1 dia útil já passou desde sexta",
+  );
+  assert.equal(diasDeAtraso("2026-02-13", "2026-02-16"), 1);
+  assert.equal(
+    diasDeAtraso("2026-02-13", "2026-02-17"),
+    2,
+    "terça soma mais 1, sábado/domingo nunca somaram nada",
+  );
+});
+
+test("diasDeAtraso nunca soma sábado/domingo à contagem, mesmo em atrasos de várias semanas", () => {
+  // Vencido há 2 semanas de calendário (14 dias corridos), mas só 10 são úteis.
+  assert.equal(diasDeAtraso("2026-02-02", "2026-02-16"), 10);
+});
+
+test("getIntervaloFollowupPreset('vencido'): o limite superior pula o fim de semana — nunca inclui um follow-up de sábado/domingo que ainda está em 'Hoje'", () => {
+  // hoje = segunda (02-16): o dia útil anterior é sexta (02-13), não domingo.
+  assert.equal(getIntervaloFollowupPreset("vencido", "2026-02-16").ate, "2026-02-13");
+  // hoje = terça (02-17): o dia útil anterior é a própria segunda (02-16).
+  assert.equal(getIntervaloFollowupPreset("vencido", "2026-02-17").ate, "2026-02-16");
 });
 
 // contatoTemFollowupVencido/contatoTemFollowupHoje/getAtividadesVencidas/

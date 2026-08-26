@@ -33,16 +33,18 @@ function criarNo(desc, pai = null) {
     parentElement: pai,
     children: filhos,
     _top: typeof desc.top === "number" ? desc.top : 0,
+    _left: typeof desc.left === "number" ? desc.left : 0,
     _texto: desc.texto || "",
     _attrs: {
       ...(desc.href !== undefined ? { href: desc.href } : {}),
       ...(desc.ariaLabel !== undefined ? { "aria-label": desc.ariaLabel } : {}),
+      ...(desc.role !== undefined ? { role: desc.role } : {}),
     },
     getAttribute(nome) {
       return Object.prototype.hasOwnProperty.call(this._attrs, nome) ? this._attrs[nome] : null;
     },
     getBoundingClientRect() {
-      return { top: this._top };
+      return { top: this._top, left: this._left };
     },
     get textContent() {
       if (!this.children.length) return this._texto;
@@ -59,8 +61,17 @@ function criarNo(desc, pai = null) {
     querySelectorAll(seletor) {
       const todos = this._descendentes();
       if (seletor === "*") return todos;
-      const tags = seletor.split(",").map((s) => s.trim().toUpperCase());
-      return todos.filter((n) => tags.includes(n.tagName));
+      // Suporta nome de tag simples ("button") OU seletor de atributo exato
+      // ("[role=\"button\"]") — o suficiente para o que coletarAcoesRelacionamento
+      // usa de verdade (content.js), sem implementar um parser CSS completo.
+      const partes = seletor.split(",").map((s) => s.trim());
+      return todos.filter((n) =>
+        partes.some((parte) => {
+          const matchAtributo = parte.match(/^\[([a-z-]+)="([^"]*)"\]$/i);
+          if (matchAtributo) return n.getAttribute(matchAtributo[1]) === matchAtributo[2];
+          return n.tagName === parte.toUpperCase();
+        }),
+      );
     },
     querySelector(seletor) {
       return this.querySelectorAll(seletor)[0] || null;
@@ -82,12 +93,21 @@ function criarNo(desc, pai = null) {
 /**
  * Monta o cabeçalho padrão de um perfil: <main><section><h1>Nome</h1>
  * <div class="acoes">{botões}</div></section></main>. `botoes` é uma lista
- * de { texto?, ariaLabel? } — cada um se torna um <button>.
+ * de { texto?, ariaLabel?, tag?, role? } — cada um vira `<button>` por
+ * padrão, ou a `tag`/`role` explícitos (ex.: `{tag:"div", role:"button"}`,
+ * para cobrir o caso real de componente customizado sem `<button>` nativo —
+ * ver "endurecimento" em coletarAcoesRelacionamento, content.js).
  */
 function montarPerfil({ nome = "Fulano de Tal", botoes = [], grauNoNome = null }) {
   const textoNome = grauNoNome ? `${nome} ${grauNoNome}` : nome;
   const heading = { tag: "h1", texto: textoNome, top: 10 };
-  const acoes = botoes.map((b) => ({ tag: "button", texto: b.texto || "", ariaLabel: b.ariaLabel, top: 40 }));
+  const acoes = botoes.map((b) => ({
+    tag: b.tag || "button",
+    role: b.role,
+    texto: b.texto || "",
+    ariaLabel: b.ariaLabel,
+    top: 40,
+  }));
   const secao = { tag: "section", top: 0, filhos: [heading, { tag: "div", top: 30, filhos: acoes }] };
   const main = criarNo({ tag: "main", filhos: [secao] });
   return main;
@@ -167,6 +187,27 @@ test("Pending (inglês) -> INVITATION_PENDING, confiança CONFIRMED", () => {
 
 test("Pendente via aria-label (toast/botão sem texto visível) -> INVITATION_PENDING", () => {
   const main = montarPerfil({ botoes: [{ texto: "", ariaLabel: "Convite pendente" }] });
+  const sandbox = carregarSandbox(main);
+  const r = sandbox.detectarRelacionamentoLinkedin();
+  assert.equal(r.estado, "INVITATION_PENDING");
+  assert.equal(r.confianca, "CONFIRMED");
+});
+
+// Endurecimento desta auditoria: LinkedIn (como muitos apps React/Ember)
+// pode renderizar uma "ação" como <div role="button"> em vez de <button>
+// nativo — sem isto, perfilProntoParaRelacionamento nunca ficaria `true` e a
+// observação nunca confirmaria nada nesse caso real, mesmo com o cabeçalho
+// já carregado (indistinguível de "ainda carregando" para sempre).
+test("Conectar via <div role=\"button\"> (sem <button> nativo) -> CONNECT_AVAILABLE", () => {
+  const main = montarPerfil({ botoes: [{ tag: "div", role: "button", texto: "Conectar" }] });
+  const sandbox = carregarSandbox(main);
+  const r = sandbox.detectarRelacionamentoLinkedin();
+  assert.equal(r.estado, "CONNECT_AVAILABLE");
+  assert.equal(r.confianca, "CONFIRMED");
+});
+
+test("Pendente via <span role=\"button\"> com aria-label -> INVITATION_PENDING", () => {
+  const main = montarPerfil({ botoes: [{ tag: "span", role: "button", texto: "", ariaLabel: "Pending" }] });
   const sandbox = carregarSandbox(main);
   const r = sandbox.detectarRelacionamentoLinkedin();
   assert.equal(r.estado, "INVITATION_PENDING");

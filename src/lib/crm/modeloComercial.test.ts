@@ -373,6 +373,18 @@ test("última interação é a mais recente por data, não a última do array", 
   assert.equal(rotuloTipoInteracao(m.ultimaInteracao?.tipo), "Resposta recebida");
 });
 
+test("eventos técnicos de execução de cadência (verificacao_aceite_executada/followup_reagendado) NUNCA viram 'última interação', mesmo sendo os mais recentes — são bookkeeping técnico, não um toque comercial", () => {
+  const m = derivarModeloComercial({ status: "Convite enviado" }, [
+    ev("resposta_recebida", "2026-07-30"),
+    // Mais recentes que a resposta acima, mas técnicos — nunca deveriam
+    // "vencer" na última interação.
+    ev("verificacao_aceite_executada", "2026-08-20", { resultado: "Sem retorno — verificação 1 de 2" }),
+    ev("followup_reagendado", "2026-08-25", { resultado: "Reagendado" }),
+  ]);
+  assert.equal(m.ultimaInteracao?.em, "2026-07-30");
+  assert.equal(m.ultimaInteracao?.tipo, "resposta_recebida");
+});
+
 test("próxima ação, prazo e responsável saem do contato com precedência sobre a interação", () => {
   const m = derivarModeloComercial(
     { status: "1º MENSAGEM ENVIADA", proximo_followup: "2026-08-10", responsavel_id: ANA },

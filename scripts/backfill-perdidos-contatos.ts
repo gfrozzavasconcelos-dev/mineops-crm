@@ -50,7 +50,7 @@ const restHeaders = {
   "Content-Type": "application/json",
 };
 
-type ContatoStatusAntigo = { id: string; nome: string; status: string };
+type ContatoStatusAntigo = { id: string; nome: string; status: string; empresa_id: string | null };
 
 const MAPEAMENTO: Record<string, string> = {
   "Sem fit": "sem_fit",
@@ -63,7 +63,7 @@ async function supaGetContatosPorStatus(status: string): Promise<ContatoStatusAn
   const all: ContatoStatusAntigo[] = [];
   for (;;) {
     const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/contatos?select=id,nome,status&status=eq.${encodeURIComponent(status)}&order=id`,
+      `${SUPABASE_URL}/rest/v1/contatos?select=id,nome,status,empresa_id&status=eq.${encodeURIComponent(status)}&order=id`,
       { headers: { ...restHeaders, Range: `${offset}-${offset + pageSize - 1}` } },
     );
     if (!res.ok) throw new Error(`GET contatos (status=${status}) falhou: ${res.status} ${await res.text()}`);
@@ -82,6 +82,35 @@ async function supaPatchPerdido(id: string, motivo: string): Promise<void> {
     body: JSON.stringify({ status: "Perdido", perda_motivos: [motivo] }),
   });
   if (!res.ok) throw new Error(`PATCH contatos/${id} falhou: ${res.status} ${await res.text()}`);
+}
+
+/**
+ * GAP 3 corrigido (auditoria de histórico operacional, 2026-08-25): este
+ * script fazia PATCH direto de contatos.status ("Sem fit"/"Sem interesse" ->
+ * "Perdido") sem nunca gravar historico_transicoes_status — ao contrário de
+ * scripts/backfill-abordado-para-em-nutricao.ts, o padrão correto já
+ * existente no repositório. Best-effort: uma falha aqui nunca desfaz o PATCH
+ * já confirmado, só entra na lista de erros de histórico reportada ao final.
+ */
+async function supaInsertHistorico(
+  contatoId: string,
+  empresaId: string | null,
+  statusAnterior: string,
+): Promise<void> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/historico_transicoes_status`, {
+    method: "POST",
+    headers: restHeaders,
+    body: JSON.stringify({
+      contato_id: contatoId,
+      empresa_id: empresaId,
+      status_anterior: statusAnterior,
+      status_novo: "Perdido",
+      responsavel_id: null,
+      origem_alteracao: "automacao",
+      observacao: `Backfill: migração do status legado "${statusAnterior}" para "Perdido" (backfill-perdidos-contatos.ts).`,
+    }),
+  });
+  if (!res.ok) throw new Error(`POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`);
 }
 
 async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
@@ -154,12 +183,22 @@ async function main() {
 
   console.log("\nGravando status=Perdido + perda_motivos…");
   let atualizados = 0;
+  let historicoOk = 0;
   const erros: { id: string; motivo: string }[] = [];
+  const errosHistorico: { id: string; motivo: string }[] = [];
   for (const [statusAntigo, motivo] of Object.entries(MAPEAMENTO)) {
     await pMap(porStatusAntigo[statusAntigo], 8, async (c) => {
       try {
         await supaPatchPerdido(c.id, motivo);
         atualizados++;
+        // Best-effort (GAP 3 corrigido, 2026-08-25): falha aqui nunca desfaz
+        // o PATCH já confirmado — só entra em errosHistorico.
+        try {
+          await supaInsertHistorico(c.id, c.empresa_id, statusAntigo);
+          historicoOk++;
+        } catch (eHist) {
+          errosHistorico.push({ id: c.id, motivo: eHist instanceof Error ? eHist.message : String(eHist) });
+        }
       } catch (e) {
         erros.push({ id: c.id, motivo: e instanceof Error ? e.message : String(e) });
       }
@@ -167,11 +206,17 @@ async function main() {
   }
 
   console.log("\n================ RESULTADO ================");
-  console.log(`Contatos atualizados: ${atualizados}`);
-  console.log(`Erros de gravação:    ${erros.length}`);
+  console.log(`Contatos atualizados:      ${atualizados}`);
+  console.log(`Erros de gravação:         ${erros.length}`);
+  console.log(`Histórico gravado:         ${historicoOk}`);
+  console.log(`Erros de gravação (hist.): ${errosHistorico.length}`);
   if (erros.length > 0) {
     console.log("Erros (amostra):");
     erros.slice(0, 10).forEach((e) => console.log(`  - ${e.id}: ${e.motivo}`));
+  }
+  if (errosHistorico.length > 0) {
+    console.log("Erros de histórico (amostra):");
+    errosHistorico.slice(0, 10).forEach((e) => console.log(`  - ${e.id}: ${e.motivo}`));
   }
   console.log(`\nTempo total: ${Date.now() - inicio}ms`);
 }

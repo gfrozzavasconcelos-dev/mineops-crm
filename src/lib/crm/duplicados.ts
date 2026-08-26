@@ -362,3 +362,45 @@ export function resumirDuplicados(grupos: GrupoDuplicado[]) {
   }
   return { grupos: grupos.length, contatosEnvolvidos, porClassificacao };
 }
+
+/**
+ * Nível de confiança agregado (BI, Qualidade dos dados — 2026-08-22, pedido
+ * explícito: "não sujar a métrica" e "levar direto até a inconsistência").
+ * "confirmado" é o único nível com confiança suficiente para virar KPI de
+ * ação imediata; "provável"/"possível" ficam juntos como "precisa revisar" —
+ * nunca a mesma coisa que confirmado. "homônimo" e "não duplicado" nunca
+ * entram em nenhum dos dois: são, por definição, o sistema dizendo que NÃO é
+ * duplicidade (ver decisão em `classificar`, mais abaixo).
+ */
+export type NivelConfiancaDuplicado = "confirmado" | "possivel";
+
+export const NIVEL_POR_CLASSIFICACAO_DUPLICADO: Record<
+  ClassificacaoDuplicado,
+  NivelConfiancaDuplicado | null
+> = {
+  confirmado: "confirmado",
+  provavel: "possivel",
+  possivel: "possivel",
+  homonimo: null,
+  nao_duplicado: null,
+};
+
+export type ResumoDuplicadosPorNivel = Record<
+  NivelConfiancaDuplicado,
+  { grupos: number; contatosEnvolvidos: number }
+>;
+
+/** Mesma entrada de resumirDuplicados, agregada pelos 2 níveis de confiança (fonte única — nunca duas réguas de contagem). */
+export function resumirDuplicadosPorNivel(grupos: readonly GrupoDuplicado[]): ResumoDuplicadosPorNivel {
+  const resumo: ResumoDuplicadosPorNivel = {
+    confirmado: { grupos: 0, contatosEnvolvidos: 0 },
+    possivel: { grupos: 0, contatosEnvolvidos: 0 },
+  };
+  for (const g of grupos) {
+    const nivel = NIVEL_POR_CLASSIFICACAO_DUPLICADO[g.classificacao];
+    if (!nivel) continue;
+    resumo[nivel].grupos++;
+    resumo[nivel].contatosEnvolvidos += g.contatos.length;
+  }
+  return resumo;
+}

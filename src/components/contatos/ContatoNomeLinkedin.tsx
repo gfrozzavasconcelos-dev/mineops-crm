@@ -33,13 +33,23 @@ export function ContatoNomeLinkedin({
 }) {
   const href = getLinkedinHref(linkedin);
   return (
-    <div className={className}>
-      <span className="inline-flex items-center gap-1">
-        <Link to="/contatos/$id" params={{ id }} className="font-medium hover:underline hover:text-accent">
+    // min-w-0 em toda a cadeia flex (achado real, 2026-08-22): sem isto, um
+    // nome muito longo (ex.: "Hannah Paula Mesquita Cavalcante") nunca
+    // encolhe dentro de uma coluna redimensionada — ele cresce e invade
+    // visualmente a coluna seguinte, mesmo a célula tendo largura fixa.
+    <div className={className ? `${className} min-w-0` : "min-w-0"}>
+      <span className="flex items-center gap-1 min-w-0">
+        <Link
+          to="/contatos/$id"
+          params={{ id }}
+          className="min-w-0 truncate font-medium hover:underline hover:text-accent"
+        >
           {nome}
         </Link>
-        <OrigemLeadBadge fonte={fonte} />
-        <IconeObservacao contatoId={id} observacoes={observacoes} />
+        <span className="flex shrink-0 items-center gap-1">
+          <OrigemLeadBadge fonte={fonte} />
+          <IconeObservacao contatoId={id} observacoes={observacoes} />
+        </span>
       </span>
       {href && (
         <div>

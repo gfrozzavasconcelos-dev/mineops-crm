@@ -5,7 +5,6 @@
   "description": "Conecta perfis do LinkedIn ao MineOps CRM (CRM SIMUL8 - EC Projetos) para consultar e atualizar contatos comerciais sem sair do LinkedIn.",
   "permissions": ["storage", "scripting"],
   "host_permissions": [
-    "https://www.linkedin.com/*",
     "https://*.linkedin.com/*",
     "https://biwzcyeziuggvnsvyyks.supabase.co/*"
   ],
@@ -14,7 +13,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.linkedin.com/*", "https://*.linkedin.com/*"],
+      "matches": ["https://*.linkedin.com/*"],
       "js": ["linkedin-utils.js", "content.js"],
       "css": ["panel.css"],
       "run_at": "document_idle"

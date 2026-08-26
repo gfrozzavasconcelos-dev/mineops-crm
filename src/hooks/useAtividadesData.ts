@@ -17,7 +17,7 @@ import {
   protegerPatchPerdaMotivos, PRAZO_OPORTUNIDADES_DISPONIVEL,
   comSelectPrazoOportunidades, comSelectPrazoNegocios,
   protegerPatchPrazoOportunidades, protegerPatchPrazoNegocios,
-  comSelectVerificacoesAceite, protegerPatchVerificacoesAceite,
+  comSelectVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
 import {
   montarPatchVerificacaoAceite,
@@ -268,11 +268,57 @@ export function useAtividadesData() {
     ...oportunidadesRows.map((o) => ({ dataPrevista: o.dataPrevista, natureza: "oportunidade" as NaturezaAtividade })),
   ]), [abordagensRows, tarefasRows, oportunidadesRows]);
 
+  /**
+   * Concorrência/duplicidade (fechamento de 2026-08-25, 3ª reavaliação): o
+   * UPDATE só é aplicado `.eq("proximo_followup", prazoAnterior)` (ou
+   * `.is(..., null)` quando o contato não tinha data nenhuma) — o mesmo
+   * `proximo_followup` que a tela já exibe no momento do clique. Sem esta
+   * trava, um clique duplo (ou retry) reagendaria duas vezes a partir do
+   * mesmo estado E registraria DUAS execuções históricas para o mesmo fato —
+   * mesma proteção já usada por registrarVerificacaoAceiteMut abaixo (CAS em
+   * `verificacoes_convite`). `prazoAnterior` é obrigatório de propósito:
+   * também é o valor gravado como "prazo vigente antes desta execução" no
+   * registro histórico (execucaoCadencia.ts) — nunca uma 2ª consulta só para
+   * isso, quem chama já tem esse valor (é o que a tela mostra).
+   */
   const reagendarContatoMut = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) => {
+    mutationFn: async ({
+      id,
+      status,
+      empresaId,
+      responsavelId,
+      prazoAnterior,
+    }: {
+      id: string;
+      status: string;
+      empresaId?: string | null;
+      responsavelId?: string | null;
+      prazoAnterior: string | null;
+    }) => {
       const novaData = calcularProximoFollowupPorStatus(status);
-      const { error } = await supabase.from("contatos").update({ proximo_followup: novaData }).eq("id", id);
+      if (!novaData) return;
+      // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
+      // operacional): CAS em proximo_followup + INSERT em interacoes viram
+      // UMA transação Postgres via crm_reagendar_followup_contato (migration
+      // 20260825200000, homologada contra o banco real: sucesso, CAS falho
+      // com rollback comprovado, idempotency_key comprovada contra retry
+      // duplicado). Substitui o par UPDATE(CAS)+INSERT best-effort anterior.
+      const { data, error } = await supabase.rpc("crm_reagendar_followup_contato", {
+        p_contato_id: id,
+        // p_prazo_anterior é obrigatório na assinatura SQL (sem DEFAULT —
+        // precisa sempre ser enviado), mas aceita NULL como valor real
+        // (contato sem prazo anterior conhecido) — os tipos gerados pelo
+        // Supabase não distinguem "obrigatório" de "nulável", daí o cast.
+        p_prazo_anterior: prazoAnterior as string,
+        p_novo_prazo: novaData,
+        p_empresa_id: empresaId ?? undefined,
+        p_responsavel_id: responsavelId ?? undefined,
+        p_origem: "crm_web",
+      });
       if (error) throw error;
+      if (!(data as { ok?: boolean } | null)?.ok) {
+        throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+      }
     },
     onSuccess: () => {
       // Fonte única (achado da auditoria global) — mesmo conjunto de
@@ -301,28 +347,59 @@ export function useAtividadesData() {
    * claro, em vez de incrementar duas vezes a partir do mesmo estado.
    */
   const registrarVerificacaoAceiteMut = useMutation({
-    mutationFn: async ({ id, contagemAtual, status }: { id: string; contagemAtual: number; status: string }) => {
+    mutationFn: async ({
+      id,
+      contagemAtual,
+      status,
+      empresaId,
+      responsavelId,
+      prazoAnterior,
+    }: {
+      id: string;
+      contagemAtual: number;
+      status: string;
+      empresaId?: string | null;
+      responsavelId?: string | null;
+      /** proximo_followup vigente antes desta verificação — vira o "prazo anterior" do registro histórico (execucaoCadencia.ts). */
+      prazoAnterior: string | null;
+    }) => {
       // Patch montado no domínio (verificacoesAceite.ts) para ser testável sem
       // banco — aqui fica só a chamada e a proteção de schema. O intervalo da
       // próxima verificação (2/7 dias na família convite; 7/7 na família
       // agendamento) é decidido dentro do domínio a partir de status+contagem
       // — nunca mais de calcularProximoFollowupPorStatus sozinho, que é
       // status-only e não distingue a 1ª da 2ª verificação da mesma família.
-      const { resultado, patch } = montarPatchVerificacaoAceite(
-        contagemAtual,
-        status,
-        new Date().toISOString(),
-      );
-      const { data, error } = await supabase
-        .from("contatos")
-        .update(protegerPatchVerificacoesAceite(patch) as never)
-        .eq("id", id)
-        // Coluna ainda não existe no schema gerado (types.ts) enquanto a
-        // migration não for aplicada — mesmo cast já usado no patch acima.
-        .eq("verificacoes_convite" as never, contagemAtual)
-        .select("id");
+      const agoraISO = new Date().toISOString();
+      const { resultado, patch } = montarPatchVerificacaoAceite(contagemAtual, status, agoraISO);
+      // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
+      // operacional): CAS em verificacoes_convite + INSERT em interacoes
+      // viram UMA transação Postgres via
+      // crm_registrar_verificacao_aceite_contato (migration 20260825200000,
+      // homologada contra o banco real). O patch em si continua decidido
+      // 100% em TypeScript (montarPatchVerificacaoAceite, já testado) — a
+      // RPC só executa atomicamente. `proximo_followup` só é tocado quando o
+      // patch o inclui (última verificação do teto nunca reagenda).
+      const atualizarProximoFollowup = "proximo_followup" in patch;
+      const { data, error } = await supabase.rpc("crm_registrar_verificacao_aceite_contato", {
+        p_contato_id: id,
+        p_contagem_atual: contagemAtual,
+        p_nova_contagem: resultado.novaContagem,
+        p_verificacao_convite_em: patch.verificacao_convite_em as string,
+        p_atualizar_proximo_followup: atualizarProximoFollowup,
+        // Obrigatório na assinatura SQL (sem DEFAULT), mas aceita NULL como
+        // valor real quando a verificação não reagenda — mesmo motivo do
+        // cast em reagendarContatoMut acima.
+        p_novo_proximo_followup: (atualizarProximoFollowup ? patch.proximo_followup : null) as string,
+        p_resultado: resultado.moverParaCategoriaEspecial
+          ? `Sem retorno — verificação ${resultado.novaContagem} de ${getMaxVerificacoesAceite(status)} (encerrada)`
+          : `Sem retorno — verificação ${resultado.novaContagem} de ${getMaxVerificacoesAceite(status)}`,
+        p_prazo_anterior: prazoAnterior ?? undefined,
+        p_empresa_id: empresaId ?? undefined,
+        p_responsavel_id: responsavelId ?? undefined,
+        p_origem: "crm_web",
+      });
       if (error) throw error;
-      if (!data || data.length === 0) {
+      if (!(data as { ok?: boolean } | null)?.ok) {
         throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
       }
       return { ...resultado, status };
@@ -383,10 +460,37 @@ export function useAtividadesData() {
     onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar o status.")),
   });
 
+  // ATÔMICO desde 2026-08-25 (3ª auditoria desta tarefa — histórico de
+  // Tarefa era o único gap real ainda sem nenhum mecanismo): delega a
+  // crm_transicao_tarefa (migration 20260825240000), CAS em data_vencimento
+  // + INSERT em historico_transicoes_tarefa numa única transação. O SELECT
+  // prévio (data_vencimento/status/empresa_id/responsavel_id) é o mesmo
+  // fallback já usado por handleReagendarFollowup/handleUpdateStatus na
+  // extensão — os call-sites desta mutation (atividades.tsx,
+  // AtividadesJanelaFixaView.tsx) só têm o `id` da linha projetada, nunca a
+  // linha bruta de `tarefas`.
   const reagendarTarefaMut = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("tarefas").update({ data_vencimento: somarDias(hojeISO(), 1) }).eq("id", id);
+      const { data: atual, error: erroAtual } = await supabase
+        .from("tarefas")
+        .select("data_vencimento, empresa_id, responsavel_id")
+        .eq("id", id)
+        .single();
+      if (erroAtual) throw erroAtual;
+      const novaData = somarDias(hojeISO(), 1);
+      const { data, error } = await supabase.rpc("crm_transicao_tarefa", {
+        p_tarefa_id: id,
+        p_patch: { data_vencimento: novaData },
+        p_data_vencimento_anterior: (atual?.data_vencimento ?? undefined) as string | undefined,
+        p_data_vencimento_nova: novaData,
+        p_empresa_id: atual?.empresa_id ?? undefined,
+        p_responsavel_id: atual?.responsavel_id ?? undefined,
+        p_origem_alteracao: "atividades_hoje",
+      });
       if (error) throw error;
+      if (!(data as { ok?: boolean } | null)?.ok) {
+        throw new Error("Esta tarefa já foi atualizada por outra ação — atualize a tela antes de tentar de novo.");
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });
@@ -399,8 +503,25 @@ export function useAtividadesData() {
 
   const concluirTarefaMut = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("tarefas").update({ status: "Concluída", concluida_em: new Date().toISOString() }).eq("id", id);
+      const { data: atual, error: erroAtual } = await supabase
+        .from("tarefas")
+        .select("status, empresa_id, responsavel_id")
+        .eq("id", id)
+        .single();
+      if (erroAtual) throw erroAtual;
+      const { data, error } = await supabase.rpc("crm_transicao_tarefa", {
+        p_tarefa_id: id,
+        p_patch: { status: "Concluída", concluida_em: new Date().toISOString() },
+        p_status_anterior: atual?.status as string | undefined,
+        p_status_novo: "Concluída",
+        p_empresa_id: atual?.empresa_id ?? undefined,
+        p_responsavel_id: atual?.responsavel_id ?? undefined,
+        p_origem_alteracao: "atividades_hoje",
+      });
       if (error) throw error;
+      if (!(data as { ok?: boolean } | null)?.ok) {
+        throw new Error("Esta tarefa já foi atualizada por outra ação — atualize a tela antes de tentar de novo.");
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["atividades", "tarefas"] });

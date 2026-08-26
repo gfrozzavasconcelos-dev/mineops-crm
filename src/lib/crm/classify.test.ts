@@ -38,3 +38,22 @@ test("classificarContato (Prioridade): cargo sem indício de área (agora 'Outro
   const resultado = classificarContato("Assistente Administrativo Júnior");
   assert.ok(["Média", "Descartar"].includes(resultado), `esperado Média ou Descartar, veio ${resultado}`);
 });
+
+// Achado real (2026-08-22, ao ligar "Cargo incompatível com SIMUL8" no BI):
+// "rh" batia como SUBSTRING pura dentro do nome real de empresa "RHI
+// Magnesita" — todo cargo operacional com a empresa no texto (comum em
+// headline de LinkedIn) virava "Descartar" por engano. Ver
+// contemComoPalavraOuPrefixo em classify.ts.
+test("classificarContato (Prioridade): 'RHI Magnesita' no cargo NUNCA descarta por 'rh' ser substring de 'RHI' — cargo operacional real", () => {
+  const resultado = classificarContato("Coordenador de produção RHI Magnesita");
+  assert.notEqual(resultado, "Descartar", "RHI (nome de empresa) não é RH (função de suporte)");
+});
+
+test("classificarContato (Prioridade): 'rh' isolado como palavra continua descartando normalmente (fix não perdeu o caso real)", () => {
+  assert.equal(classificarContato("Analista de RH"), "Descartar");
+  assert.equal(classificarContato("Gerente de RH e Facilities"), "Descartar");
+});
+
+test("classificarContato (Prioridade): 'Rhı Magnesita' (ı turco, fora do intervalo latino-1) também não descarta por 'rh' — \\p{L} cobre letras fora de a-zà-öø-ÿ", () => {
+  assert.notEqual(classificarContato("Rhı Magnesita Lean Management"), "Descartar");
+});

@@ -175,7 +175,10 @@ function extrairAncoraAsciiSlug(slugCanonico, tamanhoMinimo) {
   const minimo = tamanhoMinimo || 4;
   const trechos = slugCanonico.split(/[^\x00-\x7F]+/).filter((t) => t.length >= minimo);
   if (trechos.length === 0) return null;
-  return trechos.reduce((maior, atual) => (atual.length > maior.length ? atual : maior), trechos[0]);
+  return trechos.reduce(
+    (maior, atual) => (atual.length > maior.length ? atual : maior),
+    trechos[0],
+  );
 }
 
 /**
@@ -231,39 +234,268 @@ function nomesMuitoDiferentesExt(nomeA, nomeB) {
 }
 
 // ---------------------------------------------------------------------------
-// [OBSOLETO] Motor ANTIGO de resolução de identidade (escala 0-100), espelho de
-// src/lib/crm/linkedinResolucao.ts.
-//
-// NENHUM fluxo chama pontuarCandidatoExt/resolverContatoExt — só os próprios
-// testes deste arquivo. Quem decide o vínculo no caminho operacional é
-// resolverContatoRobustoExt, mais abaixo (espelho de resolverContato.ts,
-// paridade travada em src/lib/crm/resolverContato-paridade.test.ts).
-//
-// O comentário anterior aqui dizia "background.js só carrega os candidatos e
-// chama resolverContatoExt" — ficou falso quando o resolvedor robusto assumiu.
-//
-// Remoção pendente de autorização (excluir arquivo relevante exige aval
-// explícito — CLAUDE.md, Seção 4). Plano em docs/claude/extensao-linkedin.md.
-// O teste `codigoObsoleto.test.ts` falha se algum fluxo voltar a chamá-lo.
+// Mensagem PADRÃO de pedido de conexão do LinkedIn — botão "Copiar convite"
+// (content.js). Os templates (dados) são gerados a partir da fonte única real
+// do CRM (src/lib/crm/mensagens.ts) — nunca editar o bloco abaixo à mão, rodar:
+//   npm run sync:extension-mensagens
+// A interpolação em si é escrita à mão aqui (fluxo de controle, não dá para
+// gerar), mas opera EXCLUSIVAMENTE sobre os templates gerados — paridade com
+// o CRM travada por src/lib/crm/mensagensSync.test.ts.
+// ---------------------------------------------------------------------------
+
+// MENSAGENS:GENERATED:START
+// Não editar manualmente — gerado a partir de src/lib/crm/mensagens.ts,
+// a fonte única real do CRM. Para atualizar, edite esse arquivo e rode:
+// npm run sync:extension-mensagens
+const MSG_IDIOMAS = [
+  "Português",
+  "Espanhol",
+  "Inglês"
+];
+const MSG_TEMPLATE_CONEXAO_PADRAO = {
+  "Português": "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+  "Espanhol": "¡Hola, {NOME}! Vi tu trayectoria en {EMPRESA} y me gustaría presentarme. Represento a EC Projetos, partner oficial en América Latina de SIMUL8, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectarnos?",
+  "Inglês": "Hello, {NOME}! I saw your work at {EMPRESA} and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a Minitab simulation software. Simulation helps identify bottlenecks, test scenarios and support decisions. Can we connect?"
+};
+const MSG_TEMPLATE_CONEXAO_SEM_EMPRESA = {
+  "Português": "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+  "Espanhol": "¡Hola, {NOME}! Vi tu trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, partner oficial en América Latina de SIMUL8, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectarnos?",
+  "Inglês": "Hello, {NOME}! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a Minitab simulation software. Simulation helps identify bottlenecks, test scenarios and support decisions. Can we connect?"
+};
+const MSG_TEMPLATE_CONEXAO_SEM_NOME = {
+  "Português": "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+  "Espanhol": "¡Hola! Vi tu trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, partner oficial en América Latina de SIMUL8, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectarnos?",
+  "Inglês": "Hello! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a Minitab simulation software. Simulation helps identify bottlenecks, test scenarios and support decisions. Can we connect?"
+};
+const MSG_TEMPLATE_PRIMEIRO_CONTATO = {
+  "Português": "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da {EMPRESA} e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+  "Espanhol": "¡Buenas tardes, {NOME}! Gracias por la conexión. He estado siguiendo el contexto del sector y de {EMPRESA}, y creo que con el tiempo podemos sumar nuestros conocimientos. Aprovecho para compartir un material breve sobre SIMUL8, la herramienta que utilizamos para simulación de procesos y apoyo a la toma de decisiones. Si el tema tiene sentido para usted, quedo a disposición para conversar. ¡Hasta pronto!",
+  "Inglês": "Good afternoon, {NOME}! Thank you for connecting. I've been following the context of the industry and of {EMPRESA}, and I believe we can add value to each other's work over time. I'd like to share a brief material about SIMUL8, the tool we use for process simulation and decision-making support. If this topic makes sense for you, I'm happy to talk further. Talk soon!"
+};
+const MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_EMPRESA = {
+  "Português": "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+  "Espanhol": "¡Buenas tardes, {NOME}! Gracias por la conexión. He estado siguiendo el contexto del sector, y creo que con el tiempo podemos sumar nuestros conocimientos. Aprovecho para compartir un material breve sobre SIMUL8, la herramienta que utilizamos para simulación de procesos y apoyo a la toma de decisiones. Si el tema tiene sentido para usted, quedo a disposición para conversar. ¡Hasta pronto!",
+  "Inglês": "Good afternoon, {NOME}! Thank you for connecting. I've been following the context of the industry, and I believe we can add value to each other's work over time. I'd like to share a brief material about SIMUL8, the tool we use for process simulation and decision-making support. If this topic makes sense for you, I'm happy to talk further. Talk soon!"
+};
+const MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_NOME = {
+  "Português": "Boa tarde! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+  "Espanhol": "¡Buenas tardes! Gracias por la conexión. He estado siguiendo el contexto del sector, y creo que con el tiempo podemos sumar nuestros conocimientos. Aprovecho para compartir un material breve sobre SIMUL8, la herramienta que utilizamos para simulación de procesos y apoyo a la toma de decisiones. Si el tema tiene sentido para usted, quedo a disposición para conversar. ¡Hasta pronto!",
+  "Inglês": "Good afternoon! Thank you for connecting. I've been following the context of the industry, and I believe we can add value to each other's work over time. I'd like to share a brief material about SIMUL8, the tool we use for process simulation and decision-making support. If this topic makes sense for you, I'm happy to talk further. Talk soon!"
+};
+const MSG_TEMPLATE_CONVITE_REUNIAO = {
+  "Português": "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a {EMPRESA} a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar o software e sua aplicação ao seu negócio?",
+  "Espanhol": "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas como {EMPRESA} a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tendría interés en una breve conversación para que pueda presentarle el software y su aplicación en su negocio?",
+  "Inglês": "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like {EMPRESA} assess capacity and support decision-making for project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the software and its application to your business?"
+};
+const MSG_TEMPLATE_CONVITE_REUNIAO_SEM_EMPRESA = {
+  "Português": "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas de diversos segmentos a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar o software e sua aplicação ao seu negócio?",
+  "Espanhol": "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas de diversos sectores a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tendría interés en una breve conversación para que pueda presentarle el software y su aplicación en su negocio?",
+  "Inglês": "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies across different sectors assess capacity and support decision-making for project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the software and its application to your business?"
+};
+const MSG_PT_KEYWORDS = [
+  "pt",
+  "pt-br",
+  "portugues",
+  "brasil",
+  "brazil"
+];
+const MSG_ES_KEYWORDS = [
+  "es",
+  "espanhol",
+  "espanol",
+  "spanish",
+  "hispano",
+  "chile",
+  "peru",
+  "mexico",
+  "colombia",
+  "argentina",
+  "venezuela",
+  "equador",
+  "ecuador",
+  "bolivia",
+  "paraguai",
+  "paraguay",
+  "uruguai",
+  "uruguay",
+  "espanha",
+  "espana",
+  "spain",
+  "guatemala",
+  "honduras",
+  "el salvador",
+  "nicaragua",
+  "costa rica",
+  "panama",
+  "republica dominicana",
+  "dominican republic",
+  "cuba"
+];
+const MSG_EN_KEYWORDS = [
+  "en",
+  "english",
+  "ingles",
+  "usa",
+  "united states",
+  "estados unidos",
+  "canada",
+  "uk",
+  "united kingdom",
+  "reino unido",
+  "australia",
+  "nova zelandia",
+  "new zealand",
+  "irlanda",
+  "ireland",
+  "engineer",
+  "manager",
+  "officer",
+  "specialist",
+  "analyst",
+  "consultant",
+  "coordinator",
+  "controller",
+  "technician",
+  "head of"
+];
+// MENSAGENS:GENERATED:END
+
+/** MESMA função de src/lib/crm/mensagens.ts (primeiroNome) — primeiro token do nome, string vazia se ausente. Nunca lança. */
+function primeiroNomeExt(nome) {
+  return (nome || "").trim().split(/\s+/)[0] || "";
+}
+
+/** MESMA função de src/lib/crm/mensagens.ts (interpolarTemplateSimples) — substitui {CHAVE}, preserva token sem valor correspondente. */
+function interpolarTemplateSimplesExt(template, valores) {
+  return template.replace(/\{([A-Z_]+)\}/g, (match, chave) =>
+    Object.prototype.hasOwnProperty.call(valores, chave) ? valores[chave] : match,
+  );
+}
+
+/** MESMA regra de src/lib/crm/mensagens.ts (normalizeText/keywordMatches/containsAny/matchIdioma) — detecção de idioma por palavra-chave, sobre os dados JÁ disponíveis no contato da extensão (pais/idioma não existem em CONTATOS_SELECT — só cargo/empresa/observacoes entram na prática, o que já cobre o caso real de cargo em inglês sem país preenchido). */
+function normalizeTextoIdiomaExt(v) {
+  return (v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+
+function keywordMatchesExt(texto, keyword) {
+  if (keyword.includes(" ") || keyword.includes("-") || keyword.length > 4)
+    return texto.includes(keyword);
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("\\b" + escaped + "\\b").test(texto);
+}
+
+function containsAnyExt(texto, keywords) {
+  return keywords.some((k) => keywordMatchesExt(texto, k));
+}
+
+function matchIdiomaExt(textoBruto) {
+  const texto = normalizeTextoIdiomaExt(textoBruto);
+  if (!texto) return null;
+  if (containsAnyExt(texto, MSG_PT_KEYWORDS)) return "Português";
+  if (containsAnyExt(texto, MSG_ES_KEYWORDS)) return "Espanhol";
+  if (containsAnyExt(texto, MSG_EN_KEYWORDS)) return "Inglês";
+  return null;
+}
+
+/**
+ * MESMA função de src/lib/crm/mensagens.ts (detectarIdiomaContato) — mesma
+ * ordem de prioridade (idioma > país > empresa/observações/cargo > fallback
+ * Português). A extensão só tem cargo/empresa/observacoes disponíveis
+ * (contato da extensão não inclui pais/idioma — ver CONTATOS_SELECT,
+ * background.js), então os dois primeiros níveis são sempre no-op aqui —
+ * ainda assim mantidos, para a função ficar estruturalmente idêntica à do CRM
+ * e nunca divergir se esses campos forem adicionados no futuro.
+ */
+function detectarIdiomaContatoExt(contato) {
+  const c = contato || {};
+  // "Português" tratado como "não informado" — MESMA regra de
+  // detectarIdiomaContato (mensagens.ts): é o default de importação em 100%
+  // dos contatos reais, nunca uma reclassificação humana confirmada. Nunca
+  // afeta a escolha MANUAL do seletor da extensão (state.idiomaConviteEscolha),
+  // que sempre vence antes mesmo de chegar aqui.
+  const porIdioma = c.idioma && c.idioma !== "Português" ? matchIdiomaExt(c.idioma) : null;
+  if (porIdioma) return porIdioma;
+  const porPais = c.pais ? matchIdiomaExt(c.pais) : null;
+  if (porPais) return porPais;
+  const porFallback =
+    (c.empresa && matchIdiomaExt(c.empresa)) ||
+    (c.observacoes && matchIdiomaExt(c.observacoes)) ||
+    (c.cargo && matchIdiomaExt(c.cargo)) ||
+    null;
+  if (porFallback) return porFallback;
+  return "Português";
+}
+
+/**
+ * MESMA função de src/lib/crm/mensagens.ts (gerarMensagemConexaoPadrao) —
+ * nome (primeiro nome, obrigatório) + empresa (opcional, cai no template sem
+ * empresa se ausente/vazia) + idioma (PT/ES/EN — escolhido pelo seletor do
+ * botão "Copiar convite", default = detectarIdiomaContatoExt). `null` quando
+ * nem o nome pode ser determinado com segurança — quem chama decide o estado
+ * (ver atualizarBotaoCopiarConvite, content.js), nunca copia mensagem quebrada.
+ */
+function gerarMensagemConexaoPadraoExt(dados, idioma) {
+  const nome = primeiroNomeExt(dados && dados.nome);
+  if (!nome) return null;
+  const idiomaFinal = idioma || "Português";
+  const empresa = ((dados && dados.empresa) || "").trim();
+  const template = empresa
+    ? MSG_TEMPLATE_CONEXAO_PADRAO[idiomaFinal]
+    : MSG_TEMPLATE_CONEXAO_SEM_EMPRESA[idiomaFinal];
+  return interpolarTemplateSimplesExt(template, { NOME: nome, EMPRESA: empresa });
+}
+
+/** MESMA função de src/lib/crm/mensagens.ts (gerarMensagemPrimeiroContato) — mensagem de ABORDAGEM pós-aceite (botão "Copiar abordagem"), nome + empresa interpolados. */
+function gerarMensagemPrimeiroContatoExt(dados, idioma) {
+  const nome = primeiroNomeExt(dados && dados.nome);
+  if (!nome) return null;
+  const idiomaFinal = idioma || "Português";
+  const empresa = ((dados && dados.empresa) || "").trim();
+  const template = empresa
+    ? MSG_TEMPLATE_PRIMEIRO_CONTATO[idiomaFinal]
+    : MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_EMPRESA[idiomaFinal];
+  return interpolarTemplateSimplesExt(template, { NOME: nome, EMPRESA: empresa });
+}
+
+/** MESMA função de src/lib/crm/mensagens.ts (gerarMensagemConviteReuniao) — "Convite Reunião" (botão "Copiar Convite Reunião"), nome + empresa interpolados, mesmo contrato de gerarMensagemPrimeiroContatoExt. */
+function gerarMensagemConviteReuniaoExt(dados, idioma) {
+  const nome = primeiroNomeExt(dados && dados.nome);
+  if (!nome) return null;
+  const idiomaFinal = idioma || "Português";
+  const empresa = ((dados && dados.empresa) || "").trim();
+  const template = empresa
+    ? MSG_TEMPLATE_CONVITE_REUNIAO[idiomaFinal]
+    : MSG_TEMPLATE_CONVITE_REUNIAO_SEM_EMPRESA[idiomaFinal];
+  return interpolarTemplateSimplesExt(template, { NOME: nome, EMPRESA: empresa });
+}
+
+// ---------------------------------------------------------------------------
+// Auxiliares de identidade reaproveitados pelo resolvedor robusto (mais
+// abaixo, resolverContatoRobustoExt — espelho de resolverContato.ts).
 // ---------------------------------------------------------------------------
 
 const CONECTORES_NOME_EXT = new Set(["de", "da", "do", "dos", "das", "e"]);
-
-/** Tokens significativos do nome (sem conectores comuns, sem tokens de 1 letra) — MESMA regra de identidadeNome.ts (tokensSignificativosNome). */
-function tokensSignificativosNomeExt(nome) {
-  const base = normalizeNomeChaveExt(nome);
-  if (!base) return [];
-  return base.split(" ").filter((t) => t.length > 1 && !CONECTORES_NOME_EXT.has(t));
-}
 
 // Títulos/credenciais puramente acadêmicos — nunca usados como sobrenome.
 // Deliberadamente SEM Jr./Júnior/Filho/Neto (ver identidadeNome.ts: são
 // sufixos genealógicos ambíguos que também funcionam como parte real do
 // sobrenome — o caso real desta tarefa, "Adilson Júnior", tem "Júnior" como
 // sobrenome de exibição, não um título a descartar).
-const TITULOS_ACADEMICOS_EXT = ["ph\\.?d\\.?", "m\\.?sc\\.?", "b\\.?sc\\.?", "c\\.?sc\\.?", "mba", "pmp®?", "csc\\.?", "eng\\.?°?a?", "dra?\\."]
-  .sort((a, b) => b.length - a.length);
-const REGEX_TITULOS_EXT = new RegExp(`(^|[\\s,.]+)(${TITULOS_ACADEMICOS_EXT.join("|")})(?=$|[\\s,.]+)`, "giu");
+const TITULOS_ACADEMICOS_EXT = [
+  "ph\\.?d\\.?",
+  "m\\.?sc\\.?",
+  "b\\.?sc\\.?",
+  "c\\.?sc\\.?",
+  "mba",
+  "pmp®?",
+  "csc\\.?",
+  "eng\\.?°?a?",
+  "dra?\\.",
+].sort((a, b) => b.length - a.length);
+const REGEX_TITULOS_EXT = new RegExp(
+  `(^|[\\s,.]+)(${TITULOS_ACADEMICOS_EXT.join("|")})(?=$|[\\s,.]+)`,
+  "giu",
+);
 
 /** Remove só títulos acadêmicos (MSc/MBA/PhD/Dr./Eng./PMP/CSc.) — MESMA regra de identidadeNome.ts (removerTitulosAcademicos). Nunca remove Júnior/Filho/Neto. */
 function removerTitulosAcademicosExt(nome) {
@@ -278,29 +510,31 @@ function removerTitulosAcademicosExt(nome) {
   return v || null;
 }
 
-/** true quando os dois nomes são EXATAMENTE o mesmo (normalização estrita, títulos acadêmicos removidos). MESMA regra de identidadeNome.ts (nomesIguais). */
-function nomesIguaisExt(nomeA, nomeB) {
-  const a = normalizeNomeChaveExt(removerTitulosAcademicosExt(nomeA || "") || nomeA);
-  const b = normalizeNomeChaveExt(removerTitulosAcademicosExt(nomeB || "") || nomeB);
-  return Boolean(a) && a === b;
-}
-
-/** Similaridade contínua (0 a 1) — proporção de tokens significativos em comum (Jaccard). MESMA regra de identidadeNome.ts (similaridadeNomes). */
-function similaridadeNomesExt(nomeA, nomeB) {
-  const a = new Set(tokensSignificativosNomeExt(removerTitulosAcademicosExt(nomeA || "") || nomeA));
-  const b = new Set(tokensSignificativosNomeExt(removerTitulosAcademicosExt(nomeB || "") || nomeB));
-  if (a.size === 0 || b.size === 0) return 0;
-  let intersecao = 0;
-  for (const t of a) if (b.has(t)) intersecao++;
-  const uniao = a.size + b.size - intersecao;
-  return uniao === 0 ? 0 : intersecao / uniao;
-}
-
 // Sufixos jurídicos comuns — removidos só na chave "solta" de empresa, nunca
 // na chave estrita (normalizeEmpresaChaveExt, que espelha
 // empresas.nome_normalizado). MESMA lista de identidadeEmpresa.ts.
-const SUFIXOS_JURIDICOS_EXT = ["s\\.?a\\.?", "ltda\\.?", "eireli", "me", "epp", "sociedade anônima", "sociedade limitada", "inc\\.?", "corp\\.?", "corporation", "llc", "ltd\\.?", "co\\.?", "company", "group", "holding"];
-const REGEX_SUFIXO_JURIDICO_EXT = new RegExp(`\\b(${SUFIXOS_JURIDICOS_EXT.join("|")})\\b\\.?\\s*$`, "gi");
+const SUFIXOS_JURIDICOS_EXT = [
+  "s\\.?a\\.?",
+  "ltda\\.?",
+  "eireli",
+  "me",
+  "epp",
+  "sociedade anônima",
+  "sociedade limitada",
+  "inc\\.?",
+  "corp\\.?",
+  "corporation",
+  "llc",
+  "ltd\\.?",
+  "co\\.?",
+  "company",
+  "group",
+  "holding",
+];
+const REGEX_SUFIXO_JURIDICO_EXT = new RegExp(
+  `\\b(${SUFIXOS_JURIDICOS_EXT.join("|")})\\b\\.?\\s*$`,
+  "gi",
+);
 
 /** Chave "solta" de empresa (sem pontuação/sufixo jurídico) — só sinal de pontuação, nunca decide sozinho equivalência. MESMA regra de identidadeEmpresa.ts (normalizarEmpresaChaveComparacao). */
 function normalizarEmpresaChaveComparacaoExt(nome) {
@@ -309,161 +543,23 @@ function normalizarEmpresaChaveComparacaoExt(nome) {
   // (identidadeEmpresa.ts), então "Mineração" e "Mineracao" eram tratadas como
   // empresas diferentes só nesta extensão. Divergência de espelho, corrigida
   // pelo teste de equivalência de resolverContatoRobustoExt.
-  let v = nome
-    .normalize("NFKC")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .trim()
-    .toLowerCase();
+  let v = nome.normalize("NFKC").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
   for (let i = 0; i < 3; i++) {
     const sem = v.replace(REGEX_SUFIXO_JURIDICO_EXT, "").trim();
     if (sem === v) break;
     v = sem;
   }
-  v = v.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  v = v
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   return v || null;
-}
-
-/**
- * Aliases de empresa CONFIRMADOS explicitamente — vazio por padrão (nenhum
- * alias inventado; ver identidadeEmpresa.ts, ALIASES_EMPRESA_CONFIRMADOS,
- * para a mesma lista e a explicação de por que "EroBrasil"/"Ero Brasil
- * S.A."/"Ero Copper Brasil" nunca são tratados como iguais automaticamente).
- * Sincronizar manualmente com identidadeEmpresa.ts quando um alias for
- * confirmado (sem gerador automático — mesma decisão de projeto de
- * normalizeNomeChaveExt/normalizeEmpresaChaveExt acima).
- */
-const ALIASES_EMPRESA_CONFIRMADOS_EXT = {};
-
-function resolverAliasEmpresaConfirmadoExt(nome) {
-  const chave = normalizarEmpresaChaveComparacaoExt(nome);
-  if (!chave) return null;
-  return ALIASES_EMPRESA_CONFIRMADOS_EXT[chave] || null;
-}
-
-/** Faixas de confiança — MESMA regra de linkedinResolucao.ts (FAIXAS_CONFIANCA). */
-const FAIXAS_CONFIANCA_EXT = { EXATO_MIN: 95, SEGURO_MIN: 80, POSSIVEL_MIN: 40 };
-
-function classificarNivelPorScoreExt(score) {
-  if (score >= FAIXAS_CONFIANCA_EXT.EXATO_MIN) return "exato";
-  if (score >= FAIXAS_CONFIANCA_EXT.SEGURO_MIN) return "seguro";
-  if (score >= FAIXAS_CONFIANCA_EXT.POSSIVEL_MIN) return "possivel";
-  return "nao_encontrado";
-}
-
-/**
- * Pontua UM candidato contra o perfil extraído do LinkedIn — MESMA regra de
- * linkedinResolucao.ts (pontuarCandidato). `perfil`: { slugCanonico,
- * chaveComparacao, nome, cargo, empresaTexto, empresaIdConhecido, email }.
- * `candidato`: { id, nome, cargo, linkedin, linkedinNormalizado, empresaId,
- * empresaNome, email }.
- */
-function pontuarCandidatoExt(perfil, candidato) {
-  const positivos = [];
-  const negativos = [];
-
-  if (perfil.slugCanonico) {
-    if (candidato.linkedinNormalizado && candidato.linkedinNormalizado === perfil.slugCanonico) {
-      positivos.push({ sinal: "slug_canonico_igual", pontos: 100 });
-    } else {
-      const slugCandidato = candidato.linkedin ? extrairSlugLinkedin(candidato.linkedin) : null;
-      const chaveCandidato = slugCandidato ? calcularChaveComparacaoSlug(slugCandidato) : null;
-      if (slugCandidato && slugCandidato === perfil.slugCanonico) {
-        positivos.push({ sinal: "url_normalizada_igual", pontos: 95 });
-      } else if (slugCandidato && perfil.chaveComparacao && chaveCandidato === perfil.chaveComparacao) {
-        positivos.push({ sinal: "chave_agressiva_linkedin_igual", pontos: 95 });
-      } else if (candidato.linkedinNormalizado || slugCandidato) {
-        negativos.push({ sinal: "linkedin_conflitante", pontos: -100 });
-      }
-    }
-  }
-
-  if (perfil.email && candidato.email) {
-    const a = perfil.email.trim().toLowerCase();
-    const b = candidato.email.trim().toLowerCase();
-    if (a && a === b) positivos.push({ sinal: "email_igual", pontos: 100 });
-  }
-
-  // Peso 55 — ajustado por teste real (ver linkedinResolucao.ts/test.ts),
-  // não copiado cegamente. Com 40, nome exato + empresa normalizada exata
-  // (25) nunca alcançava SEGURO_MIN (80).
-  if (nomesIguaisExt(perfil.nome, candidato.nome)) {
-    positivos.push({ sinal: "nome_exato", pontos: 55 });
-  } else if (similaridadeNomesExt(perfil.nome, candidato.nome) >= 0.7) {
-    positivos.push({ sinal: "nome_similaridade_alta", pontos: 30 });
-  }
-
-  if (perfil.empresaIdConhecido && candidato.empresaId) {
-    if (perfil.empresaIdConhecido === candidato.empresaId) {
-      positivos.push({ sinal: "empresa_id_confirmado", pontos: 30 });
-    } else {
-      negativos.push({ sinal: "empresa_divergente", pontos: -40 });
-    }
-  } else if (perfil.empresaTexto && candidato.empresaNome) {
-    const aliasId = resolverAliasEmpresaConfirmadoExt(perfil.empresaTexto);
-    const estritaA = normalizeEmpresaChaveExt(perfil.empresaTexto);
-    const estritaB = normalizeEmpresaChaveExt(candidato.empresaNome);
-    const soltaA = normalizarEmpresaChaveComparacaoExt(perfil.empresaTexto);
-    const soltaB = normalizarEmpresaChaveComparacaoExt(candidato.empresaNome);
-    if (aliasId && candidato.empresaId && aliasId === candidato.empresaId) {
-      positivos.push({ sinal: "empresa_alias_confirmado", pontos: 30 });
-    } else if (estritaA && estritaA === estritaB) {
-      positivos.push({ sinal: "empresa_normalizada_exata", pontos: 25 });
-    } else if (soltaA && soltaA === soltaB) {
-      positivos.push({ sinal: "empresa_normalizada_exata", pontos: 25 });
-    } else {
-      negativos.push({ sinal: "empresa_divergente", pontos: -40 });
-    }
-  }
-
-  if (perfil.cargo && candidato.cargo) {
-    const tokensPerfil = new Set(tokensSignificativosNomeExt(perfil.cargo));
-    const tokensCandidato = new Set(tokensSignificativosNomeExt(candidato.cargo));
-    let comuns = 0;
-    for (const t of tokensPerfil) if (tokensCandidato.has(t)) comuns++;
-    if (comuns > 0) positivos.push({ sinal: "cargo_tokens_relevantes", pontos: 10 });
-  }
-
-  const score = [...positivos, ...negativos].reduce((acc, s) => acc + s.pontos, 0);
-  return { candidatoId: candidato.id, score, sinaisPositivos: positivos, sinaisNegativos: negativos, nivel: classificarNivelPorScoreExt(score) };
-}
-
-/**
- * Decide o resultado final a partir de todos os candidatos pontuados — MESMA
- * regra de linkedinResolucao.ts (resolverContato). Nunca escolhe "o
- * primeiro" em empate/ambiguidade (Seção 19): só retorna um contato quando
- * exatamente 1 candidato está no nível mais alto atingido por algum
- * candidato; 2+ no mesmo nível => "ambiguous".
- */
-function resolverContatoExt(perfil, candidatos) {
-  const pontuacoes = candidatos.map((c) => pontuarCandidatoExt(perfil, c)).sort((a, b) => b.score - a.score);
-  const porNivel = (nivel) => pontuacoes.filter((p) => p.nivel === nivel);
-  const exatos = porNivel("exato");
-  const seguros = porNivel("seguro");
-  const possiveis = porNivel("possivel");
-
-  if (exatos.length === 1) return { status: "exact_linkedin", contatoId: exatos[0].candidatoId, pontuacoes, conflitos: [] };
-  if (exatos.length > 1) return { status: "ambiguous", contatoId: null, pontuacoes, conflitos: ["MULTIPLOS_CANDIDATOS_EXATOS"] };
-  if (seguros.length === 1) {
-    const vencedor = seguros[0];
-    const viaLinkedin = vencedor.sinaisPositivos.some((s) => s.sinal.indexOf("linkedin") !== -1 || s.sinal.indexOf("url_normalizada") !== -1);
-    return { status: viaLinkedin ? "linkedin_and_name" : "exact_name_and_company", contatoId: vencedor.candidatoId, pontuacoes, conflitos: [] };
-  }
-  if (seguros.length > 1) return { status: "ambiguous", contatoId: null, pontuacoes, conflitos: ["MULTIPLOS_CANDIDATOS_SEGUROS"] };
-  if (possiveis.length === 1) return { status: "possible_match", contatoId: possiveis[0].candidatoId, pontuacoes, conflitos: [] };
-  if (possiveis.length > 1) return { status: "ambiguous", contatoId: null, pontuacoes, conflitos: ["MULTIPLOS_CANDIDATOS_POSSIVEIS"] };
-  return { status: "not_found", contatoId: null, pontuacoes, conflitos: [] };
 }
 
 // ---------------------------------------------------------------------------
 // RESOLVEDOR ROBUSTO DE CONTATO — espelho fiel de src/lib/crm/resolverContato.ts.
 //
-// É ESTE que o caminho operacional usa (background.js, handleGetContact). O
-// bloco anterior (pontuarCandidatoExt/resolverContatoExt, espelho de
-// linkedinResolucao.ts, escala 0-100) NÃO é chamado por nenhum fluxo — só pelos
-// próprios testes. Duas réguas para a mesma decisão é exatamente o que o projeto
-// proíbe; a remoção do par linkedinResolucao.ts + resolverContatoExt está
-// pendente de autorização (excluir arquivo relevante exige aval explícito).
+// É ESTE que o caminho operacional usa (background.js, handleGetContact).
 //
 // Por que o espelho e não um import: este arquivo é script clássico, carregado
 // por content_scripts e por importScripts() no service worker — não há bundler
@@ -585,7 +681,12 @@ const RC_PESO = {
  * colagem errada — vincular sobrescreveria a pessoa errada.
  */
 function resolverContatoRobustoExt(perfil, candidatos) {
-  const vazio = { confianca: "nao_encontrado", contatoId: null, candidatos: [], exigeConfirmacao: false };
+  const vazio = {
+    confianca: "nao_encontrado",
+    contatoId: null,
+    candidatos: [],
+    exigeConfirmacao: false,
+  };
   const lista = Array.isArray(candidatos) ? candidatos : [];
   if (!lista.length) return vazio;
 
@@ -664,11 +765,13 @@ function resolverContatoRobustoExt(perfil, candidatos) {
       if (perfil.nome && c.nome && rcNomesMuitoDiferentes(perfil.nome, c.nome)) {
         conflitos.push(RC_CONFLITO_NOME_DIFERENTE);
       }
-      if (obsEmail && candEmail && obsEmail !== candEmail) conflitos.push(RC_CONFLITO_EMAIL_DIFERENTE);
+      if (obsEmail && candEmail && obsEmail !== candEmail)
+        conflitos.push(RC_CONFLITO_EMAIL_DIFERENTE);
       if (obsEmpresa && candEmpresa && obsEmpresa !== candEmpresa) {
         conflitos.push(RC_CONFLITO_EMPRESA_DIFERENTE);
       }
-      if (obsSlug && candSlug && obsSlug !== candSlug) conflitos.push(RC_CONFLITO_LINKEDIN_DIFERENTE);
+      if (obsSlug && candSlug && obsSlug !== candSlug)
+        conflitos.push(RC_CONFLITO_LINKEDIN_DIFERENTE);
       avaliados.push({ contatoId: c.id, nome: c.nome, score, evidencias, conflitos });
     }
   }
@@ -691,7 +794,12 @@ function resolverContatoRobustoExt(perfil, candidatos) {
           c.evidencias.indexOf(RC_EVID_NOME_EMPRESA) !== -1),
     );
     if (comNomeExato.length !== 1) {
-      return { confianca: "ambiguo", contatoId: null, candidatos: avaliados, exigeConfirmacao: true };
+      return {
+        confianca: "ambiguo",
+        contatoId: null,
+        candidatos: avaliados,
+        exigeConfirmacao: true,
+      };
     }
     topo = comNomeExato[0];
   }
@@ -706,10 +814,20 @@ function resolverContatoRobustoExt(perfil, candidatos) {
   }
 
   if (topo.score >= RC_PESO.slugChaveComparacao) {
-    return { confianca: "confirmado", contatoId: topo.contatoId, candidatos: avaliados, exigeConfirmacao: false };
+    return {
+      confianca: "confirmado",
+      contatoId: topo.contatoId,
+      candidatos: avaliados,
+      exigeConfirmacao: false,
+    };
   }
   if (topo.score >= 0.7) {
-    return { confianca: "provavel", contatoId: null, candidatos: avaliados, exigeConfirmacao: true };
+    return {
+      confianca: "provavel",
+      contatoId: null,
+      candidatos: avaliados,
+      exigeConfirmacao: true,
+    };
   }
   return { confianca: "possivel", contatoId: null, candidatos: avaliados, exigeConfirmacao: true };
 }
@@ -974,18 +1092,21 @@ function somarDias(dataISO, dias) {
 const STATUS_COM_CADENCIA_AUTOMATICA = [
   "Convite enviado",
   "Não aceitou",
+  "Conectado",
   "Em agendamento",
   "Apresentação enviada",
 ];
 const DIAS_CADENCIA_POR_STATUS = {
   "Convite enviado": 2,
   "Não aceitou": 7,
+  "Conectado": 2,
   "Em agendamento": 7,
   "Apresentação enviada": 7,
 };
 const ROTULO_REAGENDAR_POR_STATUS = {
   "Convite enviado": "Ainda não aceitou — reagendar +2 dias",
   "Não aceitou": "Ainda não aceitou — reagendar +7 dias",
+  "Conectado": "Ainda sem primeira mensagem — reagendar +2 dias",
   "Em agendamento": "Ainda sem confirmação da agenda — reagendar +7 dias",
   "Apresentação enviada": "Ainda sem resposta — reagendar +7 dias",
 };
@@ -1309,6 +1430,8 @@ function reconhecerEventoComercialExt(tipo) {
 function rotuloTipoInteracaoExt(tipo) {
   const evento = reconhecerEventoComercialExt(tipo);
   if (evento) return MC_LABEL_EVENTO[evento];
+  const rotuloTecnico = rotuloEventoExecucaoCadenciaExt(tipo);
+  if (rotuloTecnico) return rotuloTecnico;
   const texto = String(tipo == null ? "" : tipo).trim();
   return texto || "—";
 }
@@ -1346,6 +1469,40 @@ function mcMarcoDeStatus() {
 }
 
 /**
+ * Tipos técnicos de execução de cadência (2026-08-25) — espelho de
+ * src/lib/crm/execucaoCadencia.ts (paridade travada em
+ * modeloComercialSync.test.ts, mesmo mecanismo de MC_ALIASES_EVENTO acima).
+ * Definidos aqui (não em background.js) porque o teste de paridade carrega
+ * SÓ este arquivo num sandbox isolado — background.js usa estas mesmas
+ * constantes via importScripts, nunca uma cópia própria.
+ */
+const TIPO_EVENTO_VERIFICACAO_ACEITE_EXECUTADA_EXT = "verificacao_aceite_executada";
+const TIPO_EVENTO_FOLLOWUP_REAGENDADO_EXT = "followup_reagendado";
+const TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT = [
+  TIPO_EVENTO_VERIFICACAO_ACEITE_EXECUTADA_EXT,
+  TIPO_EVENTO_FOLLOWUP_REAGENDADO_EXT,
+];
+
+function isEventoExecucaoCadenciaExt(tipo) {
+  return !!tipo && TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT.includes(tipo);
+}
+
+/**
+ * Rótulo humano dos tipos técnicos — espelho de LABEL_EVENTO_EXECUCAO_CADENCIA
+ * (execucaoCadencia.ts). Sem isto, rotuloTipoInteracaoExt caía no fallback
+ * genérico (o slug técnico cru) na linha do tempo bruta do painel
+ * (GET_CONTACT_JOURNEY, background.js).
+ */
+const LABEL_EVENTO_EXECUCAO_CADENCIA_EXT = {
+  [TIPO_EVENTO_VERIFICACAO_ACEITE_EXECUTADA_EXT]: "Verificação de aceite (sem retorno)",
+  [TIPO_EVENTO_FOLLOWUP_REAGENDADO_EXT]: "Follow-up reagendado",
+};
+
+function rotuloEventoExecucaoCadenciaExt(tipo) {
+  return isEventoExecucaoCadenciaExt(tipo) ? LABEL_EVENTO_EXECUCAO_CADENCIA_EXT[tipo] : null;
+}
+
+/**
  * derivarModeloComercial de src/lib/crm/modeloComercial.ts.
  *
  * `contato`: { status, responsavel_id, proximo_followup, verificacoes_convite,
@@ -1359,8 +1516,11 @@ function mcMarcoDeStatus() {
 function derivarModeloComercialExt(contato, interacoes) {
   const status = contato.status;
   const lista = Array.isArray(interacoes) ? interacoes : [];
+  // Eventos técnicos de execução de cadência NUNCA entram aqui — mesmo
+  // motivo de modeloComercial.ts: não são marco comercial e, sem este
+  // filtro, dominariam "última interação" por serem os mais frequentes.
   const ordenadas = lista
-    .filter((i) => i && i.data)
+    .filter((i) => i && i.data && !isEventoExecucaoCadenciaExt(i.tipo))
     .slice()
     .sort((a, b) => (a.data < b.data ? -1 : 1));
 
@@ -1436,15 +1596,21 @@ function derivarModeloComercialExt(contato, interacoes) {
     }
     // Material, e-mail e ligação registram COMUNICAÇÃO sem dizer o teor.
     // Sustentam a dúvida, nunca a afirmação.
-    if (evento === "material_enviado" || evento === "email_enviado" || evento === "ligacao_realizada") {
+    if (
+      evento === "material_enviado" ||
+      evento === "email_enviado" ||
+      evento === "ligacao_realizada"
+    ) {
       ambigua = mcMaisRecente(ambigua, i);
       continue;
     }
 
     const chave = mcNormalizar(i.tipo);
     if (MC_TIPOS_POS_ABORDAGEM.indexOf(chave) !== -1) posAbordagem = mcMaisRecente(posAbordagem, i);
-    else if (MC_TIPOS_COMUNICACAO_AMBIGUA.indexOf(chave) !== -1) ambigua = mcMaisRecente(ambigua, i);
-    if (mcNormalizar(i.resultado) === mcNormalizar("Respondeu")) resposta = mcMaisRecente(resposta, i);
+    else if (MC_TIPOS_COMUNICACAO_AMBIGUA.indexOf(chave) !== -1)
+      ambigua = mcMaisRecente(ambigua, i);
+    if (mcNormalizar(i.resultado) === mcNormalizar("Respondeu"))
+      resposta = mcMaisRecente(resposta, i);
   }
 
   // --- CONEXÃO -------------------------------------------------------------
@@ -1504,7 +1670,9 @@ function derivarModeloComercialExt(contato, interacoes) {
         ? mcMarcoDeStatus()
         : MC_MARCO_AUSENTE;
 
-  const marcoFollowAbordagem = followAbordagem ? mcMarcoDeInteracao(followAbordagem) : MC_MARCO_AUSENTE;
+  const marcoFollowAbordagem = followAbordagem
+    ? mcMarcoDeInteracao(followAbordagem)
+    : MC_MARCO_AUSENTE;
 
   const marcoResposta = resposta
     ? mcMarcoDeInteracao(resposta)
@@ -1529,7 +1697,8 @@ function derivarModeloComercialExt(contato, interacoes) {
   const situacaoLegada = MC_SITUACAO_POR_STATUS[status] || "Sem abordagem comercial";
   // O status legado só é sobreposto quando está ATRÁS do que os eventos
   // comprovam. Situação já avançada nunca é rebaixada por evento antigo.
-  const legadaAtrasada = situacaoLegada === "Sem abordagem comercial" || situacaoLegada === "Abordado";
+  const legadaAtrasada =
+    situacaoLegada === "Sem abordagem comercial" || situacaoLegada === "Abordado";
   if (marcoResposta.origem === "evento" && legadaAtrasada) {
     situacao = "Em conversa";
     situacaoOrigem = "evento";
@@ -1575,7 +1744,10 @@ function derivarModeloComercialExt(contato, interacoes) {
     situacaoOrigem,
     ultimaInteracao: ultima ? { tipo: ultima.tipo, em: ultima.data, origem: "evento" } : null,
     proximaAcao: {
-      descricao: ultimaComProximaAcao && ultimaComProximaAcao.proxima_acao ? ultimaComProximaAcao.proxima_acao : null,
+      descricao:
+        ultimaComProximaAcao && ultimaComProximaAcao.proxima_acao
+          ? ultimaComProximaAcao.proxima_acao
+          : null,
       // Prazo do contato tem precedência: é o que Atividades usa.
       prazo:
         contato.proximo_followup != null
@@ -1752,7 +1924,12 @@ function prepararRegistroInteracaoExt(entrada) {
  * cadência de agendamento ("Em agendamento"/"Apresentação enviada"),
  * reaproveitando o MESMO contador `verificacoes_convite`.
  */
-const VA_STATUS_ELEGIVEIS = ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"];
+const VA_STATUS_ELEGIVEIS = [
+  "Convite enviado",
+  "Não aceitou",
+  "Em agendamento",
+  "Apresentação enviada",
+];
 
 /**
  * Família "cadência de agendamento" — mesmo intervalo (7 dias) em todo ciclo,
@@ -1793,7 +1970,8 @@ function getRotuloVerificacaoAceiteExt(status) {
  * compatibilidade de assinatura com o lado CRM.
  */
 function getIntervaloProximaVerificacaoAceiteExt(status, contagemAtual) {
-  if (VA_FAMILIA_AGENDAMENTO.indexOf(status) !== -1) return DIAS_CADENCIA_POR_STATUS["Em agendamento"];
+  if (VA_FAMILIA_AGENDAMENTO.indexOf(status) !== -1)
+    return DIAS_CADENCIA_POR_STATUS["Em agendamento"];
   return DIAS_CADENCIA_POR_STATUS["Não aceitou"];
 }
 
@@ -1853,11 +2031,18 @@ function registrarVerificacaoAceiteExt(contagemAtual, status, agoraISO, hoje) {
   const patch = { verificacoes_convite: nova, verificacao_convite_em: agoraISO };
   if (resultado.exigeNovaData) {
     const dataBase = hoje || hojeISO();
-    patch.proximo_followup = somarDias(dataBase, getIntervaloProximaVerificacaoAceiteExt(status, contagemAtual));
+    patch.proximo_followup = somarDias(
+      dataBase,
+      getIntervaloProximaVerificacaoAceiteExt(status, contagemAtual),
+    );
+  } else {
+    // Última do teto da família: zera de propósito (nunca deixa a data ANTIGA
+    // residual na coluna) — mesma correção de verificacoesAceite.ts
+    // (montarPatchVerificacaoAceite), 2026-08-26.
+    patch.proximo_followup = null;
   }
   return { resultado, patch };
 }
-
 
 /**
  * proximo_followup calculado a partir do novo status — mesma régua de
@@ -1917,7 +2102,8 @@ const REL_ORIGEM_VALIDA_CONECTADO = ["Convite enviado", "Não aceitou"];
 
 /** true quando currentStatus->novoStatus é uma das duas transições que a observação de LinkedIn pode legitimamente propor — nunca rebaixa nem inventa outro destino. */
 function transicaoRelacionamentoValidaExt(statusAtual, novoStatus) {
-  if (novoStatus === "Convite enviado") return REL_ORIGEM_VALIDA_CONVITE_ENVIADO.indexOf(statusAtual) !== -1;
+  if (novoStatus === "Convite enviado")
+    return REL_ORIGEM_VALIDA_CONVITE_ENVIADO.indexOf(statusAtual) !== -1;
   if (novoStatus === "Conectado") return REL_ORIGEM_VALIDA_CONECTADO.indexOf(statusAtual) !== -1;
   return false;
 }

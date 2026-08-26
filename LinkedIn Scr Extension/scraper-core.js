@@ -818,116 +818,56 @@ function scrNomeEmpresaDaPagina(raiz, titulo) {
   return scrNomeEmpresaDoTitulo(titulo);
 }
 
-function scrCampoCsv(valor) {
-  const texto = valor == null ? "" : String(valor);
-  return /[",\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+/**
+ * Cabeçalho do TXT — ORDEM E NOMES EXATOS do dado bruto raspado.
+ *
+ * Reescrito em 2026-08-20, a pedido explícito do usuário: a extensão deixou de
+ * gerar CSV para o CRM (nenhuma coluna de status/prioridade/canal/fonte/
+ * serviço-produto, nenhuma classificação comercial) e virou uma extração pura
+ * — nome, cargo, empresa (contexto de qual página gerou a linha) e LinkedIn,
+ * sem julgamento nenhum embutido. "Empresa" continua aqui apesar de não ter
+ * sido citada explicitamente: sem ela, um TXT com várias empresas raspadas
+ * juntas fica impossível de atribuir a quem trabalha onde.
+ */
+const SCR_LEADS_CABECALHO = ["Nome", "Cargo", "Empresa", "LinkedIn"];
+
+/**
+ * Neutraliza injeção de fórmula (CSV/formula injection, OWASP): um valor que
+ * comece com =, +, - ou @ (após trim) vira fórmula/comando executável se o
+ * TXT for colado numa célula de Excel/Sheets — cargo/empresa vêm de perfis
+ * públicos do LinkedIn, fora do nosso controle. Prefixa com apóstrofo, a
+ * mesma técnica de exportadores de CSV; não muda o texto para quem só lê o
+ * TXT (o apóstrofo antes de "=" já não é comum em texto legítimo).
+ */
+function scrNeutralizarFormula(valor) {
+  return /^[=+\-@]/.test(valor) ? `'${valor}` : valor;
 }
 
 /**
- * Cabeçalho do CSV — ORDEM E NOMES EXATOS exigidos pelo CRM.
- *
- * Especificação do usuário, literal: não renomear, não reordenar, não incluir
- * "Observações". Qualquer alteração aqui quebra a importação.
- *
- * Nenhuma coluna de classificação/decisão comercial entra aqui — não fazem
- * parte do formato do CRM. Desde 2026-08-11 a extensão não filtra mais nada:
- * todo perfil raspado com sucesso vira uma linha aqui, sem exceção.
+ * TXT em blocos legíveis — um contato por bloco, cada campo na sua própria
+ * linha rotulada ("Nome: ...", "Cargo: ..."), blocos separados por linha em
+ * branco. Reescrito em 2026-08-20 (2ª vez no mesmo dia), a pedido explícito
+ * do usuário: o formato anterior (uma linha por contato, colunas separadas
+ * por TAB, pensado para colar em Excel/Sheets) ficava ilegível num editor de
+ * texto comum sempre que o Cargo era longo — a linha quebrava visualmente e
+ * o LinkedIn de um contato se misturava com o Nome do contato seguinte. Como
+ * a extensão não gera mais CSV para o CRM (é extração pura, para leitura
+ * humana), legibilidade em texto puro pesa mais do que colar pronto numa
+ * planilha. Usado tanto para o arquivo baixado quanto para "Copiar tudo"/a
+ * tabela de conferência no painel — um único formato, nunca dois divergentes.
  */
-const SCR_CSV_CABECALHO = [
-  "index",
-  "Nome",
-  "Empresa",
-  "Cargo",
-  // SEM "Área" e SEM "Senioridade" por decisão de 2026-08-05: quem classifica é
-  // o CRM, na importação (prepararContatoImportacao.ts). Elas JÁ estiveram aqui,
-  // preenchidas pela régua espelhada — e o efeito colateral era ruim: um valor
-  // no CSV VENCE a inferência do CRM, então um espelho desatualizado
-  // congelaria a classificação errada no banco. Sem as colunas, o CRM sempre
-  // recalcula com a régua viva.
-  "LinkedIn",
-  "Email",
-  "Telefone",
-  "Status abordagem",
-  "Prioridade",
-  "Canal",
-  "Canais de conversa",
-  "Fonte",
-  "Serviço/Produto",
-];
-
-/** Valores fixos exigidos pela especificação. */
-const SCR_PRIORIDADE_PADRAO = "Média";
-const SCR_SERVICO_PRODUTO_PADRAO = "SIMUL8";
-
-/** Status inicial oficial do CRM para contato novo — nunca inventar outro. */
-const SCR_STATUS_INICIAL = "Não abordado";
-
-/**
- * CSV de leads pronto para a importação do CRM — UMA tabela só, com BOM (abre
- * correto no Excel pt-BR). A v3 gravava duas tabelas no mesmo arquivo separadas
- * por linhas `=== LEADS ===` / `=== EMPRESAS COM ERRO ===`, o que impede
- * importar o arquivo direto como tabela.
- */
-function scrGerarCsvLeads(perfis) {
-  const linhas = (perfis || []).map((p, i) =>
-    [
-      // index sequencial, começando em 1
-      i + 1,
-      p.nome,
-      p.empresa,
-      // Cargo ORIGINAL, nunca o normalizado — é a ÚNICA entrada de que o CRM
-      // precisa para deduzir área e senioridade na importação.
-      p.cargo,
-      // URL já canonizada (sem querystring, sem barra final, minúscula).
-      p.link,
-      "", // Email — não coletado desta página
-      "", // Telefone — não coletado desta página
-      SCR_STATUS_INICIAL,
-      SCR_PRIORIDADE_PADRAO,
-      "", // Canal
-      "", // Canais de conversa
-      "", // Fonte
-      SCR_SERVICO_PRODUTO_PADRAO,
-    ]
-      .map(scrCampoCsv)
-      .join(","),
-  );
-  // BOM para o Excel pt-BR abrir o UTF-8 corretamente.
-  return "﻿" + [SCR_CSV_CABECALHO.join(","), ...linhas].join("\r\n") + "\r\n";
-}
-
-/**
- * Versão de CONFERÊNCIA, separada por TAB — é o formato que cola direto em
- * colunas no Excel/Google Sheets a partir da área de transferência (CSV colado
- * como texto cai todo numa coluna só).
- *
- * Vai além do CSV de propósito: traz área/senioridade (mesma régua do CRM,
- * `regra-crm.js`) para conferência visual — nunca filtro comercial. Desde
- * 2026-08-11 (filtro removido) não existe mais veredito/termos/motivo: todo
- * contato raspado está aqui, sem exceção.
- */
-const SCR_COPIAR_CABECALHO = [
-  "Nome",
-  "Cargo",
-  "Área",
-  "Senioridade",
-  "Empresa",
-  "LinkedIn",
-  "Status abordagem",
-  "Keyword",
-];
-
-function scrGerarTextoParaCopiar(perfis) {
-  const linhas = (perfis || []).map((p) =>
-    [p.nome, p.cargo, p.area, p.senioridade, p.empresa, p.link, SCR_STATUS_INICIAL, p.keyword]
-      .map((v) =>
+function scrGerarTextoLeads(perfis) {
+  const blocos = (perfis || []).map((p) => {
+    const valores = [p.nome, p.cargo, p.empresa, p.link].map((v) =>
+      scrNeutralizarFormula(
         String(v == null ? "" : v)
           .replace(/[\t\r\n]+/g, " ")
           .trim(),
-      )
-      .join("\t"),
-  );
-  return [SCR_COPIAR_CABECALHO.join("\t"), ...linhas].join("\n");
+      ),
+    );
+    return SCR_LEADS_CABECALHO.map((rotulo, i) => `${rotulo}: ${valores[i]}`).join("\n");
+  });
+  return blocos.join("\n\n");
 }
 
 /**
@@ -953,13 +893,21 @@ function scrParsearKeywords(texto) {
   return saida.length ? saida : [""];
 }
 
-/** CSV separado de falhas/rejeições — auditoria, nunca descarte silencioso. */
-function scrGerarCsvDescartes(itens) {
+/** TXT separado de falhas/rejeições — auditoria, nunca descarte silencioso. */
+function scrGerarTextoDescartes(itens) {
   const cabecalho = ["Tipo", "Empresa/URL", "Motivo", "Detalhe", "Quando"];
   const linhas = (itens || []).map((i) =>
-    [i.tipo, i.referencia, i.motivo, i.detalhe, i.quando].map(scrCampoCsv).join(","),
+    [i.tipo, i.referencia, i.motivo, i.detalhe, i.quando]
+      .map((v) =>
+        scrNeutralizarFormula(
+          String(v == null ? "" : v)
+            .replace(/[\t\r\n]+/g, " ")
+            .trim(),
+        ),
+      )
+      .join("\t"),
   );
-  return "﻿" + [cabecalho.join(","), ...linhas].join("\r\n") + "\r\n";
+  return [cabecalho.join("\t"), ...linhas].join("\n");
 }
 
 // Export para os testes (node) sem afetar o carregamento como script clássico
@@ -996,15 +944,10 @@ if (typeof module !== "undefined" && module.exports) {
     scrSlugEmpresaDaUrl,
     scrMesmaEmpresa,
     scrValidarPagina,
-    scrGerarCsvLeads,
-    SCR_PRIORIDADE_PADRAO,
-    SCR_SERVICO_PRODUTO_PADRAO,
-    scrGerarCsvDescartes,
-    scrGerarTextoParaCopiar,
-    SCR_COPIAR_CABECALHO,
+    scrGerarTextoLeads,
+    scrGerarTextoDescartes,
+    SCR_LEADS_CABECALHO,
     scrParsearKeywords,
     SCR_MOTIVOS,
-    SCR_CSV_CABECALHO,
-    SCR_STATUS_INICIAL,
   };
 }

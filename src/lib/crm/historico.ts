@@ -112,42 +112,59 @@ export type ParametrosAtualizarContatoComStatus = {
 /**
  * Atualiza `contatos` e, quando a atualização inclui troca de status,
  * condiciona o UPDATE ao status ainda ser o mesmo lido na tela
- * (compare-and-swap via `.eq("status", statusAnterior)`, mesmo padrão de
- * `registrarVerificacaoAceiteMut` em useAtividadesData.ts) e registra a
- * transição no histórico. Extraído de 4 mutations quase idênticas
- * (contatos/index.tsx, contatos/$id.tsx, empresas/$id.tsx,
- * useAtividadesData.ts) para ter UMA fonte única da regra de concorrência —
- * nunca duas réguas divergentes.
+ * (compare-and-swap) e registra a transição no histórico. Extraído de 4
+ * mutations quase idênticas (contatos/index.tsx, contatos/$id.tsx,
+ * empresas/$id.tsx, useAtividadesData.ts) para ter UMA fonte única da regra
+ * de concorrência — nunca duas réguas divergentes.
  *
- * Sem `transicao`, é um UPDATE comum (sem CAS, sem histórico) — usado por
- * todo campo que não é status.
+ * ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
+ * operacional): quando `transicao` está presente, delega inteiramente à RPC
+ * `crm_transicao_status_contato` (migration
+ * 20260825220000_transicao_status_contato_atomica.sql, homologada contra o
+ * banco real: sucesso, CAS falho com rollback comprovado — 0 linhas
+ * alteradas, allowlist rejeitando coluna não permitida, concorrência real
+ * com 2 chamadas simultâneas). CAS e INSERT do histórico passam a ser UMA
+ * transação Postgres — nunca mais "UPDATE confirma, histórico falha
+ * separado" (o padrão anterior, best-effort client-side). `patch` continua
+ * podendo conter qualquer campo do formulário de contato (nome, cargo,
+ * motivo_perda, verificacoes_convite etc.) — a RPC valida contra a mesma
+ * allowlist de colunas já graváveis hoje (nunca id/created_at/updated_at/
+ * colunas geradas), rejeitando com erro claro qualquer chave fora dela.
  *
- * Lança um erro claro quando o CAS não encontra nenhuma linha (0 rows
- * afetadas): clique duplo/resposta fora de ordem/edição concorrente já
- * mudou o status para outra coisa — nunca sobrescreve silenciosamente uma
- * transição mais nova nem duplica o histórico.
+ * Sem `transicao`, continua um UPDATE comum via PostgREST (sem CAS, sem
+ * histórico) — usado por todo campo que não é status, sem mudança de
+ * comportamento.
+ *
+ * Lança o MESMO erro claro de antes quando o CAS não encontra nenhuma linha
+ * (0 rows afetadas): clique duplo/resposta fora de ordem/edição concorrente
+ * já mudou o status para outra coisa — nunca sobrescreve silenciosamente
+ * uma transição mais nova nem duplica o histórico.
  */
 export async function atualizarContatoComTransicaoStatus(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: SupabaseClient<any>,
   { id, patch, transicao }: ParametrosAtualizarContatoComStatus,
 ): Promise<void> {
-  let query = supabase.from("contatos").update(patch as never).eq("id", id);
-  if (transicao) {
-    query = query.eq("status" as never, transicao.statusAnterior as never);
+  if (!transicao) {
+    const { error } = await supabase.from("contatos").update(patch as never).eq("id", id);
+    if (error) throw error;
+    return;
   }
-  const { data, error } = await query.select("id");
-  if (error) throw error;
-  if (transicao && (!data || data.length === 0)) {
+  const { data, error } = await supabase.rpc("crm_transicao_status_contato", {
+    p_contato_id: id,
+    p_patch: patch,
+    p_status_anterior: transicao.statusAnterior,
+    p_status_novo: transicao.statusNovo,
+    p_empresa_id: transicao.empresaId,
+    p_origem_alteracao: transicao.origemAlteracao,
+  });
+  if (error) {
+    if (error.message?.includes("CONCORRENCIA")) {
+      throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+    }
+    throw error;
+  }
+  if (!(data as { ok?: boolean } | null)?.ok) {
     throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
-  }
-  if (transicao) {
-    await registrarTransicaoStatus(supabase, {
-      contatoId: id,
-      empresaId: transicao.empresaId,
-      statusAnterior: transicao.statusAnterior,
-      statusNovo: transicao.statusNovo,
-      origemAlteracao: transicao.origemAlteracao,
-    });
   }
 }

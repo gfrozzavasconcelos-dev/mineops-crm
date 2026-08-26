@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -42,10 +42,21 @@ export function MotivoPerdaDialog({ open, onCancel, onConfirm, pending, entidade
   const exigeFollowup = motivoExigeFollowup(motivos);
   const valido = isPerdaMotivosValido(motivos) && (!exigeFollowup || !!dataFollowup);
 
+  // Só limpa o formulário quando o diálogo FECHA de fato (achado da auditoria
+  // global — bug real corrigido): antes, o botão "Confirmar perda" limpava
+  // `motivos`/`observacao`/`dataFollowup` no mesmo clique, antes de saber se
+  // `onConfirm` (mutation assíncrona no chamador) teve sucesso. Se a mutation
+  // falhasse e o diálogo permanecesse aberto (todos os consumidores só fecham
+  // no `onSuccess`), o usuário perdia tudo que tinha preenchido sem aviso.
+  useEffect(() => {
+    if (!open) {
+      setMotivos([]);
+      setObservacao("");
+      setDataFollowup("");
+    }
+  }, [open]);
+
   function fechar() {
-    setMotivos([]);
-    setObservacao("");
-    setDataFollowup("");
     onCancel();
   }
 
@@ -93,12 +104,8 @@ export function MotivoPerdaDialog({ open, onCancel, onConfirm, pending, entidade
             disabled={!valido || pending}
             onClick={() => {
               const obs = observacao.trim();
-              const m = motivos;
               const followup = exigeFollowup ? dataFollowup : undefined;
-              setMotivos([]);
-              setObservacao("");
-              setDataFollowup("");
-              onConfirm(m, obs || null, followup);
+              onConfirm(motivos, obs || null, followup);
             }}
           >
             {pending ? "Salvando…" : "Confirmar perda"}

@@ -15,9 +15,41 @@
  * que as empresas novas forem criadas em lote. Empresa AMBÍGUA ou com nome
  * inválido continua invalidando a linha (nunca escolhe sozinha).
  */
-import { classificarAreaContatoDetalhado, classificarSenioridadeContato, normalizarCanaisConversa } from "./classify";
+import {
+  classificarAreaContatoDetalhado,
+  classificarSenioridadeContato,
+  normalizarCanaisConversa,
+} from "./classify";
 import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "./situacao";
-import { normalizarServicosProduto, type ResolucaoEmpresaImportacao } from "./dedupe";
+import {
+  normalizarEmpresaChaveComparacao,
+  normalizarEmpresaChaveEstrita,
+} from "./identidadeEmpresa";
+import type { ResolucaoEmpresaImportacao } from "./dedupe";
+import type { ServicoProdutoContato } from "./constants";
+
+/**
+ * Regra comercial fixa desta importação (2026-08-20, a pedido explícito do
+ * usuário): todo contato criado por este fluxo entra com Prioridade "Média"
+ * e produto de interesse "SIMUL8", independente do que vier no CSV — o
+ * classificador automático de prioridade (`classificarContato`) e a coluna
+ * "Serviço/Produto" do arquivo NÃO se aplicam aqui.
+ *
+ * ESTENDIDA em 2026-08-25 (pedido explícito do usuário) para também fixar
+ * Canal = "LinkedIn" (`CANAL_IMPORTACAO`, valor canônico de `CANAIS` em
+ * constants.ts) e Responsável = "Guilherme" (`ctx.responsavelIdImportacao`,
+ * resolvido pelo CHAMADOR via `resolverResponsavelPorPrimeiroNome` —
+ * responsaveis.ts — nunca lido do CSV, nunca um UUID fixo aqui). Regra
+ * OBRIGATÓRIA da importação, não um fallback visual: mesmo que o arquivo
+ * traga "Canal=E-mail" ou nenhum responsável, o payload final sempre sai com
+ * os três valores fixos abaixo. Vale só para contatos NOVOS — a análise de
+ * dedupe (dedupe.ts) nunca deixa esta função ser chamada para um contato já
+ * existente ser atualizado; ver `analisarContatosParaImportar`.
+ */
+const PRIORIDADE_IMPORTACAO = "Média";
+const SERVICOS_PRODUTOS_IMPORTACAO: ServicoProdutoContato[] = ["SIMUL8"];
+/** Valor canônico de `CANAIS` (constants.ts) — nunca uma variante textual própria. */
+const CANAL_IMPORTACAO = "LinkedIn";
 
 export type LinhaContatoPreparada = {
   linha: number;
@@ -31,10 +63,8 @@ export type LinhaContatoPreparada = {
   motivoInvalido?: string;
   avisoEmpresaDivergente?: string;
   fallbackArea?: boolean;
-  senioridadeInferida?: boolean;
+  fallbackSenioridade?: boolean;
   statusNaoReconhecido?: boolean;
-  /** Tokens da célula "Serviço/Produto" não reconhecidos (nunca bloqueiam a linha, só entram no aviso do preview). */
-  servicosProdutoInvalidos?: string[];
 };
 
 export function prepararLinhaContatoCSV(
@@ -44,6 +74,14 @@ export function prepararLinhaContatoCSV(
     empresaIdByName?: Record<string, string>;
     empresaFixa?: { id: string; nome: string };
     resolverEmpresaPorNome?: (nomeCsv: string) => ResolucaoEmpresaImportacao | null;
+    /**
+     * Regra obrigatória da importação (2026-08-25) — id do responsável
+     * "Guilherme", resolvido pelo chamador (`resolverResponsavelPorPrimeiroNome`,
+     * responsaveis.ts) contra a tabela `responsaveis` real. Obrigatório (não
+     * opcional) de propósito: torna impossível compilar uma chamada que
+     * esqueça de resolver o responsável antes de preparar o payload.
+     */
+    responsavelIdImportacao: string;
   },
 ): LinhaContatoPreparada {
   const nome = (r["Nome"] ?? r["nome"] ?? "").trim();
@@ -57,7 +95,16 @@ export function prepararLinhaContatoCSV(
 
   if (ctx.empresaFixa) {
     empresaId = ctx.empresaFixa.id;
-    if (empresaCsvNome && empresaCsvNome.toLowerCase().trim() !== ctx.empresaFixa.nome.toLowerCase().trim()) {
+    // Comparação tolerante (fonte única identidadeEmpresa.ts — achado desta
+    // auditoria): antes era `.toLowerCase().trim()` puro, então "Vale S.A."
+    // no CSV avisava divergência mesmo importando na página da empresa
+    // "Vale", apesar de serem a mesma empresa pela régua oficial do resto do
+    // sistema (dedupe.ts, vinculoEmpresa.ts, duplicadosEmpresas.ts).
+    if (
+      empresaCsvNome &&
+      normalizarEmpresaChaveComparacao(empresaCsvNome) !==
+        normalizarEmpresaChaveComparacao(ctx.empresaFixa.nome)
+    ) {
       avisoEmpresaDivergente = `Empresa "${empresaCsvNome}" no arquivo será substituída por "${ctx.empresaFixa.nome}" (empresa desta página)`;
     }
   } else if (ctx.resolverEmpresaPorNome) {
@@ -71,60 +118,123 @@ export function prepararLinhaContatoCSV(
     } else {
       const resolucao = ctx.resolverEmpresaPorNome(empresaCsvNome);
       if (!resolucao) {
-        return { linha, nome, linkedin, email, empresaId: null, payload: null, motivoInvalido: `Empresa "${empresaCsvNome}" não encontrada` };
+        return {
+          linha,
+          nome,
+          linkedin,
+          email,
+          empresaId: null,
+          payload: null,
+          motivoInvalido: `Empresa "${empresaCsvNome}" não encontrada`,
+        };
       } else if (resolucao.status === "existing") {
         empresaId = resolucao.empresaId;
       } else if (resolucao.status === "new") {
-        empresaNovaPendente = { chave: resolucao.chave as string, nomeExibicao: resolucao.nomeExibicao };
+        empresaNovaPendente = {
+          chave: resolucao.chave as string,
+          nomeExibicao: resolucao.nomeExibicao,
+        };
       } else if (resolucao.status === "ambiguous") {
         const nomesCandidatos = (resolucao.candidatos ?? []).map((c) => c.nome).join(", ");
         return {
-          linha, nome, linkedin, email, empresaId: null, payload: null,
+          linha,
+          nome,
+          linkedin,
+          email,
+          empresaId: null,
+          payload: null,
           motivoInvalido: `Empresa "${empresaCsvNome}" é ambígua (candidatas: ${nomesCandidatos}) — revisão manual necessária`,
         };
       } else {
-        return { linha, nome, linkedin, email, empresaId: null, payload: null, motivoInvalido: `Nome de empresa inválido: "${empresaCsvNome}"` };
+        return {
+          linha,
+          nome,
+          linkedin,
+          email,
+          empresaId: null,
+          payload: null,
+          motivoInvalido: `Nome de empresa inválido: "${empresaCsvNome}"`,
+        };
       }
     }
   } else {
-    const chave = empresaCsvNome.toLowerCase().trim();
-    empresaId = chave ? ctx.empresaIdByName?.[chave] ?? null : null;
+    // Nenhuma chamada real usa este ramo hoje (nem empresaFixa nem
+    // resolverEmpresaPorNome) — mantido por completude da assinatura. Chave
+    // trocada para a fonte única (achado desta auditoria), consistente com
+    // os outros dois ramos acima.
+    const chave = normalizarEmpresaChaveEstrita(empresaCsvNome);
+    empresaId = chave ? (ctx.empresaIdByName?.[chave] ?? null) : null;
   }
 
-  if (!nome) return { linha, nome, linkedin, email, empresaId, payload: null, motivoInvalido: "Nome vazio" };
+  if (!nome)
+    return { linha, nome, linkedin, email, empresaId, payload: null, motivoInvalido: "Nome vazio" };
   if (!ctx.resolverEmpresaPorNome && !ctx.empresaFixa && !empresaId) {
     return {
-      linha, nome, linkedin, email, empresaId, payload: null,
+      linha,
+      nome,
+      linkedin,
+      email,
+      empresaId,
+      payload: null,
       motivoInvalido: `Empresa "${empresaCsvNome || "—"}" não encontrada`,
     };
   }
 
   const cargo = r["Cargo"] ?? r["cargo"] ?? "—";
+  // "Área"/"Senioridade" no CSV (se vierem — arquivo antigo, ou coladas por
+  // engano) NUNCA decidem o valor final: o CRM sempre calcula os dois só a
+  // partir do Cargo (decisão do negócio, ver classificarAreaContatoDetalhado/
+  // classificarSenioridadeContato em classify.ts) — nenhuma das duas colunas
+  // faz mais parte do modelo de importação (2026-08-20, a pedido explícito do
+  // usuário: "o CRM precisa identificar automaticamente a área e senioridade
+  // com base na nomenclatura do cargo"). `areaOriginal` continua lido, só como
+  // sinal SECUNDÁRIO de senioridade (classificarSenioridadeContato consulta o
+  // cargo primeiro; área só entra se o cargo não render nada).
   const areaOriginal = r["Área"] ?? r["Area"] ?? r["area"] ?? null;
-  const senioridadeCsv = (r["Senioridade"] ?? "").trim() || null;
-  const { area, fallback: fallbackArea } = classificarAreaContatoDetalhado({ cargo, areaOriginal, senioridade: senioridadeCsv });
-  const senioridade = senioridadeCsv ?? classificarSenioridadeContato({ cargo, areaOriginal });
-  const senioridadeInferida = !senioridadeCsv;
+  const { area, fallback: fallbackArea } = classificarAreaContatoDetalhado({ cargo, areaOriginal });
+  const senioridade = classificarSenioridadeContato({ cargo, areaOriginal });
+  const fallbackSenioridade = senioridade === "Outro";
   const statusRaw = r["Status abordagem"] ?? r["Status"] ?? r["status"] ?? "";
   const status = normalizarStatusAbordagem(statusRaw);
   const statusNaoReconhecido = !!statusRaw.trim() && !isStatusAbordagemReconhecido(statusRaw);
   const canaisConversaRaw = r["Canais de conversa"] ?? r["Canais"] ?? r["canais_conversa"] ?? "";
   const canais_conversa = normalizarCanaisConversa(canaisConversaRaw);
-  const observacoes = r["Observações"] ?? r["Observacoes"] ?? r["observacoes"] ?? null;
-  const servicoProdutoRaw = r["Serviço/Produto"] ?? r["Servico/Produto"] ?? r["servico_produto"] ?? null;
-  const { valores: servicos_produtos, invalidos: servicosProdutoInvalidos } = normalizarServicosProduto(servicoProdutoRaw);
 
+  // Prioridade, Serviço/Produto, Canal, Responsável e Observações não são
+  // decididos pelo CSV — mesmo vindo de um arquivo com essas colunas
+  // preenchidas, o valor do arquivo nunca é usado aqui (ver
+  // PRIORIDADE_IMPORTACAO/SERVICOS_PRODUTOS_IMPORTACAO/CANAL_IMPORTACAO
+  // acima e ctx.responsavelIdImportacao).
   const payload: Record<string, unknown> = {
-    nome, cargo, empresa_id: empresaId, area, senioridade,
-    linkedin, email, telefone: r["Telefone"] ?? null,
-    status, prioridade: r["Prioridade"] ?? "Média",
-    canal_principal: r["Canal"] ?? null, fonte: r["Fonte"] ?? "LinkedIn",
-    canais_conversa, observacoes, servicos_produtos,
+    nome,
+    cargo,
+    empresa_id: empresaId,
+    area,
+    senioridade,
+    linkedin,
+    email,
+    telefone: r["Telefone"] ?? null,
+    status,
+    prioridade: PRIORIDADE_IMPORTACAO,
+    canal_principal: CANAL_IMPORTACAO,
+    fonte: r["Fonte"] ?? "LinkedIn",
+    canais_conversa,
+    observacoes: null,
+    servicos_produtos: SERVICOS_PRODUTOS_IMPORTACAO,
+    responsavel_id: ctx.responsavelIdImportacao,
   };
 
   return {
-    linha, nome, linkedin, email, empresaId, empresaNovaPendente, payload,
-    avisoEmpresaDivergente, fallbackArea, senioridadeInferida, statusNaoReconhecido,
-    servicosProdutoInvalidos: servicosProdutoInvalidos.length > 0 ? servicosProdutoInvalidos : undefined,
+    linha,
+    nome,
+    linkedin,
+    email,
+    empresaId,
+    empresaNovaPendente,
+    payload,
+    avisoEmpresaDivergente,
+    fallbackArea,
+    fallbackSenioridade,
+    statusNaoReconhecido,
   };
 }

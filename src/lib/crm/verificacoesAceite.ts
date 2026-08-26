@@ -48,6 +48,7 @@ import {
   getTipoAtividadeContato,
   isFollowupHoje,
   isFollowupVencido,
+  diasDeAtraso,
   type ContatoParaAtividade,
 } from "./atividades";
 
@@ -125,7 +126,9 @@ export function getIntervaloProximaVerificacaoAceite(
   status: string,
   contagemAtual: number,
 ): number {
-  return FAMILIA_AGENDAMENTO.includes(status) ? DIAS_CADENCIA_AGENDAMENTO : DIAS_2A_VERIFICACAO_ACEITE;
+  return FAMILIA_AGENDAMENTO.includes(status)
+    ? DIAS_CADENCIA_AGENDAMENTO
+    : DIAS_2A_VERIFICACAO_ACEITE;
 }
 
 export type ResultadoVerificacaoAceite = {
@@ -210,14 +213,22 @@ export function montarPatchVerificacaoAceite(
     verificacoes_convite: resultado.novaContagem,
     verificacao_convite_em: agoraISO,
   };
-  // Só enquanto houver verificação seguinte. Na última do teto da família,
-  // empurrar a data manteria o contato aparecendo como pendente para sempre,
-  // que é exatamente o volume de atrasadas que o teto existe para eliminar.
   if (resultado.exigeNovaData) {
+    // Ainda há verificação seguinte — agenda a próxima.
     patch.proximo_followup = somarDias(
       hoje,
       getIntervaloProximaVerificacaoAceite(status, contagemAtual),
     );
+  } else {
+    // Última do teto da família: `estaNaCategoriaEspecialVerificacao` já tira
+    // o contato da lista/contagem normal de atrasadas independente da data,
+    // mas até aqui a coluna em si ficava com o valor ANTIGO (às vezes já
+    // vencido) — resíduo silencioso que sobrevivia à classificação e podia
+    // vazar para qualquer consumidor que leia `proximo_followup` bruto sem
+    // passar por essa classificação (BI, extensão, export). Zerar aqui de
+    // propósito: nenhuma atividade futura/vencida residual, nunca uma data
+    // nova inventada.
+    patch.proximo_followup = null;
   }
   return { resultado, patch };
 }
@@ -270,7 +281,8 @@ type ContatoParaVerificacao = ContatoParaAtividade & { verificacoes_convite?: nu
  * nunca comparar a data isoladamente, nem checar só o status.
  */
 export function contatoTemAcaoPendente(contato: ContatoParaVerificacao): boolean {
-  if (estaNaCategoriaEspecialVerificacao(contato.verificacoes_convite ?? 0, contato.status)) return false;
+  if (estaNaCategoriaEspecialVerificacao(contato.verificacoes_convite ?? 0, contato.status))
+    return false;
   return getTipoAtividadeContato(contato) !== null;
 }
 
@@ -333,11 +345,85 @@ export function contatoTemFollowupComercialHoje(contato: ContatoParaVerificacao)
 }
 
 /** Contatos com verificação de aceite vencida — nunca inclui follow-up comercial (ver cabeçalho da seção). */
-export function getVerificacoesAceiteVencidas<T extends ContatoParaVerificacao>(contatos: T[]): T[] {
+export function getVerificacoesAceiteVencidas<T extends ContatoParaVerificacao>(
+  contatos: T[],
+): T[] {
   return contatos.filter(contatoTemVerificacaoAceiteVencida);
 }
 
 /** Contatos com follow-up comercial vencido — nunca inclui verificação de aceite (ver cabeçalho da seção). */
-export function getFollowupsComerciaisVencidos<T extends ContatoParaVerificacao>(contatos: T[]): T[] {
+export function getFollowupsComerciaisVencidos<T extends ContatoParaVerificacao>(
+  contatos: T[],
+): T[] {
   return contatos.filter(contatoTemFollowupComercialVencido);
+}
+
+// ---------------------------------------------------------------------------
+// BI "Qualidade da Operação" — estado ATUAL do backlog de vencidos (nunca
+// filtrado por período, mesmo princípio do cabeçalho acima). Reaproveita
+// SEMPRE getVerificacoesAceiteVencidas/getFollowupsComerciaisVencidos como
+// população de entrada — nunca uma segunda régua de "vencido".
+// ---------------------------------------------------------------------------
+
+/**
+ * Mediana (não média — reduz distorção de casos muito antigos) dos dias
+ * ÚTEIS de atraso de uma lista de contatos já vencidos (tipicamente o
+ * resultado de getFollowupsComerciaisVencidos OU getVerificacoesAceiteVencidas
+ * — nunca as duas populações juntas, ver cabeçalho da seção acima). `null`
+ * quando a lista está vazia — nenhum atraso para medir, nunca "0 dias" (que
+ * sugeriria um caso real no limite do prazo).
+ */
+export function medianaDiasUteisAtraso(
+  contatos: { proximo_followup?: string | null }[],
+): number | null {
+  const dias = contatos
+    .map((c) => (c.proximo_followup ? diasDeAtraso(c.proximo_followup) : 0))
+    .sort((a, b) => a - b);
+  const n = dias.length;
+  if (n === 0) return null;
+  return n % 2 === 1 ? dias[(n - 1) / 2] : (dias[n / 2 - 1] + dias[n / 2]) / 2;
+}
+
+export type PendenciaCritica = {
+  id: string;
+  nome: string;
+  empresaId: string | null;
+  status: string;
+  tipo: "aceite" | "followup";
+  diasUteisAtraso: number;
+};
+
+/**
+ * Top-N pendências mais urgentes para triagem rápida (BI "Qualidade da
+ * Operação", bloco "Pendências críticas") — combina verificação de aceite
+ * vencida e follow-up comercial vencido NUM ÚNICO RANKING (cada item rotulado
+ * com seu `tipo`), ordenado por dias úteis de atraso decrescente. Isto NÃO
+ * viola a regra de nunca somar as duas populações numa métrica: aqui não há
+ * contagem nem percentual combinado, só uma lista de itens individuais para
+ * triagem, cada um com seu tipo explícito — os dois KPIs de contagem
+ * continuam sempre separados (getVerificacoesAceiteVencidas/
+ * getFollowupsComerciaisVencidos, nunca somados).
+ */
+export function getPendenciasCriticas<
+  T extends ContatoParaVerificacao & { id: string; nome: string; empresa_id: string | null },
+>(contatos: T[], limite = 10): PendenciaCritica[] {
+  const aceite = getVerificacoesAceiteVencidas(contatos).map((c): PendenciaCritica => ({
+    id: c.id,
+    nome: c.nome,
+    empresaId: c.empresa_id,
+    status: c.status,
+    tipo: "aceite",
+    diasUteisAtraso: c.proximo_followup ? diasDeAtraso(c.proximo_followup) : 0,
+  }));
+  const followup = getFollowupsComerciaisVencidos(contatos).map((c): PendenciaCritica => ({
+    id: c.id,
+    nome: c.nome,
+    empresaId: c.empresa_id,
+    status: c.status,
+    tipo: "followup",
+    diasUteisAtraso: c.proximo_followup ? diasDeAtraso(c.proximo_followup) : 0,
+  }));
+  return [...aceite, ...followup]
+    .sort((a, b) => b.diasUteisAtraso - a.diasUteisAtraso)
+    .slice(0, limite);
 }

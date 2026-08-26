@@ -18,7 +18,6 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/AuthProvider";
 import { RouteGuard, ROTAS_PUBLICAS } from "@/components/auth/RouteGuard";
-import { UserMenu } from "@/components/auth/UserMenu";
 
 
 
@@ -27,16 +26,16 @@ function NotFoundComponent() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">Página não encontrada</h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist or has been moved.
+          A página que você procura não existe ou foi movida.
         </p>
         <div className="mt-6">
           <Link
             to="/"
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Go home
+            Voltar ao início
           </Link>
         </div>
       </div>
@@ -69,10 +68,10 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
+          Esta página não carregou
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
+          Algo deu errado do nosso lado. Tente atualizar a página ou volte ao início.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
@@ -82,13 +81,13 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
             }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Try again
+            Tentar novamente
           </button>
           <a
             href="/"
             className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
           >
-            Go home
+            Voltar ao início
           </a>
         </div>
       </div>
@@ -173,12 +172,16 @@ function RootComponent() {
               <div className="min-h-screen flex w-full bg-background">
                 <AppSidebar />
                 <div className="flex-1 flex flex-col min-w-0">
-                  <header className="h-12 flex items-center justify-between border-b bg-card px-3 gap-2 sticky top-0 z-10">
-                    <div className="flex items-center gap-2">
-                      <SidebarTrigger />
-                      <div className="text-sm font-medium text-muted-foreground">CRM EC Projetos</div>
-                    </div>
-                    <UserMenu />
+                  {/* Topbar só existe (e só precisa existir) no viewport mobile —
+                      abaixo de 768px a sidebar vira overlay (useIsMobile) e some
+                      da tela; sem este gatilho não havia NENHUMA forma de reabrir
+                      a navegação no celular (bug real corrigido no redesign
+                      "Precision Enterprise", 2026-08-23: SidebarTrigger existia
+                      no primitivo mas nunca tinha sido usado em lugar nenhum). No
+                      desktop a própria sidebar já tem seu botão de recolher. */}
+                  <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 md:hidden">
+                    <SidebarTrigger />
+                    <span className="text-sm font-semibold text-foreground">EC Projetos</span>
                   </header>
                   <main className="flex-1 min-w-0">
                     <Outlet />

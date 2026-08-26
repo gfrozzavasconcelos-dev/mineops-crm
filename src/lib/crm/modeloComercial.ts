@@ -31,6 +31,7 @@ import {
   type TipoEventoComercial,
 } from "./constants";
 import { estaNaCategoriaEspecialVerificacao } from "./verificacoesAceite";
+import { isEventoExecucaoCadencia, rotuloEventoExecucaoCadencia } from "./execucaoCadencia";
 import {
   isPropostaComercialObjetiva,
   isComunicacaoAtivaEnviada,
@@ -238,6 +239,12 @@ export function canonizarTipoInteracao(tipo: string | null | undefined): string 
 export function rotuloTipoInteracao(tipo: string | null | undefined): string {
   const evento = reconhecerEventoComercial(tipo);
   if (evento) return LABEL_EVENTO_COMERCIAL[evento];
+  // Eventos técnicos de execução de cadência (execucaoCadencia.ts) nunca são
+  // marco comercial (reconhecerEventoComercial não os reconhece, de
+  // propósito), mas continuam visíveis no histórico bruto do contato — sem
+  // isto, cairiam no fallback abaixo (o slug cru, ilegível para o operador).
+  const rotuloTecnico = rotuloEventoExecucaoCadencia(tipo);
+  if (rotuloTecnico) return rotuloTecnico;
   const texto = String(tipo ?? "").trim();
   return texto || "—";
 }
@@ -348,8 +355,15 @@ export function derivarModeloComercial(
   interacoes: InteracaoModelo[] = [],
 ): ModeloComercialContato {
   const status = contato.status;
+  // Eventos técnicos de execução de cadência (verificacao_aceite_executada/
+  // followup_reagendado — execucaoCadencia.ts) NUNCA entram aqui: não são
+  // marco comercial (o loop abaixo já os ignoraria) e, sem este filtro,
+  // dominariam "última interação"/"próxima ação" por serem os mais
+  // frequentes — desmontando o resumo da jornada com bookkeeping técnico em
+  // vez do último toque comercial de fato. Continuam visíveis no histórico
+  // bruto da ficha do contato (não são escondidos, só não competem aqui).
   const ordenadas = [...interacoes]
-    .filter((i) => i && i.data)
+    .filter((i) => i && i.data && !isEventoExecucaoCadencia(i.tipo))
     .sort((a, b) => (a.data < b.data ? -1 : 1));
 
   let convite: InteracaoModelo | null = null;

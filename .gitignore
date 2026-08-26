@@ -58,6 +58,12 @@ supabase/.temp/
 # Playwright MCP session artifacts (screenshots, snapshots, logs)
 .playwright-mcp/
 
+# Configuração local do Claude Code — settings.local.json registra comandos
+# aprovados literalmente, podendo conter credenciais coladas em um comando
+# (achado real: token de acesso do Supabase CLI). Nunca commitar; é
+# configuração pessoal da máquina, não do projeto.
+.claude/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

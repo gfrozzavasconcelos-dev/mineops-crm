@@ -123,7 +123,10 @@ test("19. Acentos não alteram o resultado", () => {
 test("20. Expressão específica vence palavra genérica (Project Engineer → Projetos, não Engenharia)", () => {
   const resultado = inferirAreaContato({ cargo: "Project Engineer" });
   assert.equal(resultado.area, "Projetos");
-  assert.ok(resultado.alternatives.includes("Engenharia"), "Engenharia deveria aparecer como alternativa");
+  assert.ok(
+    resultado.alternatives.some((a) => a.area === "Engenharia"),
+    "Engenharia deveria aparecer como alternativa",
+  );
 });
 
 test("20b. Operational Excellence Manager nunca cai em Operações mesmo contendo 'operational'", () => {

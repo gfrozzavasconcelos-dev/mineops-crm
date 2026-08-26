@@ -643,7 +643,14 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                                 const chave = `${a.contatoId}:verificacaoAceite`;
                                 salvandoPorContato.add(chave);
                                 registrarVerificacaoAceiteMut.mutate(
-                                  { id: a.contatoId, contagemAtual: a.verificacoesConvite, status: a.statusCadencia },
+                                  {
+                                    id: a.contatoId,
+                                    contagemAtual: a.verificacoesConvite,
+                                    status: a.statusCadencia,
+                                    empresaId: a.empresaId,
+                                    responsavelId: a.responsavelId,
+                                    prazoAnterior: a.dataPrevista,
+                                  },
                                   { onSettled: () => salvandoPorContato.remove(chave) },
                                 );
                               }}
@@ -652,7 +659,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                             </Button>
                           ) : (
                             podeReagendar && (
-                              <Button size="icon" variant="ghost" disabled={reagendarContatoMut.isPending} title={a.rotuloReagendar!} aria-label={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia })}>
+                              <Button size="icon" variant="ghost" disabled={reagendarContatoMut.isPending} title={a.rotuloReagendar!} aria-label={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia, empresaId: a.empresaId, responsavelId: a.responsavelId, prazoAnterior: a.dataPrevista })}>
                                 <CalendarClock className="h-4 w-4 text-warning-foreground" />
                               </Button>
                             )

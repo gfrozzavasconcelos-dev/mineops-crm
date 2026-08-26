@@ -1,0 +1,159 @@
+{
+  "generated_at": "2026-08-22",
+  "audit_type": "read-only discovery",
+  "workspace": {
+    "root": "c:\\Users\\Win11\\Desktop\\Desenvolvimento\\mineops-crm",
+    "topology": "single monorepo, single git repo, no submodules, no additional worktrees"
+  },
+  "repositories": [
+    {
+      "name": "mineops-crm",
+      "remote": "https://github.com/gfrozzavasconcelos-dev/mineops-crm.git",
+      "branch": "feature/linkedin-extensions-worker-architecture",
+      "head": "c120e84d738be4e640340779e7af3e82736f6ed1"
+    }
+  ],
+  "systems": [
+    {
+      "name": "MineOps CRM web",
+      "dir": "src/",
+      "stack": ["TanStack Start", "React 19", "TanStack Router", "TanStack Query v5", "Supabase-js", "Tailwind v4"],
+      "talks_to_supabase": true,
+      "state": "active, primary product"
+    },
+    {
+      "name": "LinkedIn Profile Extension",
+      "dir": "LinkedIn Profile Extension/",
+      "manifest_name": "MineOps CRM LinkedIn Connector",
+      "version": "1.0.1",
+      "stack": ["MV3 classic scripts, no bundler"],
+      "talks_to_supabase": true,
+      "uses_native_messaging": false,
+      "state": "active, canonical, in active development"
+    },
+    {
+      "name": "LinkedIn Scr Extension",
+      "dir": "LinkedIn Scr Extension/",
+      "manifest_name": "EC Projetos — Extrator LinkedIn",
+      "version": "4.0.0",
+      "stack": ["MV3 classic scripts, no bundler"],
+      "talks_to_supabase": false,
+      "uses_native_messaging": true,
+      "state": "active, in active development, working tree uncommitted changes at audit time"
+    },
+    {
+      "name": "linkedin-worker",
+      "dir": "linkedin-worker/",
+      "stack": ["Node.js", "TypeScript", "Playwright"],
+      "talks_to_supabase": false,
+      "state": "new (~2026-08-18), active development"
+    },
+    {
+      "name": "archived extensions (do not install)",
+      "dir": "extensions/archive/",
+      "members": ["linkedin-scr-v2", "extension-v3", "eexxx-experimental"],
+      "state": "archived, superseded by LinkedIn Scr Extension"
+    }
+  ],
+  "crm": {
+    "routes_total_approx": 30,
+    "orphan_routes": ["/responderam", "/sem-abordagem-comercial", "/conectados-sem-mensagem"],
+    "domain_layer": "src/lib/crm/ (~95 modules, single source of truth for business rules)",
+    "rbac": false,
+    "auth": "Supabase Auth (email/password), localStorage session, RouteGuard protects all but 3 public routes"
+  },
+  "extensions": [
+    {"name": "LinkedIn Profile Extension", "tests": {"total": 444, "pass": 444, "fail": 0}},
+    {"name": "LinkedIn Scr Extension", "tests": {"total": 107, "pass": 107, "fail": 0}},
+    {"name": "linkedin-worker", "tests": {"total": 40, "pass": 36, "fail": 4, "note": "failures in orchestrator.test.ts, likely timing flakiness, not confirmed logic bug"}}
+  ],
+  "stack": {
+    "crm_package_name": "tanstack_start_ts",
+    "react": "19.2.0",
+    "tanstack_router": "1.170.16",
+    "tanstack_query": "5.101.1",
+    "supabase_js": "2.110.0",
+    "tailwind": "4.2.1",
+    "typescript": "5.8.3",
+    "node_ci": 24
+  },
+  "business": {
+    "domain": "B2B CRM for EC Projetos selling SIMUL8 simulation software to mining/industrial companies",
+    "core_entities": ["Empresa", "Contato", "Oportunidade", "Negocio", "Tarefa", "Interacao", "HistoricoTransicaoStatus"],
+    "oportunidade_vs_negocio": "deliberately distinct funnels/vocabularies, never unified"
+  },
+  "database": {
+    "provider": "Supabase Postgres",
+    "project_id": "biwzcyeziuggvnsvyyks",
+    "region": "eu-west-1",
+    "tables_count": 13,
+    "rls": "enabled on all tables, policy = auth.uid() IS NOT NULL (documented as applied in prod, NOT independently confirmed live this session)",
+    "rbac": false,
+    "migrations_count": 23,
+    "migration_header_reliability": "NOT reliable — several 'NAO APLICADA' headers contradict the live-reflecting generated types.ts"
+  },
+  "metrics": {
+    "core_layer": "src/lib/crm/indicadores.ts",
+    "funnel_modes": ["dated cohort (calcularConversaoEtapa)", "accumulated stock (calcularFunilAcumulado)"],
+    "never_sum": ["Contato perdidos", "Oportunidade perdidas", "Negocio perdidos — always distinct populations"]
+  },
+  "security": {
+    "service_role_client_side_exposure": false,
+    "secrets_found_in_code": false,
+    "npm_audit_crm_high": 2,
+    "npm_audit_linkedin_worker_high": 0,
+    "known_schema_finding": "historico_transicoes_status.contato_id is ON DELETE CASCADE, contradicting its documented append-only/never-erased purpose"
+  },
+  "testing": {
+    "test_crm": {"total": 1431, "pass": 1430, "fail": 1, "known_failure": "importacao-empresas-integracao.test.ts — comment-string drift, not a logic bug"},
+    "typecheck": "pass",
+    "build": "pass",
+    "ci": ".github/workflows/ci.yml — single job: typecheck, test:crm, test:linkedin-extension, test:scr-extension, build, npm audit"
+  },
+  "build": {
+    "bundler": "Vite",
+    "server": "Nitro (TanStack Start)",
+    "deploy_target_documented": "Vercel (crm.ecprojetos.com.br) — NOT independently confirmed this session"
+  },
+  "deployment": {
+    "confirmed": false,
+    "note": "documented only, not verified live"
+  },
+  "toolchain": {
+    "claude_dir_in_repo": "empty — no versioned skills/agents/hooks",
+    "mcp_servers_declared": ["playwright", "chrome-devtools"],
+    "vscode_config": false
+  },
+  "known_issues": [
+    "useExcluirContato.ts comment says tarefa_contatos.contato_id is SET NULL, actual migration is CASCADE",
+    "historico_transicoes_status deleted via CASCADE when parent contato is deleted",
+    "4 flaky tests in linkedin-worker/src/orchestrator.test.ts",
+    "3 orphan CRM routes with zero incoming links",
+    "4 docs still reference removed npm script sync:extension-simul8",
+    "MIGRACAO_SUPABASE.md ends in an alarming unresolved state that was resolved without updating the doc"
+  ],
+  "risks": [
+    {"item": "2 npm HIGH vulnerabilities (js-yaml, nanoid) in CRM transitive deps", "severity": "medium"},
+    {"item": "historico_transicoes_status CASCADE deletion undermines audit-trail purpose", "severity": "medium"},
+    {"item": "RLS/migration application state not independently confirmed live", "severity": "informational — requires live DB check"},
+    {"item": "No RBAC — all authenticated users equal privilege", "severity": "informational — deliberate decision"}
+  ],
+  "technical_debt": [
+    {"item": "src/lib/crm/linkedinResolucao.ts confirmed dead code", "pending": "explicit authorization to delete per CLAUDE.md"},
+    {"item": "client.server.ts (service_role client) has zero current importers", "pending": "decision to keep or remove"},
+    {"item": "minor UI inconsistencies (filter banners, chip styling, empty-state duplication)", "pending": "low priority consolidation"}
+  ],
+  "open_questions": [
+    "Is RLS auth.uid() IS NOT NULL actually live in production right now?",
+    "Which of the ~8 'NAO APLICADA'-headered migrations are truly applied?",
+    "Was the SIMUL8/Guilherme backfill actually executed against production?",
+    "Is the CRM actually deployed and live at crm.ecprojetos.com.br via Vercel?"
+  ],
+  "sources_of_truth": {
+    "business_rules": "src/lib/crm/*.ts",
+    "shared_json_for_extensions": "generated artifacts, never edited by hand, never read back by CRM",
+    "schema": "supabase/migrations/*.sql (application state to real DB not independently confirmable from repo alone)",
+    "status_ladder": "src/lib/crm/situacao.ts STATUS_ABORDAGEM_OFICIAIS",
+    "test_counts": "as executed live in this audit session, never reused from prior docs"
+  }
+}

@@ -521,3 +521,45 @@ export function resumirDuplicadosEmpresas(grupos: GrupoDuplicadoEmpresa[]) {
   }
   return { grupos: grupos.length, empresasEnvolvidas, porClassificacao };
 }
+
+/**
+ * Mesmo nível de confiança agregado de duplicados.ts (NIVEL_POR_CLASSIFICACAO_DUPLICADO),
+ * adaptado ao vocabulário de empresa: "ambíguo" é sempre revisão (nunca vira
+ * confirmado — conflito de domínio/LinkedIn/país/segmento bloqueia a confirmação
+ * em `classificar`), então entra em "possível" junto de "provável".
+ * "não_duplicado" nunca entra em nenhum dos dois níveis.
+ */
+export type NivelConfiancaDuplicadoEmpresa = "confirmado" | "possivel";
+
+export const NIVEL_POR_CLASSIFICACAO_EMPRESA: Record<
+  ClassificacaoDuplicadoEmpresa,
+  NivelConfiancaDuplicadoEmpresa | null
+> = {
+  confirmado: "confirmado",
+  provavel: "possivel",
+  ambiguo: "possivel",
+  possivel: "possivel",
+  nao_duplicado: null,
+};
+
+export type ResumoDuplicadosEmpresasPorNivel = Record<
+  NivelConfiancaDuplicadoEmpresa,
+  { grupos: number; empresasEnvolvidas: number }
+>;
+
+/** Mesma entrada de resumirDuplicadosEmpresas, agregada pelos 2 níveis de confiança (fonte única — nunca duas réguas de contagem). */
+export function resumirDuplicadosEmpresasPorNivel(
+  grupos: readonly GrupoDuplicadoEmpresa[],
+): ResumoDuplicadosEmpresasPorNivel {
+  const resumo: ResumoDuplicadosEmpresasPorNivel = {
+    confirmado: { grupos: 0, empresasEnvolvidas: 0 },
+    possivel: { grupos: 0, empresasEnvolvidas: 0 },
+  };
+  for (const g of grupos) {
+    const nivel = NIVEL_POR_CLASSIFICACAO_EMPRESA[g.classificacao];
+    if (!nivel) continue;
+    resumo[nivel].grupos++;
+    resumo[nivel].empresasEnvolvidas += g.empresas.length;
+  }
+  return resumo;
+}

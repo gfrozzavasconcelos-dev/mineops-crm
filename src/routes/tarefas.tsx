@@ -19,16 +19,18 @@ import {
 import { ListPagination } from "@/components/ListPagination";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { EmptyState } from "@/components/EmptyState";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
+import { FormSection, FormSectionDivider } from "@/components/FormSection";
 import { ActivityBadge } from "@/components/ActivityBadge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { formatDateBR, formatarContatosResumo, mensagemErroAmigavel } from "@/lib/crm/format";
 import { toast } from "sonner";
-import { Plus, Pencil, Check, Trash2, CheckCircle2, X } from "lucide-react";
+import { Plus, Check, CheckCircle2, X } from "lucide-react";
 import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { TaskLink } from "@/components/tarefas/TaskLink";
-import { classificarTarefaPorData, removerFlagsClienteTarefa } from "@/lib/crm/atividades";
+import { classificarTarefaPorData, removerFlagsClienteTarefa, hojeISO, diasDeAtraso } from "@/lib/crm/atividades";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 import { SortableHeader, proximoEstadoOrdenacao, type SortDirection } from "@/components/SortableHeader";
@@ -90,19 +92,6 @@ const VIEWS: { key: TarefaView; label: string }[] = [
   { key: "todas", label: "Todas" },
 ];
 const VIEW_KEYS: string[] = VIEWS.map((v) => v.key);
-
-function hojeISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-/** Dias corridos entre o vencimento e hoje — positivo quando já venceu. */
-function diasDeAtraso(dataVencimento: string): number {
-  const [y1, m1, d1] = dataVencimento.slice(0, 10).split("-").map(Number);
-  const [y2, m2, d2] = hojeISO().split("-").map(Number);
-  const ms = Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1);
-  return Math.round(ms / 86400000);
-}
 
 function TarefasPage() {
   const qc = useQueryClient();
@@ -357,12 +346,57 @@ function TarefasPage() {
       const contatoIds = (contatos ?? []).map((c) => c.id);
       let tarefaId = p.id;
       if (tarefaId) {
-        const { error } = await supabase.from("tarefas").update(tarefaFields as never).eq("id", tarefaId);
-        if (error) throw error;
+        // GAP corrigido na mesma auditoria: este diálogo geral ("Nova/Editar
+        // tarefa") tem Select de Status sempre habilitado — salvar por aqui
+        // mudava status/data_vencimento com um .update() direto, sem CAS nem
+        // histórico, furando a mesma RPC que toggleMut já usa. Mesmo padrão:
+        // se status OU data_vencimento mudaram, delega a transição (RPC) e
+        // dispensa qualquer campo comum extra (este diálogo não edita mais
+        // nada fora do que a própria RPC já cobre no patch).
+        const atual = paged.find((t) => t.id === tarefaId);
+        const statusMudou = atual && tarefaFields.status !== undefined && tarefaFields.status !== atual.status;
+        const prazoMudou = atual && tarefaFields.data_vencimento !== undefined && tarefaFields.data_vencimento !== atual.data_vencimento;
+        if (atual && (statusMudou || prazoMudou)) {
+          const { data, error } = await supabase.rpc("crm_transicao_tarefa", {
+            p_tarefa_id: tarefaId,
+            p_patch: tarefaFields as never,
+            p_status_anterior: statusMudou ? atual.status : undefined,
+            p_status_novo: statusMudou ? tarefaFields.status : undefined,
+            p_data_vencimento_anterior: (prazoMudou ? (atual.data_vencimento ?? undefined) : undefined) as string | undefined,
+            p_data_vencimento_nova: prazoMudou ? (tarefaFields.data_vencimento ?? undefined) : undefined,
+            p_empresa_id: atual.empresa_id ?? undefined,
+            p_responsavel_id: (tarefaFields.responsavel_id ?? atual.responsavel_id) ?? undefined,
+            p_origem_alteracao: "pagina_tarefas",
+          });
+          if (error) throw error;
+          if (!(data as { ok?: boolean } | null)?.ok) {
+            throw new Error("Esta tarefa já foi atualizada por outra ação — atualize a tela antes de tentar de novo.");
+          }
+        } else {
+          const { error } = await supabase.from("tarefas").update(tarefaFields as never).eq("id", tarefaId);
+          if (error) throw error;
+        }
       } else {
+        // GAP corrigido (2ª auditoria de histórico operacional, 2026-08-25/26,
+        // mesmo achado simétrico já corrigido para Oportunidade/Negócio):
+        // criação nunca registrava o status inicial em
+        // historico_transicoes_tarefa. O Select de Status do diálogo permite
+        // criar já como "Concluída" — vale registrar, nunca só assumir
+        // "Aberta". Best-effort: criação não tem CAS-worthy race.
         const { data, error } = await supabase.from("tarefas").insert(tarefaFields as never).select("id").single();
         if (error) throw error;
         tarefaId = (data as { id: string }).id;
+        if (tarefaId && (tarefaFields as { status?: string }).status) {
+          const { error: erroHistorico } = await supabase.from("historico_transicoes_tarefa").insert({
+            tarefa_id: tarefaId,
+            empresa_id: (tarefaFields as { empresa_id?: string | null }).empresa_id ?? null,
+            status_anterior: null,
+            status_novo: (tarefaFields as { status: string }).status,
+            responsavel_id: (tarefaFields as { responsavel_id?: string | null }).responsavel_id ?? null,
+            origem_alteracao: "pagina_tarefas",
+          } as never);
+          if (erroHistorico) console.error("[historico_transicoes_tarefa] falha ao registrar status inicial (não bloqueante)", erroHistorico);
+        }
       }
       // Sincroniza tarefa_contatos: apaga tudo e reinsere — mesmo padrão de
       // negocios_contatos (negocios/$id.tsx). Nunca mantém duas fontes conflitantes
@@ -391,14 +425,46 @@ function TarefasPage() {
     },
     onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a tarefa.")),
   });
+  // ATÔMICO desde 2026-08-25 (3ª auditoria desta tarefa): delega a
+  // crm_transicao_tarefa (migration 20260825240000) — CAS em status + INSERT
+  // em historico_transicoes_tarefa numa única transação. `t` já é a linha
+  // completa da página (nunca precisa de SELECT prévio, ao contrário da
+  // versão de useAtividadesData.ts, que só recebe o id).
   const toggleMut = useMutation({
     mutationFn: async (t: Tarefa) => {
       const done = t.status !== "Concluída";
-      const { error } = await supabase.from("tarefas").update({
-        status: done ? "Concluída" : "Aberta",
-        concluida_em: done ? new Date().toISOString() : null,
-      }).eq("id", t.id);
+      const statusNovo = done ? "Concluída" : "Aberta";
+      const { data, error } = await supabase.rpc("crm_transicao_tarefa", {
+        p_tarefa_id: t.id,
+        p_patch: { status: statusNovo, concluida_em: done ? new Date().toISOString() : null },
+        p_status_anterior: t.status,
+        p_status_novo: statusNovo,
+        p_empresa_id: t.empresa_id ?? undefined,
+        p_responsavel_id: t.responsavel_id ?? undefined,
+        p_origem_alteracao: "pagina_tarefas",
+      });
       if (error) throw error;
+      if (!(data as { ok?: boolean } | null)?.ok) {
+        throw new Error("Esta tarefa já foi atualizada por outra ação — atualize a tela antes de tentar de novo.");
+      }
+    },
+    // Update OTIMISTA (2026-08-22, pedido explícito — mesmo padrão de
+    // contatos/empresas/oportunidades): sem cache patch nenhum, o botão de
+    // concluir/reabrir só refletia a troca depois do round-trip completo —
+    // em rede lenta parecia não responder ao clique. Agora a linha muda de
+    // estado na hora do clique; onSuccess continua invalidando por trás.
+    onMutate: async (t: Tarefa) => {
+      const done = t.status !== "Concluída";
+      const chave = ["tarefas", "page", queryFiltros] as const;
+      const anterior = qc.getQueryData<Tarefa[]>(chave);
+      qc.setQueryData<Tarefa[]>(chave, (old) =>
+        old?.map((x) =>
+          x.id === t.id
+            ? { ...x, status: done ? "Concluída" : "Aberta", concluida_em: done ? new Date().toISOString() : null }
+            : x,
+        ),
+      );
+      return { anterior, chave };
     },
     onSuccess: (_data, t) => {
       qc.invalidateQueries({ queryKey: ["tarefas"] });
@@ -411,7 +477,10 @@ function TarefasPage() {
       // ação nunca era CONFIRMADA — mesmo padrão de bulkDelMut abaixo.
       toast.success(t.status !== "Concluída" ? "Tarefa concluída" : "Tarefa reaberta");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a tarefa.")),
+    onError: (e: Error, _vars, context) => {
+      if (context?.anterior) qc.setQueryData(context.chave, context.anterior);
+      toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a tarefa."));
+    },
   });
   const delMut = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.from("tarefas").delete().eq("id", id); if (error) throw error; },
@@ -658,9 +727,12 @@ function TarefasPage() {
                 <TableCell><PriorityBadge value={t.prioridade} /></TableCell>
                 <TableCell className="text-sm">{rMap[t.responsavel_id ?? ""] ?? "—"}</TableCell>
                 <TableCell>
-                  <div className="flex gap-1 justify-end">
-                    <Button size="icon" variant="ghost" aria-label={`Editar ${t.titulo}`} onClick={() => { setEditing(removerFlagsClienteTarefa(t)); setOpenDlg(true); }}><Pencil className="h-4 w-4" /></Button>
-                    <Button size="icon" variant="ghost" aria-label={`Excluir ${t.titulo}`} onClick={() => setToDelete(t)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  <div className="flex justify-end">
+                    <RowActionsMenu
+                      label={t.titulo}
+                      onEdit={() => { setEditing(removerFlagsClienteTarefa(t)); setOpenDlg(true); }}
+                      onDelete={() => setToDelete(t)}
+                    />
                   </div>
                 </TableCell>
               </TableRow>
@@ -716,57 +788,64 @@ function TarefaDialog({
   return (
     <DialogContent className="max-w-xl">
       <DialogHeader><DialogTitle>{value.id ? "Editar tarefa" : "Nova tarefa"}</DialogTitle></DialogHeader>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="col-span-2"><Label htmlFor="tarefa-titulo">Título *</Label><Input id="tarefa-titulo" value={value.titulo ?? ""} onChange={(e) => set("titulo", e.target.value)} /></div>
-        <div>
-          <Label id="tarefa-tipo-label">Tipo</Label>
-          <Select value={value.tipo ?? ""} onValueChange={(v) => set("tipo", v)}>
-            <SelectTrigger aria-labelledby="tarefa-tipo-label"><SelectValue /></SelectTrigger>
-            <SelectContent>{TIPO_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div><Label htmlFor="tarefa-vencimento">Vencimento</Label><Input id="tarefa-vencimento" type="date" value={value.data_vencimento ?? ""} onChange={(e) => set("data_vencimento", e.target.value || null)} /></div>
-        <div>
-          <Label id="tarefa-empresa-label">Empresa</Label>
-          <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-            <SelectTrigger aria-labelledby="tarefa-empresa-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div className="col-span-2">
-          <Label id="tarefa-contatos-label">Contatos envolvidos</Label>
-          <ContatosEnvolvidosField
-            empresaId={value.empresa_id}
-            value={value.contatos ?? []}
-            onChange={(c) => set("contatos", c)}
-            labelledBy="tarefa-contatos-label"
-          />
-        </div>
-        <div>
-          <Label id="tarefa-prioridade-label">Prioridade</Label>
-          <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
-            <SelectTrigger aria-labelledby="tarefa-prioridade-label"><SelectValue /></SelectTrigger>
-            <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label id="tarefa-status-label">Status</Label>
-          <Select value={value.status ?? "Aberta"} onValueChange={(v) => set("status", v)}>
-            <SelectTrigger aria-labelledby="tarefa-status-label"><SelectValue /></SelectTrigger>
-            <SelectContent>{STATUS_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label id="tarefa-responsavel-label">Responsável comercial</Label>
-          <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-            <SelectTrigger aria-labelledby="tarefa-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Sem responsável</SelectItem>
-              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="col-span-2"><Label htmlFor="tarefa-observacoes">Observações</Label><Textarea id="tarefa-observacoes" rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+      <div className="space-y-4">
+        <FormSection title="Identificação">
+          <div className="col-span-2"><Label htmlFor="tarefa-titulo">Título *</Label><Input id="tarefa-titulo" value={value.titulo ?? ""} onChange={(e) => set("titulo", e.target.value)} /></div>
+          <div>
+            <Label id="tarefa-tipo-label">Tipo</Label>
+            <Select value={value.tipo ?? ""} onValueChange={(v) => set("tipo", v)}>
+              <SelectTrigger aria-labelledby="tarefa-tipo-label"><SelectValue /></SelectTrigger>
+              <SelectContent>{TIPO_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div><Label htmlFor="tarefa-vencimento">Vencimento</Label><Input id="tarefa-vencimento" type="date" value={value.data_vencimento ?? ""} onChange={(e) => set("data_vencimento", e.target.value || null)} /></div>
+          <div>
+            <Label id="tarefa-empresa-label">Empresa</Label>
+            <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
+              <SelectTrigger aria-labelledby="tarefa-empresa-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="col-span-2">
+            <Label id="tarefa-contatos-label">Contatos envolvidos</Label>
+            <ContatosEnvolvidosField
+              empresaId={value.empresa_id}
+              value={value.contatos ?? []}
+              onChange={(c) => set("contatos", c)}
+              labelledBy="tarefa-contatos-label"
+            />
+          </div>
+        </FormSection>
+
+        <FormSectionDivider />
+
+        <FormSection title="Jornada">
+          <div>
+            <Label id="tarefa-prioridade-label">Prioridade</Label>
+            <Select value={value.prioridade ?? "Média"} onValueChange={(v) => set("prioridade", v)}>
+              <SelectTrigger aria-labelledby="tarefa-prioridade-label"><SelectValue /></SelectTrigger>
+              <SelectContent>{PRIORIDADE_EMPRESA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label id="tarefa-status-label">Status</Label>
+            <Select value={value.status ?? "Aberta"} onValueChange={(v) => set("status", v)}>
+              <SelectTrigger aria-labelledby="tarefa-status-label"><SelectValue /></SelectTrigger>
+              <SelectContent>{STATUS_TAREFA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="col-span-2">
+            <Label id="tarefa-responsavel-label">Responsável comercial</Label>
+            <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
+              <SelectTrigger aria-labelledby="tarefa-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Sem responsável</SelectItem>
+                {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="col-span-2"><Label htmlFor="tarefa-observacoes">Observações</Label><Textarea id="tarefa-observacoes" rows={2} value={value.observacoes ?? ""} onChange={(e) => set("observacoes", e.target.value)} /></div>
+        </FormSection>
       </div>
       <DialogFooter><Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button></DialogFooter>
     </DialogContent>

@@ -13,7 +13,7 @@
  * condição (nunca sleep fixo), prova de fim de lista por confirmações
  * consecutivas, resultado parcial explícito em vez de falha silenciosa.
  */
-import { normalizeLinkedinUrl, extrairSlugLinkedin } from "./identity";
+import { normalizarUrlLinkedin } from "./identity";
 
 export const EXTRACTOR_VERSION = "worker-playwright-1";
 
@@ -161,16 +161,19 @@ export async function coletarEmpresa(pagina: PaginaExtracao, opts: OpcoesColeta)
 
     const cartoes = await pagina.extrairCartoesRenderizados();
     for (const c of cartoes) {
-      const normalizado = normalizeLinkedinUrl(c.href);
-      if (!normalizado) continue;
-      const slug = extrairSlugLinkedin(normalizado);
-      if (!slug || leadsPorSlug.has(slug)) continue;
-      leadsPorSlug.set(slug, {
+      // Normaliza a URL BRUTA do card uma única vez — nunca reaproveitar a
+      // chaveComparacao (agressiva, sem hífen/acento) como se fosse slug ou
+      // URL: ela serve só para comparação/dedupe, nunca para exibição ou
+      // persistência (bug real corrigido nesta auditoria — corrompia
+      // `linkedinUrl`/`slug` para todo perfil com hífen no slug real).
+      const { urlCanonica, slugCanonico } = normalizarUrlLinkedin(c.href);
+      if (!urlCanonica || !slugCanonico || leadsPorSlug.has(slugCanonico)) continue;
+      leadsPorSlug.set(slugCanonico, {
         nome: c.nome,
         cargo: c.cargo,
-        linkedinUrl: normalizado,
-        slug,
-        identidadeInstavel: /^ac[wq]aaa/i.test(slug),
+        linkedinUrl: urlCanonica,
+        slug: slugCanonico,
+        identidadeInstavel: /^ac[wq]aaa/i.test(slugCanonico),
       });
     }
     // Nota: login/authwall já saem do laço de keywords através do `break`

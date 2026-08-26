@@ -60,7 +60,15 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "h-10 px-2 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+      // overflow-hidden (2026-08-22, achado real — "conteúdo invade a coluna
+      // vizinha" em tabelas com largura fixa/redimensionável): sem isto, um
+      // filho que não encolhe (ex.: `<Select>` com nome de empresa longo,
+      // `w-auto` sem `min-w-0`) renderiza visualmente por cima do cabeçalho
+      // seguinte em vez de ser recortado no limite da própria coluna. Nunca
+      // afeta o dropdown do Select em si — ele é portalado (Radix Portal),
+      // fora da árvore desta célula. Seguro em tabelas com table-layout
+      // auto também: só recorta o que já estaria overflowing.
+      "h-10 px-2 text-left align-middle font-medium text-muted-foreground overflow-hidden [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
       className,
     )}
     {...props}
@@ -75,7 +83,8 @@ const TableCell = React.forwardRef<
   <td
     ref={ref}
     className={cn(
-      "p-2 align-middle [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+      // Ver comentário equivalente em TableHead — mesma correção, mesmo motivo.
+      "p-2 align-middle overflow-hidden [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
       className,
     )}
     {...props}

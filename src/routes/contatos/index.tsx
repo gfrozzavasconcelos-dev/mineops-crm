@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tansta
 import { supabase } from "@/integrations/supabase/client";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
+import { useResizableColumns, ColumnResizeHandle } from "@/hooks/useResizableColumns";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,12 +39,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ViewSelector } from "@/components/ViewSelector";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import {
   InlineText,
@@ -56,15 +51,13 @@ import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { EmptyState } from "@/components/EmptyState";
 import { ActivityBadge } from "@/components/ActivityBadge";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { toast } from "sonner";
 import {
   Plus,
-  Pencil,
-  Trash2,
   Copy,
   AlertTriangle,
   X,
-  MessageSquare,
   ExternalLink,
   Filter,
   Users,
@@ -92,7 +85,6 @@ import {
   protegerPatchServicosProduto, comSelectServicosProdutos, SERVICOS_PRODUTOS_DISPONIVEL,
   garantirPatchNaoVazio, comSelectVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
-import { gerarMensagensSugeridasContato } from "@/lib/crm/mensagens";
 import { atualizarContatoComTransicaoStatus, registrarTransicaoStatus } from "@/lib/crm/historico";
 import { sanitizeSearchText, escapeIlike, getLinkedinHref, isValidEmail, mensagemErroAmigavel } from "@/lib/crm/format";
 import {
@@ -376,9 +368,13 @@ function ContatosPage() {
   const [draftCanal, setDraftCanal] = useState(fCanal);
   const [draftOrigem, setDraftOrigem] = useState(fOrigem);
 
-  // Qualquer alteração de filtro/aba volta para a página 1.
+  // Qualquer alteração de filtro/aba volta para a página 1 E limpa a seleção em
+  // lote (achado real desta auditoria): sem isso, marcar contatos, trocar de
+  // filtro/aba e confirmar uma ação em lote (ex.: excluir) operava sobre ids
+  // que não pertencem mais ao recorte visível, sem nenhum aviso na tela.
   useEffect(() => {
     setPage(1);
+    setSelected(new Set());
   }, [
     buscaDebounced,
     search.empresaId,
@@ -397,6 +393,14 @@ function ContatosPage() {
     search.servicoProduto,
     search.semEmpresa,
   ]);
+
+  // Paginar manualmente (sem trocar filtro nenhum) também precisa limpar a
+  // seleção — o efeito acima só cobre o caso "filtro mudou"; page/pageSize
+  // ficam de fora dele de propósito (não é para voltar à página 1 sozinho
+  // quando o usuário só está navegando entre páginas do mesmo filtro).
+  useEffect(() => {
+    setSelected(new Set());
+  }, [page, pageSize]);
 
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-min"],
@@ -837,11 +841,32 @@ function ContatosPage() {
           : undefined,
       });
     },
+    // Update OTIMISTA (achado real de performance, 2026-08-22 — pedido
+    // explícito): sem isto, todo dropdown inline (status/prioridade/
+    // responsável/área/senioridade/canal/follow-up/empresa) só refletia a
+    // troca depois de um round-trip completo (grava -> invalida -> refetch),
+    // o que em rede lenta parecia "travar"/"não registrar na hora" a cada
+    // clique. Agora a página da linha muda na hora do clique; o refetch de
+    // invalidarCacheContatos (onSuccess) continua rodando por trás para
+    // corrigir qualquer divergência real (ex.: cadência recalculada no
+    // servidor) — nunca finge que o servidor confirmou antes de confirmar,
+    // só antecipa a UI enquanto a confirmação real está em voo.
+    onMutate: async ({ id, patch }) => {
+      const chavePagina = ["contatos", "page", queryFiltros] as const;
+      const anterior = qc.getQueryData<Contato[]>(chavePagina);
+      qc.setQueryData<Contato[]>(chavePagina, (old) =>
+        old?.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      );
+      return { anterior, chavePagina };
+    },
+    onError: (e: Error, _vars, context) => {
+      if (context?.anterior) qc.setQueryData(context.chavePagina, context.anterior);
+      toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração."));
+    },
     onSuccess: () => {
       invalidarCacheContatos(qc);
       toast.success("Salvo");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração.")),
   });
 
   // Estado de salvamento por CONTATO+CAMPO (nunca por página/mutation inteira)
@@ -1021,6 +1046,19 @@ function ContatosPage() {
     navigator.clipboard.writeText(text);
     toast.success(`${contatosPage.length} contatos copiados (página atual)`);
   }
+
+  // Colunas redimensionáveis por arraste, estilo Excel (2026-08-22, pedido
+  // explícito) — larguras persistidas por navegador (ver useResizableColumns).
+  const { widths: colWidths, registerCol, startResize, onPointerMove: onResizeMove, onPointerUp: onResizeUp } = useResizableColumns("col-widths:contatos", {
+    contato: 190,
+    empresa: 220,
+    cargo: 260,
+    servico: 130,
+    status: 150,
+    prioridade: 110,
+    responsavel: 140,
+    followup: 120,
+  });
 
   return (
     <PageShell>
@@ -1211,13 +1249,27 @@ function ContatosPage() {
       />
 
       <Card>
-        <Table>
+        <Table className="table-fixed">
+          <colgroup>
+            <col style={{ width: 32 }} />
+            <col ref={registerCol("contato")} style={{ width: colWidths.contato }} />
+            <col ref={registerCol("empresa")} style={{ width: colWidths.empresa }} />
+            <col ref={registerCol("cargo")} style={{ width: colWidths.cargo }} />
+            <col ref={registerCol("servico")} style={{ width: colWidths.servico }} />
+            <col ref={registerCol("status")} style={{ width: colWidths.status }} />
+            {isAtividadesView && <col style={{ width: 140 }} />}
+            <col ref={registerCol("prioridade")} style={{ width: colWidths.prioridade }} />
+            <col ref={registerCol("responsavel")} style={{ width: colWidths.responsavel }} />
+            <col ref={registerCol("followup")} style={{ width: colWidths.followup }} />
+            {isAtividadesView && <col style={{ width: 110 }} />}
+            <col style={{ width: 128 }} />
+          </colgroup>
           <TableHeader>
             <TableRow>
               <TableHead className="w-8">
                 <Checkbox checked={allPagedSelected} aria-label="Selecionar todos" onCheckedChange={toggleAll} />
               </TableHead>
-              <TableHead>
+              <TableHead className="relative">
                 <FilterableColumnHeader
                   label="Contato"
                   active={Boolean(search.linkedin)}
@@ -1238,8 +1290,13 @@ function ContatosPage() {
                     />
                   )}
                 </FilterableColumnHeader>
+                <ColumnResizeHandle
+                  onPointerDown={startResize("contato")}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                />
               </TableHead>
-              <TableHead>
+              <TableHead className="relative">
                 <FilterableColumnHeader
                   label="Empresa"
                   active={fEmpresaList.length > 0}
@@ -1253,8 +1310,13 @@ function ContatosPage() {
                     />
                   )}
                 </FilterableColumnHeader>
+                <ColumnResizeHandle
+                  onPointerDown={startResize("empresa")}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                />
               </TableHead>
-              <TableHead>
+              <TableHead className="relative">
                 <FilterableColumnHeader
                   label="Cargo / Área"
                   active={fAreaList.length > 0}
@@ -1268,8 +1330,13 @@ function ContatosPage() {
                     />
                   )}
                 </FilterableColumnHeader>
+                <ColumnResizeHandle
+                  onPointerDown={startResize("cargo")}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                />
               </TableHead>
-              <TableHead>
+              <TableHead className="relative">
                 <FilterableColumnHeader
                   label="Serviço/Produto"
                   active={fServicoProdutoList.length > 0}
@@ -1286,8 +1353,13 @@ function ContatosPage() {
                     />
                   )}
                 </FilterableColumnHeader>
+                <ColumnResizeHandle
+                  onPointerDown={startResize("servico")}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                />
               </TableHead>
-              <TableHead>
+              <TableHead className="relative">
                 <FilterableColumnHeader
                   label="Status"
                   active={fStatusList.length > 0}
@@ -1301,9 +1373,14 @@ function ContatosPage() {
                     />
                   )}
                 </FilterableColumnHeader>
+                <ColumnResizeHandle
+                  onPointerDown={startResize("status")}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                />
               </TableHead>
               {isAtividadesView && <TableHead>Atividade</TableHead>}
-              <TableHead>
+              <TableHead className="relative">
                 <FilterableColumnHeader
                   label="Prioridade"
                   active={fPrioList.length > 0}
@@ -1317,8 +1394,13 @@ function ContatosPage() {
                     />
                   )}
                 </FilterableColumnHeader>
+                <ColumnResizeHandle
+                  onPointerDown={startResize("prioridade")}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                />
               </TableHead>
-              <TableHead>
+              <TableHead className="relative">
                 <FilterableColumnHeader
                   label="Responsável"
                   active={fRespList.length > 0}
@@ -1335,8 +1417,13 @@ function ContatosPage() {
                     />
                   )}
                 </FilterableColumnHeader>
+                <ColumnResizeHandle
+                  onPointerDown={startResize("responsavel")}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                />
               </TableHead>
-              <TableHead>
+              <TableHead className="relative">
                 <FilterableColumnHeader
                   label="Próx. follow-up"
                   active={Boolean(search.followup)}
@@ -1368,6 +1455,11 @@ function ContatosPage() {
                     />
                   )}
                 </FilterableColumnHeader>
+                <ColumnResizeHandle
+                  onPointerDown={startResize("followup")}
+                  onPointerMove={onResizeMove}
+                  onPointerUp={onResizeUp}
+                />
               </TableHead>
               {isAtividadesView && <TableHead>Atraso</TableHead>}
               <TableHead className="w-32"><span className="sr-only">Ações</span></TableHead>
@@ -1414,7 +1506,7 @@ function ContatosPage() {
               const vencido = contatoTemFollowupVencido(c);
               const hojeAtividade = contatoTemFollowupHoje(c);
               return (
-                <TableRow key={c.id}>
+                <TableRow key={c.id} className="group">
                   <TableCell>
                     <Checkbox
                       checked={selected.has(c.id)}
@@ -1426,40 +1518,67 @@ function ContatosPage() {
                     <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} observacoes={c.observacoes} fonte={c.fonte} />
                   </TableCell>
                   <TableCell className="text-sm">
-                    {c.empresa_id && empresaMap[c.empresa_id] ? (
-                      <div className="flex items-center gap-1">
-                        <Link
-                          to="/empresas/$id"
-                          params={{ id: c.empresa_id }}
-                          className="hover:underline hover:text-accent"
-                        >
-                          {empresaMap[c.empresa_id]}
-                        </Link>
-                        <button
-                          type="button"
-                          title={`Filtrar contatos de ${empresaMap[c.empresa_id]}`}
-                          aria-label={`Filtrar contatos de ${empresaMap[c.empresa_id]}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setFiltro({ empresaId: c.empresa_id ?? undefined });
-                          }}
-                          className="text-muted-foreground hover:text-accent shrink-0"
-                        >
-                          <Filter className="h-3 w-3" />
-                        </button>
+                    {/* min-w-0 em TODO ancestral flex até o texto (achado real,
+                        2026-08-22): sem isto, um nome de empresa longo dentro do
+                        <Select> (w-auto, sem largura própria) nunca encolhe — ele
+                        cresce e invade visualmente a coluna seguinte, mesmo com a
+                        célula tendo largura fixa. overflow-hidden na TableCell (ver
+                        table.tsx) só recorta quem já tem onde encolher. */}
+                    <div className="flex items-center gap-1 min-w-0">
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <InlineSelect
+                          value={c.empresa_id ?? "none"}
+                          placeholder="Selecionar"
+                          options={[
+                            { value: "none", label: "Sem empresa" },
+                            ...empresas.map((e) => ({ value: e.id, label: e.nome })),
+                          ]}
+                          disabled={salvandoCampo.has(`${c.id}:empresa_id`)}
+                          ariaLabel={`Alterar empresa de ${c.nome}`}
+                          onSave={(v) => salvarCampo(c.id, "empresa_id", { empresa_id: v === "none" ? null : v })}
+                        />
                       </div>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
+                      {c.empresa_id && empresaMap[c.empresa_id] && (
+                        // Discretos por padrão, visíveis no hover da LINHA (nunca só da
+                        // célula — mesmo alvo do usuário) — a empresa (texto/select) é a
+                        // informação principal desta coluna, os 2 ícones são controles
+                        // secundários e só precisam aparecer quando relevantes. Anima só
+                        // opacity (propriedade barata, nunca largura/layout).
+                        <span className="flex items-center gap-1 shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                          <Link
+                            to="/empresas/$id"
+                            params={{ id: c.empresa_id }}
+                            title={`Abrir ${empresaMap[c.empresa_id]}`}
+                            aria-label={`Abrir ${empresaMap[c.empresa_id]}`}
+                            className="text-muted-foreground hover:text-accent shrink-0"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                          </Link>
+                          <button
+                            type="button"
+                            title={`Filtrar contatos de ${empresaMap[c.empresa_id]}`}
+                            aria-label={`Filtrar contatos de ${empresaMap[c.empresa_id]}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setFiltro({ empresaId: c.empresa_id ?? undefined });
+                            }}
+                            className="text-muted-foreground hover:text-accent shrink-0"
+                          >
+                            <Filter className="h-3 w-3" />
+                          </button>
+                        </span>
+                      )}
+                    </div>
                   </TableCell>
-                  <TableCell className="text-sm">
+                  <TableCell className="text-sm max-w-60">
                     <ClickableCellValue
-                      title="Buscar por este cargo"
+                      title={`${c.cargo} — clique para buscar por este cargo`}
+                      className="truncate max-w-full"
                       onClick={() => setFiltro({ q: c.cargo || undefined })}
                     >
                       {c.cargo}
                     </ClickableCellValue>
-                    <div className="flex items-center gap-1 text-xs text-muted-foreground -ml-1.5">
+                    <div className="flex items-center gap-1 min-w-0 text-xs text-muted-foreground -ml-1.5">
                       <InlineSelect
                         value={c.area ?? ""}
                         placeholder="Área"
@@ -1522,7 +1641,19 @@ function ContatosPage() {
                         onSave={(v) => {
                           const patch = aplicarRegraFollowupPorStatus(c, v);
                           if (v === "Perdido") setPerdaPendente({ id: c.id, patch, statusAnterior: c.status, empresaId: c.empresa_id });
-                          else salvarCampo(c.id, "status", patch);
+                          // GAP 1 corrigido (auditoria de histórico operacional,
+                          // 2026-08-25): faltava o 4º argumento `extra` — sem ele,
+                          // fieldMut nunca monta `transicao` (historico.ts), então
+                          // toda troca de status por este dropdown (a tela mais usada
+                          // do CRM para isso) gravava contatos.status sem CAS e sem
+                          // linha em historico_transicoes_status. Mesmo padrão já
+                          // correto em contatos/$id.tsx, empresas/$id.tsx (mudarStatusContato)
+                          // e AtividadesJanelaFixaView.tsx (mudarStatusCadencia).
+                          else
+                            salvarCampo(c.id, "status", patch, {
+                              historicoStatusAnterior: c.status,
+                              empresaId: c.empresa_id,
+                            });
                         }}
                       />
                       <InlineMultiSelect
@@ -1602,76 +1733,17 @@ function ContatosPage() {
                     </TableCell>
                   )}
                   <TableCell>
-                    <div className="flex gap-1 justify-end">
-                      {getLinkedinHref(c.linkedin) && (
-                        <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn" aria-label="Abrir LinkedIn">
-                          <a href={getLinkedinHref(c.linkedin)!} target="_blank" rel="noreferrer">
-                            <ExternalLink className="h-4 w-4" />
-                          </a>
-                        </Button>
-                      )}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button size="icon" variant="ghost" title="Copiar mensagem sugerida" aria-label="Copiar mensagem sugerida">
-                            <MessageSquare className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onClick={() => {
-                              const msg = gerarMensagensSugeridasContato({
-                                nome: c.nome,
-                                idioma: c.idioma,
-                                pais: c.pais,
-                                empresa: c.empresa_id ? empresaMap[c.empresa_id] : null,
-                                observacoes: c.observacoes,
-                                cargo: c.cargo,
-                              });
-                              navigator.clipboard.writeText(msg.mensagemConexao);
-                              toast.success("Mensagem de conexão copiada");
-                            }}
-                          >
-                            Copiar mensagem de conexão
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              const msg = gerarMensagensSugeridasContato({
-                                nome: c.nome,
-                                idioma: c.idioma,
-                                pais: c.pais,
-                                empresa: c.empresa_id ? empresaMap[c.empresa_id] : null,
-                                observacoes: c.observacoes,
-                                cargo: c.cargo,
-                              });
-                              navigator.clipboard.writeText(msg.mensagemPrimeiroContato);
-                              toast.success("Mensagem de primeiro contato copiada");
-                            }}
-                          >
-                            Copiar primeiro contato
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Editar ${c.nome}`}
-                        onClick={() => {
+                    <div className="flex justify-end">
+                      <RowActionsMenu
+                        label={c.nome}
+                        onEdit={() => {
                           setEditing(c);
                           setStatusAoAbrirEdicao(c.status);
                           setOpenDlg(true);
                         }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Excluir ${c.nome}`}
-                        disabled={delMut.isPending}
-                        onClick={() => setToDelete(c)}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
+                        onDelete={() => setToDelete(c)}
+                        deleteDisabled={delMut.isPending && delMut.variables === c.id}
+                      />
                     </div>
                   </TableCell>
                 </TableRow>

@@ -147,6 +147,47 @@ test("iniciar(): recupera job 'running' de uma execução anterior (worker encer
   await rm(dir, { recursive: true, force: true });
 });
 
+test("encerrar(): sinaliza cancelamento e espera a sessão do job em andamento fechar antes de resolver (evita Chrome órfão)", async () => {
+  let sessaoFechada = false;
+  let cancelamentoVistoPeloJob = false;
+  const { orquestrador, limpar } = await montarAmbiente({
+    // `esperarFn` real (não o stub instantâneo do ambiente padrão) — o teto
+    // de 10s de `encerrar()` precisa competir de verdade contra o job fake
+    // abaixo (que leva até 250ms para perceber o cancelamento), não vencer a
+    // corrida por engano só porque o stub padrão ignora o `ms` pedido.
+    esperarFn: (ms: number) => new Promise((r) => setTimeout(r, ms)),
+    abrirSessaoFn: async () => ({
+      context: { newPage: async () => ({ close: async () => {} }) as never },
+      fechar: async () => {
+        sessaoFechada = true;
+      },
+    }),
+    coletarEmpresaFn: async (_pagina, opts): Promise<ResultadoExtracaoEmpresa> => {
+      // Simula um job "lento" que só termina quando percebe o sinal de
+      // cancelamento cooperativo — como a extração real faz entre etapas.
+      for (let i = 0; i < 50 && !opts.sinal?.cancelado; i++) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      cancelamentoVistoPeloJob = opts.sinal?.cancelado ?? false;
+      return { empresaUrl: opts.empresaUrl, leads: [], parcial: true, motivoParcial: "CANCELADO", extractorVersion: "test-fake" };
+    },
+  });
+  await orquestrador.startJob({ empresas: ["https://linkedin.com/company/acme"], keywords: [] });
+  await new Promise((r) => setTimeout(r, 20)); // garante que o job já começou antes de encerrar
+
+  await orquestrador.encerrar();
+
+  assert.equal(cancelamentoVistoPeloJob, true, "encerrar() deveria sinalizar cancelamento cooperativo ao job em andamento");
+  assert.equal(sessaoFechada, true, "encerrar() só deveria resolver depois que a sessão Playwright do job foi fechada");
+  await limpar();
+});
+
+test("encerrar(): nunca lança quando não há job nem janela de login em andamento", async () => {
+  const { orquestrador, limpar } = await montarAmbiente();
+  await assert.doesNotReject(() => orquestrador.encerrar());
+  await limpar();
+});
+
 test("abrirParaLogin: nunca automatiza login/MFA — só abre a página de login e devolve o controle", async () => {
   let chamouAbrirLogin = false;
   const { orquestrador, limpar } = await montarAmbiente({

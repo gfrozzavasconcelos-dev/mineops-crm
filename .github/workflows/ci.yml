@@ -26,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install linkedin-worker dependencies
+        run: npm ci --prefix linkedin-worker
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -37,6 +40,9 @@ jobs:
 
       - name: LinkedIn Scr extension tests
         run: npm run test:scr-extension
+
+      - name: linkedin-worker tests
+        run: npm run test:linkedin-worker
 
       - name: Build
         run: npm run build

@@ -6,7 +6,7 @@
 > projeto Supabase: `docs/plano-migracao-supabase.md`. **Nenhuma credencial
 > foi copiada para este arquivo nem para nenhum outro em `docs/claude/`.**
 
-## [ATUAL] RLS — migration de fechamento escrita, não aplicada (2026-07-24)
+## [OBSOLETO] RLS — migration de fechamento escrita, não aplicada (2026-07-24, aplicada em 2026-08-03)
 
 `supabase/migrations/20260724100000_rls_exige_autenticacao.sql` substitui as
 policies abertas (`USING (true)`) por `auth.uid() IS NOT NULL` em todas as
@@ -19,11 +19,18 @@ inalterado. Rollback incluído no próprio arquivo (reverte para `USING
 (true)`). Pré-requisito que bloqueava esta migration (extensão LinkedIn
 usava só a `anon key`, sem sessão própria) foi resolvido: a extensão agora
 autentica via Supabase Auth com a mesma conta do CRM web (ver
-`docs/claude/extensao-linkedin.md`). **O cabeçalho do próprio arquivo
-declara "NAO APLICADA ainda"** — aplicar via `supabase db push` é decisão do
-usuário; não presumir aplicada só porque o arquivo existe no repositório.
-Até essa decisão, a seção abaixo ("RLS: hoje as políticas conhecidas são
-abertas") continua sendo o estado real do banco.
+`docs/claude/extensao-linkedin.md`).
+
+**Esta seção descrevia um estado transitório — RLS FOI APLICADA em
+2026-08-03** (confirmado ao vivo, `docs/claude/current-state.md`, seção
+"[ATUAL] RLS ESTÁ APLICADA em produção"). O cabeçalho do arquivo de migration
+ainda diz "NAO APLICADA ainda" — **enganoso, não confiar nele** (mesma nota
+já registrada em current-state.md; o arquivo não foi editado por precaução
+histórica). `anon` não tem mais acesso a nenhuma tabela de dados; toda leitura
+exige sessão `authenticated`. Reconfirmado nesta auditoria (2026-08-26):
+todas as RPCs atômicas criadas desde então (`crm_transicao_*`,
+`dashboard_kpis_agregados`, `dashboard_valores_distintos`) são `SECURITY
+INVOKER` com zero grant a `anon` — a mesma postura permanece.
 
 ## [ATUAL] Migrations versionadas
 
@@ -85,9 +92,13 @@ histórico de migrations, salvo evidência em contrário.
   coluna/índice, nunca remove dado sem plano de rollback documentado).
 - `service_role` nunca é usado no cliente (frontend nem extensão) — só em
   scripts administrativos locais, nunca commitado.
-- RLS: hoje as políticas conhecidas são abertas (`FOR ALL USING (true)`) —
-  ver `docs/plano-rls-crm-simul8.md`, que é **só um plano**, nenhuma policy
-  foi de fato restringida ainda. Fechar RLS é decisão do usuário.
+- RLS: fechada desde 2026-08-03 (`auth.uid() IS NOT NULL` em toda tabela de
+  dados — ver seção "[OBSOLETO] RLS — migration de fechamento" acima).
+  **Correção (2026-08-26)**: esta linha dizia "hoje as políticas conhecidas
+  são abertas" — desatualizado. `docs/plano-rls-crm-simul8.md` também é
+  histórico a partir daqui (o plano já foi executado). Nunca desabilitar RLS
+  "para fazer funcionar" — reabrir uma policy é decisão do usuário, com o
+  mesmo nível de autorização exigido para fechá-la.
 - Foreign keys existentes (`empresa_id`, `responsavel_id`, `contato_id`
   etc.) não devem ser removidas/alteradas sem confirmar todos os pontos que
   dependem delas.

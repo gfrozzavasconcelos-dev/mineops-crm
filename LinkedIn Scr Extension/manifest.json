@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "EC Projetos — Extrator LinkedIn",
   "version": "4.0.0",
-  "description": "Extrai nome, cargo e perfil da aba Pessoas de empresas no LinkedIn, em fila. EC Projetos / SIMUL8.",
+  "description": "Extrai nome, cargo e perfil da aba Pessoas de empresas no LinkedIn, em fila. EC Projetos.",
   "permissions": [
     "scripting",
     "storage",
@@ -28,7 +28,6 @@
       ],
       "js": [
         "scraper-core.js",
-        "regra-crm.js",
         "content.js"
       ],
       "run_at": "document_idle"

@@ -12,4 +12,8 @@
  * facilita trocar a origem no futuro sem tocar em múltiplos arquivos.
  */
 export { normalizeLinkedinUrl, extrairSlugLinkedin } from "../../src/lib/crm/dedupe";
-export { extrairAncoraAsciiSlug, calcularChaveComparacaoSlug } from "../../src/lib/crm/linkedinIdentity";
+export {
+  extrairAncoraAsciiSlug,
+  calcularChaveComparacaoSlug,
+  normalizarUrlLinkedin,
+} from "../../src/lib/crm/linkedinIdentity";

@@ -19,6 +19,73 @@
   box-sizing: border-box;
 }
 
+/* "Copiar abordagem" / "Copiar Convite Reunião" / "Copiar convite" (cada um
+   um seletor de idioma + botão) — nesta ordem, os 3 primeiros filhos de
+   #mineops-crm-widget (ver garantirWidget, content.js), portanto renderizam
+   EMPILHADOS IMEDIATAMENTE ACIMA de #mineops-crm-toggle no fluxo normal do
+   documento (o container é ancorado por `bottom`, então cresce para cima ao
+   ganhar conteúdo — a posição do #mineops-crm-toggle e do painel, ambos
+   calculados a partir da borda inferior do container, não se movem). Mesmo
+   modelo visual para os 3 (2026-08-20, a pedido explícito do usuário) —
+   discreto/compacto de propósito, ação de um clique, nunca um 2º painel. */
+#mineops-crm-abordagem-linha,
+#mineops-crm-convite-reuniao-linha,
+#mineops-crm-convite-linha {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  justify-content: flex-end;
+}
+
+#mineops-crm-abordagem-idioma,
+#mineops-crm-convite-reuniao-idioma,
+#mineops-crm-convite-idioma {
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid #c7d2e6;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0b3d91;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#mineops-crm-copiar-abordagem,
+#mineops-crm-copiar-convite-reuniao,
+#mineops-crm-copiar-convite {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid #c7d2e6;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0b3d91;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+  transition: background 0.15s ease;
+}
+
+#mineops-crm-copiar-abordagem:hover:not(:disabled),
+#mineops-crm-copiar-convite-reuniao:hover:not(:disabled),
+#mineops-crm-copiar-convite:hover:not(:disabled) {
+  background: #f3f6fc;
+}
+
+#mineops-crm-copiar-abordagem:disabled,
+#mineops-crm-copiar-convite-reuniao:disabled,
+#mineops-crm-copiar-convite:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
 #mineops-crm-toggle {
   display: inline-flex;
   align-items: center;
@@ -44,6 +111,25 @@
 
 #mineops-crm-toggle:active {
   transform: scale(0.97);
+}
+
+/* Sinal visual de fase mesmo com o painel fechado (ver atualizarBotaoToggle
+   em content.js) — um anel colorido ao redor do botão, nunca troca o texto
+   nem o layout. "loading" nunca ganha anel: é um estado transitório, um anel
+   piscando a cada consulta seria ruído visual sem informação nova. */
+#mineops-crm-toggle[data-fase="found"],
+#mineops-crm-toggle[data-fase="found_by_name_company"] {
+  box-shadow: 0 4px 14px rgba(11, 61, 145, 0.35), 0 0 0 3px rgba(22, 163, 74, 0.65);
+}
+
+#mineops-crm-toggle[data-fase="error"] {
+  box-shadow: 0 4px 14px rgba(11, 61, 145, 0.35), 0 0 0 3px rgba(220, 38, 38, 0.65);
+}
+
+#mineops-crm-toggle[data-fase="not_found"],
+#mineops-crm-toggle[data-fase="possible_match"],
+#mineops-crm-toggle[data-fase="ambiguous"] {
+  box-shadow: 0 4px 14px rgba(11, 61, 145, 0.35), 0 0 0 3px rgba(217, 119, 6, 0.65);
 }
 
 #mineops-crm-panel {
@@ -83,7 +169,8 @@
 }
 
 #mineops-crm-close,
-#mineops-crm-minimizar {
+#mineops-crm-minimizar,
+#mineops-crm-mensagens-abrir {
   border: none;
   background: transparent;
   font-size: 16px;
@@ -94,7 +181,8 @@
 }
 
 #mineops-crm-close:hover,
-#mineops-crm-minimizar:hover {
+#mineops-crm-minimizar:hover,
+#mineops-crm-mensagens-abrir:hover {
   color: #1f2937;
 }
 

@@ -50,22 +50,43 @@ test("__root.tsx: suppressHydrationWarning não está espalhado pelo resto da á
 });
 
 // ---------------------------------------------------------------------------
-// Dashboard — as 2 tabelas novas (histórico de transições / próxima ação por
-// empresa, ver migrations 20260712160000/20260712170000) são OPCIONAIS e
-// nunca podem bloquear o carregamento do Dashboard, que não depende delas.
+// Dashboard — `proxima_acao_empresa` (migration 20260712170000) continua sem
+// nenhum consumidor real no Dashboard, então continua proibida aqui. Já
+// `historico_transicoes_status` passou a ter um consumo real e DELIBERADO
+// desde 2026-08-22 ("Convites enviados"/"Perdidos após agendamento" — estoque
+// acumulado, mesma régua de Indicadores Comerciais). Uma primeira versão
+// escopava a consulta só aos contatos "encerrados" para evitar buscar a
+// tabela inteira — mas isso já divergia em 1 do card canônico (status
+// intermediários sem cobertura em ESTAGIOS_GARANTIDOS, ex.: "Não aceitou",
+// também precisam do histórico real). Conferido ao vivo: a tabela inteira
+// cabe numa única página de 1000 linhas (nunca as "dezenas de milhares"
+// temidas quando a tabela era nova) — buscar por completo, como Indicadores
+// Comerciais já faz, é seguro e nunca diverge do card canônico.
 // ---------------------------------------------------------------------------
 
-test("Dashboard (routes/index.tsx) nunca consulta historico_transicoes_status nem proxima_acao_empresa — tabelas novas não podem bloqueá-lo", () => {
-  assert.doesNotMatch(dashboardSource, /historico_transicoes_status/);
+test("Dashboard (routes/index.tsx) nunca consulta proxima_acao_empresa — tabela sem consumidor real não pode bloqueá-lo", () => {
   assert.doesNotMatch(dashboardSource, /proxima_acao_empresa/);
 });
 
-test("useDashboardData: 5 consultas INDEPENDENTES (useQuery), nunca Promise.all/useQueries combinando-as (uma falha não pode derrubar as outras)", () => {
+test("Dashboard: a consulta a historico_transicoes_status busca a tabela por completo (fetchAllRows, sem .in/.eq de escopo) — nunca uma segunda régua que possa divergir do card canônico de Indicadores Comerciais", () => {
+  const idx = dashboardSource.indexOf("historico_transicoes_status");
+  assert.ok(idx >= 0, "deveria encontrar a consulta a historico_transicoes_status");
+  const janela = dashboardSource.slice(idx, idx + 200);
+  assert.doesNotMatch(janela, /\.in\(|\.eq\(/);
+});
+
+test("useDashboardData: 2 consultas INDEPENDENTES (useQuery), nunca Promise.all/useQueries combinando-as (uma falha não pode derrubar a outra)", () => {
+  // Reduzido de 5 para 2 na agregação server-side (2026-08-26, fecha o P1
+  // "Dashboard carrega tabelas inteiras e agrega no cliente"): contatosQ (só
+  // id+status, para Convites/Perdidos) e agregadosQ (1 RPC combinando o resto
+  // — empresas/tarefas/oportunidades/negocios/maioria de contatos, que antes
+  // eram 4 fetchAllRows próprios). historicoQ continua existindo, mas fora
+  // desta função (dentro do componente Dashboard).
   const match = dashboardSource.match(/function useDashboardData\(\)[\s\S]*?\n}/);
   assert.ok(match, "deveria encontrar a função useDashboardData");
   const corpo = match[0];
   const ocorrenciasUseQuery = (corpo.match(/useQuery\(/g) || []).length;
-  assert.equal(ocorrenciasUseQuery, 5, "deveria haver exatamente 5 chamadas useQuery independentes");
+  assert.equal(ocorrenciasUseQuery, 2, "deveria haver exatamente 2 chamadas useQuery independentes (contatosQ, agregadosQ)");
   assert.doesNotMatch(corpo, /Promise\.all/);
   assert.doesNotMatch(corpo, /useQueries\(/);
 });
@@ -82,6 +103,8 @@ test("Dashboard: banner de erro oferece 'Tentar novamente' (retry visível, nunc
 });
 
 test("Dashboard: erro de cada consulta é logado no Console em DEV (nunca esconde a causa técnica)", () => {
+  // Reduzido de 5 para 2 na agregação server-side (2026-08-26) — 1 log por
+  // consulta que realmente existe hoje (contatosQ, agregadosQ).
   const ocorrencias = (dashboardSource.match(/console\.error\("\[Dashboard\]/g) || []).length;
-  assert.equal(ocorrencias, 5, "deveria haver 1 console.error por consulta (empresas/contatos/tarefas/oportunidades/negocios)");
+  assert.equal(ocorrencias, 2, "deveria haver 1 console.error por consulta (contatos, agregados)");
 });

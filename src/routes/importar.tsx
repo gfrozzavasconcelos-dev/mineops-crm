@@ -51,6 +51,10 @@ import {
   type EmpresaExistenteParaResolucao,
 } from "@/lib/crm/dedupe";
 import { normalizarEmpresaChaveComparacao } from "@/lib/crm/identidadeEmpresa";
+import {
+  resolverResponsavelPorPrimeiroNome,
+  RESPONSAVEL_PADRAO_IMPORTACAO_NOME,
+} from "@/lib/crm/responsaveis";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
 import { separarNovosParaRevisao, filtrarRevisaoMarcados } from "@/lib/crm/revisaoImportacao";
 
@@ -147,6 +151,23 @@ function ImportPage() {
       return rows.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
     },
   });
+  // Responsável padrão da importação (regra obrigatória, 2026-08-25, ver
+  // prepararContatoImportacao.ts) — resolvido aqui (nunca hardcoded) para ser
+  // passado como `responsavelIdImportacao` a TODA chamada de
+  // prepararLinhaContatoCSV nesta página. Select mínimo — mesmo padrão de
+  // useResponsavelAtual (useRegistrarInteracao.ts).
+  const { data: responsaveis = [] } = useQuery({
+    queryKey: ["importar", "responsaveis"],
+    queryFn: async () =>
+      ((await supabase.from("responsaveis").select("id,nome").order("nome")).data ?? []) as {
+        id: string;
+        nome: string;
+      }[],
+  });
+  const responsavelImportacao = useMemo(
+    () => resolverResponsavelPorPrimeiroNome(responsaveis, RESPONSAVEL_PADRAO_IMPORTACAO_NOME),
+    [responsaveis],
+  );
   // `interacoes`/`tarefas`/`oportunidades` (os arrays completos, não os mapas por
   // id) só alimentam o respectivo botão "Exportar X" desta página — nenhum
   // handler de importação os lê. `enabled: false` + `refetch()` no clique evita
@@ -502,6 +523,16 @@ function ImportPage() {
    * fica em previewContatos até o usuário confirmar.
    */
   async function analisarContatos(file: File) {
+    // Regra obrigatória da importação (2026-08-25) — bloqueia ANTES de ler o
+    // arquivo se o responsável "Guilherme" não puder ser resolvido de forma
+    // inequívoca em `responsaveis` (nunca importa com responsável nulo/errado
+    // silenciosamente; nunca escolhe entre candidatos ambíguos sozinho).
+    if (!responsavelImportacao) {
+      toast.error(
+        `Importação bloqueada: não foi possível identificar de forma inequívoca o responsável "${RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" cadastrado em Configurações → Responsáveis. Corrija o cadastro antes de importar.`,
+      );
+      return;
+    }
     const erroTamanho = validarTamanhoArquivoCSV(file);
     if (erroTamanho) {
       toast.error(erroTamanho);
@@ -564,17 +595,18 @@ function ImportPage() {
     const resumoClassificacao = resumirClassificacaoLote(classificacoes);
 
     let fallbackArea = 0,
-      senioridadeInferida = 0,
-      statusNaoReconhecido = 0,
-      servicosProdutoInvalidos = 0;
+      fallbackSenioridade = 0,
+      statusNaoReconhecido = 0;
     const linhas: LinhaContatoPreparada[] = rows.map((r, idx) =>
-      prepararLinhaContatoCSV(r, idx + 2, { resolverEmpresaPorNome }),
+      prepararLinhaContatoCSV(r, idx + 2, {
+        resolverEmpresaPorNome,
+        responsavelIdImportacao: responsavelImportacao.id,
+      }),
     );
     for (const l of linhas) {
       if (l.fallbackArea) fallbackArea++;
-      if (l.senioridadeInferida) senioridadeInferida++;
+      if (l.fallbackSenioridade) fallbackSenioridade++;
       if (l.statusNaoReconhecido) statusNaoReconhecido++;
-      if (l.servicosProdutoInvalidos?.length) servicosProdutoInvalidos++;
     }
 
     const resultados = analisarContatosParaImportar(
@@ -619,14 +651,11 @@ function ImportPage() {
         (fallbackArea > 0
           ? `${fallbackArea} contato(s) sem indício claro de área no cargo — cairiam em "Outro" (revisar manualmente). `
           : "") +
-        (senioridadeInferida > 0
-          ? `${senioridadeInferida} contato(s) com senioridade classificada automaticamente a partir do cargo. `
+        (fallbackSenioridade > 0
+          ? `${fallbackSenioridade} contato(s) sem indício claro de senioridade no cargo — cairiam em "Outro" (revisar manualmente). `
           : "") +
         (statusNaoReconhecido > 0
           ? `${statusNaoReconhecido} contato(s) com status desconhecido — cairiam em "Não conectado" (revisar manualmente). `
-          : "") +
-        (servicosProdutoInvalidos > 0
-          ? `${servicosProdutoInvalidos} contato(s) com algum valor de Serviço/Produto não reconhecido — só o(s) valor(es) reconhecido(s) da célula é(são) aplicado(s) (revisar manualmente).`
           : ""),
     }));
   }
@@ -754,10 +783,21 @@ function ImportPage() {
     // (Seção 1 da auditoria de 2026-08-14). Nunca grava histórico a partir de
     // `payloads` (que inclui linhas que podem falhar no INSERT) — só a partir
     // do que o próprio banco confirmou ter inserido.
-    const { ok, fail, linhas: contatosCriados } = await inserirEmLotes("contatos", payloads, {
+    const {
+      ok,
+      fail,
+      linhas: contatosCriados,
+    } = await inserirEmLotes("contatos", payloads, {
       retornarLinhas: true,
     });
-    setImportando(false);
+    // `setImportando(false)` NÃO é chamado aqui de propósito (bug real corrigido
+    // nesta auditoria): fazer isso reabilitava o botão "Confirmar importação"
+    // enquanto `registrarTransicoesStatusEmLote`/invalidação/limpeza da prévia
+    // ainda estavam em andamento — um segundo clique nessa janela reexecutava
+    // esta função inteira com o MESMO `previewContatos`/`analiseNovos` (sem
+    // dedupe novo contra o banco), duplicando contatos/empresas reais. O
+    // wrapper `confirmarImportarContatos` já libera o botão no `finally`, só
+    // depois que esta função termina de verdade.
     // Best-effort, em lote (1 INSERT, não N) — `origem_alteracao: "importacao"`
     // é o único valor deste enum já reservado para este fluxo (historico.ts)
     // e nunca usado antes. `statusAnterior: null` é o próprio fato: contato
@@ -898,7 +938,8 @@ function ImportPage() {
       .map((r) => porLinha.get(r.linha)?.payload)
       .filter((p): p is Record<string, unknown> => !!p);
     const { ok, fail } = await inserirEmLotes("empresas", payloads);
-    setImportando(false);
+    // Ver comentário em confirmarImportarContatosImpl — mesmo bug corrigido:
+    // `setImportando(false)` fica só no `finally` do wrapper, nunca aqui.
     setResults((prev) => ({
       ...prev,
       empresas:
@@ -998,7 +1039,46 @@ function ImportPage() {
         observacoes: r["Observações"] ?? null,
       });
     }
-    const { ok, fail } = await inserirEmLotes("oportunidades", payloads);
+    // retornarLinhas: true (achado desta auditoria, mesmo padrão de
+    // importOportunidades/contatosCriados) — precisamos do id real
+    // devolvido pelo INSERT para registrar a etapa inicial no histórico;
+    // nunca a partir de `payloads` (pode incluir linha que falhou).
+    const { ok, fail, linhas } = await inserirEmLotes("oportunidades", payloads, {
+      retornarLinhas: true,
+    });
+    // GAP corrigido na mesma auditoria: criação via CSV nunca registrava a
+    // etapa inicial em historico_transicoes_oportunidade — mesmo gap já
+    // corrigido para a criação manual (oportunidades.tsx:saveMut). Um INSERT
+    // por linha criada (nunca a RPC, que exige uma linha já existente para
+    // travar) — best-effort, nunca bloqueia a importação já confirmada.
+    const criadas = linhas as {
+      id: string;
+      etapa: string | null;
+      contato_id: string | null;
+      empresa_id: string | null;
+    }[];
+    if (criadas.length > 0) {
+      const historico = criadas
+        .filter((o) => o.etapa)
+        .map((o) => ({
+          oportunidade_id: o.id,
+          contato_id: o.contato_id,
+          empresa_id: o.empresa_id,
+          etapa_anterior: null,
+          etapa_nova: o.etapa as string,
+          origem_alteracao: "importacao",
+        }));
+      if (historico.length > 0) {
+        const { error: erroHistorico } = await supabase
+          .from("historico_transicoes_oportunidade")
+          .insert(historico as never);
+        if (erroHistorico)
+          console.error(
+            "[historico_transicoes_oportunidade] falha ao registrar etapa inicial da importação (não bloqueante)",
+            erroHistorico,
+          );
+      }
+    }
     setResults((prev) => ({
       ...prev,
       oportunidades: `${ok} importadas, ${fail + invalidas} falharam.`,
@@ -1019,17 +1099,30 @@ function ImportPage() {
     <PageShell>
       <PageHeader
         title="Importar contatos"
-        description="Envie um CSV de contatos. Um resumo aparece para revisão e NADA é gravado até você confirmar — inclusive empresas novas."
+        description="Envie um CSV de contatos. Um resumo aparece para você revisar, e NADA é gravado até você confirmar — inclusive as empresas novas."
       />
       <div className="max-w-2xl mx-auto space-y-3">
+        {!responsavelImportacao && (
+          <div className="text-sm rounded-md border border-destructive/40 bg-destructive/10 text-destructive px-3 py-2">
+            Importação de contatos bloqueada: não foi possível identificar de forma inequívoca o
+            responsável "{RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" cadastrado em Configurações →
+            Responsáveis (regra obrigatória — todo contato importado precisa entrar com esse
+            responsável). Corrija o cadastro e recarregue esta página.
+          </div>
+        )}
         <ImportCard
           title="Importar contatos"
-          columns="Nome, Empresa, Cargo, Área, Senioridade, LinkedIn, Email, Telefone, Status abordagem, Prioridade, Canal, Canais de conversa, Fonte, Observações, Serviço/Produto"
-          note='Empresa ainda não cadastrada é criada NA CONFIRMAÇÃO, nunca antes — e o resumo mostra quais seriam criadas. Empresa parecida com uma já cadastrada não é criada em silêncio: entra em "Empresas novas com possível correspondência (revisar)" para você decidir. Empresa em branco importa o contato sem vínculo. Ao selecionar o arquivo, um resumo aparece para revisão — nada é gravado até confirmar. Status é normalizado automaticamente para os 8 status oficiais; "Canais de conversa" só é marcado se vier preenchido explicitamente. "Serviço/Produto" é opcional e multivalorado (aceita SIMUL8, Consultoria, ou os dois separados por ";" ou ",", em qualquer caixa); valor não reconhecido é ignorado (sem bloquear os demais valores/linha).'
-          sample="Nome,Empresa,Cargo,Área,Senioridade,LinkedIn,Email,Telefone,Status abordagem,Prioridade,Canal,Canais de conversa,Fonte,Observações,Serviço/Produto\nExemplo Silva,Vale,Gerente de Planejamento,Planejamento,Gerência,https://linkedin.com/in/exemplo,,,Não abordado,Alta,LinkedIn,LinkedIn,LinkedIn,,SIMUL8; Consultoria"
+          columns="Nome, Cargo, LinkedIn"
+          note={
+            'A coluna "Empresa" é opcional — se não vier no arquivo, o contato entra sem empresa vinculada.\n\n' +
+            'Se a empresa vier no arquivo, ela só é criada NA CONFIRMAÇÃO, nunca antes. Se parecer com uma já cadastrada, ela não é criada em silêncio: entra em "Empresas novas com possível correspondência" para você decidir.\n\n' +
+            "Área e Senioridade são identificados automaticamente pelo Cargo. Todo contato importado entra com Prioridade Média, produto de interesse SIMUL8, canal LinkedIn e responsável Guilherme — mesmo que o arquivo traga outro valor para essas colunas."
+          }
+          sample={"Nome,Cargo,LinkedIn\nExemplo Silva,Gerente de Planejamento,https://linkedin.com/in/exemplo"}
           sampleName="modelo_contatos.csv"
           onFile={analisarContatos}
           result={results.contatos}
+          disabled={!responsavelImportacao}
         />
         {previewContatos && (
           <PreviewImportacao
@@ -1097,6 +1190,18 @@ function ImportPage() {
                 qtd: previewContatos.resumoClassificacao.semIndicio,
                 tone: "warning",
               },
+              // GAP corrigido nesta auditoria (achado real, não só drift de
+              // teste): `contatos.area` é singular — quando o cargo sustenta
+              // mais de uma área, só a principal é gravada. Esse contador
+              // existia no modelo (comAreasNaoPersistidas,
+              // explicarClassificacaoCargo.ts) mas tinha saído do preview —
+              // sem ele, o usuário confirma a importação sem saber que uma
+              // área adicional está sendo descartada.
+              {
+                label: "Cargos com área adicional que NÃO será salva",
+                qtd: previewContatos.resumoClassificacao.comAreasNaoPersistidas,
+                tone: "warning",
+              },
               {
                 label: "Senioridade indefinida",
                 qtd: previewContatos.resumoClassificacao.senioridadeIndefinida,
@@ -1161,7 +1266,7 @@ function ImportPage() {
                 const identificacao = cargo ? `${r.nome || "—"} — ${cargo}` : r.nome || "—";
                 return `Linha ${r.linha} (${identificacao}): ${r.motivo ?? r.acao}`;
               })}
-            avisoExtra={results.contatosAvisos}
+            avisoExtra={`Todos os contatos acima entram com Prioridade Média, produto de interesse SIMUL8, canal LinkedIn e responsável Guilherme. ${results.contatosAvisos ?? ""}`.trim()}
             podeConfirmar={analiseNovos.normais.length > 0 || revisaoMarcados.length > 0}
             importando={importando}
             onConfirmar={confirmarImportarContatos}
@@ -1181,6 +1286,7 @@ function ImportCard({
   sampleName,
   onFile,
   result,
+  disabled,
 }: {
   title: string;
   columns: string;
@@ -1189,6 +1295,8 @@ function ImportCard({
   sampleName: string;
   onFile: (file: File) => void;
   result?: string;
+  /** Bloqueia a seleção de arquivo (ex.: pré-requisito da regra de importação ainda não resolvido) — nunca some silenciosamente, quem renderiza é responsável por explicar o motivo ao lado. */
+  disabled?: boolean;
 }) {
   // useId (achado da auditoria global): ImportCard é reusável — um id fixo
   // arriscaria duplicação se a página um dia renderizar mais de uma instância
@@ -1200,8 +1308,11 @@ function ImportCard({
         <CardTitle className="text-base">{title}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="text-xs text-muted-foreground">
-          Colunas esperadas: <code>{columns}</code>. {note}
+        <div className="text-xs text-muted-foreground space-y-1 whitespace-pre-line leading-relaxed">
+          <p>
+            Colunas esperadas: <code>{columns}</code>.
+          </p>
+          {note}
         </div>
         <div>
           <Label htmlFor={inputId}>Arquivo CSV</Label>
@@ -1209,6 +1320,7 @@ function ImportCard({
             id={inputId}
             type="file"
             accept=".csv"
+            disabled={disabled}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) onFile(f);

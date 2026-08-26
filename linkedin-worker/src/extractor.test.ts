@@ -83,6 +83,22 @@ test("coletarEmpresa: caminho feliz — extrai, normaliza e marca extractorVersi
   assert.equal(resultado.extractorVersion, EXTRACTOR_VERSION);
 });
 
+test("coletarEmpresa: linkedinUrl/slug preservam o hífen real do perfil (bug corrigido — não reaproveitar a chaveComparacao agressiva)", async () => {
+  const pagina = criarPaginaFake({
+    contagens: [1, 1, 1, 1, 1, 1, 1],
+    cliques: [false],
+    cartoes: [{ nome: "Ana Silva", cargo: "Gerente", href: "https://www.linkedin.com/in/ana-silva/" }],
+  });
+  const resultado = await coletarEmpresa(pagina, { empresaUrl: "https://www.linkedin.com/company/acme", keywords: [] });
+  assert.equal(resultado.leads.length, 1);
+  assert.equal(resultado.leads[0].slug, "ana-silva", "slug deveria preservar o hífen real, nunca a chave agressiva sem hífen");
+  assert.equal(
+    resultado.leads[0].linkedinUrl,
+    "https://www.linkedin.com/in/ana-silva",
+    "linkedinUrl deveria ser uma URL válida, nunca a chaveComparacao",
+  );
+});
+
 test("coletarEmpresa: dedupe por slug entre passadas de keywords diferentes — mesmo perfil não duplica", async () => {
   let chamada = 0;
   const pagina: PaginaExtracao = {

@@ -27,14 +27,11 @@ const ROTA = fs.readFileSync(path.join(process.cwd(), "src", "routes", "duplicad
 const TELA = comp("DuplicadosContatosView.tsx");
 /** Revisão de empresas. */
 const EMPRESAS = comp("DuplicadosEmpresasView.tsx");
-/** Candidatos a alias. */
-const ALIASES = comp("CandidatosAliasView.tsx");
-/** As três juntas, para as garantias que valem para todas. */
+/** As duas juntas, para as garantias que valem para ambas. */
 const TODAS = [
   ["rota", ROTA],
   ["contatos", TELA],
   ["empresas", EMPRESAS],
-  ["aliases", ALIASES],
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -163,9 +160,12 @@ test("empresas: detecção sobre a base inteira, paginação sobre os GRUPOS", (
   assert.match(EMPRESAS, /const daPagina = visiveis\.slice\(/);
 });
 
-test("empresas e aliases COMPARTILHAM uma consulta só", () => {
-  // Achado da validação em navegador: as duas abas liam a mesma tabela com
-  // chaves diferentes, então alternar rebaixava tudo sem dado novo.
+test("empresas usa o hook compartilhado de leitura (useEmpresasParaRevisao), nunca sua própria consulta", () => {
+  // Achado da validação em navegador (2026-08-08, quando ainda existia uma
+  // segunda aba consumindo a mesma tabela): duas consultas paralelas para o
+  // mesmo dado rebaixavam a tela sem ganho nenhum. O hook central sobrevive
+  // mesmo com a aba "Candidatos a alias" removida (2026-08-22) — outras telas
+  // (indicadores-comerciais.tsx) também o consomem.
   const hook = fs.readFileSync(
     path.join(process.cwd(), "src", "hooks", "useEmpresasParaRevisao.ts"),
     "utf8",
@@ -173,17 +173,10 @@ test("empresas e aliases COMPARTILHAM uma consulta só", () => {
   assert.match(hook, /fetchAllRows<EmpresaDuplicavel>/);
   assert.match(hook, /queryKey: \["duplicados", "empresas-revisao"\]/);
   assert.match(EMPRESAS, /useEmpresasParaRevisao\(\)/);
-  assert.match(ALIASES, /useEmpresasParaRevisao\(\)/);
-  // Nenhuma das duas pode voltar a abrir a própria consulta.
-  for (const [nome, fonte] of [
-    ["empresas", EMPRESAS],
-    ["aliases", ALIASES],
-  ] as const) {
-    assert.ok(
-      !/fetchAllRows\(/.test(fonte) && !/fetchAllRows</.test(fonte),
-      `${nome} voltou a buscar empresas por conta própria`,
-    );
-  }
+  assert.ok(
+    !/fetchAllRows\(/.test(EMPRESAS) && !/fetchAllRows</.test(EMPRESAS),
+    "empresas voltou a buscar empresas por conta própria",
+  );
 });
 
 test("empresas: 'não são duplicadas' continua LOCAL e o botão diz isso", () => {
@@ -211,56 +204,18 @@ test("empresas: classificação nunca comunicada só por cor, e comparar é anun
 });
 
 // ---------------------------------------------------------------------------
-// CANDIDATOS A ALIAS — candidato nunca vira alias
-// ---------------------------------------------------------------------------
-
-test("aliases: a tela NÃO confirma nada — botão desabilitado com motivo", () => {
-  assert.match(ALIASES, /<Button size="sm" disabled/);
-  assert.match(ALIASES, /Confirmar alias/);
-  assert.match(
-    ALIASES.replace(/\s+/g, " "),
-    /Desabilitado: confirmar exige persistir autor e data/,
-  );
-});
-
-test("aliases: o aviso de que nada é confirmado vem ANTES da lista", () => {
-  const posAviso = ALIASES.indexOf("Nada aqui é confirmado");
-  const posLista = ALIASES.indexOf("daPagina.map");
-  assert.ok(posAviso > 0, "aviso sumiu");
-  assert.ok(posAviso < posLista, "o aviso precisa vir antes da lista");
-});
-
-test("aliases: a tela mostra quantos aliases REALMENTE confirmados existem", () => {
-  // Sem esse número, o operador não distingue candidato de fato consumado.
-  assert.match(ALIASES, /ALIASES_EMPRESA_CONFIRMADOS/);
-  assert.match(ALIASES, /Object\.keys\(ALIASES_EMPRESA_CONFIRMADOS\)\.length/);
-});
-
-test("aliases: a limitação sobre decisões manuais fica declarada na tela", () => {
-  // Não existe histórico das escolhas do preview da importação. Declarar isso
-  // evita que alguém conclua que a ausência dessa origem é um bug.
-  assert.match(ALIASES.replace(/\s+/g, " "), /não existe histórico das escolhas feitas no preview/);
-});
-
-test("aliases: o efeito é apresentado como hipótese, nunca como aplicado", () => {
-  assert.match(ALIASES, /Se confirmado:/);
-  assert.match(ALIASES, /simularAliasConfirmado/);
-});
-
-// ---------------------------------------------------------------------------
 // Shell
 // ---------------------------------------------------------------------------
 
-test("a rota separa contatos, empresas e aliases em abas distintas", () => {
+test("a rota separa contatos e empresas em abas distintas ('Candidatos a alias' removida em 2026-08-22)", () => {
   assert.match(ROTA, /TabsTrigger value="contatos"/);
   assert.match(ROTA, /TabsTrigger value="empresas"/);
-  assert.match(ROTA, /TabsTrigger value="aliases"/);
+  assert.ok(!/TabsTrigger value="aliases"/.test(ROTA), "a aba de aliases deveria ter sido removida");
 });
 
 test("cada aba monta só quando selecionada", () => {
-  // As três leem a base inteira; montar as três de uma vez triplicaria o custo
+  // As duas leem a base inteira; montar as duas de uma vez dobraria o custo
   // de abrir a tela sem necessidade.
-  assert.match(ROTA, /aba === "contatos" && <DuplicadosContatosView \/>/);
-  assert.match(ROTA, /aba === "empresas" && <DuplicadosEmpresasView \/>/);
-  assert.match(ROTA, /aba === "aliases" && <CandidatosAliasView \/>/);
+  assert.match(ROTA, /aba === "contatos" && <DuplicadosContatosView nivelFiltro={search\.nivel} \/>/);
+  assert.match(ROTA, /aba === "empresas" && <DuplicadosEmpresasView nivelFiltro={search\.nivel} \/>/);
 });

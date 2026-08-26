@@ -23,19 +23,17 @@
 //     `isRunning` preso em true. Correção: não existe flag de "aguardando" em
 //     memória; o avanço é uma transição de estado explícita em storage.
 // ---------------------------------------------------------------------------
-// regra-crm.js é o ESPELHO GERADO da régua de classificação do CRM
-// (área/senioridade/prioridade). Não editar à mão: rodar
-// `npm run sync:extension-simul8`. A equivalência com o CRM é provada em
-// src/lib/crm/simul8ScrSync.test.ts.
-//
-// SEM FILTRO COMERCIAL (removido em 2026-08-11 — decisão explícita do
-// usuário): a extensão não decide mais se um lead é "bom" para o SIMUL8.
-// `simul8-filtro.js`/`semantica.js` (veredito Incluído/Revisar/Excluído +
-// expansão semântica dos termos) foram DELETADOS — motor de classificação
-// morto sem outro uso, nunca mantido "por precaução". `regra-crm.js`
-// continua: não é filtro, só enriquece o registro com área/senioridade
-// (mesma régua do CRM), nunca decide se o contato entra ou sai do CSV.
-importScripts("scraper-core.js", "regra-crm.js");
+// SEM FILTRO COMERCIAL nem CLASSIFICAÇÃO (removido em 2026-08-11 e ampliado em
+// 2026-08-20 — decisão explícita do usuário): a extensão não decide mais se um
+// lead é "bom" para SIMUL8, nem enriquece o registro com área/senioridade —
+// virou puramente uma extração de dados (nome, cargo, LinkedIn), sem nenhum
+// julgamento comercial embutido. `simul8-filtro.js`/`semantica.js` (veredito
+// Incluído/Revisar/Excluído) foram deletados em 2026-08-11; `regra-crm.js`
+// (espelho da régua de área/senioridade do CRM, gerado por
+// `npm run sync:extension-simul8`) foi deletado em 2026-08-20, junto com o
+// script gerador e o teste de paridade (src/lib/crm/simul8ScrSync.test.ts) —
+// nenhum consumidor restante.
+importScripts("scraper-core.js");
 
 const CHAVE_ESTADO = "scr_estado_fila";
 const CHAVE_CONFIG = "scr_config";
@@ -413,17 +411,15 @@ async function fecharEmpresa(empresaNomeSlug, url) {
   // slug, que é estável e seguro para sistema de arquivos.
   const empresaNome = (acc && acc.url === url && acc.empresa) || empresaNomeSlug;
 
-  // SEM FILTRO COMERCIAL (removido em 2026-08-11) — TODO contato raspado com
-  // sucesso vai para o CSV. Only enriquecimento (área/senioridade pela MESMA
-  // régua do CRM, `regra-crm.js`) acontece aqui, depois de TODAS as keywords
-  // da empresa estarem compiladas e deduplicadas — nunca decisão de quem
-  // entra ou sai do arquivo.
-  const leads = crmEnriquecerLote(brutos).sort((a, b) =>
+  // SEM FILTRO COMERCIAL nem CLASSIFICAÇÃO (removido em 2026-08-11, ampliado
+  // em 2026-08-20) — TODO contato raspado com sucesso vai para o TXT, sem
+  // nenhum enriquecimento (área/senioridade removidos junto com regra-crm.js).
+  const leads = [...brutos].sort((a, b) =>
     String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"),
   );
 
   if (brutos.length) {
-    registrarLog(est, `  ${leads.length} contato(s) raspado(s) — todos vão para o CSV`);
+    registrarLog(est, `  ${leads.length} contato(s) raspado(s) — todos vão para o TXT`);
   }
 
   if (leads.length) {
@@ -438,21 +434,21 @@ async function fecharEmpresa(empresaNomeSlug, url) {
         leads,
       },
     ];
-    const dl = await baixarCsvDaEmpresa(empresaNome, leads, quando);
+    const dl = await baixarTxtDaEmpresa(empresaNome, leads, quando);
     registrarLog(
       est,
       dl.ok
-        ? `  ✔ "${empresaNome}" concluída — CSV baixado (${leads.length} contatos, todas as keywords)`
-        : `  "${empresaNome}" concluída, mas o CSV NÃO baixou (${dl.motivo}) — use o botão no painel`,
+        ? `  ✔ "${empresaNome}" concluída — TXT baixado (${leads.length} contatos, todas as keywords)`
+        : `  "${empresaNome}" concluída, mas o TXT NÃO baixou (${dl.motivo}) — use o botão no painel`,
     );
   } else {
-    registrarLog(est, `  "${empresaNome}" concluída sem nenhum contato — nenhum CSV gerado`);
+    registrarLog(est, `  "${empresaNome}" concluída sem nenhum contato — nenhum TXT gerado`);
   }
   est.empresaEmAndamento = null;
   await salvarEstado(est);
 }
 
-/** Nome de arquivo seguro para o CSV de uma empresa. */
+/** Nome de arquivo seguro para o TXT de uma empresa. */
 function nomeArquivoEmpresa(empresa, quando) {
   const slug =
     scrNormalizar(empresa || "empresa")
@@ -460,11 +456,11 @@ function nomeArquivoEmpresa(empresa, quando) {
       .replace(/^-+|-+$/g, "")
       .slice(0, 60) || "empresa";
   const data = String(quando || "").slice(0, 10) || "sem-data";
-  return `ec_leads_${slug}_${data}.csv`;
+  return `ec_leads_${slug}_${data}.txt`;
 }
 
 /**
- * Baixa o CSV de UMA empresa assim que ela termina, sem depender do popup.
+ * Baixa o TXT de UMA empresa assim que ela termina, sem depender do popup.
  *
  * É isto que permite deixar 40 empresas rodando e voltar depois: o download
  * acontece no service worker, então fechar o painel (ou clicar fora dele) não
@@ -473,11 +469,11 @@ function nomeArquivoEmpresa(empresa, quando) {
  * Usa data URL em vez de Blob/URL.createObjectURL de propósito: `URL` de blob
  * não existe no service worker do MV3.
  */
-async function baixarCsvDaEmpresa(empresa, leads, quando) {
+async function baixarTxtDaEmpresa(empresa, leads, quando) {
   if (!leads || !leads.length) return { ok: false, motivo: "SEM_LEADS" };
   try {
-    const csv = scrGerarCsvLeads(leads);
-    const url = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
+    const txt = scrGerarTextoLeads(leads);
+    const url = "data:text/plain;charset=utf-8," + encodeURIComponent(txt);
     const id = await chrome.downloads.download({
       url,
       filename: nomeArquivoEmpresa(empresa, quando),
@@ -630,7 +626,7 @@ async function aguardarColetorPronto(tabId, urlEsperada, keywordEsperada, timeou
       try {
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["scraper-core.js", "regra-crm.js", "content.js"],
+          files: ["scraper-core.js", "content.js"],
         });
       } catch {
         /* documento ainda não aceita injeção — tenta de novo no próximo ciclo */
@@ -1050,7 +1046,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       return { ok: true, estado: enxuto, config: await lerConfig() };
     },
 
-    /** CSV + texto de UMA empresa já concluída (por índice na lista de entregas). */
+    /** TXT de UMA empresa já concluída (por índice na lista de entregas) — mesmo formato usado para baixar e para copiar. */
     SCR_RESULTADO_EMPRESA: async () => {
       const estado = await lerEstado();
       const item = (estado.porEmpresa || [])[msg.indice];
@@ -1064,13 +1060,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         empresa: item.empresa,
         total: todos.length,
         nomeArquivo: nomeArquivoEmpresa(item.empresa, item.quando),
-        csv: scrGerarCsvLeads(todos),
-        texto: scrGerarTextoParaCopiar(todos),
+        txt: scrGerarTextoLeads(todos),
         linhas: todos.map((p) => ({
           nome: p.nome,
           cargo: p.cargo,
-          area: p.area || "",
-          senioridade: p.senioridade || "",
           link: p.link,
         })),
       };
@@ -1087,8 +1080,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       return { ok: true };
     },
     // Resultado COMPILADO: só faz sentido depois de todas as empresas × todas
-    // as keywords. Devolve o CSV pronto para o importador do CRM e o mesmo
-    // conteúdo em TAB, que cola direto em colunas no Excel/Sheets.
+    // as keywords. Devolve o TXT organizado (Nome/Cargo/Empresa/LinkedIn),
+    // pronto para baixar ou colar em colunas no Excel/Sheets.
     SCR_RESULTADO: async () => {
       const estado = await lerEstado();
       const leads = estado.leads || [];
@@ -1097,8 +1090,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         concluido: estado.fase === "concluido",
         rodando: Boolean(estado.rodando),
         total: leads.length,
-        csv: scrGerarCsvLeads(leads),
-        texto: scrGerarTextoParaCopiar(leads),
+        txt: scrGerarTextoLeads(leads),
       };
     },
     // --- Worker local (Native Messaging) — modo de execução novo ----------
@@ -1160,12 +1152,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
     },
 
-    SCR_CSV: async () => {
+    SCR_DESCARTES: async () => {
       const estado = await lerEstado();
       return {
         ok: true,
-        leads: scrGerarCsvLeads(estado.leads || []),
-        descartes: scrGerarCsvDescartes([
+        descartes: scrGerarTextoDescartes([
           ...(estado.descartes || []),
           ...(estado.falhas || []).map((f) => ({
             tipo: "empresa",
@@ -1175,8 +1166,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             quando: f.quando,
           })),
         ]),
-        totalLeads: (estado.leads || []).length,
-        empresaEmAndamento: undefined,
       };
     },
   };

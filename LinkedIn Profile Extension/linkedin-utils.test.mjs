@@ -81,7 +81,8 @@ test("extrairSlugLinkedin: comportamento seguro para URL inválida/não é perfi
 // ---------------------------------------------------------------------------
 
 test("normalizeLinkedinUrl + extrairSlugLinkedin: todas as variações do mesmo perfil real produzem o MESMO slug canônico (achado real do bug)", () => {
-  const { normalizeLinkedinUrl, extrairSlugLinkedin, calcularChaveAgressivaLinkedin } = carregarSandbox();
+  const { normalizeLinkedinUrl, extrairSlugLinkedin, calcularChaveAgressivaLinkedin } =
+    carregarSandbox();
   const variacoes = [
     "https://www.linkedin.com/in/adilson-júnior-5941b2231/",
     "https://www.linkedin.com/in/adilson-júnior-5941b2231",
@@ -98,12 +99,26 @@ test("normalizeLinkedinUrl + extrairSlugLinkedin: todas as variações do mesmo 
     "adilson-júnior-5941b2231",
   ];
   for (const url of variacoes) {
-    assert.equal(extrairSlugLinkedin(url), "adilson-júnior-5941b2231", `variação: ${JSON.stringify(url)}`);
-    assert.equal(calcularChaveAgressivaLinkedin(url), "adilsonjunior5941b2231", `variação: ${JSON.stringify(url)}`);
+    assert.equal(
+      extrairSlugLinkedin(url),
+      "adilson-júnior-5941b2231",
+      `variação: ${JSON.stringify(url)}`,
+    );
+    assert.equal(
+      calcularChaveAgressivaLinkedin(url),
+      "adilsonjunior5941b2231",
+      `variação: ${JSON.stringify(url)}`,
+    );
   }
   // Variante sem acento na origem: slug próprio, mas MESMA chave agressiva.
-  assert.equal(calcularChaveAgressivaLinkedin("https://www.linkedin.com/in/ADILSON-JUNIOR-5941B2231/"), "adilsonjunior5941b2231");
-  assert.notEqual(normalizeLinkedinUrl("https://www.linkedin.com/in/ADILSON-JUNIOR-5941B2231/"), null);
+  assert.equal(
+    calcularChaveAgressivaLinkedin("https://www.linkedin.com/in/ADILSON-JUNIOR-5941B2231/"),
+    "adilsonjunior5941b2231",
+  );
+  assert.notEqual(
+    normalizeLinkedinUrl("https://www.linkedin.com/in/ADILSON-JUNIOR-5941B2231/"),
+    null,
+  );
 });
 
 test("safeDecodeURIComponent: decodifica repetidamente até estabilizar e nunca lança em % inválido", () => {
@@ -123,56 +138,6 @@ test("removerTitulosAcademicosExt: remove MSc/MBA/PhD/Dr./Eng./PMP mas NUNCA Jú
   assert.equal(removerTitulosAcademicosExt("Fabio Rodrigues, MBA, PMP®"), "Fabio Rodrigues");
   assert.equal(removerTitulosAcademicosExt("Adilson Júnior"), "Adilson Júnior");
   assert.equal(removerTitulosAcademicosExt("Pedro Souza Neto"), "Pedro Souza Neto");
-});
-
-test("nomesIguaisExt/similaridadeNomesExt: mesma régua de identidadeNome.ts", () => {
-  const { nomesIguaisExt, similaridadeNomesExt } = carregarSandbox();
-  assert.equal(nomesIguaisExt("Adilson Júnior", "adilson júnior"), true);
-  assert.equal(nomesIguaisExt("Adilson Júnior", "Adilson Silva"), false);
-  assert.equal(similaridadeNomesExt("Adilson Júnior", "Carlos Souza"), 0);
-});
-
-test("resolverContatoExt: CASO REAL (anonimizado) — LinkedIn salvo com encoding diferente é reconhecido com confiança EXATA, sem exigir revisão manual", () => {
-  const { resolverContatoExt, extrairSlugLinkedin, calcularChaveAgressivaLinkedin } = carregarSandbox();
-  const perfilUrl = "https://www.linkedin.com/in/usuario-junior-12345/";
-  const perfil = {
-    slugCanonico: extrairSlugLinkedin(perfilUrl),
-    chaveComparacao: calcularChaveAgressivaLinkedin(perfilUrl),
-    nome: "Usuário Júnior",
-    cargo: "Analista",
-    empresaTexto: "Empresa Exemplo",
-  };
-  const candidato = {
-    id: "contato-1",
-    nome: "Usuário Júnior",
-    cargo: "Analista",
-    linkedin: "https://www.linkedin.com/in/usuario-j%C3%BAnior-12345", // mesmo perfil, encoding diferente
-    linkedinNormalizado: null,
-    empresaId: "empresa-1",
-    empresaNome: "Empresa Exemplo",
-  };
-  const decisao = resolverContatoExt(perfil, [candidato]);
-  assert.equal(decisao.status, "exact_linkedin");
-  assert.equal(decisao.contatoId, "contato-1");
-});
-
-test("resolverContatoExt: NUNCA confirma automaticamente por nome quando há 2+ homônimos (Seção 8/19)", () => {
-  const { resolverContatoExt } = carregarSandbox();
-  const perfil = { slugCanonico: null, chaveComparacao: null, nome: "Carlos Souza" };
-  const decisao = resolverContatoExt(perfil, [
-    { id: "a", nome: "Carlos Souza", empresaId: "e1" },
-    { id: "b", nome: "Carlos Souza", empresaId: "e2" },
-  ]);
-  assert.equal(decisao.status, "ambiguous");
-  assert.equal(decisao.contatoId, null);
-});
-
-test("resolverContatoExt: homônimo único (nome forte, sem empresa/LinkedIn) vira 'possible_match', nunca 'not_found' (Nível F)", () => {
-  const { resolverContatoExt } = carregarSandbox();
-  const perfil = { slugCanonico: null, chaveComparacao: null, nome: "Carlos Souza" };
-  const decisao = resolverContatoExt(perfil, [{ id: "a", nome: "Carlos Souza" }]);
-  assert.equal(decisao.status, "possible_match");
-  assert.equal(decisao.contatoId, "a");
 });
 
 test("linkedin-utils.js continua um script clássico (sem import/export)", () => {
@@ -247,7 +212,10 @@ test("STATUS_ALIASES_NORMALIZACAO cobre todos os status oficiais (mesma fonte de
 test("nenhuma grafia antiga (renomeada) aparece como valor oficial em STATUS_OFICIAIS", () => {
   const { STATUS_OFICIAIS } = carregarSandbox();
   for (const antigo of ["Mensagem enviada", "Segunda mensagem enviada"]) {
-    assert.ok(!STATUS_OFICIAIS.includes(antigo), `"${antigo}" não deveria estar em STATUS_OFICIAIS`);
+    assert.ok(
+      !STATUS_OFICIAIS.includes(antigo),
+      `"${antigo}" não deveria estar em STATUS_OFICIAIS`,
+    );
   }
 });
 
@@ -262,7 +230,10 @@ test("'Conectado' faz parte de STATUS_OFICIAIS; 'Não aceitou'/'Respondeu'/'Em c
   // conectado, Convite enviado, Conectado, Em nutrição, Em agendamento,
   // Agendado, Em proposta, Perdido, Ganho.
   assert.equal(STATUS_OFICIAIS.length, 9, "régua oficial completa tem 9 status");
-  assert.ok(!STATUS_OFICIAIS.includes("Apresentação enviada"), "removida como opção nova em 2026-08-11");
+  assert.ok(
+    !STATUS_OFICIAIS.includes("Apresentação enviada"),
+    "removida como opção nova em 2026-08-11",
+  );
 });
 
 test("'Sem fit'/'Sem interesse' não existem mais em STATUS_OFICIAIS (agora são motivos de 'Perdido', não status)", () => {
@@ -271,15 +242,72 @@ test("'Sem fit'/'Sem interesse' não existem mais em STATUS_OFICIAIS (agora são
   assert.ok(!STATUS_OFICIAIS.includes("Sem interesse"));
 });
 
-test("MOTIVOS_PERDA (extensão) tem os 11 motivos oficiais (inclui 'retornar_depois'), cada um com rótulo em MOTIVO_PERDA_LABEL — mesma fonte de situacao.ts, nenhuma lista paralela", () => {
-  const { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } = carregarSandbox();
-  assert.equal(MOTIVOS_PERDA.length, 11);
-  assert.ok(MOTIVOS_PERDA.includes("sem_fit"));
-  assert.ok(MOTIVOS_PERDA.includes("sem_resposta"));
-  assert.ok(MOTIVOS_PERDA.includes("retornar_depois"));
-  for (const m of MOTIVOS_PERDA) {
-    assert.ok(typeof MOTIVO_PERDA_LABEL[m] === "string" && MOTIVO_PERDA_LABEL[m].length > 0, `motivo "${m}" sem rótulo`);
-  }
+// MOTIVOS_PERDA/MOTIVO_PERDA_LABEL extraídos do PRÓPRIO texto-fonte de
+// situacao.ts (nunca redigitados aqui) — para que o teste de paridade abaixo
+// compare a extensão contra a fonte real, e não contra uma 2ª cópia manual
+// que poderia divergir da extensão E do CRM ao mesmo tempo sem ninguém notar.
+const fonteSituacao = readFileSync(
+  path.join(__dirname, "..", "src", "lib", "crm", "situacao.ts"),
+  "utf8",
+);
+
+function extrairArrayDeStrings(fonte, marcadorInicio, marcadorFim) {
+  const inicio = fonte.indexOf(marcadorInicio);
+  assert.notEqual(inicio, -1, `"${marcadorInicio}" não encontrado em situacao.ts`);
+  const fim = fonte.indexOf(marcadorFim, inicio);
+  assert.notEqual(
+    fim,
+    -1,
+    `"${marcadorFim}" não encontrado após "${marcadorInicio}" em situacao.ts`,
+  );
+  const bloco = fonte.slice(inicio, fim);
+  return [...bloco.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+}
+
+function extrairLabelMap(fonte, marcadorInicio, marcadorFim) {
+  const inicio = fonte.indexOf(marcadorInicio);
+  assert.notEqual(inicio, -1, `"${marcadorInicio}" não encontrado em situacao.ts`);
+  const fim = fonte.indexOf(marcadorFim, inicio);
+  assert.notEqual(
+    fim,
+    -1,
+    `"${marcadorFim}" não encontrado após "${marcadorInicio}" em situacao.ts`,
+  );
+  const bloco = fonte.slice(inicio, fim);
+  const mapa = {};
+  for (const m of bloco.matchAll(/(\w+):\s*"([^"]*)"/g)) mapa[m[1]] = m[2];
+  return mapa;
+}
+
+const MOTIVOS_PERDA_FONTE = extrairArrayDeStrings(
+  fonteSituacao,
+  "export const MOTIVOS_PERDA = [",
+  "] as const;",
+);
+const MOTIVO_PERDA_LABEL_FONTE = extrairLabelMap(
+  fonteSituacao,
+  "export const MOTIVO_PERDA_LABEL",
+  "\n};",
+);
+
+test("guarda: a extração de situacao.ts encontrou os 11 motivos reais (nunca um teste que passa vazio)", () => {
+  assert.equal(MOTIVOS_PERDA_FONTE.length, 11);
+  assert.equal(Object.keys(MOTIVO_PERDA_LABEL_FONTE).length, 11);
+});
+
+test("MOTIVOS_PERDA (extensão) é EXATAMENTE igual, na mesma ordem, ao array real de situacao.ts — nenhuma lista paralela, nenhum motivo a mais/a menos", () => {
+  const { MOTIVOS_PERDA } = carregarSandbox();
+  assert.deepEqual([...MOTIVOS_PERDA], MOTIVOS_PERDA_FONTE);
+});
+
+test("MOTIVO_PERDA_LABEL (extensão) é EXATAMENTE igual ao mapa real de situacao.ts — todo rótulo, palavra por palavra", () => {
+  const { MOTIVO_PERDA_LABEL } = carregarSandbox();
+  // Spread para o realm do próprio teste: MOTIVO_PERDA_LABEL vem de um
+  // node:vm (Object.prototype de outro realm) — deepEqual estrito compara
+  // também o protótipo, então sem isso falharia por "not reference-equal"
+  // mesmo com o conteúdo idêntico (mesmo problema que o array já evitava
+  // fazendo [...MOTIVOS_PERDA] acima).
+  assert.deepEqual({ ...MOTIVO_PERDA_LABEL }, MOTIVO_PERDA_LABEL_FONTE);
 });
 
 test("STATUS_OFICIAIS inclui 'Em nutrição'/'Em agendamento' com cadência correta ('Em nutrição' sem cadência automática, 'Em agendamento' com +7 dias)", () => {
@@ -368,7 +396,10 @@ test("aplicarRegraFollowupPorStatus: entrar em 'Abordado' NUNCA retorna data (se
 test("aplicarRegraFollowupPorStatus: saiu da cadência automática -> limpa o campo (null)", () => {
   const { aplicarRegraFollowupPorStatus } = carregarSandbox();
   assert.equal(aplicarRegraFollowupPorStatus("Convite enviado", "Respondeu", "2026-01-10"), null);
-  assert.equal(aplicarRegraFollowupPorStatus("Apresentação enviada", "Perdido", "2026-01-10"), null);
+  assert.equal(
+    aplicarRegraFollowupPorStatus("Apresentação enviada", "Perdido", "2026-01-10"),
+    null,
+  );
   assert.equal(
     aplicarRegraFollowupPorStatus("Apresentação enviada", "Sem interesse", "2026-01-10"),
     null,

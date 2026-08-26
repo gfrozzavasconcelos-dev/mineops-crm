@@ -41,6 +41,8 @@ import {
   contatoTemFollowupComercialHoje,
   getVerificacoesAceiteVencidas,
   getFollowupsComerciaisVencidos,
+  medianaDiasUteisAtraso,
+  getPendenciasCriticas,
 } from "./verificacoesAceite";
 import {
   calcularProximoFollowupPorStatus,
@@ -51,6 +53,7 @@ import {
   somarDias,
   hojeISO,
   isFollowupVencido,
+  diasDeAtraso,
 } from "./atividades";
 
 const CONVITE = "Convite enviado";
@@ -181,8 +184,9 @@ test("os rótulos de reagendamento simples (getRotuloReagendarCadencia) continua
   assert.match(getRotuloReagendarCadencia("Não aceitou") ?? "", /\+7 dias/);
 });
 
-test("'Conectado' continua sem prazo automático (nunca inventa data para a apresentação)", () => {
-  assert.equal(calcularProximoFollowupPorStatus("Conectado", "2026-08-04"), null);
+test("(2026-08-20) 'Conectado' passou a ter prazo automático (+2 dias, para enviar a primeira mensagem) — mas continua FORA da régua de verificação de aceite (família convite/agendamento), que é uma cadência distinta", () => {
+  assert.equal(calcularProximoFollowupPorStatus("Conectado", "2026-08-04"), "2026-08-06");
+  assert.equal(podeRegistrarVerificacaoAceite("Conectado"), false);
 });
 
 test("reiniciarVerificacaoAceite: sempre volta a 0 (nunca decrementa parcialmente)", () => {
@@ -264,24 +268,30 @@ test("1ª verificação (convite): grava contagem 1, carimba a data e empurra o 
   assert.equal(patch.proximo_followup, somarDias(HOJE, 7));
 });
 
-test("2ª (e última) verificação (convite) NÃO empurra o follow-up — encerra a cadência", () => {
+test("2ª (e última) verificação (convite) ZERA o follow-up (proximo_followup: null) — encerra a cadência, nunca deixa a data antiga residual", () => {
   // Empurrar aqui manteria o contato pendente para sempre — é justamente o
-  // volume de atrasadas que o teto da família veio eliminar.
+  // volume de atrasadas que o teto da família veio eliminar. Antes desta
+  // correção (2026-08-26) a chave ficava AUSENTE do patch (a coluna mantinha
+  // o valor antigo, às vezes já vencido) — a categoria especial escondia o
+  // resíduo da tela, mas o dado em si continuava sujo. Agora é null de
+  // propósito: nenhuma atividade futura/vencida residual, nunca uma data nova.
   const { resultado, patch } = montarPatchVerificacaoAceite(1, CONVITE, AGORA, HOJE);
   assert.equal(resultado.novaContagem, MAX_VERIFICACOES_ACEITE_CONVITE);
   assert.equal(resultado.moverParaCategoriaEspecial, true);
-  assert.equal("proximo_followup" in patch, false, "a última verificação não reagenda nada");
+  assert.equal("proximo_followup" in patch, true, "a chave precisa existir — zerar é uma ação explícita, não uma omissão");
+  assert.equal(patch.proximo_followup, null, "a última verificação zera o follow-up, nunca reagenda nem deixa a data antiga");
 });
 
-test("1ª (e última) verificação (agendamento) empurra +7; 2ª não empurra nada", () => {
+test("1ª (e última) verificação (agendamento) empurra +7; 2ª ZERA (null), nunca deixa a data antiga", () => {
   const primeira = montarPatchVerificacaoAceite(0, AGENDAMENTO, AGORA, HOJE);
   assert.equal(primeira.patch.proximo_followup, somarDias(HOJE, 7));
   const segunda = montarPatchVerificacaoAceite(1, AGENDAMENTO, AGORA, HOJE);
-  assert.equal("proximo_followup" in segunda.patch, false);
+  assert.equal("proximo_followup" in segunda.patch, true);
+  assert.equal(segunda.patch.proximo_followup, null);
   assert.equal(segunda.resultado.moverParaCategoriaEspecial, true);
 });
 
-test("já no teto da família: o patch não incrementa além do máximo", () => {
+test("já no teto da família: o patch não incrementa além do máximo, e zera o follow-up (idempotente — chamar de novo no teto continua zerando, nunca reagenda)", () => {
   const { patch } = montarPatchVerificacaoAceite(
     MAX_VERIFICACOES_ACEITE_CONVITE,
     CONVITE,
@@ -289,7 +299,8 @@ test("já no teto da família: o patch não incrementa além do máximo", () => 
     HOJE,
   );
   assert.equal(patch.verificacoes_convite, MAX_VERIFICACOES_ACEITE_CONVITE);
-  assert.equal("proximo_followup" in patch, false);
+  assert.equal("proximo_followup" in patch, true);
+  assert.equal(patch.proximo_followup, null);
 });
 
 test("dado legado acima do teto volta ao teto da família, nunca cresce", () => {
@@ -370,7 +381,12 @@ test("a sequência completa (agendamento) termina em 2 e para", () => {
 // ---------------------------------------------------------------------------
 
 const DATA_HOJE = hojeISO();
-const DATA_ONTEM = somarDias(DATA_HOJE, -1);
+// Data fixa, nunca "ontem" relativo a hojeISO(): desde a regra de fim de
+// semana (2026-08-21, atividades.ts/classificarDataPrevista), uma data de
+// ontem que caísse num domingo pararia de ser "vencida" numa segunda-feira,
+// tornando estes testes dependentes do dia real de execução. Só precisamos
+// de uma data inequivocamente no passado — o valor exato não importa aqui.
+const DATA_ONTEM = "2020-01-02";
 
 test("contatoTemFollowupVencido: 'Perdido' com proximo_followup antigo NUNCA é atrasado — mesma régua de /atividades-atrasadas", () => {
   const contato = { status: "Perdido", proximo_followup: DATA_ONTEM };
@@ -380,7 +396,10 @@ test("contatoTemFollowupVencido: 'Perdido' com proximo_followup antigo NUNCA é 
 
 test("contatoTemFollowupVencido: 'Ganho' e o legado 'Cliente' com data antiga também nunca são atrasados", () => {
   assert.equal(contatoTemFollowupVencido({ status: "Ganho", proximo_followup: DATA_ONTEM }), false);
-  assert.equal(contatoTemFollowupVencido({ status: "Cliente", proximo_followup: DATA_ONTEM }), false);
+  assert.equal(
+    contatoTemFollowupVencido({ status: "Cliente", proximo_followup: DATA_ONTEM }),
+    false,
+  );
 });
 
 test("contatoTemFollowupVencido: 'Em nutrição' com data manual antiga nunca é atrasado (nunca tem cadência automática)", () => {
@@ -389,12 +408,20 @@ test("contatoTemFollowupVencido: 'Em nutrição' com data manual antiga nunca é
 });
 
 test("contatoTemFollowupVencido: contato ATIVO ('Convite enviado', ainda dentro do teto) com data antiga continua atrasado normalmente", () => {
-  const contato = { status: "Convite enviado", proximo_followup: DATA_ONTEM, verificacoes_convite: 0 };
+  const contato = {
+    status: "Convite enviado",
+    proximo_followup: DATA_ONTEM,
+    verificacoes_convite: 0,
+  };
   assert.equal(contatoTemFollowupVencido(contato), true);
 });
 
 test("contatoTemFollowupVencido: 'Convite enviado' já no teto de verificações NUNCA é atrasado, mesmo com data antiga que a última verificação não limpou (bug real corrigido em 2026-08-14)", () => {
-  const contato = { status: "Convite enviado", proximo_followup: DATA_ONTEM, verificacoes_convite: MAX_VERIFICACOES_ACEITE_CONVITE };
+  const contato = {
+    status: "Convite enviado",
+    proximo_followup: DATA_ONTEM,
+    verificacoes_convite: MAX_VERIFICACOES_ACEITE_CONVITE,
+  };
   assert.equal(isFollowupVencido(contato), true, "a data em si está no passado");
   assert.equal(
     contatoTemFollowupVencido(contato),
@@ -405,11 +432,19 @@ test("contatoTemFollowupVencido: 'Convite enviado' já no teto de verificações
 
 test("contatoTemFollowupHoje: mesma extensão para 'hoje' — 'Em agendamento' no teto não conta, mesmo status ainda ativo abaixo do teto conta", () => {
   assert.equal(
-    contatoTemFollowupHoje({ status: "Em agendamento", proximo_followup: DATA_HOJE, verificacoes_convite: MAX_VERIFICACOES_ACEITE_AGENDAMENTO }),
+    contatoTemFollowupHoje({
+      status: "Em agendamento",
+      proximo_followup: DATA_HOJE,
+      verificacoes_convite: MAX_VERIFICACOES_ACEITE_AGENDAMENTO,
+    }),
     false,
   );
   assert.equal(
-    contatoTemFollowupHoje({ status: "Em agendamento", proximo_followup: DATA_HOJE, verificacoes_convite: 0 }),
+    contatoTemFollowupHoje({
+      status: "Em agendamento",
+      proximo_followup: DATA_HOJE,
+      verificacoes_convite: 0,
+    }),
     true,
   );
   assert.equal(contatoTemFollowupHoje({ status: "Perdido", proximo_followup: DATA_HOJE }), false);
@@ -417,8 +452,14 @@ test("contatoTemFollowupHoje: mesma extensão para 'hoje' — 'Em agendamento' n
 });
 
 test("contatoTemFollowupVencido/Hoje: sem proximo_followup é sempre false, independente do status ou contagem", () => {
-  assert.equal(contatoTemFollowupVencido({ status: "Convite enviado", proximo_followup: null }), false);
-  assert.equal(contatoTemFollowupHoje({ status: "Convite enviado", proximo_followup: null }), false);
+  assert.equal(
+    contatoTemFollowupVencido({ status: "Convite enviado", proximo_followup: null }),
+    false,
+  );
+  assert.equal(
+    contatoTemFollowupHoje({ status: "Convite enviado", proximo_followup: null }),
+    false,
+  );
 });
 
 test("contatoTemAcaoPendente: contato sem verificacoes_convite no objeto (coluna não selecionada) assume 0 — nunca quebra, nunca finge estar em 'Verificações sem aceite' por engano", () => {
@@ -429,8 +470,18 @@ test("getAtividadesVencidas/getAtividadesDoDia: contato encerrado OU já em 'Ver
   const contatos = [
     { id: "perdido-com-data-velha", status: "Perdido", proximo_followup: DATA_ONTEM },
     { id: "ganho-hoje", status: "Ganho", proximo_followup: DATA_HOJE },
-    { id: "convite-atrasado", status: "Convite enviado", proximo_followup: DATA_ONTEM, verificacoes_convite: 0 },
-    { id: "convite-hoje", status: "Convite enviado", proximo_followup: DATA_HOJE, verificacoes_convite: 0 },
+    {
+      id: "convite-atrasado",
+      status: "Convite enviado",
+      proximo_followup: DATA_ONTEM,
+      verificacoes_convite: 0,
+    },
+    {
+      id: "convite-hoje",
+      status: "Convite enviado",
+      proximo_followup: DATA_HOJE,
+      verificacoes_convite: 0,
+    },
     {
       id: "convite-sem-aceite-com-data-velha",
       status: "Convite enviado",
@@ -438,8 +489,14 @@ test("getAtividadesVencidas/getAtividadesDoDia: contato encerrado OU já em 'Ver
       verificacoes_convite: MAX_VERIFICACOES_ACEITE_CONVITE,
     },
   ];
-  assert.deepEqual(getAtividadesVencidas(contatos).map((c) => c.id), ["convite-atrasado"]);
-  assert.deepEqual(getAtividadesDoDia(contatos).map((c) => c.id), ["convite-hoje"]);
+  assert.deepEqual(
+    getAtividadesVencidas(contatos).map((c) => c.id),
+    ["convite-atrasado"],
+  );
+  assert.deepEqual(
+    getAtividadesDoDia(contatos).map((c) => c.id),
+    ["convite-hoje"],
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -459,7 +516,11 @@ test("contatoEhVerificacaoAceite: true só para a família CONVITE (pré-conexã
   // contador de cadência (decisão de schema, não de categoria de negócio).
   assert.equal(contatoEhVerificacaoAceite({ status: "Em agendamento" }), false);
   assert.equal(contatoEhVerificacaoAceite({ status: "Apresentação enviada" }), false);
-  assert.equal(contatoEhVerificacaoAceite({ status: "Conectado" }), false, "enviar_primeira_mensagem não é verificação de aceite");
+  assert.equal(
+    contatoEhVerificacaoAceite({ status: "Conectado" }),
+    false,
+    "enviar_primeira_mensagem não é verificação de aceite",
+  );
   assert.equal(contatoEhVerificacaoAceite({ status: "Em nutrição" }), false);
   assert.equal(contatoEhVerificacaoAceite({ status: "Perdido" }), false);
 });
@@ -472,13 +533,18 @@ test("contatoTemVerificacaoAceiteVencida/contatoTemFollowupComercialVencido: nun
     { status: "Perdido", proximo_followup: DATA_ONTEM },
   ];
   for (const c of candidatos) {
-    const ambosVencidos = contatoTemVerificacaoAceiteVencida(c) && contatoTemFollowupComercialVencido(c);
+    const ambosVencidos =
+      contatoTemVerificacaoAceiteVencida(c) && contatoTemFollowupComercialVencido(c);
     assert.equal(ambosVencidos, false, JSON.stringify(c));
   }
 });
 
 test("contatoTemVerificacaoAceiteVencida: 'Convite enviado' vencido e dentro do teto é verificação de aceite vencida, NUNCA follow-up comercial", () => {
-  const contato = { status: "Convite enviado", proximo_followup: DATA_ONTEM, verificacoes_convite: 0 };
+  const contato = {
+    status: "Convite enviado",
+    proximo_followup: DATA_ONTEM,
+    verificacoes_convite: 0,
+  };
   assert.equal(contatoTemVerificacaoAceiteVencida(contato), true);
   assert.equal(contatoTemFollowupComercialVencido(contato), false);
 });
@@ -500,20 +566,50 @@ test("contatoTemVerificacaoAceiteVencida: 'Convite enviado' já no teto (categor
 });
 
 test("contatoTemVerificacaoAceiteHoje/contatoTemFollowupComercialHoje: mesma exclusividade mútua, para a data de hoje", () => {
-  assert.equal(contatoTemVerificacaoAceiteHoje({ status: "Convite enviado", proximo_followup: DATA_HOJE, verificacoes_convite: 0 }), true);
-  assert.equal(contatoTemFollowupComercialHoje({ status: "Convite enviado", proximo_followup: DATA_HOJE, verificacoes_convite: 0 }), false);
-  assert.equal(contatoTemVerificacaoAceiteHoje({ status: "Conectado", proximo_followup: DATA_HOJE }), false);
-  assert.equal(contatoTemFollowupComercialHoje({ status: "Conectado", proximo_followup: DATA_HOJE }), true);
+  assert.equal(
+    contatoTemVerificacaoAceiteHoje({
+      status: "Convite enviado",
+      proximo_followup: DATA_HOJE,
+      verificacoes_convite: 0,
+    }),
+    true,
+  );
+  assert.equal(
+    contatoTemFollowupComercialHoje({
+      status: "Convite enviado",
+      proximo_followup: DATA_HOJE,
+      verificacoes_convite: 0,
+    }),
+    false,
+  );
+  assert.equal(
+    contatoTemVerificacaoAceiteHoje({ status: "Conectado", proximo_followup: DATA_HOJE }),
+    false,
+  );
+  assert.equal(
+    contatoTemFollowupComercialHoje({ status: "Conectado", proximo_followup: DATA_HOJE }),
+    true,
+  );
 });
 
 test("getVerificacoesAceiteVencidas/getFollowupsComerciaisVencidos: separam corretamente uma lista mista, sem sobreposição e sem perder ninguém", () => {
   const contatos = [
-    { id: "convite-atrasado", status: "Convite enviado", proximo_followup: DATA_ONTEM, verificacoes_convite: 0 },
+    {
+      id: "convite-atrasado",
+      status: "Convite enviado",
+      proximo_followup: DATA_ONTEM,
+      verificacoes_convite: 0,
+    },
     { id: "conectado-atrasado", status: "Conectado", proximo_followup: DATA_ONTEM },
     // "Em agendamento" é PÓS-conexão (só existe depois de "Conectado") — é
     // follow-up comercial, nunca verificação de aceite, mesmo reaproveitando
     // o mesmo contador de cadência (ver teste de contatoEhVerificacaoAceite).
-    { id: "agendamento-atrasado", status: "Em agendamento", proximo_followup: DATA_ONTEM, verificacoes_convite: 0 },
+    {
+      id: "agendamento-atrasado",
+      status: "Em agendamento",
+      proximo_followup: DATA_ONTEM,
+      verificacoes_convite: 0,
+    },
     { id: "em-nutricao-sem-data", status: "Em nutrição", proximo_followup: DATA_ONTEM }, // nunca tem cadência automática
     { id: "perdido-com-data-velha", status: "Perdido", proximo_followup: DATA_ONTEM },
   ];
@@ -522,13 +618,123 @@ test("getVerificacoesAceiteVencidas/getFollowupsComerciaisVencidos: separam corr
   assert.deepEqual(verificacoes, ["convite-atrasado"]);
   assert.deepEqual(followups, ["conectado-atrasado", "agendamento-atrasado"]);
   // Nenhum contato aparece nas duas listas ao mesmo tempo.
-  assert.deepEqual(verificacoes.filter((id) => followups.includes(id)), []);
+  assert.deepEqual(
+    verificacoes.filter((id) => followups.includes(id)),
+    [],
+  );
   // getAtividadesVencidas (uso geral, ex.: Dashboard) continua somando as duas categorias —
   // nunca perde ninguém em relação à soma das duas listas separadas.
   assert.deepEqual(
-    getAtividadesVencidas(contatos).map((c) => c.id).sort(),
+    getAtividadesVencidas(contatos)
+      .map((c) => c.id)
+      .sort(),
     [...verificacoes, ...followups].sort(),
   );
+});
+
+// ---------------------------------------------------------------------------
+// BI "Qualidade da Operação" — medianaDiasUteisAtraso/getPendenciasCriticas.
+// Datas fixas e antigas (nunca "ontem" relativo) pelo mesmo motivo de
+// DATA_ONTEM acima; o valor exato do atraso não é hardcoded nestes testes —
+// é sempre recalculado via diasDeAtraso (já testado em atividades.test.ts),
+// para não depender do dia real de execução.
+// ---------------------------------------------------------------------------
+
+test("medianaDiasUteisAtraso: null quando a lista está vazia (nunca 0 — não há atraso nenhum para medir)", () => {
+  assert.equal(medianaDiasUteisAtraso([]), null);
+});
+
+test("medianaDiasUteisAtraso: com 1 item, a mediana é o próprio atraso", () => {
+  const contatos = [{ proximo_followup: "2020-01-02" }];
+  assert.equal(medianaDiasUteisAtraso(contatos), diasDeAtraso("2020-01-02"));
+});
+
+test("medianaDiasUteisAtraso: quantidade ÍMPAR usa o item central", () => {
+  const datas = ["2020-01-02", "2021-06-15", "2022-03-10"];
+  const contatos = datas.map((proximo_followup) => ({ proximo_followup }));
+  const esperado = datas.map((d) => diasDeAtraso(d)).sort((a, b) => a - b)[1];
+  assert.equal(medianaDiasUteisAtraso(contatos), esperado);
+});
+
+test("medianaDiasUteisAtraso: quantidade PAR faz a média dos dois centrais — e nunca é distorcida por um outlier muito antigo", () => {
+  const datas = ["2020-01-02", "2020-01-03", "2020-01-06", "2015-01-05"]; // último é um outlier extremo
+  const contatos = datas.map((proximo_followup) => ({ proximo_followup }));
+  const ordenados = datas.map((d) => diasDeAtraso(d)).sort((a, b) => a - b);
+  const esperado = (ordenados[1] + ordenados[2]) / 2;
+  assert.equal(medianaDiasUteisAtraso(contatos), esperado);
+  // Uma MÉDIA seria muito maior que a mediana aqui, por causa do outlier de 2015 —
+  // confirma que a função realmente usa mediana, não média.
+  const media = ordenados.reduce((a, b) => a + b, 0) / ordenados.length;
+  assert.ok(esperado < media, "a mediana deveria ser bem menor que a média, dado o outlier");
+});
+
+test("getPendenciasCriticas: rotula cada item com o tipo correto e nunca mistura as duas categorias no mesmo item", () => {
+  const contatos = [
+    {
+      id: "aceite-1",
+      nome: "Aceite Um",
+      empresa_id: "emp-1",
+      status: "Convite enviado",
+      proximo_followup: "2020-01-02",
+      verificacoes_convite: 0,
+    },
+    {
+      id: "followup-1",
+      nome: "Followup Um",
+      empresa_id: "emp-2",
+      status: "Conectado",
+      proximo_followup: "2020-01-03",
+    },
+    {
+      id: "em-dia",
+      nome: "Em Dia",
+      empresa_id: null,
+      status: "Conectado",
+      proximo_followup: hojeISO(),
+    },
+  ];
+  const resultado = getPendenciasCriticas(contatos);
+  assert.deepEqual(
+    resultado.map((p) => ({ id: p.id, tipo: p.tipo })).sort((a, b) => a.id.localeCompare(b.id)),
+    [
+      { id: "aceite-1", tipo: "aceite" },
+      { id: "followup-1", tipo: "followup" },
+    ],
+  );
+});
+
+test("getPendenciasCriticas: ordena por dias úteis de atraso decrescente e respeita o limite", () => {
+  const contatos = [
+    {
+      id: "recente",
+      nome: "Recente",
+      empresa_id: null,
+      status: "Conectado",
+      proximo_followup: "2024-01-06",
+    },
+    {
+      id: "antigo",
+      nome: "Antigo",
+      empresa_id: null,
+      status: "Conectado",
+      proximo_followup: "2020-01-02",
+    },
+    {
+      id: "medio",
+      nome: "Médio",
+      empresa_id: null,
+      status: "Conectado",
+      proximo_followup: "2022-03-10",
+    },
+  ];
+  const resultado = getPendenciasCriticas(contatos, 2);
+  assert.equal(resultado.length, 2, "respeita o limite passado");
+  assert.deepEqual(
+    resultado.map((p) => p.id),
+    ["antigo", "medio"],
+    "os 2 com maior atraso, do maior para o menor",
+  );
+  assert.ok(resultado[0].diasUteisAtraso >= resultado[1].diasUteisAtraso);
 });
 
 // ---------------------------------------------------------------------------
@@ -577,9 +783,12 @@ test("só três lugares escrevem verificacoes_convite, e todos são deliberados"
 test("a única mutation que INCREMENTA usa o montador do domínio", () => {
   const hook = fs.readFileSync(path.join(RAIZ, "hooks", "useAtividadesData.ts"), "utf8");
   assert.match(hook, /montarPatchVerificacaoAceite\(/);
-  // Trava de concorrência: sem o .eq da contagem atual, dois cliques
-  // incrementariam duas vezes a partir do mesmo estado.
-  assert.match(hook, /\.eq\("verificacoes_convite" as never, contagemAtual\)/);
+  // Trava de concorrência (atômica desde 2026-08-25 — CAS dentro da RPC
+  // crm_registrar_verificacao_aceite_contato, não mais um .eq() client-side):
+  // sem passar a contagem atual como parâmetro, dois cliques incrementariam
+  // duas vezes a partir do mesmo estado.
+  assert.match(hook, /crm_registrar_verificacao_aceite_contato/);
+  assert.match(hook, /p_contagem_atual:\s*contagemAtual/);
 });
 
 test("o reagendamento simples NUNCA toca a contagem", () => {
@@ -608,9 +817,29 @@ test("quem está na categoria especial sai da lista normal de atividades", () =>
     hook,
     /estaNaCategoriaEspecialVerificacao\(c\.verificacoes_convite \?\? 0, c\.status\)/,
   );
-  // E também do Dashboard — senão o card conta quem a lista não mostra.
-  const dashboard = fs.readFileSync(path.join(RAIZ, "routes", "index.tsx"), "utf8");
-  assert.match(dashboard, /estaNaCategoriaEspecialVerificacao\(/);
+  // Dashboard: desde a agregação server-side (2026-08-26), a exclusão roda
+  // dentro da RPC dashboard_kpis_agregados (mesmo teto por status, vindo de
+  // getMaxVerificacoesAceite via dashboardAgregacao.ts) — nunca mais uma
+  // chamada direta a estaNaCategoriaEspecialVerificacao em index.tsx.
+  const agregacao = fs.readFileSync(
+    path.join(RAIZ, "lib", "crm", "dashboardAgregacao.ts"),
+    "utf8",
+  );
+  assert.match(agregacao, /getMaxVerificacoesAceite\(s\)/);
+  const migracao = fs.readFileSync(
+    path.join(
+      RAIZ,
+      "..",
+      "supabase",
+      "migrations",
+      "20260826100000_dashboard_agregacao_server_side.sql",
+    ),
+    "utf8",
+  );
+  assert.match(
+    migracao,
+    /coalesce\(verificacoes_convite, 0\) < coalesce\(\(p_max_verificacoes_por_status->>status\)::int, 0\)/,
+  );
 });
 
 // ---------------------------------------------------------------------------

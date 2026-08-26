@@ -19,8 +19,9 @@ import {
 import { StatusBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
 import { EmptyState } from "@/components/EmptyState";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, X, Handshake } from "lucide-react";
+import { Plus, X, Handshake } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { isPerdaMotivosValido } from "@/lib/crm/situacao";
 import {
@@ -158,7 +159,13 @@ function NegociosPage() {
     if (search.criarNovo === "sim") {
       setEditing({ ...EMPTY, empresa_id: search.empresaId });
       setOpenDlg(true);
+      // Limpa o parâmetro assim que consumido (achado desta auditoria — bug
+      // real corrigido): sem isso, fechar o diálogo sem salvar e voltar a
+      // esta mesma URL (botão Voltar, link compartilhado, nova aba) reabria
+      // o diálogo sozinho, sem nenhuma ação do usuário.
+      navigate({ search: (prev) => ({ ...prev, criarNovo: undefined }), replace: true });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search.criarNovo, search.empresaId]);
 
   // Filtros manuais (busca, empresa, responsável, status, tipo de venda) — aplicados no
@@ -270,7 +277,7 @@ function NegociosPage() {
   // Ids da página atual — a busca de "Contatos envolvidos" abaixo é limitada a eles
   // (.in()), nunca a tabela negocios_contatos inteira.
   const negocioIdsPagina = useMemo(() => paged.map((n) => n.id), [paged]);
-  const { data: negocioContatos = [] } = useQuery({
+  const { data: negocioContatos = [], isFetching: negocioContatosFetching } = useQuery({
     queryKey: queryKeyNegocioContatosPorPagina(negocioIdsPagina),
     enabled: negocioIdsPagina.length > 0,
     queryFn: async () => {
@@ -330,12 +337,60 @@ function NegociosPage() {
       }));
       let negocioId = payload.id;
       if (negocioId) {
-        const { error } = await supabase.from("negocios").update(clean as never).eq("id", negocioId);
-        if (error) throw error;
+        // GAP real corrigido (2ª auditoria desta tarefa): este diálogo geral
+        // de edição ("Novo/Editar negócio") tem um Select de Status sempre
+        // habilitado — salvar por aqui mudava `status` (inclusive para/de
+        // "Perdida") com um .update() direto, sem CAS nem histórico, furando
+        // a mesma RPC que negocios/$id.tsx:fieldMut já usa. Mesmo padrão: se
+        // o status mudou, separa a transição atômica (RPC) do resto do
+        // patch (campos comuns, sem CAS/histórico — nunca foram transição).
+        const atual = paged.find((n) => n.id === negocioId);
+        const { status, motivo_perda, perda_motivos, ...camposComuns } = clean as Record<string, unknown> & { status?: string };
+        if (atual && status !== undefined && status !== atual.status) {
+          const atualizarPerda = motivo_perda !== undefined || perda_motivos !== undefined;
+          const { data, error } = await supabase.rpc("crm_transicao_status_negocio", {
+            p_negocio_id: negocioId,
+            p_status_anterior: atual.status,
+            p_status_novo: status as string,
+            p_atualizar_perda: atualizarPerda,
+            p_motivo_perda: (motivo_perda as string | null | undefined) ?? undefined,
+            p_perda_motivos: (perda_motivos as string[] | undefined) ?? undefined,
+            p_empresa_id: atual.empresa_id ?? undefined,
+            p_responsavel_id: atual.responsavel_id ?? undefined,
+            p_origem_alteracao: "pagina_negocio",
+          });
+          if (error) throw error;
+          if (!(data as { ok?: boolean } | null)?.ok) {
+            throw new Error("Este negócio já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+          }
+          if (Object.keys(camposComuns).length > 0) {
+            const { error: erroResto } = await supabase.from("negocios").update(camposComuns as never).eq("id", negocioId);
+            if (erroResto) throw erroResto;
+          }
+        } else {
+          const { error } = await supabase.from("negocios").update(clean as never).eq("id", negocioId);
+          if (error) throw error;
+        }
       } else {
+        // GAP corrigido (2ª auditoria de histórico operacional, 2026-08-25/26,
+        // mesmo achado simétrico já corrigido para Oportunidade): criação
+        // nunca registrava o status inicial em historico_transicoes_negocio.
+        // Best-effort (nunca bloqueia o cadastro já confirmado): criação não
+        // tem CAS-worthy race, então é um INSERT direto, não a RPC.
         const { data, error } = await supabase.from("negocios").insert(clean as never).select("id").single();
         if (error) throw error;
         negocioId = (data as { id: string }).id;
+        if (negocioId && (clean as { status?: string }).status) {
+          const { error: erroHistorico } = await supabase.from("historico_transicoes_negocio").insert({
+            negocio_id: negocioId,
+            empresa_id: (clean as { empresa_id?: string | null }).empresa_id ?? null,
+            status_anterior: null,
+            status_novo: (clean as { status: string }).status,
+            responsavel_id: (clean as { responsavel_id?: string | null }).responsavel_id ?? null,
+            origem_alteracao: "pagina_negocio",
+          } as never);
+          if (erroHistorico) console.error("[historico_transicoes_negocio] falha ao registrar status inicial (não bloqueante)", erroHistorico);
+        }
       }
       await substituirVinculosNegocioContato(supabase, negocioId, contatoIds ?? []);
     },
@@ -601,9 +656,13 @@ function NegociosPage() {
                   <TableCell className="text-sm">{n.probabilidade != null ? `${n.probabilidade}%` : "—"}</TableCell>
                   <TableCell className="text-sm">{respMap[n.responsavel_id ?? ""] ?? "—"}</TableCell>
                   <TableCell>
-                    <div className="flex gap-1 justify-end">
-                      <Button size="icon" variant="ghost" aria-label={`Editar ${n.nome}`} onClick={() => openEdit(n)}><Pencil className="h-4 w-4" /></Button>
-                      <Button size="icon" variant="ghost" aria-label={`Excluir ${n.nome}`} onClick={() => setToDelete(n)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    <div className="flex justify-end">
+                      <RowActionsMenu
+                        label={n.nome}
+                        onEdit={() => openEdit(n)}
+                        editDisabled={negocioContatosFetching}
+                        onDelete={() => setToDelete(n)}
+                      />
                     </div>
                   </TableCell>
                 </TableRow>

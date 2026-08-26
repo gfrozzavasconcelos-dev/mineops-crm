@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PageShell, QueryState } from "@/components/PageShell";
+import { FormSection, FormSectionDivider } from "@/components/FormSection";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -392,6 +393,15 @@ function ContatoDetailPage() {
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
     setObservacaoDestacada(true);
+    // Remove o hash assim que consumido (achado real desta auditoria): a
+    // dependência precisa continuar sendo `contato` (dispara de novo quando
+    // ele termina de carregar), mas `fieldMut`/`saveMut` invalidam ["contato",
+    // id] a cada salvamento bem-sucedido — sem limpar o hash, editar QUALQUER
+    // outro campo (Cargo, telefone...) dava a `contato` uma nova referência e
+    // reexecutava este efeito, rolando a tela e reacendendo o destaque de
+    // Observações de novo. Limpar o hash torna a checagem abaixo falsa nas
+    // próximas execuções, então isso só acontece uma vez por navegação real.
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
     const timer = setTimeout(() => setObservacaoDestacada(false), 2000);
     return () => clearTimeout(timer);
   }, [contato]);
@@ -452,73 +462,84 @@ function ContatoDetailPage() {
             <DialogContent>
               <DialogHeader><DialogTitle>Editar abordagem</DialogTitle></DialogHeader>
               {edit && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <Label id="editar-abordagem-status-label">Status da abordagem</Label>
-                    <Select value={edit.status ?? ""} onValueChange={(v) => setEdit({ ...edit, status: v })}>
-                      <SelectTrigger aria-labelledby="editar-abordagem-status-label"><SelectValue /></SelectTrigger>
-                      <SelectContent>{getOpcoesStatusComLegado(edit.status).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label id="editar-abordagem-prioridade-label">Prioridade</Label>
-                    <Select value={edit.prioridade ?? ""} onValueChange={(v) => setEdit({ ...edit, prioridade: v })}>
-                      <SelectTrigger aria-labelledby="editar-abordagem-prioridade-label"><SelectValue /></SelectTrigger>
-                      <SelectContent>{PRIORIDADE_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label id="editar-abordagem-responsavel-label">Responsável comercial</Label>
-                    <Select value={edit.responsavel_id ?? "none"} onValueChange={(v) => setEdit({ ...edit, responsavel_id: v === "none" ? null : v })}>
-                      <SelectTrigger aria-labelledby="editar-abordagem-responsavel-label"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Sem responsável</SelectItem>
-                        {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div><Label htmlFor="editar-abordagem-followup">Próximo follow-up</Label><Input id="editar-abordagem-followup" type="date" value={edit.proximo_followup ?? ""} onChange={(e) => setEdit({ ...edit, proximo_followup: e.target.value })} /></div>
-                  <div className="col-span-2">
-                    <Label htmlFor="editar-abordagem-observacoes">Observações</Label>
-                    <Textarea id="editar-abordagem-observacoes" rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
-                  </div>
-                  {edit.status === "Perdido" && (
-                    <div className="col-span-2 space-y-3">
-                      <div>
-                        <Label id="editar-abordagem-motivo-perda-label">Motivo da perda *</Label>
-                        <div role="group" aria-labelledby="editar-abordagem-motivo-perda-label" className="space-y-1.5 mt-1">
-                          {MOTIVOS_PERDA.map((m) => {
-                            const marcados = edit.perda_motivos ?? [];
-                            return (
-                              <label key={m} className="flex items-center gap-2 text-sm cursor-pointer">
-                                <Checkbox
-                                  checked={marcados.includes(m)}
-                                  onCheckedChange={() =>
-                                    setEdit({
-                                      ...edit,
-                                      perda_motivos: marcados.includes(m)
-                                        ? marcados.filter((x) => x !== m)
-                                        : [...marcados, m],
-                                    })
-                                  }
-                                />
-                                {MOTIVO_PERDA_LABEL[m]}
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      <div>
-                        <Label htmlFor="editar-abordagem-motivo-perda-obs">Observação (opcional)</Label>
-                        <Textarea
-                          id="editar-abordagem-motivo-perda-obs"
-                          rows={2}
-                          value={edit.motivo_perda ?? ""}
-                          onChange={(e) => setEdit({ ...edit, motivo_perda: e.target.value })}
-                          placeholder="Ex.: Não respondeu após três tentativas…"
-                        />
-                      </div>
+                <div className="space-y-4">
+                  <FormSection title="Jornada">
+                    <div>
+                      <Label id="editar-abordagem-status-label">Status da abordagem</Label>
+                      <Select value={edit.status ?? ""} onValueChange={(v) => setEdit({ ...edit, status: v })}>
+                        <SelectTrigger aria-labelledby="editar-abordagem-status-label"><SelectValue /></SelectTrigger>
+                        <SelectContent>{getOpcoesStatusComLegado(edit.status).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                      </Select>
                     </div>
+                    <div>
+                      <Label id="editar-abordagem-prioridade-label">Prioridade</Label>
+                      <Select value={edit.prioridade ?? ""} onValueChange={(v) => setEdit({ ...edit, prioridade: v })}>
+                        <SelectTrigger aria-labelledby="editar-abordagem-prioridade-label"><SelectValue /></SelectTrigger>
+                        <SelectContent>{PRIORIDADE_CONTATO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label id="editar-abordagem-responsavel-label">Responsável comercial</Label>
+                      <Select value={edit.responsavel_id ?? "none"} onValueChange={(v) => setEdit({ ...edit, responsavel_id: v === "none" ? null : v })}>
+                        <SelectTrigger aria-labelledby="editar-abordagem-responsavel-label"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Sem responsável</SelectItem>
+                          {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div><Label htmlFor="editar-abordagem-followup">Próximo follow-up</Label><Input id="editar-abordagem-followup" type="date" value={edit.proximo_followup ?? ""} onChange={(e) => setEdit({ ...edit, proximo_followup: e.target.value })} /></div>
+                  </FormSection>
+
+                  <FormSectionDivider />
+
+                  <FormSection title="Notas" cols={1}>
+                    <div>
+                      <Label htmlFor="editar-abordagem-observacoes">Observações</Label>
+                      <Textarea id="editar-abordagem-observacoes" rows={3} value={edit.observacoes ?? ""} onChange={(e) => setEdit({ ...edit, observacoes: e.target.value })} />
+                    </div>
+                  </FormSection>
+
+                  {edit.status === "Perdido" && (
+                    <>
+                      <FormSectionDivider />
+                      <FormSection title="Motivo da perda" cols={1}>
+                        <div>
+                          <Label id="editar-abordagem-motivo-perda-label">Motivo da perda *</Label>
+                          <div role="group" aria-labelledby="editar-abordagem-motivo-perda-label" className="space-y-1.5 mt-1">
+                            {MOTIVOS_PERDA.map((m) => {
+                              const marcados = edit.perda_motivos ?? [];
+                              return (
+                                <label key={m} className="flex items-center gap-2 text-sm cursor-pointer">
+                                  <Checkbox
+                                    checked={marcados.includes(m)}
+                                    onCheckedChange={() =>
+                                      setEdit({
+                                        ...edit,
+                                        perda_motivos: marcados.includes(m)
+                                          ? marcados.filter((x) => x !== m)
+                                          : [...marcados, m],
+                                      })
+                                    }
+                                  />
+                                  {MOTIVO_PERDA_LABEL[m]}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div>
+                          <Label htmlFor="editar-abordagem-motivo-perda-obs">Observação (opcional)</Label>
+                          <Textarea
+                            id="editar-abordagem-motivo-perda-obs"
+                            rows={2}
+                            value={edit.motivo_perda ?? ""}
+                            onChange={(e) => setEdit({ ...edit, motivo_perda: e.target.value })}
+                            placeholder="Ex.: Não respondeu após três tentativas…"
+                          />
+                        </div>
+                      </FormSection>
+                    </>
                   )}
                 </div>
               )}
@@ -657,7 +678,7 @@ function ContatoDetailPage() {
                             a === contato.area
                               ? "Área principal — é a única salva no cadastro, exportada e usada nos filtros"
                               : naoSalva
-                                ? "Identificada no cargo, mas NÃO salva no cadastro: contatos.area guarda uma área só"
+                                ? "Identificada no cargo, mas NÃO salva no cadastro — hoje só é possível guardar uma área por contato"
                                 : "Área identificada no cargo"
                           }
                         >

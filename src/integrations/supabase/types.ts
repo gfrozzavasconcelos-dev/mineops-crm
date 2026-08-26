@@ -251,6 +251,150 @@ export type Database = {
           },
         ]
       }
+      historico_transicoes_negocio: {
+        Row: {
+          created_at: string
+          data_transicao: string
+          empresa_id: string | null
+          id: string
+          motivo_perda: string | null
+          negocio_id: string
+          observacao: string | null
+          origem_alteracao: string
+          perda_motivos: string[] | null
+          responsavel_id: string | null
+          status_anterior: string | null
+          status_novo: string
+        }
+        Insert: {
+          created_at?: string
+          data_transicao?: string
+          empresa_id?: string | null
+          id?: string
+          motivo_perda?: string | null
+          negocio_id: string
+          observacao?: string | null
+          origem_alteracao?: string
+          perda_motivos?: string[] | null
+          responsavel_id?: string | null
+          status_anterior?: string | null
+          status_novo: string
+        }
+        Update: {
+          created_at?: string
+          data_transicao?: string
+          empresa_id?: string | null
+          id?: string
+          motivo_perda?: string | null
+          negocio_id?: string
+          observacao?: string | null
+          origem_alteracao?: string
+          perda_motivos?: string[] | null
+          responsavel_id?: string | null
+          status_anterior?: string | null
+          status_novo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "historico_transicoes_negocio_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_negocio_negocio_id_fkey"
+            columns: ["negocio_id"]
+            isOneToOne: false
+            referencedRelation: "negocios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_negocio_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      historico_transicoes_oportunidade: {
+        Row: {
+          contato_id: string | null
+          created_at: string
+          data_transicao: string
+          empresa_id: string | null
+          etapa_anterior: string | null
+          etapa_nova: string
+          id: string
+          motivo_perda: string | null
+          observacao: string | null
+          oportunidade_id: string
+          origem_alteracao: string
+          perda_motivos: string[] | null
+          responsavel_id: string | null
+        }
+        Insert: {
+          contato_id?: string | null
+          created_at?: string
+          data_transicao?: string
+          empresa_id?: string | null
+          etapa_anterior?: string | null
+          etapa_nova: string
+          id?: string
+          motivo_perda?: string | null
+          observacao?: string | null
+          oportunidade_id: string
+          origem_alteracao?: string
+          perda_motivos?: string[] | null
+          responsavel_id?: string | null
+        }
+        Update: {
+          contato_id?: string | null
+          created_at?: string
+          data_transicao?: string
+          empresa_id?: string | null
+          etapa_anterior?: string | null
+          etapa_nova?: string
+          id?: string
+          motivo_perda?: string | null
+          observacao?: string | null
+          oportunidade_id?: string
+          origem_alteracao?: string
+          perda_motivos?: string[] | null
+          responsavel_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "historico_transicoes_oportunidade_contato_id_fkey"
+            columns: ["contato_id"]
+            isOneToOne: false
+            referencedRelation: "contatos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_oportunidade_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_oportunidade_oportunidade_id_fkey"
+            columns: ["oportunidade_id"]
+            isOneToOne: false
+            referencedRelation: "oportunidades"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_oportunidade_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       historico_transicoes_status: {
         Row: {
           contato_id: string
@@ -312,6 +456,70 @@ export type Database = {
           },
         ]
       }
+      historico_transicoes_tarefa: {
+        Row: {
+          created_at: string
+          data_vencimento_anterior: string | null
+          data_vencimento_nova: string | null
+          empresa_id: string | null
+          id: string
+          observacao: string | null
+          origem_alteracao: string
+          responsavel_id: string | null
+          status_anterior: string | null
+          status_novo: string | null
+          tarefa_id: string
+        }
+        Insert: {
+          created_at?: string
+          data_vencimento_anterior?: string | null
+          data_vencimento_nova?: string | null
+          empresa_id?: string | null
+          id?: string
+          observacao?: string | null
+          origem_alteracao?: string
+          responsavel_id?: string | null
+          status_anterior?: string | null
+          status_novo?: string | null
+          tarefa_id: string
+        }
+        Update: {
+          created_at?: string
+          data_vencimento_anterior?: string | null
+          data_vencimento_nova?: string | null
+          empresa_id?: string | null
+          id?: string
+          observacao?: string | null
+          origem_alteracao?: string
+          responsavel_id?: string | null
+          status_anterior?: string | null
+          status_novo?: string | null
+          tarefa_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "historico_transicoes_tarefa_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_tarefa_responsavel_id_fkey"
+            columns: ["responsavel_id"]
+            isOneToOne: false
+            referencedRelation: "responsaveis"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_transicoes_tarefa_tarefa_id_fkey"
+            columns: ["tarefa_id"]
+            isOneToOne: false
+            referencedRelation: "tarefas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       interacoes: {
         Row: {
           canal: string | null
@@ -320,6 +528,9 @@ export type Database = {
           data: string
           empresa_id: string | null
           id: string
+          idempotency_key: string | null
+          origem: string
+          prazo_anterior: string | null
           proxima_acao: string | null
           proximo_followup: string | null
           responsavel_id: string | null
@@ -335,6 +546,9 @@ export type Database = {
           data?: string
           empresa_id?: string | null
           id?: string
+          idempotency_key?: string | null
+          origem?: string
+          prazo_anterior?: string | null
           proxima_acao?: string | null
           proximo_followup?: string | null
           responsavel_id?: string | null
@@ -350,6 +564,9 @@ export type Database = {
           data?: string
           empresa_id?: string | null
           id?: string
+          idempotency_key?: string | null
+          origem?: string
+          prazo_anterior?: string | null
           proxima_acao?: string | null
           proximo_followup?: string | null
           responsavel_id?: string | null
@@ -816,7 +1033,6 @@ export type Database = {
       tarefas: {
         Row: {
           concluida_em: string | null
-          contato_id: string | null
           created_at: string
           data_vencimento: string | null
           empresa_id: string | null
@@ -831,7 +1047,6 @@ export type Database = {
         }
         Insert: {
           concluida_em?: string | null
-          contato_id?: string | null
           created_at?: string
           data_vencimento?: string | null
           empresa_id?: string | null
@@ -846,7 +1061,6 @@ export type Database = {
         }
         Update: {
           concluida_em?: string | null
-          contato_id?: string | null
           created_at?: string
           data_vencimento?: string | null
           empresa_id?: string | null
@@ -860,13 +1074,6 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "tarefas_contato_id_fkey"
-            columns: ["contato_id"]
-            isOneToOne: false
-            referencedRelation: "contatos"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "tarefas_empresa_id_fkey"
             columns: ["empresa_id"]
@@ -888,6 +1095,116 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      crm_reagendar_followup_contato: {
+        Args: {
+          p_contato_id: string
+          p_empresa_id?: string
+          p_idempotency_key?: string
+          p_novo_prazo: string
+          p_origem?: string
+          p_prazo_anterior: string
+          p_responsavel_id?: string
+        }
+        Returns: Json
+      }
+      crm_registrar_verificacao_aceite_contato: {
+        Args: {
+          p_atualizar_proximo_followup: boolean
+          p_contagem_atual: number
+          p_contato_id: string
+          p_empresa_id?: string
+          p_idempotency_key?: string
+          p_nova_contagem: number
+          p_novo_proximo_followup: string
+          p_origem?: string
+          p_prazo_anterior?: string
+          p_responsavel_id?: string
+          p_resultado: string
+          p_verificacao_convite_em: string
+        }
+        Returns: Json
+      }
+      crm_transicao_etapa_oportunidade: {
+        Args: {
+          p_atualizar_perda?: boolean
+          p_contato_id?: string
+          p_empresa_id?: string
+          p_etapa_anterior: string
+          p_etapa_nova: string
+          p_motivo_perda?: string
+          p_observacao?: string
+          p_oportunidade_id: string
+          p_origem_alteracao?: string
+          p_perda_motivos?: string[]
+          p_responsavel_id?: string
+        }
+        Returns: Json
+      }
+      crm_transicao_status_contato: {
+        Args: {
+          p_contato_id: string
+          p_empresa_id?: string
+          p_observacao?: string
+          p_origem_alteracao?: string
+          p_patch: Json
+          p_responsavel_id?: string
+          p_status_anterior?: string
+          p_status_novo?: string
+        }
+        Returns: Json
+      }
+      crm_transicao_status_negocio: {
+        Args: {
+          p_atualizar_perda?: boolean
+          p_empresa_id?: string
+          p_motivo_perda?: string
+          p_negocio_id: string
+          p_observacao?: string
+          p_origem_alteracao?: string
+          p_perda_motivos?: string[]
+          p_responsavel_id?: string
+          p_status_anterior: string
+          p_status_novo: string
+        }
+        Returns: Json
+      }
+      crm_transicao_tarefa: {
+        Args: {
+          p_data_vencimento_anterior?: string
+          p_data_vencimento_nova?: string
+          p_empresa_id?: string
+          p_observacao?: string
+          p_origem_alteracao?: string
+          p_patch: Json
+          p_responsavel_id?: string
+          p_status_anterior?: string
+          p_status_novo?: string
+          p_tarefa_id: string
+        }
+        Returns: Json
+      }
+      dashboard_kpis_agregados: {
+        Args: {
+          p_etapas_oportunidade_atividade: string[]
+          p_etapas_oportunidade_fechadas: string[]
+          p_fonte_prm: string
+          p_hoje: string
+          p_max_verificacoes_por_status: Json
+          p_status_conectado_ou_abordado: string[]
+          p_status_contato_com_atividade: string[]
+          p_status_contato_nao_encerrado: string[]
+          p_status_em_agendamento: string[]
+          p_status_empresa_nao_encerrado: string[]
+          p_status_ja_abordado: string[]
+          p_status_mensagem_ou_alem: string[]
+          p_status_negocio_abertos: string[]
+          p_status_negocio_atividade: string[]
+          p_status_tarefa_com_atividade: string[]
+          p_status_tarefa_nao_encerrado: string[]
+        }
+        Returns: Json
+      }
+      dashboard_valores_distintos: { Args: never; Returns: Json }
       immutable_unaccent: { Args: { "": string }; Returns: string }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }

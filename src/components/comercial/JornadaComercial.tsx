@@ -20,7 +20,7 @@ import type { MarcoComercial, ModeloComercialContato } from "@/lib/crm/modeloCom
 /** Origem da evidência em texto — o usuário precisa saber o quanto confiar. */
 const TEXTO_ORIGEM: Record<MarcoComercial["origem"], string> = {
   evento: "registrado como interação",
-  status: "deduzido do status legado (sem data nem responsável)",
+  status: "deduzido do status atual, sem data nem responsável registrados",
   ausente: "sem registro",
 };
 
