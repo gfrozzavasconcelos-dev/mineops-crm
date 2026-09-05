@@ -27,15 +27,47 @@
 // e em CI). Node puro, sem tsx/dependência: um pipeline que instale só
 // dependências de produção continua conseguindo executar a verificação.
 //
-// Uso: node scripts/verificar-bundle-limpo.mjs [--dir .output]
+// Uso: node scripts/verificar-bundle-limpo.mjs [--dir <saida>]
+//
+// ALVO DUPLO (correção de 2026-09-05): `vite.config.ts` é dual-target — usa o
+// preset `cloudflare-module` por padrão e o preset `vercel` quando
+// `process.env.VERCEL` existe. Os dois presets escrevem em lugares e com
+// nomes DIFERENTES:
+//
+//   cloudflare/local -> .output/public          + .output/server
+//   vercel           -> .vercel/output/static   + .vercel/output/functions
+//
+// Como este script roda no `postbuild` (ou seja, dentro de todo
+// `npm run build`), fixar `.output` fazia a build da VERCEL falhar por
+// "diretório não existe" — justamente a build que chega no usuário final.
+// Agora a saída é detectada, e a verificação passa a valer nos dois alvos.
 // ---------------------------------------------------------------------------
 import fs from "node:fs";
 import path from "node:path";
 
+/** Layouts conhecidos, na ordem em que são procurados. */
+const LAYOUTS = [
+  { raiz: ".output", cliente: "public", servidor: "server", alvo: "cloudflare/local" },
+  { raiz: ".vercel/output", cliente: "static", servidor: "functions", alvo: "vercel" },
+];
+
 const argDir = process.argv.indexOf("--dir");
-const RAIZ = argDir !== -1 ? process.argv[argDir + 1] : ".output";
-const DIR_CLIENTE = path.join(RAIZ, "public");
-const DIR_SERVIDOR = path.join(RAIZ, "server");
+const raizExplicita = argDir !== -1 ? process.argv[argDir + 1] : null;
+
+const layout = raizExplicita
+  ? { raiz: raizExplicita, cliente: "public", servidor: "server", alvo: "explícito" }
+  : LAYOUTS.find((l) => fs.existsSync(l.raiz));
+
+if (!layout) {
+  console.error(
+    `[bundle-limpo] ERRO: nenhuma saída de build encontrada (${LAYOUTS.map((l) => l.raiz).join(" ou ")}). Rode a build antes (npm run build).`,
+  );
+  process.exit(1);
+}
+
+const RAIZ = layout.raiz;
+const DIR_CLIENTE = path.join(RAIZ, layout.cliente);
+const DIR_SERVIDOR = path.join(RAIZ, layout.servidor);
 
 /**
  * Marcadores proibidos no bundle do CLIENTE (o que o navegador do usuário
@@ -101,16 +133,9 @@ function verificar(dir, proibidos, rotulo) {
   return { rotulo, arquivosVerificados: arquivos.length, achados };
 }
 
-if (!fs.existsSync(RAIZ)) {
-  console.error(
-    `[bundle-limpo] ERRO: "${RAIZ}" não existe. Rode a build antes (npm run build).`,
-  );
-  process.exit(1);
-}
-
 const resultados = [
-  verificar(DIR_CLIENTE, PROIBIDOS_CLIENTE, "cliente (.output/public)"),
-  verificar(DIR_SERVIDOR, PROIBIDOS_SERVIDOR, "servidor SSR (.output/server)"),
+  verificar(DIR_CLIENTE, PROIBIDOS_CLIENTE, `cliente (${DIR_CLIENTE})`),
+  verificar(DIR_SERVIDOR, PROIBIDOS_SERVIDOR, `servidor SSR (${DIR_SERVIDOR})`),
 ];
 
 const totalArquivos = resultados.reduce((a, r) => a + r.arquivosVerificados, 0);
