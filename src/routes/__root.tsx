@@ -43,10 +43,10 @@ function NotFoundComponent() {
 
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   // Único sinal de diagnóstico de um crash de boundary em produção. Até
-  // 2026-09-04 existia ao lado dele um `reportLovableError`, que reenviava o
-  // mesmo erro para `window.__lovableEvents` (sink injetado pelo Lovable
-  // Cloud) — removido nesta auditoria: o sink nunca esteve confirmado no
-  // ambiente real de produção e o CRM não depende mais de nada do Lovable.
+  // 2026-09-04 existia ao lado dele um reporter que reenviava o mesmo erro
+  // para um sink global injetado pela plataforma de build anterior — removido
+  // nesta auditoria: o sink nunca esteve confirmado no ambiente real de
+  // produção e o CRM não depende mais dele.
   // Console de erro aqui é visível só na sessão do próprio usuário afetado
   // (não é log de servidor nem enviado a terceiro) — categoria de risco
   // diferente dos `console.error` já gateados em telas com mutation (esses
@@ -115,8 +115,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 // Sem `suppressHydrationWarning` (removido na auditoria de 2026-09-04). Ele
-// existia nos 3 elementos por UM motivo só: o `data-tsd-source` que o
-// componentTagger/devtools do wrapper Lovable carimbava em cada elemento
+// existia nos 3 elementos por UM motivo só: o `data-tsd-source` que o plugin
+// de instrumentação do build anterior carimbava em cada elemento
 // divergia entre servidor e cliente. Esses plugins não existem mais (o
 // vite.config.ts passou a ser explícito e não instala instrumentação em modo
 // nenhum), então a causa da divergência sumiu — e manter a supressão só

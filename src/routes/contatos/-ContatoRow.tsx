@@ -321,14 +321,14 @@ function ContatoRowImpl({
 /**
  * Comparador EXPLÍCITO (nunca o shallow-compare padrão do `memo`).
  *
- * ORIGEM (auditoria de performance, 2026-09-03): o `componentTagger` do
- * Lovable envolvia TODO elemento JSX com um `ref` NOVO a cada render, e o
+ * ORIGEM (auditoria de performance, 2026-09-03): o plugin de instrumentação
+ * do build antigo envolvia TODO elemento JSX com um `ref` NOVO a cada render, e o
  * shallow-compare padrão do `memo` tratava esse `ref` como só-mais-uma-prop
  * — via que mudou (closure nova toda vez) e NUNCA bloqueava o re-render,
  * anulando a memoização em modo dev mesmo com todas as outras props estáveis.
  *
  * POR QUE CONTINUA (auditoria de saneamento, 2026-09-04): aquele plugin foi
- * REMOVIDO na raiz — o vite.config.ts é explícito e não injeta instrumentação
+ * REMOVIDO na raiz — o vite.config.ts é próprio e não injeta instrumentação
  * em modo nenhum. O comparador explícito, porém, não era só um contorno: ele
  * declara literalmente de quais props esta linha depende. Isso a torna imune a
  * QUALQUER prop injetada por ferramenta futura (mesma classe de bug) e,

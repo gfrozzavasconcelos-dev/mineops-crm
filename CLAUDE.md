@@ -45,10 +45,15 @@ Ordem de autoridade, da maior para a menor:
 4. **`docs/migrations-propostas-futuras/`** — plano, não estado.
 
 `docs/archive/` é **histórico**: auditorias, migrações já executadas e
-arquiteturas substituídas (Vercel, Lovable, Supabase antigo). **Não carregue por
-padrão** e nunca o trate como verdade operacional — abra um arquivo de lá apenas
-para investigar por que uma decisão foi tomada. Divergiu do código ou do banco?
-O código e o banco vencem.
+arquiteturas substituídas (plataforma de build antiga, Supabase antigo). **Não
+carregue por padrão** e nunca o trate como verdade operacional — abra um arquivo
+de lá apenas para investigar por que uma decisão foi tomada. Divergiu do código
+ou do banco? O código e o banco vencem.
+
+Deploy de produção: **Vercel** (`docs/deploy-vercel.md`). O `vite.config.ts` é
+dual-target — usa o preset `vercel` quando `process.env.VERCEL` existe, e
+`cloudflare-module` fora dela; o build local gerar `wrangler.json` é o preset
+padrão, não o alvo de produção.
 
 ## 3. Git
 

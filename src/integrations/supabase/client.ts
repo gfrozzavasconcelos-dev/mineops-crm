@@ -37,9 +37,9 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 //                      Workers/Vercel). Variável VITE_* é congelada no build;
 //                      a sem prefixo é a única que o servidor lê em runtime.
 //
-// A dupla nomenclatura nasceu do Lovable Cloud (que injetava ora uma, ora
-// outra), mas continua NECESSÁRIA depois da saída dele — pelo motivo acima,
-// não por compatibilidade histórica (reconfirmado na auditoria de 2026-09-04).
+// A dupla nomenclatura veio da plataforma de build anterior (que injetava ora
+// uma, ora outra), mas continua NECESSÁRIA hoje — pelo motivo acima, não por
+// compatibilidade histórica (reconfirmado na auditoria de 2026-09-04).
 function readSupabaseEnvVar(name: string): string | undefined {
   const viteEnv = import.meta.env as Record<string, string | undefined>;
   const nodeEnv = typeof process !== 'undefined' ? (process.env as Record<string, string | undefined>) : undefined;

@@ -1,12 +1,11 @@
 // ---------------------------------------------------------------------------
 // Configuração Vite do MineOps CRM — explícita e própria.
 //
-// Até 2026-09-04 este arquivo importava `defineConfig` de
-// `@lovable.dev/vite-tanstack-config`, um wrapper que montava a lista de
-// plugins por conta própria e, entre outras coisas, injetava em TODO
-// `npm run dev`:
-//   - `componentTagger` (lovable-tagger), que envolve cada elemento JSX com um
-//     `ref` NOVO a cada render para o editor visual do Lovable. Efeito
+// Até 2026-09-04 este arquivo importava `defineConfig` de um wrapper externo
+// da plataforma de build anterior, que montava a lista de plugins por conta
+// própria e, entre outras coisas, injetava em TODO `npm run dev`:
+//   - um plugin de instrumentação que envolve cada elemento JSX com um
+//     `ref` NOVO a cada render, para um editor visual. Efeito
 //     colateral medido: anula `React.memo` em todo componente memoizado (o
 //     comparador raso vê `ref` mudar sempre) — era a causa principal da
 //     lentidão de desenvolvimento em /contatos;
