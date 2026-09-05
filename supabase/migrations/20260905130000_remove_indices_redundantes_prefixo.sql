@@ -1,0 +1,64 @@
+-- ============================================================================
+-- Remove 2 índices ESTRITAMENTE redundantes (auditoria de fechamento técnico
+-- integral, 2026-09-05).
+--
+-- Cada um deles indexa exatamente a PRIMEIRA coluna-chave de um índice UNIQUE
+-- composto já existente na mesma tabela. Um btree composto atende qualquer
+-- busca/ordenação pelo prefixo à esquerda das suas colunas — então o índice de
+-- coluna única não responde nenhuma pergunta que o UNIQUE já não responda.
+--
+--   negocios_contatos_negocio_idx  btree (negocio_id)
+--     ⊂ negocios_contatos_uniq     UNIQUE btree (negocio_id, contato_id)
+--
+--   tarefa_contatos_tarefa_idx     btree (tarefa_id)
+--     ⊂ tarefa_contatos_uniq       UNIQUE btree (tarefa_id, contato_id)
+--
+-- ---------------------------------------------------------------------------
+-- POR QUE A REDUNDÂNCIA É INEQUÍVOCA (verificado no banco vivo, não inferido
+-- do arquivo de migration — `pg_index`/`pg_constraint`, 2026-09-05):
+-- ---------------------------------------------------------------------------
+--   - mesma access method (btree nos 4);
+--   - mesmo opclass na coluna líder: `indclass` = 10065 (uuid_ops) nos 4;
+--   - mesma collation: `indcollation` = 0 nos 4 (uuid não é collatable);
+--   - mesmas opções de ordenação: `indoption` = 0 (ASC NULLS LAST) nos 4;
+--   - NENHUM predicado parcial (`indpred` null nos 4) — um índice parcial
+--     NÃO poderia ser substituído por um total e vice-versa;
+--   - NENHUMA coluna INCLUDE (`indnkeyatts` = `indnatts` nos 4) — um INCLUDE
+--     no composto poderia mudar a conta de index-only scan;
+--   - `conindid` = 0 para os 4: nenhum deles pertence a uma constraint
+--     (os UNIQUE são `CREATE UNIQUE INDEX`, não `ADD CONSTRAINT UNIQUE`),
+--     então dropar os dois não derruba nenhuma constraint;
+--   - nenhuma FK depende deles: o lado REFERENCIADO das FKs é `negocios.id` /
+--     `tarefas.id` / `contatos.id` (as PKs), nunca estes índices — o lado
+--     REFERENCIANTE não exige índice nenhum no Postgres.
+--
+-- ---------------------------------------------------------------------------
+-- IMPACTO REAL
+-- ---------------------------------------------------------------------------
+-- As duas tabelas são de vínculo N:N e estão VAZIAS hoje (0 linhas cada,
+-- conferido nesta auditoria) — cada índice ocupa 16 kB. O ganho não é espaço:
+-- é uma escrita a menos para o Postgres manter por INSERT/DELETE em cada
+-- vínculo, e um índice a menos para o planner considerar. `idx_scan` mostrava
+-- 44 (negocio_idx) e 53 (tarefa_idx) usos — todos sobre tabela vazia, e todos
+-- passam a ser servidos pelo UNIQUE composto, que cobre o mesmo prefixo.
+--
+-- Escopo deliberadamente mínimo: SÓ estes dois. Os demais índices de
+-- `contatos`/`empresas` foram auditados no mesmo ciclo e NENHUM outro é
+-- prefixo estrito de outro (os que compartilham coluna-base usam access
+-- methods ou derivações diferentes — btree × GIN trigram × coluna gerada —
+-- e respondem perguntas diferentes).
+--
+-- Não destrutiva para dados: índice é estrutura derivada, recriável a
+-- qualquer momento pelo bloco de ROLLBACK abaixo, sem perda de informação.
+-- ============================================================================
+
+drop index if exists public.negocios_contatos_negocio_idx;
+drop index if exists public.tarefa_contatos_tarefa_idx;
+
+-- ============================================================================
+-- ROLLBACK — recria os dois índices exatamente como estavam
+-- (definições copiadas de `pg_get_indexdef` no banco vivo antes do drop):
+-- ============================================================================
+-- CREATE INDEX negocios_contatos_negocio_idx ON public.negocios_contatos USING btree (negocio_id);
+-- CREATE INDEX tarefa_contatos_tarefa_idx ON public.tarefa_contatos USING btree (tarefa_id);
+-- ============================================================================
