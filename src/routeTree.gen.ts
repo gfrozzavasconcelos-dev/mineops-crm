@@ -23,6 +23,7 @@ import { Route as OportunidadesRouteImport } from './routes/oportunidades'
 import { Route as ModelosRouteImport } from './routes/modelos'
 import { Route as MensagensEnviadasRouteImport } from './routes/mensagens-enviadas'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as LeadsRouteImport } from './routes/leads'
 import { Route as InteracoesRouteImport } from './routes/interacoes'
 import { Route as IndicadoresComerciaisRouteImport } from './routes/indicadores-comerciais'
 import { Route as ImportarRouteImport } from './routes/importar'
@@ -115,6 +116,11 @@ const MensagensEnviadasRoute = MensagensEnviadasRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LeadsRoute = LeadsRouteImport.update({
+  id: '/leads',
+  path: '/leads',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InteracoesRoute = InteracoesRouteImport.update({
@@ -251,6 +257,7 @@ export interface FileRoutesByFullPath {
   '/importar': typeof ImportarRoute
   '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
+  '/leads': typeof LeadsRoute
   '/login': typeof LoginRoute
   '/mensagens-enviadas': typeof MensagensEnviadasRoute
   '/modelos': typeof ModelosRoute
@@ -290,6 +297,7 @@ export interface FileRoutesByTo {
   '/importar': typeof ImportarRoute
   '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
+  '/leads': typeof LeadsRoute
   '/login': typeof LoginRoute
   '/mensagens-enviadas': typeof MensagensEnviadasRoute
   '/modelos': typeof ModelosRoute
@@ -330,6 +338,7 @@ export interface FileRoutesById {
   '/importar': typeof ImportarRoute
   '/indicadores-comerciais': typeof IndicadoresComerciaisRoute
   '/interacoes': typeof InteracoesRoute
+  '/leads': typeof LeadsRoute
   '/login': typeof LoginRoute
   '/mensagens-enviadas': typeof MensagensEnviadasRoute
   '/modelos': typeof ModelosRoute
@@ -371,6 +380,7 @@ export interface FileRouteTypes {
     | '/importar'
     | '/indicadores-comerciais'
     | '/interacoes'
+    | '/leads'
     | '/login'
     | '/mensagens-enviadas'
     | '/modelos'
@@ -410,6 +420,7 @@ export interface FileRouteTypes {
     | '/importar'
     | '/indicadores-comerciais'
     | '/interacoes'
+    | '/leads'
     | '/login'
     | '/mensagens-enviadas'
     | '/modelos'
@@ -449,6 +460,7 @@ export interface FileRouteTypes {
     | '/importar'
     | '/indicadores-comerciais'
     | '/interacoes'
+    | '/leads'
     | '/login'
     | '/mensagens-enviadas'
     | '/modelos'
@@ -489,6 +501,7 @@ export interface RootRouteChildren {
   ImportarRoute: typeof ImportarRoute
   IndicadoresComerciaisRoute: typeof IndicadoresComerciaisRoute
   InteracoesRoute: typeof InteracoesRoute
+  LeadsRoute: typeof LeadsRoute
   LoginRoute: typeof LoginRoute
   MensagensEnviadasRoute: typeof MensagensEnviadasRoute
   ModelosRoute: typeof ModelosRoute
@@ -609,6 +622,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/leads': {
+      id: '/leads'
+      path: '/leads'
+      fullPath: '/leads'
+      preLoaderRoute: typeof LeadsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/interacoes': {
@@ -803,6 +823,7 @@ const rootRouteChildren: RootRouteChildren = {
   ImportarRoute: ImportarRoute,
   IndicadoresComerciaisRoute: IndicadoresComerciaisRoute,
   InteracoesRoute: InteracoesRoute,
+  LeadsRoute: LeadsRoute,
   LoginRoute: LoginRoute,
   MensagensEnviadasRoute: MensagensEnviadasRoute,
   ModelosRoute: ModelosRoute,
