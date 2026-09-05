@@ -34,7 +34,7 @@ import { estaNaCategoriaEspecialVerificacao } from "./verificacoesAceite";
 import { isEventoExecucaoCadencia, rotuloEventoExecucaoCadencia } from "./execucaoCadencia";
 import {
   isPropostaComercialObjetiva,
-  isComunicacaoAtivaEnviada,
+  isContatoJaAbordado,
   situacaoComercialPorStatus,
   type SituacaoComercial,
 } from "./situacao";
@@ -60,8 +60,32 @@ export type ContatoModelo = {
   verificacao_convite_em?: string | null;
 };
 
-/** De onde a conclusão veio — determina quanta confiança a UI pode passar. */
-export type OrigemConclusao = "evento" | "status" | "ausente";
+/**
+ * Uma linha de `historico_transicoes_status` — só os campos que o modelo usa.
+ * NUNCA confundido com `InteracaoModelo`: uma transição de status é o registro
+ * de QUE O STATUS MUDOU (para X, numa data), nunca uma atividade comercial
+ * tipada (canal/tipo/resumo) — os dois alimentam marcos diferentes por
+ * design, mesmo quando ambos acabam preenchendo o mesmo campo `em`/`origem`
+ * (ver `origem: "transicao"` abaixo).
+ */
+export type TransicaoStatusModelo = {
+  status_novo: string;
+  data_transicao: string;
+  responsavel_id?: string | null;
+};
+
+/**
+ * De onde a conclusão veio — determina quanta confiança a UI pode passar.
+ * "transicao" (2026-08-27, fecha o gap "Em nutrição → Perdido → Sem
+ * abordagem" para os demais marcos além de `abordado`): o status ATUAL não
+ * comprova o marco (ex.: contato hoje "Perdido"), mas uma linha real de
+ * `historico_transicoes_status` mostra que o contato JÁ PASSOU por um status
+ * que comprova — tem data real (`data_transicao`) e às vezes responsável,
+ * mas NUNCA canal/tipo/resumo (não é uma interação tipada). Mais confiável
+ * que "status" (que não tem nem data), menos específico que "evento" (que
+ * tem toda a riqueza de uma interação real).
+ */
+export type OrigemConclusao = "evento" | "transicao" | "status" | "ausente";
 
 export type MarcoComercial = {
   ocorreu: boolean;
@@ -109,7 +133,11 @@ export type ModeloComercialContato = {
    */
   abordado: boolean;
   situacao: SituacaoComercial;
-  situacaoOrigem: OrigemConclusao;
+  // Nunca "transicao": situação/situacaoLegada só decidem entre evidência de
+  // EVENTO (interação real) e o status atual — histórico de transição é
+  // usado nos marcos individuais (ver "transicao" em OrigemConclusao), não
+  // nesta derivação legada.
+  situacaoOrigem: Exclude<OrigemConclusao, "transicao">;
   ultimaInteracao: { tipo: string | null; em: string; origem: OrigemConclusao } | null;
   proximaAcao: { descricao: string | null; prazo: string | null; responsavelId: string | null };
 };
@@ -304,6 +332,39 @@ function marcoDeStatus(): MarcoComercial {
 }
 
 /**
+ * Marco derivado de uma linha real de `historico_transicoes_status` — tem
+ * data verdadeira (nunca inventada) e responsável quando a transição
+ * registrou um. Nunca canal (transição de status não é interação tipada).
+ */
+function marcoDeTransicao(t: TransicaoStatusModelo): MarcoComercial {
+  return { ocorreu: true, em: t.data_transicao, responsavelId: t.responsavel_id ?? null, canal: null, origem: "transicao" };
+}
+
+/**
+ * "Já alcançou este status alguma vez?" — a partir do HISTÓRICO real de
+ * transições, nunca do status atual isolado (achado real, 2026-08-27: o
+ * status atual pode ter regredido para um terminal como "Perdido" que não
+ * prova nada por si só, apagando evidência de uma etapa realmente alcançada
+ * antes — a mesma classe do bug "Em nutrição → Perdido → Sem abordagem").
+ * Devolve a transição MAIS ANTIGA que bate o predicado (primeira vez que
+ * alcançou), nunca a mais recente — "quando entrou" é a pergunta de negócio
+ * real (ver Parte B). `null` quando o histórico não prova nada — AUSÊNCIA de
+ * histórico nunca vira prova de que "nunca ocorreu" (o chamador ainda cai no
+ * fallback de status/ausente, nunca conclui um `false` só por isto).
+ */
+function statusJaAlcancadoViaHistorico(
+  predicado: (status: string) => boolean,
+  historico: readonly TransicaoStatusModelo[],
+): TransicaoStatusModelo | null {
+  let maisAntiga: TransicaoStatusModelo | null = null;
+  for (const t of historico) {
+    if (!predicado(t.status_novo)) continue;
+    if (!maisAntiga || t.data_transicao < maisAntiga.data_transicao) maisAntiga = t;
+  }
+  return maisAntiga;
+}
+
+/**
  * Status legados que implicam apresentação já enviada. "1º/2º MENSAGEM
  * ENVIADA" são os dois status extintos (fundidos em "Abordado") — mantidos
  * aqui só para o dado LEGADO real continuar mostrando o marco de apresentação
@@ -349,10 +410,21 @@ export const STATUS_COM_CONEXAO = new Set([
  *
  * `interacoes` pode vir vazio — nesse caso tudo é derivado do status legado, com
  * `origem: "status"`, e nenhuma data ou responsável é inventado.
+ *
+ * `historicoStatus` (opcional, 2026-08-27) — linhas de
+ * `historico_transicoes_status` do MESMO contato, em qualquer ordem. Nunca
+ * obrigatório (retrocompatível: quem não passar, mantém o comportamento
+ * anterior) — só usado como ÚLTIMO recurso, depois de interação real e do
+ * status atual, para marcos que o status atual sozinho não consegue provar
+ * (ex.: contato hoje "Perdido", mas o histórico mostra que passou por "Em
+ * nutrição" antes). Fecha a classe de bug "estado atual apaga fato
+ * histórico" para além do binário `abordado` (já coberto por
+ * `isContatoJaAbordado`).
  */
 export function derivarModeloComercial(
   contato: ContatoModelo,
   interacoes: InteracaoModelo[] = [],
+  historicoStatus: readonly TransicaoStatusModelo[] = [],
 ): ModeloComercialContato {
   const status = contato.status;
   // Eventos técnicos de execução de cadência (verificacao_aceite_executada/
@@ -457,11 +529,22 @@ export function derivarModeloComercial(
       ? MARCO_AUSENTE
       : marcoDeStatus();
   const conexaoPorStatus = STATUS_COM_CONEXAO.has(status);
+  // Bug real corrigido (2026-08-27, fecha a classe "estado atual apaga fato
+  // histórico" para conexão): status atual "Perdido"/"Ganho" (fora de
+  // STATUS_COM_CONEXAO de propósito) não prova conexão — mas se o histórico
+  // real de transições mostra que o contato JÁ PASSOU por um status que
+  // implica conexão (ex.: esteve "Em nutrição" antes de ser perdido), essa
+  // evidência nunca deve desaparecer só porque o status atual regrediu.
+  const transicaoConexao = conexaoPorStatus
+    ? null
+    : statusJaAlcancadoViaHistorico((s) => STATUS_COM_CONEXAO.has(s), historicoStatus);
   const marcoAceite = aceite
     ? marcoDeInteracao(aceite)
     : conexaoPorStatus
       ? marcoDeStatus()
-      : MARCO_AUSENTE;
+      : transicaoConexao
+        ? marcoDeTransicao(transicaoConexao)
+        : MARCO_AUSENTE;
 
   // Bug real corrigido: o fluxo de verificação de aceite NUNCA muda o status
   // do contato (montarPatchVerificacaoAceite, verificacoesAceite.ts —
@@ -474,6 +557,28 @@ export function derivarModeloComercial(
   // aceite" para um contato já encerrado. Escopado às duas grafias da
   // família convite (nunca a "Perdido"/outro status com contagem legada
   // parada em número alto por acaso).
+  // Bug real corrigido (2026-08-27, mesma classe do bug do `abordado` acima):
+  // "Perdido"/"Ganho" são alcançáveis a partir de QUALQUER etapa (inclusive
+  // direto de "Convite enviado", sem nunca ter conectado — por isso ficam de
+  // fora de STATUS_COM_CONEXAO de propósito, ver comentário ali) — então,
+  // sem nenhum evento real de convite/aceite, não há como saber se o contato
+  // chegou a conectar. Antes, `marcoConvite.ocorreu` (verdadeiro para
+  // QUALQUER status ≠ "Não conectado", via `marcoDeStatus()`) fazia o
+  // cascade cair em "convite_enviado" — uma afirmação ATIVA e específica
+  // ("aguardando aceite") sobre um relacionamento que já está ENCERRADO, o
+  // que é sempre enganoso (e sem sentido para "Ganho": não faz sentido
+  // "aguardar aceite" de um negócio já fechado). "Não sabemos" nunca deve
+  // virar uma afirmação específica errada — `nao_convidado` (só "sem
+  // evidência de convite") é a opção existente menos errada, e nenhum
+  // consumidor real de `estado` (contatoPertenceVisao, filtros "conectados-*")
+  // distingue os dois para esses dois status: ambos exigem `=== "conectado"`.
+  // IMPORTANTE: só suprime o INFERIDO por status (`marcoConvite.origem !==
+  // "evento"`) — um convite com EVENTO real por trás nunca é descartado,
+  // mesmo que o contato tenha sido perdido depois (achado do teste de
+  // paridade da extensão: a 1ª versão desta correção também apagava evento
+  // real, regressão corrigida antes de propagar para linkedin-utils.js).
+  const conviteSemEvidenciaRealAposEncerramento =
+    (status === "Perdido" || status === "Ganho") && marcoConvite.origem !== "evento";
   let estado: EstadoConexao;
   if (marcoAceite.ocorreu) estado = "conectado";
   else if (
@@ -482,15 +587,24 @@ export function derivarModeloComercial(
   )
     estado = "sem_aceite_encerrado";
   else if (status === "Não aceitou") estado = "nao_aceitou";
-  else if (marcoConvite.ocorreu) estado = "convite_enviado";
+  else if (marcoConvite.ocorreu && !conviteSemEvidenciaRealAposEncerramento) estado = "convite_enviado";
   else estado = "nao_convidado";
 
   // --- APRESENTAÇÃO --------------------------------------------------------
+  // Mesma correção de histórico da CONEXÃO acima: status atual pode ter
+  // regredido (ex.: "Apresentação enviada" -> "Perdido") sem nunca ter
+  // gerado uma `interacao` — o histórico de transições é a última linha de
+  // defesa antes de concluir MARCO_AUSENTE.
+  const transicaoApresentacao = STATUS_COM_APRESENTACAO.has(status)
+    ? null
+    : statusJaAlcancadoViaHistorico((s) => STATUS_COM_APRESENTACAO.has(s), historicoStatus);
   const marcoApresentacao = apresentacao
     ? marcoDeInteracao(apresentacao)
     : STATUS_COM_APRESENTACAO.has(status)
       ? marcoDeStatus()
-      : MARCO_AUSENTE;
+      : transicaoApresentacao
+        ? marcoDeTransicao(transicaoApresentacao)
+        : MARCO_AUSENTE;
 
   // "2º MENSAGEM ENVIADA" no legado É um follow-up da apresentação SE não houver
   // evidência de que foi abordagem comercial (decisão aprovada: sem evidência,
@@ -504,36 +618,66 @@ export function derivarModeloComercial(
   // --- ABORDAGEM COMERCIAL -------------------------------------------------
   // Só afirma abordagem com evento explícito, com um tipo que exige abordagem
   // prévia (reunião/demonstração/proposta) ou com status que a comprova.
+  // Mesma correção de histórico: status atual pode ter regredido para fora de
+  // isPropostaComercialObjetiva (ex.: "Em proposta" -> "Perdido") sem nunca
+  // ter gerado uma `interacao` de abordagem.
+  const transicaoAbordagem = isPropostaComercialObjetiva(status)
+    ? null
+    : statusJaAlcancadoViaHistorico(isPropostaComercialObjetiva, historicoStatus);
   const marcoAbordagem = abordagem
     ? marcoDeInteracao(abordagem)
     : posAbordagem
       ? marcoDeInteracao(posAbordagem)
       : isPropostaComercialObjetiva(status)
         ? marcoDeStatus()
-        : MARCO_AUSENTE;
+        : transicaoAbordagem
+          ? marcoDeTransicao(transicaoAbordagem)
+          : MARCO_AUSENTE;
 
   const marcoFollowAbordagem = followAbordagem ? marcoDeInteracao(followAbordagem) : MARCO_AUSENTE;
 
+  // Mesma correção de histórico para RESPOSTA: "Respondeu"/"Em conversa" são
+  // status legados AMBÍGUOS quanto à etapa pós-conexão exata (nunca
+  // normalizados, ver situacao.ts), mas continuam provando que o contato
+  // respondeu naquele momento — mesmo que o status atual tenha avançado ou
+  // regredido depois (ex.: para "Perdido").
+  const respostaPorStatusAtual = status === "Respondeu" || status === "Em conversa";
+  const transicaoResposta = respostaPorStatusAtual
+    ? null
+    : statusJaAlcancadoViaHistorico((s) => s === "Respondeu" || s === "Em conversa", historicoStatus);
   const marcoResposta = resposta
     ? marcoDeInteracao(resposta)
-    : status === "Respondeu" || status === "Em conversa"
+    : respostaPorStatusAtual
       ? marcoDeStatus()
-      : MARCO_AUSENTE;
+      : transicaoResposta
+        ? marcoDeTransicao(transicaoResposta)
+        : MARCO_AUSENTE;
 
   // "abordado" (binário canônico, Seção 3) = existe QUALQUER evidência objetiva
   // de comunicação ativa enviada pela EC: marco explícito (apresentação,
   // abordagem direta, resposta do contato — que só existe se a EC mandou algo
   // antes), interação genérica de teor ambíguo (e-mail/ligação/material/
   // "Outro" — comunicação aconteceu, mesmo sem saber o teor exato) ou status
-  // legado que já comprova por si só (isComunicacaoAtivaEnviada). Não existe
-  // mais categoria "indeterminada": sem nenhuma dessas evidências, é `false`.
+  // legado que já comprova por si só. Não existe mais categoria
+  // "indeterminada": sem nenhuma dessas evidências, é `false`.
+  //
+  // isContatoJaAbordado (situacao.ts), NUNCA isComunicacaoAtivaEnviada isolado:
+  // bug real corrigido (2026-08-27) — um contato "Em nutrição" (ou qualquer
+  // status que já implica comunicação) sem NENHUMA `interacao` registrada e
+  // depois movido para "Perdido" tinha `isComunicacaoAtivaEnviada("Perdido")`
+  // = false (Perdido é alcançável de qualquer etapa, por design não prova
+  // comunicação sozinho) e nenhum marco batia — `abordado` caía para `false`
+  // e a Jornada Comercial mostrava "Sem abordagem", contradizendo a regra
+  // geral já vigente no resto do CRM (isContatoJaAbordado, 2026-08-20:
+  // "Perdido" sempre conta como já abordado, pois perder pressupõe trabalho
+  // prévio). `isContatoJaAbordado` inclui esse caso.
   const abordado =
     marcoAbordagem.ocorreu ||
     marcoApresentacao.ocorreu ||
     marcoResposta.ocorreu ||
     Boolean(ambigua) ||
     Boolean(portfolioEnviado) ||
-    isComunicacaoAtivaEnviada(status);
+    isContatoJaAbordado({ status });
 
   // --- SITUAÇÃO ------------------------------------------------------------
   let situacao: SituacaoComercial;
@@ -738,4 +882,152 @@ export function contatoPertenceVisao(m: ModeloComercialContato, visao: VisaoCone
     case "sem-proxima-acao":
       return !m.proximaAcao.descricao && !m.proximaAcao.prazo;
   }
+}
+
+/** Um chip da Jornada Comercial (ver `derivarMarcosJornada`). */
+export type MarcoJornada = {
+  chave: string;
+  rotulo: string;
+  marco: MarcoComercial;
+  /** Verde = avanço comercial confirmado; âmbar = pendência; cinza = neutro. */
+  tom: "neutro" | "avanco" | "pendencia";
+};
+
+/**
+ * Quais marcos da Jornada Comercial devem virar chip — a Jornada nunca
+ * aparece sozinha, sempre ao lado do badge de Status oficial (StatusBadge),
+ * então um marco só acrescenta valor quando diz algo que o Status sozinho
+ * não diz.
+ *
+ * REDUNDÂNCIA COM O STATUS (achado real da auditoria de status/jornada
+ * legados, 2026-08): um marco com `origem: "status"` não tem nenhuma
+ * `interacoes` real por trás — é só INFERIDO do próprio status atual (ver
+ * marcoDeStatus/STATUS_COM_CONEXAO/STATUS_COM_APRESENTACAO acima) — mostrar
+ * o chip só reescreve a mesma palavra do Status numa cor diferente (ex.:
+ * Status "Convite enviado" + chip "Convite enviado"). `origem: "evento"`
+ * (interação real) e `origem: "transicao"` (histórico real de mudança de
+ * status, 2026-08-27) são diferentes: os dois têm uma DATA real que o Status
+ * sozinho nunca mostra — os dois ficam sempre visíveis (`temEvidenciaReal`).
+ *
+ * Duas exceções ficam incondicionais mesmo sendo `origem: "status"`, porque
+ * representam um estado NÃO ÓBVIO a partir do Status sozinho: "Não aceitou"
+ * e "Verificações sem aceite" (o Status continua "Convite enviado" mesmo
+ * depois de esgotar as verificações — `montarPatchVerificacaoAceite` nunca
+ * muda o status, ver verificacoesAceite.ts — sem o chip essa informação
+ * desapareceria da tela).
+ *
+ * REMOVIDO nesta auditoria: chip fallback genérico "Comunicação enviada" e o
+ * bloco de chips por `modelo.situacao` ("Reunião agendada"/"Em
+ * qualificação"/"Oportunidade"/"Ganho"/"Encerrado") — `situacaoComercialPorStatus`
+ * (situacao.ts) mapeia essas situações DIRETAMENTE dos status oficiais já
+ * visíveis no badge de Status ao lado, então o bloco nunca acrescentava
+ * informação nova. Nenhum dado é perdido: `modelo.situacao` continua
+ * disponível para quem precisar (filtros/indicadores), só não vira mais chip
+ * duplicado aqui.
+ *
+ * `compacto` esconde os marcos menos decisivos (mesmo comportamento de antes
+ * da auditoria).
+ */
+/** Evento real (interação) OU transição real de status — os dois têm data verdadeira, nunca inventada. */
+function temEvidenciaReal(m: MarcoComercial): boolean {
+  return m.origem === "evento" || m.origem === "transicao";
+}
+
+export function derivarMarcosJornada(
+  modelo: ModeloComercialContato,
+  compacto: boolean,
+): MarcoJornada[] {
+  const marcos: MarcoJornada[] = [];
+
+  if (modelo.conexao.estado === "conectado") {
+    if (temEvidenciaReal(modelo.conexao.aceite)) {
+      marcos.push({
+        chave: "conectado",
+        rotulo: "Conectado",
+        marco: modelo.conexao.aceite,
+        tom: "neutro",
+      });
+    }
+  } else if (modelo.conexao.estado === "convite_enviado") {
+    if (temEvidenciaReal(modelo.conexao.convite)) {
+      marcos.push({
+        chave: "convite",
+        rotulo: "Convite enviado",
+        marco: modelo.conexao.convite,
+        tom: "neutro",
+      });
+    }
+  } else if (modelo.conexao.estado === "nao_aceitou") {
+    marcos.push({
+      chave: "nao-aceitou",
+      rotulo: "Não aceitou",
+      marco: modelo.conexao.convite,
+      tom: "pendencia",
+    });
+  } else if (modelo.conexao.estado === "sem_aceite_encerrado") {
+    marcos.push({
+      chave: "sem-aceite",
+      rotulo: "Verificações sem aceite",
+      marco: modelo.conexao.convite,
+      tom: "pendencia",
+    });
+  }
+
+  if (modelo.apresentacao.ocorreu && temEvidenciaReal(modelo.apresentacao)) {
+    marcos.push({
+      chave: "apresentacao",
+      rotulo: "Apresentação",
+      marco: modelo.apresentacao,
+      tom: "neutro",
+    });
+  }
+  if (!compacto && modelo.followUpApresentacao.ocorreu) {
+    marcos.push({
+      chave: "fup-apresentacao",
+      rotulo: "Follow-up apres.",
+      marco: modelo.followUpApresentacao,
+      tom: "neutro",
+    });
+  }
+  if (modelo.resposta.ocorreu && temEvidenciaReal(modelo.resposta)) {
+    marcos.push({ chave: "resposta", rotulo: "Respondeu", marco: modelo.resposta, tom: "avanco" });
+  }
+
+  // PORTFÓLIO: a pendência é o sinal mais acionável do fluxo — nunca esconder.
+  if (modelo.portfolio.pendente) {
+    marcos.push({
+      chave: "portfolio-pendente",
+      rotulo: "Portfólio pendente",
+      marco: modelo.portfolio.solicitado,
+      tom: "pendencia",
+    });
+  } else if (modelo.portfolio.solicitado.ocorreu && !compacto) {
+    marcos.push({
+      chave: "portfolio-solicitado",
+      rotulo: "Portfólio solicitado",
+      marco: modelo.portfolio.solicitado,
+      tom: "avanco",
+    });
+  }
+  if (modelo.portfolio.enviado.ocorreu) {
+    marcos.push({
+      chave: "portfolio-enviado",
+      rotulo: modelo.portfolio.aguardandoRetorno
+        ? "Portfólio enviado · aguardando"
+        : "Portfólio enviado",
+      marco: modelo.portfolio.enviado,
+      tom: "avanco",
+    });
+  }
+
+  if (modelo.abordagem.ocorreu && temEvidenciaReal(modelo.abordagem)) {
+    marcos.push({
+      chave: "abordagem",
+      rotulo: "Abordagem direta",
+      marco: modelo.abordagem,
+      tom: "avanco",
+    });
+  }
+
+  return marcos;
 }

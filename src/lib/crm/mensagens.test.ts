@@ -42,7 +42,10 @@ test("detectarIdiomaContato: sem idioma/país, cai no fallback por empresa/obser
 });
 
 test("detectarIdiomaContato: cargo em inglês é sinal de idioma mesmo sem país preenchido (caso real: Adrien Vlieghe/BESIX, cargo 'Technical Office Engineer')", () => {
-  assert.equal(detectarIdiomaContato({ cargo: "Technical Office Engineer | BESIX ECAM - KUL - ICHEC" }), "Inglês");
+  assert.equal(
+    detectarIdiomaContato({ cargo: "Technical Office Engineer | BESIX ECAM - KUL - ICHEC" }),
+    "Inglês",
+  );
   assert.equal(detectarIdiomaContato({ cargo: "Project Manager" }), "Inglês");
   assert.equal(detectarIdiomaContato({ cargo: "Business Analyst" }), "Inglês");
 });
@@ -54,14 +57,24 @@ test("detectarIdiomaContato: cargo em português continua reconhecido como Portu
 
 test("detectarIdiomaContato: idioma='Português' (default de importação, 100% dos contatos reais) NUNCA trava a detecção — cargo em inglês vence (decisão explícita do usuário nesta tarefa)", () => {
   assert.equal(
-    detectarIdiomaContato({ idioma: "Português", pais: null, cargo: "Technical Office Engineer | BESIX ECAM - KUL - ICHEC" }),
+    detectarIdiomaContato({
+      idioma: "Português",
+      pais: null,
+      cargo: "Technical Office Engineer | BESIX ECAM - KUL - ICHEC",
+    }),
     "Inglês",
   );
 });
 
 test("detectarIdiomaContato: idioma='Inglês'/'Espanhol' explícito (nunca o default) continua com prioridade máxima, mesmo com cargo em outro idioma", () => {
-  assert.equal(detectarIdiomaContato({ idioma: "Inglês", cargo: "Engenheiro de Processos" }), "Inglês");
-  assert.equal(detectarIdiomaContato({ idioma: "Espanhol", cargo: "Technical Office Engineer" }), "Espanhol");
+  assert.equal(
+    detectarIdiomaContato({ idioma: "Inglês", cargo: "Engenheiro de Processos" }),
+    "Inglês",
+  );
+  assert.equal(
+    detectarIdiomaContato({ idioma: "Espanhol", cargo: "Technical Office Engineer" }),
+    "Espanhol",
+  );
 });
 
 test("detectarIdiomaContato: nenhum indício em nenhum campo cai no fallback final Português", () => {
@@ -69,11 +82,15 @@ test("detectarIdiomaContato: nenhum indício em nenhum campo cai no fallback fin
 });
 
 test("gerarMensagensSugeridasContato: sem idiomaForcado, detecta automaticamente a partir do contato (afeta idioma, conexão E primeiro contato)", () => {
-  const msg = gerarMensagensSugeridasContato({ nome: "João Silva", pais: "Brasil", empresa: "Vale" });
+  const msg = gerarMensagensSugeridasContato({
+    nome: "João Silva",
+    pais: "Brasil",
+    empresa: "Vale",
+  });
   assert.equal(msg.idioma, "Português");
   assert.equal(
     msg.mensagemConexao,
-    "Olá, João! Vi sua atuação na Vale e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+    "Olá, João! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na Vale e gostaria de me conectar.",
   );
 });
 
@@ -83,8 +100,10 @@ test("gerarMensagensSugeridasContato: mensagemConexao varia por idioma — mesmo
   const es = gerarMensagensSugeridasContato({ nome: "João Silva", empresa: "Vale" }, "Espanhol");
   assert.notEqual(pt.mensagemConexao, en.mensagemConexao);
   assert.notEqual(pt.mensagemConexao, es.mensagemConexao);
-  assert.match(en.mensagemConexao, /Hello, João! I saw your work at Vale/);
-  assert.match(es.mensagemConexao, /¡Hola, João! Vi tu trayectoria en Vale/);
+  assert.match(en.mensagemConexao, /Hello, João! I'm with EC Projetos/);
+  assert.match(en.mensagemConexao, /work at Vale/);
+  assert.match(es.mensagemConexao, /¡Hola, João! Soy de EC Projetos/);
+  assert.match(es.mensagemConexao, /trayectoria en Vale/);
   assert.equal(en.idioma, "Inglês");
   assert.notEqual(en.mensagemPrimeiroContato, pt.mensagemPrimeiroContato);
 });
@@ -93,7 +112,7 @@ test("gerarMensagensSugeridasContato: sem nome, usa a saudação genérica sem q
   const msg = gerarMensagensSugeridasContato({ nome: null, empresa: "Vale" }, "Português");
   assert.equal(
     msg.mensagemConexao,
-    "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+    "Olá! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
   );
 });
 
@@ -128,7 +147,10 @@ test("primeiroNome: nome ausente/vazio nunca lança, devolve string vazia", () =
 });
 
 test("interpolarTemplateSimples: substitui todos os placeholders, sem deixar {CHAVE} nenhum para trás", () => {
-  const resultado = interpolarTemplateSimples(TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português, { NOME: "Adrien", EMPRESA: "BESIX" });
+  const resultado = interpolarTemplateSimples(TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português, {
+    NOME: "Adrien",
+    EMPRESA: "BESIX",
+  });
   assert.ok(!resultado.includes("{NOME}"), "não deveria sobrar {NOME}");
   assert.ok(!resultado.includes("{EMPRESA}"), "não deveria sobrar {EMPRESA}");
 });
@@ -141,7 +163,7 @@ test("gerarMensagemConexaoPadrao: Adrien Vlieghe + BESIX + Português -> texto E
   const msg = gerarMensagemConexaoPadrao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Português");
   assert.equal(
     msg,
-    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+    "Olá, Adrien! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na BESIX e gostaria de me conectar.",
   );
 });
 
@@ -150,11 +172,11 @@ test("gerarMensagemConexaoPadrao: mesmo caso, em Inglês e Espanhol — conteúd
   const es = gerarMensagemConexaoPadrao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Espanhol");
   assert.equal(
     en,
-    "Hello, Adrien! I saw your work at BESIX and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a Minitab simulation software. Simulation helps identify bottlenecks, test scenarios and support decisions. Can we connect?",
+    "Hello, Adrien! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at BESIX and would like to connect.",
   );
   assert.equal(
     es,
-    "¡Hola, Adrien! Vi tu trayectoria en BESIX y me gustaría presentarme. Represento a EC Projetos, partner oficial en América Latina de SIMUL8, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectarnos?",
+    "¡Hola, Adrien! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en BESIX y me gustaría conectar.",
   );
 });
 
@@ -170,10 +192,13 @@ test("gerarMensagemConexaoPadrao: usa só o primeiro nome, nunca o nome completo
 });
 
 test("gerarMensagemConexaoPadrao: preserva acentos/caracteres internacionais no nome e na empresa", () => {
-  const msg = gerarMensagemConexaoPadrao({ nome: "José Ángel Núñez", empresa: "Mineração São João" }, "Português");
+  const msg = gerarMensagemConexaoPadrao(
+    { nome: "José Ángel Núñez", empresa: "Mineração São João" },
+    "Português",
+  );
   assert.equal(
     msg,
-    "Olá, José! Vi sua atuação na Mineração São João e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+    "Olá, José! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na Mineração São João e gostaria de me conectar.",
   );
 });
 
@@ -210,10 +235,26 @@ test("gerarMensagemConexaoPadrao: nome ausente -> null, nunca mensagem quebrada 
 // ---------------------------------------------------------------------------
 
 test("gerarMensagemPrimeiroContato: Adrien Vlieghe + BESIX + Português -> texto EXATAMENTE o esperado (caso de referência do produto)", () => {
-  const msg = gerarMensagemPrimeiroContato({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Português");
+  const msg = gerarMensagemPrimeiroContato(
+    { nome: "Adrien Vlieghe", empresa: "BESIX" },
+    "Português",
+  );
   assert.equal(
     msg,
     "Boa tarde, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da BESIX e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+  );
+});
+
+// Caso EXATO pedido pelo produto (2026-09-02, correção pontual — revisão
+// final de produto) — texto canônico fornecido pelo usuário, travado literalmente.
+test("gerarMensagemPrimeiroContato: TESTE EXATO do produto — Diego / Aegea Saneamento / Português", () => {
+  const msg = gerarMensagemPrimeiroContato(
+    { nome: "Diego", empresa: "Aegea Saneamento" },
+    "Português",
+  );
+  assert.equal(
+    msg,
+    "Boa tarde, Diego! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da Aegea Saneamento e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
   );
 });
 
@@ -227,14 +268,20 @@ test("gerarMensagemPrimeiroContato: mesmo caso, em Inglês e Espanhol — conte�
 });
 
 test("gerarMensagemPrimeiroContato: usa só o primeiro nome, nunca o nome completo", () => {
-  const msg = gerarMensagemPrimeiroContato({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Português");
+  const msg = gerarMensagemPrimeiroContato(
+    { nome: "Adrien Vlieghe", empresa: "BESIX" },
+    "Português",
+  );
   assert.ok(msg?.startsWith("Boa tarde, Adrien!"));
   assert.ok(!msg?.includes("Vlieghe"));
 });
 
 test("gerarMensagemPrimeiroContato: empresa ausente -> frase natural sem empresa (nunca 'da {EMPRESA}' nem placeholder cru), no idioma pedido", () => {
   const msg = gerarMensagemPrimeiroContato({ nome: "Adrien Vlieghe", empresa: null }, "Português");
-  assert.equal(msg, TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA.Português.replace("{NOME}", "Adrien"));
+  assert.equal(
+    msg,
+    TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA.Português.replace("{NOME}", "Adrien"),
+  );
   assert.ok(!msg?.includes("{EMPRESA}"));
   assert.ok(!msg?.includes("setor e da"));
 });
@@ -252,7 +299,10 @@ test("gerarMensagemPrimeiroContato: nome ausente -> null, nunca mensagem quebrad
 });
 
 test("interpolarTemplateSimples: aplicado a TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO não deixa {CHAVE} nenhum para trás", () => {
-  const resultado = interpolarTemplateSimples(TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO.Português, { NOME: "Adrien", EMPRESA: "BESIX" });
+  const resultado = interpolarTemplateSimples(TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO.Português, {
+    NOME: "Adrien",
+    EMPRESA: "BESIX",
+  });
   assert.ok(!resultado.includes("{NOME}"));
   assert.ok(!resultado.includes("{EMPRESA}"));
 });
@@ -266,33 +316,98 @@ test("interpolarTemplateSimples: aplicado a TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO n
 // ---------------------------------------------------------------------------
 
 test("gerarMensagemConviteReuniao: Adrien Vlieghe + BESIX + Português -> texto EXATAMENTE o esperado (caso de referência do produto)", () => {
-  const msg = gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Português");
+  const msg = gerarMensagemConviteReuniao(
+    { nome: "Adrien Vlieghe", empresa: "BESIX" },
+    "Português",
+  );
   assert.equal(
     msg,
-    "Boa tarde, Adrien! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a BESIX a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar o software e sua aplicação ao seu negócio?",
+    "Boa tarde, Adrien! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a BESIX a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
+  );
+});
+
+// Caso EXATO pedido pelo produto (2026-09-02, correção pontual — revisão
+// final de produto, substitui a versão anterior desta mesma tarefa que
+// incluía referências de mercado) — texto canônico fornecido pelo usuário,
+// travado literalmente.
+test("gerarMensagemConviteReuniao: TESTE EXATO do produto — Diego / Aegea Saneamento / Português", () => {
+  const msg = gerarMensagemConviteReuniao(
+    { nome: "Diego", empresa: "Aegea Saneamento" },
+    "Português",
+  );
+  assert.equal(
+    msg,
+    "Boa tarde, Diego! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a Aegea Saneamento a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
   );
 });
 
 test("gerarMensagemConviteReuniao: mesmo caso, em Inglês e Espanhol — conteúdo equivalente, idioma correto", () => {
   const en = gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Inglês");
   const es = gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Espanhol");
-  assert.match(en ?? "", /^Good afternoon, Adrien!/);
+  assert.match(en ?? "", /^Good morning, Adrien\./);
   assert.match(en ?? "", /like BESIX/);
-  assert.match(es ?? "", /^¡Buenas tardes, Adrien!/);
+  assert.match(en ?? "", /Cargill, BAMIN, CBA, and ArcelorMittal/);
+  assert.match(es ?? "", /^Buenos días, Adrien\./);
   assert.match(es ?? "", /como BESIX/);
+  assert.match(es ?? "", /Cargill, BAMIN, CBA y ArcelorMittal/);
 });
 
 test("gerarMensagemConviteReuniao: usa só o primeiro nome, nunca o nome completo", () => {
-  const msg = gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Português");
+  const msg = gerarMensagemConviteReuniao(
+    { nome: "Adrien Vlieghe", empresa: "BESIX" },
+    "Português",
+  );
   assert.ok(msg?.startsWith("Boa tarde, Adrien!"));
   assert.ok(!msg?.includes("Vlieghe"));
 });
 
+// Correção pontual de 2026-09-02: PT NUNCA mais cita empresas de referência
+// (Cargill/BAMIN/CBA/Arcelor Mittal) — exigência explícita do produto. EN/ES
+// não fazem parte desta correção e continuam com as referências já existentes.
+test("gerarMensagemConviteReuniao: PT NUNCA cita empresas de referência (Cargill/BAMIN/CBA/Arecelor Mittal) nem qualquer outra empresa", () => {
+  const msg =
+    gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Português") ?? "";
+  for (const naoDeveAparecer of [
+    "Cargill",
+    "BAMIN",
+    "CBA",
+    "Arecelor Mittal",
+    "ArcelorMittal",
+    "Suzano",
+    "Arauco",
+    "Bracell",
+    "Portocel",
+  ]) {
+    assert.ok(
+      !msg.includes(naoDeveAparecer),
+      `"${naoDeveAparecer}" não deveria aparecer no PT — não faz parte do texto aprovado`,
+    );
+  }
+});
+
+test("gerarMensagemConviteReuniao: EN/ES continuam com as referências de mercado já existentes (não fazem parte desta correção)", () => {
+  const en =
+    gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Inglês") ?? "";
+  const es =
+    gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Espanhol") ?? "";
+  for (const player of ["Cargill", "BAMIN", "CBA", "ArcelorMittal"]) {
+    assert.ok(en.includes(player), `EN esperava "${player}"`);
+    assert.ok(es.includes(player), `ES esperava "${player}"`);
+  }
+});
+
 test("gerarMensagemConviteReuniao: empresa ausente -> frase natural sem empresa (nunca placeholder cru), no idioma pedido", () => {
   const msg = gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: null }, "Português");
-  assert.equal(msg, TEMPLATE_MENSAGEM_CONVITE_REUNIAO_SEM_EMPRESA.Português.replace("{NOME}", "Adrien"));
+  assert.equal(
+    msg,
+    TEMPLATE_MENSAGEM_CONVITE_REUNIAO_SEM_EMPRESA.Português.replace("{NOME}", "Adrien"),
+  );
   assert.ok(!msg?.includes("{EMPRESA}"));
   assert.ok(!msg?.includes("empresas como a"));
+  assert.ok(
+    !msg?.includes("Cargill"),
+    "PT nunca cita empresas de referência, com ou sem empresa resolvida",
+  );
 });
 
 test("gerarMensagemConviteReuniao: empresa string vazia/só espaço tem o mesmo tratamento de ausente", () => {

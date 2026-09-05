@@ -40,7 +40,13 @@
 // CHECK constraint.
 // ---------------------------------------------------------------------------
 
-import { isContatoEmConversaAtiva, isContatoIniciado, STATUS_ENCERRADO } from "./situacao";
+import {
+  isContatoEmConversaAtiva,
+  isContatoIniciado,
+  STATUS_ENCERRADO,
+  STATUS_ABORDAGEM_OFICIAIS,
+  STATUS_CONVERSA_ATIVA,
+} from "./situacao";
 
 /** Contato mínimo aceito por este módulo — Dashboard usa uma projeção enxuta; Contatos/Empresa usam o tipo completo. */
 export type ContatoParaAtividade = {
@@ -113,6 +119,35 @@ export function ehFimDeSemana(dataISO: string): boolean {
   return dia === 0 || dia === 6;
 }
 
+/** true quando a data é um dia útil comercial (segunda a sexta) — complemento de `ehFimDeSemana`. */
+export function ehDiaUtilComercial(dataISO: string): boolean {
+  return !ehFimDeSemana(dataISO);
+}
+
+/**
+ * Avança `quantidade` dias ÚTEIS (segunda a sexta) a partir de uma data —
+ * sábado/domingo nunca contam, mesmo no meio da contagem (ex.: sexta + 2
+ * dias úteis = terça, pulando o fim de semana inteiro). `quantidade` deve ser
+ * >= 0 — não implementa retrocesso (não há consumidor real para isso hoje).
+ * Complementa `proximoDiaUtil` (que só NORMALIZA uma data já calculada para o
+ * próximo dia útil, sem adicionar intervalo) — os dois juntos cobrem a
+ * "semântica única reutilizável" de calendário comercial que este módulo
+ * centraliza. Nenhum consumidor real hoje precisa de dias-úteis DENTRO do
+ * intervalo (as cadências existentes somam dias corridos e só normalizam o
+ * pouso final — ver calcularProximoFollowupPorStatus) — esta função existe
+ * como primitiva completa e testada, pronta para um consumidor futuro que
+ * precise de verdade de "N dias úteis a partir de".
+ */
+export function adicionarDiasUteis(dataISO: string, quantidade: number): string {
+  let cursor = dataISO;
+  let restante = quantidade;
+  while (restante > 0) {
+    cursor = somarDias(cursor, 1);
+    if (!ehFimDeSemana(cursor)) restante--;
+  }
+  return cursor;
+}
+
 /**
  * Empurra uma data de fim de semana para a segunda-feira seguinte; dias úteis
  * (segunda a sexta) voltam inalterados. Fonte única da regra de 2026-08-21 (a
@@ -126,11 +161,54 @@ export function proximoDiaUtil(dataISO: string): string {
   return somarDias(dataISO, dia === 6 ? 2 : 1); // sábado -> +2 (segunda); domingo -> +1 (segunda)
 }
 
-/** Dia útil mais recente ANTERIOR a uma data — recua sábado/domingo até cair numa segunda-a-sexta. */
-function diaUtilAnterior(dataISO: string): string {
+/**
+ * Dia útil mais recente ANTERIOR a uma data — recua sábado/domingo até cair
+ * numa segunda-a-sexta. Primitiva de calendário pura; para o LIMITE de
+ * "vencido" use `limiteVencidoAte` (abaixo), NUNCA esta função direto.
+ */
+export function diaUtilAnterior(dataISO: string): string {
   let cursor = somarDias(dataISO, -1);
   while (ehFimDeSemana(cursor)) cursor = somarDias(cursor, -1);
   return cursor;
+}
+
+/**
+ * Último dia útil MENOR OU IGUAL a uma data — devolve a própria data quando ela
+ * já é dia útil, e recua sábado/domingo até a sexta anterior.
+ */
+export function ultimoDiaUtilAte(dataISO: string): string {
+  let cursor = dataISO;
+  while (ehFimDeSemana(cursor)) cursor = somarDias(cursor, -1);
+  return cursor;
+}
+
+/**
+ * FONTE ÚNICA do limite superior (inclusive) de "vencido": a maior data D tal
+ * que um follow-up/prazo em D já conta como ATRASADO hoje. Todo consumidor que
+ * precise expressar "vencido" como FILTRO real (`.lte()` no Supabase, `<=` numa
+ * RPC) deriva daqui — nunca reimplementa a régua de fim de semana, e nunca usa
+ * `diaUtilAnterior(hoje)` direto.
+ *
+ * BUG REAL CORRIGIDO (auditoria de fechamento, 2026-09-05 — um sábado): o
+ * limite era `diaUtilAnterior(hoje)`, que num SÁBADO devolve a SEXTA. Só que,
+ * pela régua canônica por linha (`classificarDataPrevista`), um follow-up de
+ * sexta ainda está "hoje" no sábado e no domingo — nenhum dia ÚTIL se passou —
+ * e só vira atrasado na segunda. Resultado: nos fins de semana, o filtro
+ * server-side e o KPI agregado marcavam como atrasados follow-ups que a régua
+ * por linha considerava em dia. Divergência detectada pelo cross-check
+ * `filtroCategoriaAtencaoParaStatus × contatoPertenceCategoriaAtencao`
+ * (leadsPipeline.test.ts), que passou a falhar quando o dia virou sábado.
+ *
+ * A correção é aplicar `ultimoDiaUtilAte` ANTES de recuar um dia útil: sábado
+ * e domingo passam a se comportar exatamente como a sexta anterior — que é o
+ * que "nenhum dia útil se passou desde então" significa. Em qualquer dia útil o
+ * resultado é idêntico ao anterior (nada muda de segunda a sexta).
+ *
+ * A equivalência com `classificarDataPrevista` está travada por teste
+ * (atividades.test.ts) varrendo um ano inteiro, dia a dia.
+ */
+export function limiteVencidoAte(hoje: string = hojeISO()): string {
+  return diaUtilAnterior(ultimoDiaUtilAte(hoje));
 }
 
 /**
@@ -255,6 +333,19 @@ export const DIAS_CADENCIA_PRIMEIRA_MENSAGEM = 2;
  * (podeRegistrarVerificacaoAceite, verificacoesAceite.ts — reaproveita
  * `verificacoes_convite`/`verificacao_convite_em`, nenhuma coluna nova).
  */
+/**
+ * NUNCA normaliza o pouso final para o próximo dia útil aqui (avaliado e
+ * descartado na auditoria de 2026-08-30): a classificação de LEITURA
+ * (`classificarDataPrevista`) já trata um `proximo_followup` de fim de
+ * semana corretamente como "Hoje" até segunda — normalizar também na
+ * GERAÇÃO não muda nenhuma classificação real, e quebraria a sincronia com a
+ * extensão Chrome (`scripts/cadenciaSync.ts` deriva o número fixo de dias de
+ * cada status medindo `calcularProximoFollowupPorStatus` contra uma
+ * data-base arbitrária; normalizar o pouso faria esse número variar conforme
+ * o dia da semana da base escolhida, e a extensão replica um NÚMERO FIXO de
+ * dias corridos — nunca recalcula "próximo dia útil" sozinha). A fonte
+ * central de correção continua sendo a leitura, nunca a escrita.
+ */
 export function calcularProximoFollowupPorStatus(
   status: string,
   dataBase: string = hojeISO(),
@@ -349,10 +440,9 @@ export function getIntervaloFollowupPreset(
 ): { de: string | null; ate: string | null } {
   switch (preset) {
     case "vencido":
-      // Não é sempre "ontem": um follow-up de sábado/domingo só conta como
-      // vencido a partir de terça (ver classificarDataPrevista) — o limite
-      // superior é o dia útil anterior a hoje, pulando o fim de semana.
-      return { de: null, ate: diaUtilAnterior(hoje) };
+      // Não é "ontem": ver `limiteVencidoAte` — a régua de fim de semana vale
+      // tanto para a data do follow-up quanto para o próprio "hoje".
+      return { de: null, ate: limiteVencidoAte(hoje) };
     case "hoje":
       return { de: hoje, ate: hoje };
     case "proximos7":
@@ -527,7 +617,12 @@ export function getTipoAtividadeContato(contato: ContatoParaAtividade): TipoAtiv
 
 export function getDescricaoAtividadeContato(contato: ContatoParaAtividade): string {
   const tipo = getTipoAtividadeContato(contato);
-  return tipo ? DESCRICAO_ATIVIDADE[tipo] : "Sem atividade prevista";
+  // "Sem próxima ação" (redesign "Precision Enterprise", 2026-09-05 — Seção
+  // 7.6): antes "Sem atividade prevista" — mesmo fato, texto mais alinhado ao
+  // enquadramento de "próxima ação" usado em toda a UI (ProximaAcaoCard,
+  // cards do Kanban de Leads). Ponto único (só esta função produz o texto,
+  // nenhum outro lugar duplica a string) — renomear aqui já propaga.
+  return tipo ? DESCRICAO_ATIVIDADE[tipo] : "Sem próxima ação";
 }
 
 /**
@@ -553,6 +648,40 @@ export function contatoAtivoSemProximaAcao(contato: ContatoParaAtividade): boole
     !contato.proximo_followup
   );
 }
+
+/**
+ * Os status (oficiais OU legados) para os quais `contatoAtivoSemProximaAcao`
+ * PODE ser verdadeiro — a régua em si continua sendo a função acima; esta
+ * lista é só o domínio de status onde `isContatoIniciado &&
+ * getTipoAtividadeContato!==null` é possível, testado contra a régua REAL
+ * (nunca redigitada à mão). Existe para permitir um DRILL-DOWN exato via
+ * filtro real de banco (`.in("status", ...).is("proximo_followup", null)`) —
+ * ver `/contatos?view=sem-proxima-acao` (auditoria de Indicadores Comerciais,
+ * 2026-08-31) — sem duplicar a regra em SQL.
+ *
+ * BUG corrigido nesta mesma auditoria (achado em homologação real: KPI
+ * "Sem próxima ação" mostrava 286 no card, mas o drill-down batia só 278):
+ * a lista candidata testava só os 9 STATUS_ABORDAGEM_OFICIAIS, mas
+ * `getTipoAtividadeContato` também reconhece literais LEGADOS que ainda
+ * existem em dado real — "Não aceitou" (comparado direto na função) e todo
+ * `STATUS_CONVERSA_ATIVA` (que inclui "Respondeu"/"Em conversa"/"E-mail
+ * enviado"/"Reunião agendada"/"Reunião realizada"/"Oportunidade criada",
+ * cada um com contatos reais na base). Os candidatos agora cobrem as 3
+ * listas fechadas que a própria `getTipoAtividadeContato` consulta —
+ * qualquer uma delas sozinha sub-contava.
+ */
+const CANDIDATOS_STATUS_ATIVO_SEM_PROXIMA_ACAO: readonly string[] = [
+  ...STATUS_ABORDAGEM_OFICIAIS,
+  ...STATUS_CONVERSA_ATIVA,
+  "Não aceitou",
+];
+export const STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL: readonly string[] = [
+  ...new Set(
+    CANDIDATOS_STATUS_ATIVO_SEM_PROXIMA_ACAO.filter(
+      (s) => isContatoIniciado(s) && getTipoAtividadeContato({ status: s }) !== null,
+    ),
+  ),
+];
 
 /**
  * Ação comercial recomendada para a página individual do contato e para a central
@@ -727,16 +856,6 @@ export function podeReagendarCadencia(
   hoje: string = hojeISO(),
 ): boolean {
   return Boolean(a.rotuloReagendar) && (isAtividadeHoje(a, hoje) || isAtividadeAtrasada(a, hoje));
-}
-
-/** Só as atividades (de qualquer natureza) com data_prevista === hoje. Nunca inclui atrasadas. */
-export function getAtividadesHoje<T extends AtividadeComData>(atividades: T[]): T[] {
-  return atividades.filter((a) => isAtividadeHoje(a));
-}
-
-/** Só as atividades (de qualquer natureza) com data_prevista < hoje. Nunca inclui as de hoje. */
-export function getAtividadesAtrasadas<T extends AtividadeComData>(atividades: T[]): T[] {
-  return atividades.filter((a) => isAtividadeAtrasada(a));
 }
 
 export type ResumoAtividades = {

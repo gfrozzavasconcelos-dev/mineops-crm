@@ -298,7 +298,7 @@ test("o Dashboard NÃO busca mais responsavel_id/fonte de contatos — a agrega�
   // enviados/Perdidos após agendamento, que dependem da SEQUÊNCIA real do
   // histórico, não de responsavel_id/fonte.
   const fonte = ler("index.tsx");
-  assert.match(fonte, /fetchAllRows<ContatoMin>\("contatos",\s*"id,status"\)/);
+  assert.match(fonte, /fetchAllRows<ContatoMin>\("contatos",\s*"id,status"/);
   assert.doesNotMatch(
     fonte,
     /"id,status,prioridade,proximo_followup,empresa_id,responsavel_id,fonte"/,
@@ -333,13 +333,24 @@ test("o Dashboard usa uma queryKey PRÓPRIA para contatos — nunca ['dashboard'
   );
 });
 
-test("invalidarCacheContatos invalida as DUAS chaves de contatos do Dashboard (a larga de empresas/index.tsx e a própria de index.tsx)", () => {
+test("invalidarCacheContatos invalida as TRÊS chaves de contatos do Dashboard (a larga de empresas/index.tsx, a de index.tsx e a agregação server-side)", () => {
   const fonte = fs.readFileSync(
     path.join(process.cwd(), "src", "lib", "crm", "cacheKeys.ts"),
     "utf8",
   );
   assert.match(fonte, /\["dashboard",\s*"contatos"\]/);
   assert.match(fonte, /\["dashboard",\s*"contatos-status"\]/);
+  // Achado desta auditoria (2026-09-03): ["dashboard","agregados"]
+  // (dashboard_kpis_agregados, migration 20260826100000) é a fonte real dos
+  // KpiCards Contatos/Empresas/Oportunidades/Negócios — as duas chaves acima
+  // são ANTERIORES a essa migration e nunca cobriram o card agregado.
+  // Excluir/importar/mudar status de contato refletia em toda parte, MENOS
+  // no card "Contatos" do Dashboard, até esta chave ser adicionada aqui.
+  assert.match(
+    fonte,
+    /\["dashboard",\s*"agregados"\]/,
+    "invalidarCacheContatos precisa invalidar [\"dashboard\",\"agregados\"] — sem isso o card Contatos do Dashboard fica desatualizado após excluir/importar/mudar status",
+  );
 });
 
 test("cada card novo aponta para uma rota que existe", () => {
@@ -393,33 +404,36 @@ test("verificações sem aceite continua fora da contagem normal de atividades",
 });
 
 // ---------------------------------------------------------------------------
-// Reorganização do Dashboard (2026-08-07): "Em conversa ativa" (contatos) sai
-// de "Oportunidades e conversão" e entra em "Controle de contatos";
+// Reorganização do Dashboard (2026-08-07, seções renomeadas em 2026-08-22 e
+// reagrupadas por PERGUNTA executiva em 2026-09-05 — Seção 7 do redesign
+// "Precision Enterprise", ver dashboard-redundancia.test.ts): "Em agendamento"
+// (contatos, renomeado de "Em conversa" em 2026-08-20) é uma dimensão de
+// ENGAJAMENTO DE CONTATO, nunca a mesma coisa que "Oportunidades"/"Negócios"
+// (pipeline comercial) — as seções mudaram de nome/composição, mas as duas
+// dimensões nunca podem voltar a compartilhar a mesma seção.
 // "Comunicação em andamento" (empresas) removido do Dashboard.
 // ---------------------------------------------------------------------------
 
-test("'Em agendamento' (contatos, renomeado de 'Em conversa' em 2026-08-20) está na seção 'Controle de contatos', não em 'Oportunidades e negócios' (seção renomeada em 2026-08-22)", () => {
+function secaoKpi(fonte: string, tituloSecao: string): string {
+  const marcador = `title="${tituloSecao}"`;
+  const inicio = fonte.indexOf(marcador);
+  assert.notEqual(inicio, -1, `KpiSection "${tituloSecao}" não encontrada em index.tsx`);
+  return fonte.slice(inicio, fonte.indexOf("</KpiSection>", inicio));
+}
+
+test("'Em agendamento' (contatos) está na seção 'Engajamento', nunca na mesma seção de 'Oportunidades'/'Negócios' (pipeline é outra dimensão)", () => {
   const fonte = ler("index.tsx");
-  const secaoControle = fonte.slice(
-    fonte.indexOf('title="Controle de contatos"'),
-    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Controle de contatos"')),
-  );
-  const secaoOportunidades = fonte.slice(
-    fonte.indexOf('title="Oportunidades e negócios"'),
-    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Oportunidades e negócios"')),
-  );
-  assert.match(secaoControle, /label="Em agendamento"/);
-  assert.doesNotMatch(secaoOportunidades, /label="Em agendamento"/);
+  const secaoEngajamento = secaoKpi(fonte, "Engajamento");
+  const secaoBasePipeline = secaoKpi(fonte, "Base e pipeline");
+  assert.match(secaoEngajamento, /label="Em agendamento"/);
+  assert.doesNotMatch(secaoBasePipeline, /label="Em agendamento"/);
 });
 
-test("'Oportunidades' (renomeado de 'Oportunidades abertas' em 2026-08-22) e 'Negócios' estão em 'Oportunidades e negócios'", () => {
+test("'Oportunidades' (renomeado de 'Oportunidades abertas' em 2026-08-22) e 'Negócios' continuam na MESMA seção (pipeline comercial), hoje 'Base e pipeline'", () => {
   const fonte = ler("index.tsx");
-  const secaoOportunidades = fonte.slice(
-    fonte.indexOf('title="Oportunidades e negócios"'),
-    fonte.indexOf("</KpiSection>", fonte.indexOf('title="Oportunidades e negócios"')),
-  );
-  assert.match(secaoOportunidades, /label="Oportunidades"/);
-  assert.match(secaoOportunidades, /label="Negócios"/);
+  const secaoBasePipeline = secaoKpi(fonte, "Base e pipeline");
+  assert.match(secaoBasePipeline, /label="Oportunidades"/);
+  assert.match(secaoBasePipeline, /label="Negócios"/);
 });
 
 test("'Comunicação em andamento' foi removido do Dashboard", () => {
@@ -427,10 +441,15 @@ test("'Comunicação em andamento' foi removido do Dashboard", () => {
   assert.doesNotMatch(fonte, /Comunicação em andamento/);
 });
 
-test("'Sem abordagem em andamento' não aparece mais; 'Sem abordagem' (empresas) aparece", () => {
+test("'Sem abordagem em andamento' não aparece mais; 'Empresas sem abordagem' aparece", () => {
+  // Auditoria de redundância (2026-09-02): o card curto `label="Sem abordagem"`
+  // de "Ações prioritárias" foi removido — duplicava exatamente o mesmo
+  // `agregados.empresas_sem_abordagem`/mesmo link de "Empresas sem abordagem"
+  // em "Empresas — abordagem e conexão", sem nenhuma dimensão nova. Esta
+  // continua sendo a ÚNICA representação da métrica no Dashboard.
   const fonte = ler("index.tsx");
   assert.doesNotMatch(fonte, /Sem abordagem em andamento/);
-  assert.match(fonte, /label="Sem abordagem"/);
+  assert.match(fonte, /label="Empresas sem abordagem"/);
 });
 
 test("'Abordagem confirmada'/'Abordagem indeterminada' continuam ausentes do Dashboard", () => {

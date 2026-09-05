@@ -81,6 +81,32 @@ test("VerificacoesSemAceiteSection.tsx: conviteAceitoMut usa atualizarContatoCom
 });
 
 // ---------------------------------------------------------------------------
+// 5º ponto de escrita — Kanban de /leads (redesenho de 2026-08-28): o
+// drag-and-drop e o menu "Mover para..." precisam usar o MESMO caminho
+// oficial (requisito explícito da tarefa), nunca um `.update()` direto só
+// porque é uma tela nova. Guarda simétrica às acima, agora para
+// useLeadsPipeline.ts.
+// ---------------------------------------------------------------------------
+
+test("useLeadsPipeline.ts: useMoverStatusLead usa atualizarContatoComTransicaoStatus, nunca um .update() direto de status", () => {
+  const fonte = ler("src/hooks/useLeadsPipeline.ts");
+  assert.match(fonte, /atualizarContatoComTransicaoStatus/);
+  const inicio = fonte.indexOf("export function useMoverStatusLead");
+  assert.ok(inicio >= 0, "useMoverStatusLead precisa existir em useLeadsPipeline.ts");
+  const corpo = fonte.slice(inicio, inicio + 2000);
+  assert.match(
+    corpo,
+    /atualizarContatoComTransicaoStatus/,
+    "o mutationFn do drag-and-drop precisa passar pelo helper central de histórico",
+  );
+  assert.doesNotMatch(
+    corpo,
+    /\.from\("contatos"\)\s*\.update\(/,
+    "useMoverStatusLead nunca pode fazer update() direto de contatos — sempre pelo helper central (CAS + histórico)",
+  );
+});
+
+// ---------------------------------------------------------------------------
 // 4º GAP encontrado na auditoria de BI de 2026-08-14 (corrigido na mesma
 // tarefa): saveMut criava um contato NOVO com `.insert()` direto, sem
 // nenhuma linha de histórico para o status INICIAL. Um contato criado já em
@@ -206,10 +232,17 @@ test("LinkedIn Profile Extension: registrarTransicaoStatusExt nunca registra 'mu
 // ---------------------------------------------------------------------------
 
 test("contatos/index.tsx: dropdown inline de Status (listagem) passa historicoStatusAnterior/empresaId a salvarCampo — nunca grava status sem histórico/CAS (GAP 1)", () => {
+  // Refatoração de performance (2026-09-05, memoização de linha —
+  // <ContatoRow>/-ContatoRow.tsx): o dropdown inline de status agora só CHAMA
+  // `actions.onMudarStatus(c, v)`; a lógica real (o ramo não-Perdido chamando
+  // salvarCampo com historicoStatusAnterior/empresaId) foi relocada para o
+  // handler nomeado `onMudarStatus` dentro do bundle `rowActions` (ainda em
+  // index.tsx, nunca duplicada em -ContatoRow.tsx) — mesmo comportamento,
+  // outro endereço no arquivo.
   const fonte = ler("src/routes/contatos/index.tsx");
-  const inicio = fonte.indexOf('ariaLabel={`Alterar status de');
-  assert.notEqual(inicio, -1, "dropdown inline de status não encontrado — call site pode ter sido renomeado/movido");
-  const fim = fonte.indexOf("InlineMultiSelect", inicio);
+  const inicio = fonte.indexOf("onMudarStatus: (c, v) => {");
+  assert.notEqual(inicio, -1, "handler onMudarStatus não encontrado — call site pode ter sido renomeado/movido");
+  const fim = fonte.indexOf("onEdit: (c) => {", inicio);
   const trecho = fonte.slice(inicio, fim === -1 ? inicio + 800 : fim);
   assert.match(
     trecho,

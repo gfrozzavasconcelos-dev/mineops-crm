@@ -28,7 +28,7 @@ import {
   isEmAgendamento,
   STATUS_MENSAGEM_OU_ALEM,
 } from "./situacao";
-import { getTipoAtividadeContato, isTarefaSemAtividade } from "./atividades";
+import { getTipoAtividadeContato, isTarefaSemAtividade, limiteVencidoAte } from "./atividades";
 import {
   STATUS_TAREFA,
   ETAPAS_FUNIL,
@@ -36,7 +36,7 @@ import {
   STATUS_EMPRESA,
   FONTE_PRM_MINITAB,
 } from "./constants";
-import { ETAPAS_ENCERRADAS_OPORTUNIDADE } from "./oportunidades";
+import { ETAPAS_ENCERRADAS_OPORTUNIDADE, normalizarEtapaOportunidade } from "./oportunidades";
 import { isNegocioAtivo } from "./negocios";
 import { getMaxVerificacoesAceite } from "./verificacoesAceite";
 import {
@@ -91,6 +91,12 @@ export type ParametrosDashboardAgregado = {
   p_status_tarefa_com_atividade: string[];
   p_status_empresa_nao_encerrado: string[];
   p_hoje: string;
+  /** limiteVencidoAte(p_hoje) (atividades.ts) — limite real de "vencido" que
+   * respeita o calendário comercial (sábado/domingo pausam a cadência,
+   * auditoria de 2026-08-30). A RPC nunca decide essa regra sozinha, só
+   * filtra pelo limite que já vem pronto — mesmo princípio de todo outro
+   * parâmetro status/etapa deste objeto. */
+  p_vencido_ate: string;
 };
 
 /**
@@ -130,8 +136,18 @@ export function construirParametrosDashboardAgregado(
       domContato.map((s) => [s, getMaxVerificacoesAceite(s)]),
     ),
     p_fonte_prm: FONTE_PRM_MINITAB,
+    // Bug real corrigido (2026-08-27, auditoria sistêmica): comparava o
+    // literal BRUTO contra ETAPAS_ENCERRADAS_OPORTUNIDADE (["Ganho","Perdido"]),
+    // mas uma oportunidade real com a grafia legada "Perdida"/"Ganha"
+    // (ETAPA_ALIASES, oportunidades.ts) não batia — a RPC contava essa
+    // oportunidade como ABERTA no card "Oportunidades abertas" do Dashboard,
+    // divergindo do drill-down (/oportunidades?view=abertas), que já usa
+    // isOportunidadeAtiva (normalizado). normalizarEtapaOportunidade nunca
+    // deixa uma grafia antiga escapar da classificação de fechada/aberta.
     p_etapas_oportunidade_fechadas: domOportunidade.filter((e) =>
-      (ETAPAS_ENCERRADAS_OPORTUNIDADE as readonly string[]).includes(e),
+      (ETAPAS_ENCERRADAS_OPORTUNIDADE as readonly string[]).includes(
+        normalizarEtapaOportunidade(e),
+      ),
     ),
     p_etapas_oportunidade_atividade: domOportunidade.filter((e) =>
       etapasAtividadeOportunidade.includes(e),
@@ -146,6 +162,7 @@ export function construirParametrosDashboardAgregado(
       isEmpresaAltaPrioridadeAtiva({ prioridade: "Alta", status: s }),
     ),
     p_hoje: hoje,
+    p_vencido_ate: limiteVencidoAte(hoje),
   };
 }
 

@@ -208,9 +208,15 @@ test("empresas: classificação nunca comunicada só por cor, e comparar é anun
 // ---------------------------------------------------------------------------
 
 test("a rota separa contatos e empresas em abas distintas ('Candidatos a alias' removida em 2026-08-22)", () => {
-  assert.match(ROTA, /TabsTrigger value="contatos"/);
-  assert.match(ROTA, /TabsTrigger value="empresas"/);
-  assert.ok(!/TabsTrigger value="aliases"/.test(ROTA), "a aba de aliases deveria ter sido removida");
+  // [^>]* tolera atributos entre TabsTrigger e value (ex.: `variant="segmented"`,
+  // adicionado na refatoração de hierarquia visual de 2026-09-04) — o que
+  // importa é que o VALUE exista, não a ordem/presença de outros atributos.
+  assert.match(ROTA, /TabsTrigger[^>]*value="contatos"/);
+  assert.match(ROTA, /TabsTrigger[^>]*value="empresas"/);
+  assert.ok(
+    !/TabsTrigger[^>]*value="aliases"/.test(ROTA),
+    "a aba de aliases deveria ter sido removida",
+  );
 });
 
 test("cada aba monta só quando selecionada", () => {

@@ -48,6 +48,7 @@ import {
   getMaxVerificacoesAceite,
   estaNaCategoriaEspecialVerificacao,
   getRotuloVerificacaoAceiteComPrazo,
+  verificacaoAceiteDevida,
 } from "./verificacoesAceite";
 import { TIPOS_EVENTO_COMERCIAL } from "./constants";
 import {
@@ -76,6 +77,10 @@ type Ext = {
   getMaxVerificacoesAceiteExt: (status: string) => number;
   estaNaCategoriaEspecialVerificacaoExt: (contagem: number, status: string) => boolean;
   getRotuloVerificacaoAceiteComPrazoExt: (status: string, contagem: number) => string;
+  verificacaoAceiteDevidaGeralExt: (
+    contato: { status: string; verificacoes_convite?: number | null; proximo_followup?: string | null },
+    hoje?: string,
+  ) => boolean;
   chaveIdempotenciaInteracaoExt: (c: string, t: string, d: string) => string;
   TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT: string[];
   isEventoExecucaoCadenciaExt: (tipo: string | null | undefined) => boolean;
@@ -96,6 +101,7 @@ function carregarSandbox(): Ext {
       "this.getMaxVerificacoesAceiteExt = getMaxVerificacoesAceiteExt;" +
       "this.estaNaCategoriaEspecialVerificacaoExt = estaNaCategoriaEspecialVerificacaoExt;" +
       "this.getRotuloVerificacaoAceiteComPrazoExt = getRotuloVerificacaoAceiteComPrazoExt;" +
+      "this.verificacaoAceiteDevidaGeralExt = verificacaoAceiteDevida;" +
       "this.chaveIdempotenciaInteracaoExt = chaveIdempotenciaInteracaoExt;" +
       "this.TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT = TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT;" +
       "this.isEventoExecucaoCadenciaExt = isEventoExecucaoCadenciaExt;",
@@ -372,6 +378,43 @@ test("a extensão nunca inventa data nem responsável a partir do status", () =>
 });
 
 // ---------------------------------------------------------------------------
+// DIFERENÇA INTENCIONAL: histórico de transições de status (origem "transicao")
+// só existe no CRM web.
+//
+// O CRM web lê `historico_transicoes_status` em lote por página
+// (useModeloComercialPagina) para provar fatos que nem o status atual nem uma
+// interação conseguem mais atestar sozinhos (ex.: contato que passou por "Em
+// nutrição" e depois foi marcado "Perdido" sem nenhuma interação registrada).
+//
+// A extensão NÃO replica essa consulta: ela observa o LinkedIn ao vivo, uma
+// aba/perfil por vez, sem a página/lote que o CRM tem à mão — forçar uma
+// segunda consulta em lote ao histórico dentro da extensão duplicaria a
+// leitura de auditoria fora do lugar onde ela é usada (o painel do CRM) sem
+// ganho real para quem está olhando um perfil individual no LinkedIn. Por
+// isso `derivarModeloComercialExt` mantém a assinatura de dois parâmetros
+// (contato, interações) e nunca recebe histórico.
+//
+// Isto está OK e é verificado abaixo, não é um gap esquecido: os testes de
+// equivalência acima e abaixo nunca passam histórico para `derivarModeloComercial`
+// (lado CRM), então a comparação de paridade nunca exercita a camada
+// "transicao" — ela é estrutural e deliberadamente invisível à extensão.
+test("extensão não recebe histórico de transições — assinatura tem só (contato, interações), nunca um terceiro parâmetro", () => {
+  assert.equal(
+    ext.derivarModeloComercialExt.length,
+    2,
+    "se este teste falhar porque a assinatura ganhou um 3º parâmetro, decida explicitamente: ou a extensão passou a ter acesso em lote ao histórico, ou o parâmetro é vestigial — nunca deixe destravar sem essa decisão",
+  );
+});
+
+test("origem 'transicao' nunca aparece na saída da extensão — ela só conhece 'evento', 'status' e 'ausente'", () => {
+  const contato: ContatoModelo = { status: "Perdido" };
+  const m = ext.derivarModeloComercialExt(contato, []);
+  for (const marco of [m.apresentacao, m.abordagem, m.resposta, m.conexao.aceite, m.conexao.convite]) {
+    assert.notEqual(marco.origem, "transicao");
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Registro de interação e verificação de aceite — a extensão monta o MESMO
 // payload que o CRM. A gravação está bloqueada hoje, mas o contrato precisa
 // estar certo antes de ser liberado: um payload divergente só apareceria
@@ -569,6 +612,61 @@ test("rótulo com prazo da verificação de aceite é idêntico entre CRM e exte
       );
     }
   }
+});
+
+// ---------------------------------------------------------------------------
+// verificacaoAceiteDevida — REGRA CENTRAL ÚNICA de "etapa devida agora"
+// (auditoria de 2026-09-03). Prova que CRM e extensão concordam em toda
+// combinação de status/contagem/data — o gate que faltava no botão manual da
+// extensão ("Ainda não aceitou"/"Ainda sem confirmação", content.js), que
+// antes só olhava status+teto e permitia consumir etapa antes da hora.
+// ---------------------------------------------------------------------------
+
+test("verificacaoAceiteDevida concorda entre CRM e extensão em toda combinação de status/contagem/data", () => {
+  const HOJE = "2026-09-03";
+  const STATUS = ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada", "Conectado", "Em nutrição", "Não conectado"];
+  const DATAS = [null, "2026-09-01", "2026-09-03", "2026-09-03T08:00:00.000Z", "2026-09-05"];
+  for (const status of STATUS) {
+    for (const contagem of [0, 1, 2, 3]) {
+      for (const proximo_followup of DATAS) {
+        const contato = { status, verificacoes_convite: contagem, proximo_followup };
+        assert.equal(
+          ext.verificacaoAceiteDevidaGeralExt(contato, HOJE),
+          verificacaoAceiteDevida(contato, HOJE),
+          `"${status}" / contagem ${contagem} / followup ${proximo_followup}`,
+        );
+      }
+    }
+  }
+});
+
+test("verificacaoAceiteDevida: clique repetido no mesmo dia nunca muda o resultado (idempotente por data, nunca por contagem de clique)", () => {
+  const contato = { status: "Convite enviado", verificacoes_convite: 0, proximo_followup: "2026-09-03" };
+  const HOJE = "2026-09-03";
+  const primeira = verificacaoAceiteDevida(contato, HOJE);
+  const segunda = verificacaoAceiteDevida(contato, HOJE);
+  assert.equal(primeira, true);
+  assert.equal(segunda, true);
+  assert.equal(ext.verificacaoAceiteDevidaGeralExt(contato, HOJE), primeira);
+});
+
+test("verificacaoAceiteDevida: false quando o follow-up ainda não chegou (reprodução exata do bug — clicar cedo não pode consumir etapa)", () => {
+  const contato = { status: "Convite enviado", verificacoes_convite: 0, proximo_followup: "2026-09-10" };
+  const HOJE = "2026-09-03";
+  assert.equal(verificacaoAceiteDevida(contato, HOJE), false);
+  assert.equal(ext.verificacaoAceiteDevidaGeralExt(contato, HOJE), false);
+});
+
+test("verificacaoAceiteDevida: false para status fora das duas famílias (ex.: Em nutrição nunca gera verificação)", () => {
+  const contato = { status: "Em nutrição", verificacoes_convite: 0, proximo_followup: "2026-09-01" };
+  assert.equal(verificacaoAceiteDevida(contato, "2026-09-03"), false);
+  assert.equal(ext.verificacaoAceiteDevidaGeralExt(contato, "2026-09-03"), false);
+});
+
+test("verificacaoAceiteDevida: false quando já esgotou o teto da família (categoria especial não reabre)", () => {
+  const contato = { status: "Em agendamento", verificacoes_convite: 2, proximo_followup: "2026-09-01" };
+  assert.equal(verificacaoAceiteDevida(contato, "2026-09-03"), false);
+  assert.equal(ext.verificacaoAceiteDevidaGeralExt(contato, "2026-09-03"), false);
 });
 
 // ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   derivarModeloComercial,
+  derivarMarcosJornada,
   reconhecerEventoComercial,
   acoesSugeridas,
   contatoPertenceVisao,
@@ -588,4 +589,207 @@ test("portfólio nunca inventa data nem responsável a partir do status", () => 
     assert.equal(m.portfolio.enviado.em, null);
     assert.equal(m.portfolio.enviado.responsavelId, null);
   }
+});
+
+// ---------------------------------------------------------------------------
+// derivarMarcosJornada — a Jornada nunca pode duplicar o Status ao lado
+// (achado real da auditoria de status/jornada legados: telas mostravam
+// "Status: Em nutrição" + "Jornada: Conectado + Comunicação enviada",
+// "Status: Respondeu" + "Jornada: Conectado + Respondeu", etc. — o mesmo
+// fato duas vezes com palavras diferentes).
+// ---------------------------------------------------------------------------
+
+for (const status of ["Em agendamento", "Em nutrição", "Respondeu", "Apresentação enviada"]) {
+  test(`sem interações registradas, status "${status}" não produz nenhum chip de jornada redundante`, () => {
+    const modelo = derivarModeloComercial({ status }, []);
+    const marcos = derivarMarcosJornada(modelo, false);
+    for (const m of marcos) {
+      assert.notEqual(
+        m.marco.origem,
+        "status",
+        `chip "${m.rotulo}" só é inferido do status — duplica o badge de Status`,
+      );
+    }
+  });
+}
+
+test('status "Convite enviado" sem interações não produz chip "Convite enviado" (mesma palavra do Status)', () => {
+  const modelo = derivarModeloComercial({ status: "Convite enviado" }, []);
+  const marcos = derivarMarcosJornada(modelo, false);
+  assert.equal(
+    marcos.some((m) => m.chave === "convite"),
+    false,
+  );
+});
+
+test('conexão aceita por EVENTO real produz o chip "Conectado" (acrescenta data/responsável que o Status não mostra)', () => {
+  const modelo = derivarModeloComercial({ status: "Em nutrição" }, [
+    ev("conexao_aceita", "2026-07-01", { responsavel_id: ANA }),
+  ]);
+  const marcos = derivarMarcosJornada(modelo, false);
+  const conectado = marcos.find((m) => m.chave === "conectado");
+  assert.ok(conectado, 'chip "Conectado" deveria aparecer quando há evento real por trás');
+  assert.equal(conectado?.marco.origem, "evento");
+});
+
+test('"Não aceitou" e "Verificações sem aceite" continuam sempre visíveis mesmo sem evento (não são óbvios a partir do Status sozinho)', () => {
+  const naoAceitou = derivarModeloComercial({ status: "Não aceitou" }, []);
+  assert.deepEqual(
+    derivarMarcosJornada(naoAceitou, false).map((m) => m.chave),
+    ["nao-aceitou"],
+  );
+
+  const semAceite = derivarModeloComercial(
+    { status: "Convite enviado", verificacoes_convite: 5 },
+    [],
+  );
+  assert.deepEqual(
+    derivarMarcosJornada(semAceite, false).map((m) => m.chave),
+    ["sem-aceite"],
+  );
+});
+
+test("nenhum chip por modelo.situacao — a situação continua disponível no modelo, só não vira chip duplicado", () => {
+  for (const status of ["Agendado", "Em proposta", "Ganho", "Perdido"]) {
+    const modelo = derivarModeloComercial({ status }, []);
+    assert.notEqual(modelo.situacao, "Sem abordagem comercial", `${status} deveria ter situação`);
+    const marcos = derivarMarcosJornada(modelo, false);
+    assert.equal(
+      marcos.some((m) => ["Reunião agendada", "Oportunidade", "Ganho", "Encerrado"].includes(m.rotulo)),
+      false,
+      `${status} não deveria gerar chip de situação — modelo.situacao já basta`,
+    );
+  }
+});
+
+test("sem nenhum marco e sem abordagem: honesto ('Sem abordagem' só quando é verdade)", () => {
+  const modelo = derivarModeloComercial({ status: "Não conectado" }, []);
+  assert.equal(modelo.abordado, false);
+  assert.deepEqual(derivarMarcosJornada(modelo, false), []);
+});
+
+test("sem chips mas COM abordado=true (ex.: status 'Respondeu' sem evento): nunca mostrar 'Sem abordagem' — seria falso", () => {
+  const modelo = derivarModeloComercial({ status: "Respondeu" }, []);
+  assert.equal(modelo.abordado, true, "'Respondeu' comprova comunicação ativa, mesmo sem evento");
+  assert.deepEqual(derivarMarcosJornada(modelo, false), []);
+});
+
+test("bug real corrigido (2026-08-27): 'Em nutrição' sem interação registrada e depois 'Perdido' nunca aparece como 'Sem abordagem'", () => {
+  // Sem nenhuma `interacao` gravada — só o status atual "Perdido" (o cenário
+  // real do bug: nutrição feita sem registrar evento, contato depois perdido).
+  const modelo = derivarModeloComercial({ status: "Perdido" }, []);
+  assert.equal(
+    modelo.abordado,
+    true,
+    "Perdido sempre implica abordagem prévia (isContatoJaAbordado, situacao.ts) — nunca 'Sem abordagem'",
+  );
+  assert.deepEqual(derivarMarcosJornada(modelo, false), []);
+});
+
+test("abordagem com evento real preservada mesmo depois de 'Perdido'", () => {
+  const modelo = derivarModeloComercial({ status: "Perdido" }, [
+    ev("abordagem_comercial_enviada", "2026-07-20", { responsavel_id: ANA }),
+  ]);
+  assert.equal(modelo.abordado, true);
+  assert.equal(modelo.abordagem.ocorreu, true);
+  assert.equal(modelo.abordagem.origem, "evento");
+});
+
+test("bug real corrigido (2026-08-27): 'Perdido'/'Ganho' sem nenhum evento de convite/aceite NUNCA afirmam 'convite_enviado' (relacionamento já encerrado, não dá pra afirmar que ainda aguarda aceite)", () => {
+  // "Perdido"/"Ganho" são alcançáveis de QUALQUER etapa, inclusive direto de
+  // "Convite enviado" sem nunca ter conectado (STATUS_COM_CONEXAO exclui os
+  // dois de propósito) — sem evento real, não há como saber se conectou.
+  for (const status of ["Perdido", "Ganho"]) {
+    const modelo = derivarModeloComercial({ status }, []);
+    assert.notEqual(
+      modelo.conexao.estado,
+      "convite_enviado",
+      `"${status}" sem evento não deveria afirmar convite ainda pendente`,
+    );
+  }
+});
+
+test("conexão aceita por EVENTO real continua 'conectado' mesmo com status atual 'Perdido' (nunca perde evidência real)", () => {
+  const modelo = derivarModeloComercial({ status: "Perdido" }, [
+    ev("conexao_aceita", "2026-07-01", { responsavel_id: ANA }),
+  ]);
+  assert.equal(modelo.conexao.estado, "conectado");
+  assert.equal(modelo.conexao.aceite.origem, "evento");
+});
+
+// --- histórico de transições como evidência (sem virar interação) -----
+
+test("A) histórico real de 'Em nutrição' antes de 'Perdido', sem nenhuma interação — nunca retorna 'Sem abordagem' nem 'nao_convidado'", () => {
+  const modelo = derivarModeloComercial(
+    { status: "Perdido" },
+    [],
+    [{ status_novo: "Em nutrição", data_transicao: "2026-07-01T10:00:00Z" }],
+  );
+  assert.equal(modelo.abordado, true);
+  assert.equal(modelo.conexao.estado, "conectado", "histórico prova conexão mesmo sem evento e sem status atual conectado");
+  assert.equal(modelo.conexao.aceite.origem, "transicao");
+  assert.equal(modelo.conexao.aceite.em, "2026-07-01T10:00:00Z");
+});
+
+test("B) status terminal 'Perdido' com histórico de 'Em proposta' anterior — abordagem permanece comprovada via transição, nunca some", () => {
+  const modelo = derivarModeloComercial(
+    { status: "Perdido" },
+    [],
+    [{ status_novo: "Em proposta", data_transicao: "2026-06-15T09:00:00Z", responsavel_id: "resp-x" }],
+  );
+  assert.equal(modelo.abordagem.ocorreu, true);
+  assert.equal(modelo.abordagem.origem, "transicao");
+  assert.equal(modelo.abordagem.em, "2026-06-15T09:00:00Z");
+  assert.equal(modelo.abordagem.responsavelId, "resp-x");
+});
+
+test("C) sem histórico e sem interação — nunca inventa apresentação/abordagem/conexão (só 'abordado' pela regra geral de status terminal)", () => {
+  const modelo = derivarModeloComercial({ status: "Perdido" }, [], []);
+  assert.equal(modelo.apresentacao.ocorreu, false);
+  assert.equal(modelo.abordagem.ocorreu, false);
+  assert.equal(modelo.conexao.estado, "nao_convidado");
+  assert.equal(modelo.abordado, true, "regra pré-existente: 'Perdido' sempre pressupõe trabalho prévio, não depende de invenção de evento");
+});
+
+test("D) histórico parcial (só prova conexão) — usa somente o que pode ser provado, nunca infere apresentação/abordagem junto", () => {
+  const modelo = derivarModeloComercial(
+    { status: "Perdido" },
+    [],
+    [{ status_novo: "Conectado", data_transicao: "2026-05-01T00:00:00Z" }],
+  );
+  assert.equal(modelo.conexao.estado, "conectado");
+  assert.equal(modelo.apresentacao.ocorreu, false, "histórico só prova conexão, não apresentação");
+  assert.equal(modelo.abordagem.ocorreu, false, "histórico só prova conexão, não abordagem comercial");
+});
+
+test("histórico de transição: entre múltiplas transições que provam o mesmo fato, usa a mais antiga (data real do primeiro alcance)", () => {
+  const modelo = derivarModeloComercial(
+    { status: "Perdido" },
+    [],
+    [
+      { status_novo: "Em proposta", data_transicao: "2026-08-01T00:00:00Z" },
+      { status_novo: "Em proposta", data_transicao: "2026-06-01T00:00:00Z" },
+      { status_novo: "Em nutrição", data_transicao: "2026-07-01T00:00:00Z" },
+    ],
+  );
+  assert.equal(modelo.abordagem.em, "2026-06-01T00:00:00Z", "deve usar a transição mais antiga que prova o fato, não a mais recente");
+});
+
+test("evidência real por EVENTO nunca é sobreposta por evidência de histórico (evento tem prioridade)", () => {
+  const modelo = derivarModeloComercial(
+    { status: "Perdido" },
+    [ev("apresentacao_enviada", "2026-08-10")],
+    [{ status_novo: "Em nutrição", data_transicao: "2026-01-01T00:00:00Z" }],
+  );
+  assert.equal(modelo.apresentacao.origem, "evento");
+  assert.equal(modelo.apresentacao.em, "2026-08-10");
+});
+
+test("status atual já prova o fato — histórico não é sequer consultado (não decai uma prova mais forte para uma mais fraca)", () => {
+  const modelo = derivarModeloComercial(
+    { status: "Em proposta" },
+    [],
+    [{ status_novo: "Em nutrição", data_transicao: "2026-01-01T00:00:00Z" }],
+  );
+  assert.equal(modelo.abordagem.origem, "status");
 });

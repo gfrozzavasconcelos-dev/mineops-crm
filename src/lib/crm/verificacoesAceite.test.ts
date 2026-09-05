@@ -43,6 +43,7 @@ import {
   getFollowupsComerciaisVencidos,
   medianaDiasUteisAtraso,
   getPendenciasCriticas,
+  calcularVerificacoesSemAceiteNoPeriodo,
 } from "./verificacoesAceite";
 import {
   calcularProximoFollowupPorStatus,
@@ -54,6 +55,7 @@ import {
   hojeISO,
   isFollowupVencido,
   diasDeAtraso,
+  ehFimDeSemana,
 } from "./atividades";
 
 const CONVITE = "Convite enviado";
@@ -278,8 +280,16 @@ test("2ª (e última) verificação (convite) ZERA o follow-up (proximo_followup
   const { resultado, patch } = montarPatchVerificacaoAceite(1, CONVITE, AGORA, HOJE);
   assert.equal(resultado.novaContagem, MAX_VERIFICACOES_ACEITE_CONVITE);
   assert.equal(resultado.moverParaCategoriaEspecial, true);
-  assert.equal("proximo_followup" in patch, true, "a chave precisa existir — zerar é uma ação explícita, não uma omissão");
-  assert.equal(patch.proximo_followup, null, "a última verificação zera o follow-up, nunca reagenda nem deixa a data antiga");
+  assert.equal(
+    "proximo_followup" in patch,
+    true,
+    "a chave precisa existir — zerar é uma ação explícita, não uma omissão",
+  );
+  assert.equal(
+    patch.proximo_followup,
+    null,
+    "a última verificação zera o follow-up, nunca reagenda nem deixa a data antiga",
+  );
 });
 
 test("1ª (e última) verificação (agendamento) empurra +7; 2ª ZERA (null), nunca deixa a data antiga", () => {
@@ -289,6 +299,25 @@ test("1ª (e última) verificação (agendamento) empurra +7; 2ª ZERA (null), n
   assert.equal("proximo_followup" in segunda.patch, true);
   assert.equal(segunda.patch.proximo_followup, null);
   assert.equal(segunda.resultado.moverParaCategoriaEspecial, true);
+});
+
+test("(auditoria de 2026-08-30) montarPatchVerificacaoAceite é dias corridos puros — DE PROPÓSITO não normaliza o pouso final (mesma decisão de calcularProximoFollowupPorStatus, atividades.ts: normalizar na escrita quebraria scripts/cadenciaSync.ts/a extensão; a leitura já trata o pouso em fim de semana corretamente)", () => {
+  // 2026-08-08 é sábado; +7 dias corridos (família AGENDAMENTO) cai em
+  // 2026-08-15, também sábado (o intervalo preserva o dia da semana da
+  // base) — SEM normalização, de propósito.
+  const baseSabado = "2026-08-08";
+  assert.equal(ehFimDeSemana(baseSabado), true, "sanity check da própria fixture");
+  const { patch } = montarPatchVerificacaoAceite(0, AGENDAMENTO, AGORA, baseSabado);
+  assert.equal(
+    patch.proximo_followup,
+    "2026-08-15",
+    "sábado + 7 dias corridos = sábado seguinte, sem normalização",
+  );
+  assert.equal(
+    ehFimDeSemana(patch.proximo_followup as string),
+    true,
+    "pouso bruto em fim de semana é esperado — tratado na leitura, não aqui",
+  );
 });
 
 test("já no teto da família: o patch não incrementa além do máximo, e zera o follow-up (idempotente — chamar de novo no teto continua zerando, nunca reagenda)", () => {
@@ -525,6 +554,166 @@ test("contatoEhVerificacaoAceite: true só para a família CONVITE (pré-conexã
   assert.equal(contatoEhVerificacaoAceite({ status: "Perdido" }), false);
 });
 
+// ---------------------------------------------------------------------------
+// calcularVerificacoesSemAceiteNoPeriodo (auditoria de BI, 2026-08-28) — o
+// card "Verificações sem aceite" (Prospecção, Indicadores Comerciais)
+// ignorava por completo o filtro temporal da página, sempre mostrando o
+// estoque atual da categoria especial. A REGRA de "está na categoria
+// especial" continua a mesma (contatoEhVerificacaoAceite +
+// estaNaCategoriaEspecialVerificacao) — o que muda é usar a data REAL da
+// última verificação (`verificacao_convite_em`) para decidir se entra num
+// período específico, nunca `updated_at`/status atual/qualquer fallback.
+// ---------------------------------------------------------------------------
+
+test("Prospecção 5a: verificação sem aceite DENTRO do período conta em noPeriodo", () => {
+  const contatos = [
+    {
+      id: "c1",
+      status: "Convite enviado",
+      verificacoes_convite: MAX_VERIFICACOES_ACEITE_CONVITE,
+      verificacao_convite_em: "2026-08-15T10:00:00Z",
+    },
+  ];
+  const r = calcularVerificacoesSemAceiteNoPeriodo(
+    contatos,
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.equal(r.noPeriodo, 1);
+  assert.equal(r.totalSnapshot, 1);
+  assert.equal(r.semDataConhecida, 0);
+});
+
+test("Prospecção 5b: verificação sem aceite FORA do período não aparece só porque o contato atualmente continua sem aceite", () => {
+  const contatos = [
+    {
+      id: "c1",
+      status: "Convite enviado",
+      verificacoes_convite: MAX_VERIFICACOES_ACEITE_CONVITE,
+      verificacao_convite_em: "2026-06-01T10:00:00Z",
+    },
+  ];
+  const r = calcularVerificacoesSemAceiteNoPeriodo(
+    contatos,
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.equal(
+    r.noPeriodo,
+    0,
+    "a última verificação foi em junho — nunca aparece só pelo status atual",
+  );
+  assert.equal(r.totalSnapshot, 1, "continua no estoque acumulado (Todo o período)");
+});
+
+test("Prospecção 6b: verificação sem aceite comprovada (na categoria especial) mas sem verificacao_convite_em conhecida — aparece só em Todo o período, nunca inventa a data", () => {
+  const contatos = [
+    {
+      id: "c1",
+      status: "Convite enviado",
+      verificacoes_convite: MAX_VERIFICACOES_ACEITE_CONVITE,
+      verificacao_convite_em: null,
+    },
+  ];
+  const r = calcularVerificacoesSemAceiteNoPeriodo(
+    contatos,
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.equal(r.noPeriodo, 0);
+  assert.equal(r.totalSnapshot, 1);
+  assert.equal(r.semDataConhecida, 1);
+});
+
+test("calcularVerificacoesSemAceiteNoPeriodo: contato que ainda não esgotou o teto (não está na categoria especial) nunca conta, mesmo com verificacao_convite_em dentro do período", () => {
+  const contatos = [
+    {
+      id: "c1",
+      status: "Convite enviado",
+      verificacoes_convite: 1, // abaixo do teto (MAX_VERIFICACOES_ACEITE_CONVITE = 2)
+      verificacao_convite_em: "2026-08-15T10:00:00Z",
+    },
+  ];
+  const r = calcularVerificacoesSemAceiteNoPeriodo(
+    contatos,
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.deepEqual(r, { noPeriodo: 0, totalSnapshot: 0, semDataConhecida: 0 });
+});
+
+test("calcularVerificacoesSemAceiteNoPeriodo: follow-up comercial (família AGENDAMENTO, pós-conexão) nunca conta como 'Verificações sem aceite', mesmo esgotando o MESMO contador dentro do período — categorias mutuamente exclusivas (Seção 6 da auditoria de BI, 2026-08-14)", () => {
+  // "Em agendamento"/"Apresentação enviada" reaproveitam a mesma coluna
+  // `verificacoes_convite` (decisão de schema — ver cabeçalho do arquivo),
+  // mas são pós-conexão (follow-up comercial), nunca "aceite de conexão" —
+  // contatoEhVerificacaoAceite já garante isso (teste acima), este teste
+  // fixa que o card de BI datado herda a mesma exclusão.
+  for (const status of ["Em agendamento", "Apresentação enviada"]) {
+    const contatos = [
+      {
+        id: "c1",
+        status,
+        verificacoes_convite: MAX_VERIFICACOES_ACEITE_AGENDAMENTO,
+        verificacao_convite_em: "2026-08-15T10:00:00Z",
+      },
+    ];
+    const r = calcularVerificacoesSemAceiteNoPeriodo(
+      contatos,
+      new Date("2026-08-01"),
+      new Date("2026-08-31"),
+    );
+    assert.deepEqual(
+      r,
+      { noPeriodo: 0, totalSnapshot: 0, semDataConhecida: 0 },
+      `"${status}" é follow-up comercial (família AGENDAMENTO) — nunca conta em Verificações sem aceite`,
+    );
+  }
+});
+
+test("calcularVerificacoesSemAceiteNoPeriodo: boundary inclusivo — data exatamente igual a desde/ate conta", () => {
+  const noInicio = calcularVerificacoesSemAceiteNoPeriodo(
+    [
+      {
+        status: "Convite enviado",
+        verificacoes_convite: MAX_VERIFICACOES_ACEITE_CONVITE,
+        verificacao_convite_em: "2026-08-01T00:00:00.000Z",
+      },
+    ],
+    new Date("2026-08-01T00:00:00.000Z"),
+    new Date("2026-08-31T23:59:59.999Z"),
+  );
+  assert.equal(noInicio.noPeriodo, 1);
+
+  const noFim = calcularVerificacoesSemAceiteNoPeriodo(
+    [
+      {
+        status: "Convite enviado",
+        verificacoes_convite: MAX_VERIFICACOES_ACEITE_CONVITE,
+        verificacao_convite_em: "2026-08-31T23:59:59.999Z",
+      },
+    ],
+    new Date("2026-08-01T00:00:00.000Z"),
+    new Date("2026-08-31T23:59:59.999Z"),
+  );
+  assert.equal(
+    noFim.noPeriodo,
+    1,
+    "fim do dia local (23:59:59.999) precisa incluir eventos carimbados até o último instante",
+  );
+});
+
+test("calcularVerificacoesSemAceiteNoPeriodo: nunca lança e devolve zerado sem contatos", () => {
+  assert.doesNotThrow(() =>
+    calcularVerificacoesSemAceiteNoPeriodo([], new Date("2026-08-01"), new Date("2026-08-31")),
+  );
+  const r = calcularVerificacoesSemAceiteNoPeriodo(
+    [],
+    new Date("2026-08-01"),
+    new Date("2026-08-31"),
+  );
+  assert.deepEqual(r, { noPeriodo: 0, totalSnapshot: 0, semDataConhecida: 0 });
+});
+
 test("contatoTemVerificacaoAceiteVencida/contatoTemFollowupComercialVencido: nunca ambos true para o mesmo contato (categorias mutuamente exclusivas)", () => {
   const candidatos = [
     { status: "Convite enviado", proximo_followup: DATA_ONTEM, verificacoes_convite: 0 },
@@ -737,6 +926,59 @@ test("getPendenciasCriticas: ordena por dias úteis de atraso decrescente e resp
   assert.ok(resultado[0].diasUteisAtraso >= resultado[1].diasUteisAtraso);
 });
 
+test("getPendenciasCriticas (Seção 7.5 — 4 níveis de ordenação, reconstrução de 2026-09-01): empate no atraso desempata por estágio mais avançado, depois prioridade, depois registro mais antigo", () => {
+  const mesmoAtraso = "2020-01-02"; // mesma data vencida para todos — empata o nível 1 (atraso)
+  const contatos = [
+    {
+      id: "estagio-baixo-alta-prioridade",
+      nome: "A",
+      empresa_id: null,
+      status: "Convite enviado", // estágio menos avançado
+      proximo_followup: mesmoAtraso,
+      prioridade: "Alta",
+      created_at: "2026-01-01",
+    },
+    {
+      id: "estagio-alto-baixa-prioridade",
+      nome: "B",
+      empresa_id: null,
+      status: "Em agendamento", // estágio mais avançado — deve vir primeiro
+      proximo_followup: mesmoAtraso,
+      prioridade: "Baixa",
+      created_at: "2026-01-01",
+    },
+    {
+      id: "estagio-alto-alta-prioridade-mais-novo",
+      nome: "C",
+      empresa_id: null,
+      status: "Em agendamento", // mesmo estágio de B — desempata por prioridade
+      proximo_followup: mesmoAtraso,
+      prioridade: "Alta",
+      created_at: "2026-06-01", // mais novo que D
+    },
+    {
+      id: "estagio-alto-alta-prioridade-mais-antigo",
+      nome: "D",
+      empresa_id: null,
+      status: "Em agendamento", // mesmo estágio e prioridade de C — desempata por created_at
+      proximo_followup: mesmoAtraso,
+      prioridade: "Alta",
+      created_at: "2026-01-01", // mais antigo que C — vem primeiro
+    },
+  ];
+  const resultado = getPendenciasCriticas(contatos, 10);
+  assert.deepEqual(
+    resultado.map((p) => p.id),
+    [
+      "estagio-alto-alta-prioridade-mais-antigo", // estágio alto, prioridade alta, mais antigo
+      "estagio-alto-alta-prioridade-mais-novo", // estágio alto, prioridade alta, mais novo
+      "estagio-alto-baixa-prioridade", // estágio alto, prioridade baixa
+      "estagio-baixo-alta-prioridade", // estágio baixo (mesmo com prioridade alta, perde no nível 2)
+    ],
+    "atraso empatado para os 4 — a ordem final vem inteiramente dos níveis 2/3/4",
+  );
+});
+
 // ---------------------------------------------------------------------------
 // GARANTIA ESTÁTICA — nenhum outro caminho incrementa a contagem.
 //
@@ -821,10 +1063,7 @@ test("quem está na categoria especial sai da lista normal de atividades", () =>
   // dentro da RPC dashboard_kpis_agregados (mesmo teto por status, vindo de
   // getMaxVerificacoesAceite via dashboardAgregacao.ts) — nunca mais uma
   // chamada direta a estaNaCategoriaEspecialVerificacao em index.tsx.
-  const agregacao = fs.readFileSync(
-    path.join(RAIZ, "lib", "crm", "dashboardAgregacao.ts"),
-    "utf8",
-  );
+  const agregacao = fs.readFileSync(path.join(RAIZ, "lib", "crm", "dashboardAgregacao.ts"), "utf8");
   assert.match(agregacao, /getMaxVerificacoesAceite\(s\)/);
   const migracao = fs.readFileSync(
     path.join(

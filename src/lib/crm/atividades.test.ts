@@ -6,6 +6,8 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   calcularProximoFollowupPorStatus,
   aplicarRegraFollowupPorStatus,
@@ -27,7 +29,17 @@ import {
   isAtividadeFutura,
   diasDeAtraso,
   contatoAtivoSemProximaAcao,
+  STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL,
   hojeISO,
+  ehDiaUtilComercial,
+  ehFimDeSemana,
+  adicionarDiasUteis,
+  proximoDiaUtil,
+  limiteVencidoAte,
+  ultimoDiaUtilAte,
+  isFollowupVencido,
+  isFollowupHoje,
+  somarDias,
   type NaturezaAtividade,
 } from "./atividades";
 
@@ -141,9 +153,12 @@ test("cadência: legado '1º/2º MENSAGEM ENVIADA' também não calcula data (se
 });
 
 test("cadência: 'Apresentação enviada' calcula +7 dias (gatilho transferido de '1º/2º MENSAGEM ENVIADA')", () => {
+  // Base numa segunda (2026-01-12) — +7 dias corridos cai noutra segunda,
+  // então o resultado é o mesmo com ou sem normalização de fim de semana;
+  // o teste de normalização em si mora em bloco próprio mais abaixo.
   assert.equal(
-    calcularProximoFollowupPorStatus("Apresentação enviada", "2026-01-10"),
-    "2026-01-17",
+    calcularProximoFollowupPorStatus("Apresentação enviada", "2026-01-12"),
+    "2026-01-19",
   );
 });
 
@@ -194,10 +209,19 @@ test("aplicarRegraFollowupPorStatus: entrar em 'Apresentação enviada' calcula 
 // coluna "Próx. follow-up" (Contatos) para montar gte/lte reais no Supabase.
 // ---------------------------------------------------------------------------
 
-test("getIntervaloFollowupPreset('vencido') vai até ontem, sem limite inferior", () => {
-  const r = getIntervaloFollowupPreset("vencido", "2026-01-10");
-  assert.equal(r.de, null);
-  assert.equal(r.ate, "2026-01-09");
+test("getIntervaloFollowupPreset('vencido') usa limiteVencidoAte, sem limite inferior", () => {
+  // 2026-01-12 é uma SEGUNDA — o limite é a sexta anterior (09), nunca o
+  // domingo (11). Corrigido de "2026-01-10" (um sábado) na auditoria de
+  // 2026-09-05: naquela data o teste afirmava `ate = 2026-01-09` (sexta) para
+  // um sábado, que é exatamente o off-by-one de fim de semana descoberto —
+  // o limite certo num sábado é a QUINTA (08), porque a sexta ainda está "em
+  // dia". Ver o bloco "LIMITE DE VENCIDO × RÉGUA POR LINHA" no fim deste arquivo.
+  const segunda = getIntervaloFollowupPreset("vencido", "2026-01-12");
+  assert.equal(segunda.de, null);
+  assert.equal(segunda.ate, "2026-01-09");
+
+  const sabado = getIntervaloFollowupPreset("vencido", "2026-01-10");
+  assert.equal(sabado.ate, "2026-01-08", "num sábado, a sexta ainda não venceu");
 });
 
 test("getIntervaloFollowupPreset('hoje') é [hoje, hoje]", () => {
@@ -447,8 +471,10 @@ test("(2026-08-20) 'Conectado' ganha botão de reagendar cadência, igual às ou
 test("(6) 'Não aceitou' reagenda para exatamente 7 dias corridos (a 2ª e última verificação; era 2)", () => {
   // Régua alterada em 2026-08-04: a 2ª verificação passou de +2 para +7 dias.
   // Com +2/+2/+2 a mesma verificação voltava para "atrasadas" três vezes em seis
-  // dias — origem do volume excessivo de atividades.
-  assert.equal(calcularProximoFollowupPorStatus("Não aceitou", "2026-01-10"), "2026-01-17");
+  // dias — origem do volume excessivo de atividades. Base numa segunda
+  // (2026-01-12): +7 cai noutra segunda, mesmo resultado com ou sem
+  // normalização de fim de semana (ver bloco de normalização mais abaixo).
+  assert.equal(calcularProximoFollowupPorStatus("Não aceitou", "2026-01-12"), "2026-01-19");
 });
 
 test("(7) mudar para 'Não aceitou' recalcula proximo_followup a partir de hoje — remove a atividade da lista de atrasadas atual", () => {
@@ -524,6 +550,23 @@ test("contatoAtivoSemProximaAcao: false para 'Não conectado' mesmo sem proximo_
     contatoAtivoSemProximaAcao({ status: "Não conectado", proximo_followup: null }),
     false,
   );
+});
+
+test("STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL: contém exatamente os status ativos que a UI classifica como 'sem próxima ação' — drill-down de Indicadores/Operação depende deste array bater com a régua real, não uma segunda lista escrita à mão", () => {
+  for (const status of STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL) {
+    assert.equal(
+      contatoAtivoSemProximaAcao({ status, proximo_followup: null }),
+      true,
+      `esperava que '${status}' fosse elegível a "sem próxima ação" quando proximo_followup é null`,
+    );
+  }
+  // "Não conectado" nunca entra (estoque de prospecção, não falha de cobertura)
+  assert.equal(STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL.includes("Não conectado"), false);
+  // "Em nutrição" nunca entra (não gera prazo por desenho)
+  assert.equal(STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL.includes("Em nutrição"), false);
+  // status terminais nunca entram
+  assert.equal(STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL.includes("Ganho"), false);
+  assert.equal(STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL.includes("Perdido"), false);
 });
 
 test("idempotência: reagendar 'Apresentação enviada' duas vezes seguidas produz o MESMO patch (nunca duplica follow-up)", () => {
@@ -795,6 +838,314 @@ test("getIntervaloFollowupPreset('vencido'): o limite superior pula o fim de sem
   assert.equal(getIntervaloFollowupPreset("vencido", "2026-02-17").ate, "2026-02-16");
 });
 
+// ---------------------------------------------------------------------------
+// Auditoria de 2026-08-30 — bug real: "manhã de segunda-feira, Dashboard
+// mostra Atividades atrasadas que venceram/avançaram durante sábado e
+// domingo". Causa-raiz: consumidores que comparavam a data direto contra
+// "hoje" (RPC dashboard_kpis_agregados, filtros de /tarefas) SEM passar pela
+// classificação central (classificarDataPrevista). Esta seção fecha os dois
+// ângulos do pedido: (1) prova exaustivamente que a fonte central já estava
+// certa (era assim desde 2026-08-21 — nada mudou aqui) e (2) testa as duas
+// primitivas novas (ehDiaUtilComercial/adicionarDiasUteis) que completam a
+// "semântica única reutilizável de calendário comercial" pedida.
+//
+// Datas fixas (mesma semana já usada acima): 2026-02-13=sexta, 02-14=sábado,
+// 02-15=domingo, 02-16=segunda, 02-17=terça.
+// ---------------------------------------------------------------------------
+
+test("cenário completo de segunda-feira pela manhã (hoje = 2026-02-16, segunda) — A a E do pedido, todos numa função só (isAtividadeHoje/isAtividadeAtrasada/isAtividadeFutura)", () => {
+  const HOJE_SEGUNDA = "2026-02-16";
+  const A_prazoSextaAnterior = { dataPrevista: "2026-02-13" };
+  const B_prazoSabado = { dataPrevista: "2026-02-14" };
+  const C_prazoDomingo = { dataPrevista: "2026-02-15" };
+  const D_prazoSegunda = { dataPrevista: "2026-02-16" };
+  const E_prazoTerca = { dataPrevista: "2026-02-17" };
+
+  assert.equal(
+    isAtividadeAtrasada(A_prazoSextaAnterior, HOJE_SEGUNDA),
+    true,
+    "A: sexta anterior -> ATRASADA",
+  );
+  assert.equal(isAtividadeHoje(A_prazoSextaAnterior, HOJE_SEGUNDA), false, "A nunca é Hoje");
+
+  assert.equal(isAtividadeHoje(B_prazoSabado, HOJE_SEGUNDA), true, "B: sábado -> HOJE");
+  assert.equal(
+    isAtividadeAtrasada(B_prazoSabado, HOJE_SEGUNDA),
+    false,
+    "B nunca é Atrasada na segunda",
+  );
+
+  assert.equal(isAtividadeHoje(C_prazoDomingo, HOJE_SEGUNDA), true, "C: domingo -> HOJE");
+  assert.equal(
+    isAtividadeAtrasada(C_prazoDomingo, HOJE_SEGUNDA),
+    false,
+    "C nunca é Atrasada na segunda",
+  );
+
+  assert.equal(isAtividadeHoje(D_prazoSegunda, HOJE_SEGUNDA), true, "D: segunda -> HOJE");
+  assert.equal(isAtividadeAtrasada(D_prazoSegunda, HOJE_SEGUNDA), false, "D nunca é Atrasada");
+
+  assert.equal(isAtividadeFutura(E_prazoTerca, HOJE_SEGUNDA), true, "E: terça -> FUTURA");
+  assert.equal(isAtividadeHoje(E_prazoTerca, HOJE_SEGUNDA), false, "E nunca é Hoje");
+  assert.equal(isAtividadeAtrasada(E_prazoTerca, HOJE_SEGUNDA), false, "E nunca é Atrasada");
+});
+
+test("ehDiaUtilComercial/ehFimDeSemana são complementares para toda a semana", () => {
+  const semana: [string, boolean][] = [
+    ["2026-02-13", true], // sexta
+    ["2026-02-14", false], // sábado
+    ["2026-02-15", false], // domingo
+    ["2026-02-16", true], // segunda
+    ["2026-02-17", true], // terça
+  ];
+  for (const [data, util] of semana) {
+    assert.equal(ehDiaUtilComercial(data), util, data);
+    assert.equal(ehFimDeSemana(data), !util, data);
+  }
+});
+
+test("adicionarDiasUteis: segunda +1 -> terça; quinta +1 -> sexta; sexta +1 -> segunda; sexta +2 -> terça — sábado/domingo nunca contam, mesmo no meio da contagem", () => {
+  assert.equal(adicionarDiasUteis("2026-02-16", 1), "2026-02-17", "segunda +1 -> terça");
+  assert.equal(adicionarDiasUteis("2026-02-12", 1), "2026-02-13", "quinta +1 -> sexta");
+  assert.equal(
+    adicionarDiasUteis("2026-02-13", 1),
+    "2026-02-16",
+    "sexta +1 -> segunda (pula sáb/dom)",
+  );
+  assert.equal(
+    adicionarDiasUteis("2026-02-13", 2),
+    "2026-02-17",
+    "sexta +2 -> terça (pula sáb/dom inteiro)",
+  );
+});
+
+test("proximoDiaUtil normaliza sábado/domingo para a segunda seguinte; dia útil não muda", () => {
+  assert.equal(proximoDiaUtil("2026-02-14"), "2026-02-16", "sábado normalizado -> segunda");
+  assert.equal(proximoDiaUtil("2026-02-15"), "2026-02-16", "domingo normalizado -> segunda");
+  assert.equal(proximoDiaUtil("2026-02-16"), "2026-02-16", "segunda (dia útil) fica igual");
+  assert.equal(proximoDiaUtil("2026-02-13"), "2026-02-13", "sexta (dia útil) fica igual");
+});
+
+test("virada de semana (sexta -> sábado -> domingo -> segunda) para um prazo de SEXTA: o fim de semana nunca soma atraso extra — segunda soma exatamente +1 (o dia útil real que passou), nunca +2 ou +3 por causa do sábado/domingo no meio", () => {
+  const prazoSexta = "2026-02-13";
+  assert.equal(
+    diasDeAtraso(prazoSexta, "2026-02-14"),
+    0,
+    "sábado: ainda 'Hoje', 0 dias úteis de atraso",
+  );
+  assert.equal(
+    diasDeAtraso(prazoSexta, "2026-02-15"),
+    0,
+    "domingo: ainda 'Hoje', 0 dias úteis de atraso",
+  );
+  assert.equal(
+    diasDeAtraso(prazoSexta, "2026-02-16"),
+    1,
+    "segunda: exatamente 1 dia útil de atraso — o próprio fim de semana nunca soma nada",
+  );
+  assert.equal(
+    diasDeAtraso(prazoSexta, "2026-02-17"),
+    2,
+    "terça: soma mais 1 (não 3) — cada dia útil real soma exatamente 1",
+  );
+});
+
+test("virada de semana para um prazo de SÁBADO/DOMINGO (o cenário do bug real): nunca gera atraso nenhum até terça — sábado/domingo/segunda são todos 'Hoje'", () => {
+  const prazoSabado = "2026-02-14";
+  assert.equal(diasDeAtraso(prazoSabado, "2026-02-14"), 0, "sábado (o próprio dia)");
+  assert.equal(diasDeAtraso(prazoSabado, "2026-02-15"), 0, "domingo");
+  assert.equal(
+    diasDeAtraso(prazoSabado, "2026-02-16"),
+    0,
+    "segunda — NUNCA atrasada (era o bug relatado)",
+  );
+  assert.equal(diasDeAtraso(prazoSabado, "2026-02-17"), 1, "terça: só agora 1 dia útil de atraso");
+});
+
+test("geração da cadência (calcularProximoFollowupPorStatus) é dias corridos puros, DE PROPÓSITO nunca normaliza o pouso final para o próximo dia útil — a correção do fim de semana mora inteiramente na leitura (classificarDataPrevista), nunca na escrita", () => {
+  // Decisão explícita da auditoria de 2026-08-30: normalizar aqui foi
+  // avaliado e descartado — quebraria scripts/cadenciaSync.ts (deriva um
+  // NÚMERO FIXO de dias medindo esta função contra uma data-base arbitrária;
+  // normalizar faria esse número variar conforme o dia da semana da base) e
+  // divergiria da extensão Chrome, que replica um número fixo de dias
+  // corridos e nunca recalcula "próximo dia útil" sozinha. Mesmo com o
+  // resultado pousando num sábado, a LEITURA (isAtividadeHoje/
+  // isAtividadeAtrasada, testado exaustivamente acima) já trata isso
+  // corretamente — nunca fica "Atrasada" antes da terça.
+  const baseSabado = "2026-02-07";
+  assert.equal(ehFimDeSemana(baseSabado), true, "sanity check da própria fixture");
+  const resultado = calcularProximoFollowupPorStatus("Em agendamento", baseSabado) as string;
+  assert.equal(
+    resultado,
+    "2026-02-14",
+    "7 dias corridos a partir de sábado = sábado seguinte, SEM normalização",
+  );
+  assert.equal(
+    ehFimDeSemana(resultado),
+    true,
+    "o pouso bruto pode cair num fim de semana — é esperado e tratado na leitura",
+  );
+  // Prova de que a leitura absorve isso corretamente mesmo sem normalização
+  // na escrita: nunca "Atrasada" antes da terça seguinte.
+  assert.equal(isAtividadeHoje({ dataPrevista: resultado }, resultado), true, "o próprio sábado");
+  assert.equal(
+    isAtividadeHoje({ dataPrevista: resultado }, "2026-02-16"),
+    true,
+    "segunda seguinte",
+  );
+  assert.equal(
+    isAtividadeAtrasada({ dataPrevista: resultado }, "2026-02-16"),
+    false,
+    "nunca atrasada na segunda",
+  );
+  assert.equal(
+    isAtividadeAtrasada({ dataPrevista: resultado }, "2026-02-17"),
+    true,
+    "só atrasada na terça",
+  );
+});
+
 // contatoTemFollowupVencido/contatoTemFollowupHoje/getAtividadesVencidas/
 // getAtividadesDoDia MORARAM AQUI e foram movidas para verificacoesAceite.test.ts
 // em 2026-08-14, junto com o código-fonte — ver o cabeçalho daquele arquivo.
+
+// ---------------------------------------------------------------------------
+// Guardas de consumidor — /tarefas (auditoria de 2026-08-30). Amarração
+// ESTÁTICA (lê o código-fonte real, mesmo padrão de historico-integridade.test.ts):
+// a view/métrica "atrasadas"/"hoje" da tela de Tarefas fazia comparação NAIVE
+// contra `hoje` (`.eq("data_vencimento", hoje)` / `.lt(..., hoje)`) — bypassava
+// completamente `classificarDataPrevista`/`diaUtilAnterior`, contando
+// sábado/domingo como atraso (a causa-raiz relatada: "manhã de segunda,
+// Dashboard mostra atrasadas que venceram no fim de semana" tinha o mesmo
+// padrão em /tarefas). Corrigido usando `diaUtilAnterior(hoje)` como limite —
+// nunca reimplementando a régua de fim de semana ali.
+// ---------------------------------------------------------------------------
+
+const fonteTarefasTsx = fs.readFileSync(path.join(process.cwd(), "src/routes/tarefas.tsx"), "utf8");
+
+test("tarefas.tsx: usa limiteVencidoAte(hoje) como limite de 'atrasadas'/'hoje' — nunca compara data_vencimento direto contra `hoje` com eq()/lt() (a causa-raiz do bug de fim de semana)", () => {
+  assert.match(
+    fonteTarefasTsx,
+    /limiteVencidoAte/,
+    "sem isso, a view/métrica volta a contar sábado/domingo como atraso",
+  );
+  assert.doesNotMatch(
+    fonteTarefasTsx,
+    /diaUtilAnterior\(/,
+    "diaUtilAnterior(hoje) direto é o off-by-one de fim de semana — use limiteVencidoAte",
+  );
+  const inicioFiltros = fonteTarefasTsx.indexOf("function aplicarFiltrosTarefas");
+  assert.ok(inicioFiltros >= 0, "aplicarFiltrosTarefas precisa existir");
+  const fimFiltros = fonteTarefasTsx.indexOf("\n  }\n\n", inicioFiltros);
+  const corpoFiltros = fonteTarefasTsx.slice(
+    inicioFiltros,
+    fimFiltros === -1 ? undefined : fimFiltros,
+  );
+  assert.doesNotMatch(
+    corpoFiltros,
+    /\.eq\("data_vencimento",\s*hoje\)/,
+    "'hoje' nunca pode ser `data_vencimento === hoje` — um vencimento de sábado/domingo nunca bateria com essa igualdade",
+  );
+  assert.doesNotMatch(
+    corpoFiltros,
+    /\.lt\("data_vencimento",\s*hoje\)/,
+    "'atrasadas' nunca pode ser `data_vencimento < hoje` puro — conta sábado/domingo como atraso",
+  );
+});
+
+test("tarefas.tsx: as métricas (chips Total/Hoje/Atrasadas) usam o MESMO limite diaUtilAnterior(hoje) que a view — nunca duas réguas divergentes na mesma tela", () => {
+  // "data: metricas" (sem exigir "const {" na mesma linha): prettier pode
+  // quebrar a desestruturação em múltiplas linhas quando ultrapassa a
+  // largura configurada — o que importa é achar o bloco da query, nunca a
+  // formatação exata numa única linha (mesmo ajuste já feito para os
+  // anchors de ".insert" em oportunidadesNegocios-separacao.test.ts).
+  const inicioMetricas = fonteTarefasTsx.indexOf("data: metricas");
+  assert.notEqual(inicioMetricas, -1, "query de métricas não encontrada");
+  const fimMetricas = fonteTarefasTsx.indexOf("\n  });", inicioMetricas);
+  const corpoMetricas = fonteTarefasTsx.slice(inicioMetricas, fimMetricas);
+  assert.match(
+    corpoMetricas,
+    /vencidoAte/,
+    "as métricas precisam usar o mesmo limite calculado uma vez só",
+  );
+  assert.doesNotMatch(corpoMetricas, /\.eq\("data_vencimento",\s*hoje\)/);
+  assert.doesNotMatch(corpoMetricas, /\.lt\("data_vencimento",\s*hoje\)/);
+});
+
+// ---------------------------------------------------------------------------
+// LIMITE DE "VENCIDO" × RÉGUA POR LINHA — contrato travado dia a dia.
+//
+// BUG REAL que este bloco existe para impedir (encontrado em 2026-09-05, um
+// SÁBADO): o limite de "vencido" era `diaUtilAnterior(hoje)`, que num sábado
+// devolve a SEXTA — mas a régua canônica por linha (`isFollowupVencido`, via
+// classificarDataPrevista) considera um follow-up de sexta ainda "em dia" no
+// sábado e no domingo, porque nenhum DIA ÚTIL se passou. Nos fins de semana o
+// filtro server-side (/leads, /contatos, /tarefas) e o KPI agregado do
+// Dashboard marcavam como atrasado o que a régua por linha dizia estar em dia.
+//
+// A varredura abaixo cobre um ANO inteiro de "hoje" possíveis contra uma
+// janela de datas ao redor de cada um — inclusive todos os sábados e domingos.
+// Um teste que só rodasse com uma data fixa (ou só em dia útil) nunca pegaria
+// isso: foi exatamente assim que o bug sobreviveu à auditoria anterior.
+// ---------------------------------------------------------------------------
+
+test("limiteVencidoAte concorda 100% com isFollowupVencido/isFollowupHoje em TODO dia do ano (inclui sábados e domingos)", () => {
+  let diasVerificados = 0;
+  let combinacoes = 0;
+  let hoje = "2026-01-01";
+  while (hoje <= "2026-12-31") {
+    const ate = limiteVencidoAte(hoje);
+    // Janela de 12 dias antes até 3 depois — cobre qualquer fim de semana e
+    // feriado prolongado de calendário comercial simples.
+    for (let delta = -12; delta <= 3; delta++) {
+      const data = somarDias(hoje, delta);
+      const dentroDoFiltro = data <= ate;
+      const vencidoPelaRegua = isFollowupVencido({ proximo_followup: data }, hoje);
+      assert.equal(
+        dentroDoFiltro,
+        vencidoPelaRegua,
+        `divergência: hoje=${hoje} (${ehFimDeSemana(hoje) ? "fim de semana" : "dia útil"}) data=${data} ate=${ate} filtro=${dentroDoFiltro} régua=${vencidoPelaRegua}`,
+      );
+      combinacoes++;
+    }
+    diasVerificados++;
+    hoje = somarDias(hoje, 1);
+  }
+  assert.equal(diasVerificados, 365, "deveria varrer o ano inteiro");
+  assert.ok(combinacoes > 5000, `poucas combinações verificadas: ${combinacoes}`);
+});
+
+test("limiteVencidoAte: sábado e domingo se comportam exatamente como a sexta anterior (nenhum dia útil se passou)", () => {
+  const sexta = "2026-09-04";
+  const sabado = "2026-09-05";
+  const domingo = "2026-09-06";
+  const segunda = "2026-09-07";
+  assert.equal(ehFimDeSemana(sabado), true);
+  assert.equal(ehFimDeSemana(domingo), true);
+  // Sexta, sábado e domingo compartilham o MESMO limite: quinta-feira.
+  assert.equal(limiteVencidoAte(sexta), "2026-09-03");
+  assert.equal(limiteVencidoAte(sabado), "2026-09-03");
+  assert.equal(limiteVencidoAte(domingo), "2026-09-03");
+  // Só na segunda a sexta passa a contar como vencida.
+  assert.equal(limiteVencidoAte(segunda), "2026-09-04");
+  // E a régua por linha diz o mesmo.
+  assert.equal(isFollowupVencido({ proximo_followup: sexta }, sabado), false);
+  assert.equal(isFollowupHoje({ proximo_followup: sexta }, sabado), true);
+  assert.equal(isFollowupVencido({ proximo_followup: sexta }, segunda), true);
+});
+
+test("limiteVencidoAte: em dia útil o resultado é o dia útil anterior (nenhuma mudança de comportamento de segunda a sexta)", () => {
+  // terça .. sexta -> dia anterior; segunda -> sexta anterior
+  assert.equal(limiteVencidoAte("2026-09-08"), "2026-09-07"); // terça -> segunda
+  assert.equal(limiteVencidoAte("2026-09-09"), "2026-09-08"); // quarta -> terça
+  assert.equal(limiteVencidoAte("2026-09-10"), "2026-09-09"); // quinta -> quarta
+  assert.equal(limiteVencidoAte("2026-09-11"), "2026-09-10"); // sexta -> quinta
+  assert.equal(limiteVencidoAte("2026-09-07"), "2026-09-04"); // segunda -> sexta
+});
+
+test("ultimoDiaUtilAte: dia útil volta inalterado; sábado/domingo recuam para a sexta", () => {
+  assert.equal(ultimoDiaUtilAte("2026-09-04"), "2026-09-04"); // sexta
+  assert.equal(ultimoDiaUtilAte("2026-09-05"), "2026-09-04"); // sábado -> sexta
+  assert.equal(ultimoDiaUtilAte("2026-09-06"), "2026-09-04"); // domingo -> sexta
+  assert.equal(ultimoDiaUtilAte("2026-09-07"), "2026-09-07"); // segunda
+});

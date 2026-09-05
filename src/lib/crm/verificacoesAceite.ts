@@ -51,6 +51,8 @@ import {
   diasDeAtraso,
   type ContatoParaAtividade,
 } from "./atividades";
+import { normalizarStatusAbordagem, STATUS_ABORDAGEM_OFICIAIS } from "./situacao";
+import { PRIORIDADE_CONTATO } from "./constants";
 
 /**
  * Família "cadência de agendamento" — mesmo intervalo (7 dias) em todo ciclo,
@@ -92,6 +94,34 @@ export const STATUS_ELEGIVEIS_VERIFICACAO_ACEITE = [
 /** true quando o status atual do contato é elegível para a ação explícita "ainda sem retorno". */
 export function podeRegistrarVerificacaoAceite(status: string): boolean {
   return STATUS_ELEGIVEIS_VERIFICACAO_ACEITE.includes(status);
+}
+
+/**
+ * REGRA CENTRAL ÚNICA de "existe uma etapa de verificação devida AGORA"
+ * (auditoria de 2026-09-03) — decide isto e SÓ isto: status elegível (das
+ * duas famílias), ainda não esgotou o teto, e a data de `proximo_followup` já
+ * chegou (hoje ou vencida). Nunca olha `verificacao_convite_em` nem quantas
+ * vezes o botão foi clicado — cliques repetidos no mesmo dia devolvem o MESMO
+ * resultado (idempotente por construção, nunca por contagem de clique).
+ *
+ * Todo lugar que decide "posso consumir uma etapa agora" (botão manual do CRM,
+ * botão manual da extensão, e o gate da observação automática de
+ * relacionamento da extensão) precisa passar por AQUI — nunca reimplementar a
+ * comparação de data isoladamente. Antes desta função, o botão manual da
+ * extensão ("Ainda não aceitou"/"Ainda sem confirmação") não checava data
+ * nenhuma (só status + teto), permitindo consumir uma etapa antes da hora só
+ * por clicar cedo — bug real corrigido nesta auditoria (ver
+ * `verificacaoAceiteDevidaExt`/uso em content.js, LinkedIn Profile Extension).
+ */
+export function verificacaoAceiteDevida(
+  contato: { status: string; verificacoes_convite?: number | null; proximo_followup?: string | null },
+  hoje: string = hojeISO(),
+): boolean {
+  if (!podeRegistrarVerificacaoAceite(contato.status)) return false;
+  if (estaNaCategoriaEspecialVerificacao(contato.verificacoes_convite ?? 0, contato.status))
+    return false;
+  if (!contato.proximo_followup) return false;
+  return String(contato.proximo_followup).slice(0, 10) <= hoje;
 }
 
 /**
@@ -214,7 +244,12 @@ export function montarPatchVerificacaoAceite(
     verificacao_convite_em: agoraISO,
   };
   if (resultado.exigeNovaData) {
-    // Ainda há verificação seguinte — agenda a próxima.
+    // Ainda há verificação seguinte — agenda a próxima. NUNCA normaliza o
+    // pouso para o próximo dia útil aqui (mesmo motivo documentado em
+    // calcularProximoFollowupPorStatus, atividades.ts — auditoria de
+    // 2026-08-30: a leitura já classifica corretamente um pouso de fim de
+    // semana, e normalizar na escrita quebraria a sincronia de
+    // scripts/cadenciaSync.ts com a extensão).
     patch.proximo_followup = somarDias(
       hoje,
       getIntervaloProximaVerificacaoAceite(status, contagemAtual),
@@ -270,7 +305,9 @@ export function getRotuloVerificacaoAceiteComPrazo(status: string, contagemAtual
 // ---------------------------------------------------------------------------
 
 /** Contato mínimo aceito por estas funções — mesmo tipo de atividades.ts, mais o contador de verificações. */
-type ContatoParaVerificacao = ContatoParaAtividade & { verificacoes_convite?: number | null };
+export type ContatoParaVerificacao = ContatoParaAtividade & {
+  verificacoes_convite?: number | null;
+};
 
 /**
  * Contato tem uma ação comercial automática pendente — MESMA régua que
@@ -322,6 +359,55 @@ export function getAtividadesVencidas<T extends ContatoParaVerificacao>(contatos
 /** true quando a pendência do contato é de VERIFICAÇÃO DE ACEITE (família convite/agendamento) — nunca follow-up comercial. */
 export function contatoEhVerificacaoAceite(contato: ContatoParaVerificacao): boolean {
   return getTipoAtividadeContato(contato) === "verificar_aceite";
+}
+
+/** Contato mínimo para o card de BI "Verificações sem aceite" — mesmo tipo de contatoEhVerificacaoAceite/estaNaCategoriaEspecialVerificacao, mais a data real da última verificação (nunca inventada — `verificacao_convite_em` só existe quando alguém de fato confirmou "ainda sem retorno", ver montarPatchVerificacaoAceite). */
+type ContatoParaVerificacaoDatada = ContatoParaVerificacao & {
+  verificacao_convite_em?: string | null;
+};
+
+export type ResultadoVerificacoesSemAceiteNoPeriodo = {
+  /** Contatos na categoria especial cuja última verificação (data real, `verificacao_convite_em`) caiu dentro de [desde, ate]. */
+  noPeriodo: number;
+  /** Estoque atual da categoria especial, sem filtro de período (mesmo número de sempre) — nunca some quando o usuário volta para "Todo o período". */
+  totalSnapshot: number;
+  /** Na categoria especial, mas sem `verificacao_convite_em` conhecido (registro anterior à coluna, ou entrada por outro caminho) — nunca aparece em `noPeriodo` (não dá pra saber SE caiu no período), mas continua contando em `totalSnapshot`. */
+  semDataConhecida: number;
+};
+
+/**
+ * Versão DATADA do card de BI "Verificações sem aceite" (auditoria de
+ * 2026-08-28: o card ignorava por completo o filtro temporal da página,
+ * sempre mostrando o estoque atual da categoria especial). A REGRA de "está
+ * na categoria especial" continua exatamente a mesma de
+ * `contatoEhVerificacaoAceite`/`estaNaCategoriaEspecialVerificacao` (nunca
+ * uma segunda régua) — o que muda é só QUAIS desses contatos entram no
+ * recorte `noPeriodo`, usando a data real da última verificação
+ * (`verificacao_convite_em`, gravada por `montarPatchVerificacaoAceite` toda
+ * vez que alguém confirma "ainda sem retorno"), nunca `updated_at`/status
+ * atual/qualquer outro fallback.
+ */
+export function calcularVerificacoesSemAceiteNoPeriodo(
+  contatos: readonly ContatoParaVerificacaoDatada[],
+  desde: Date,
+  ate: Date,
+): ResultadoVerificacoesSemAceiteNoPeriodo {
+  const naCategoriaEspecial = contatos.filter(
+    (c) =>
+      contatoEhVerificacaoAceite(c) &&
+      estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0, c.status),
+  );
+  let noPeriodo = 0;
+  let semDataConhecida = 0;
+  for (const c of naCategoriaEspecial) {
+    if (!c.verificacao_convite_em) {
+      semDataConhecida++;
+      continue;
+    }
+    const data = new Date(c.verificacao_convite_em);
+    if (data >= desde && data <= ate) noPeriodo++;
+  }
+  return { noPeriodo, totalSnapshot: naCategoriaEspecial.length, semDataConhecida };
 }
 
 /** Contato tem VERIFICAÇÃO DE ACEITE vencida (nunca follow-up comercial) — ver contatoTemFollowupVencido. */
@@ -391,21 +477,49 @@ export type PendenciaCritica = {
   status: string;
   tipo: "aceite" | "followup";
   diasUteisAtraso: number;
+  prioridade: string | null;
+  createdAt: string | null;
 };
+
+/** Índice de STATUS_ABORDAGEM_OFICIAIS (etapa mais avançada = índice maior) — nunca uma segunda régua de ordem. `-1` (menor rank possível) para status legado/não reconhecido. */
+function rankEstagioPendencia(status: string): number {
+  return (STATUS_ABORDAGEM_OFICIAIS as readonly string[]).indexOf(
+    normalizarStatusAbordagem(status),
+  );
+}
+
+/** Índice de PRIORIDADE_CONTATO ("Alta" primeiro) — `PRIORIDADE_CONTATO.length` (pior rank) quando nulo/não reconhecido, para nunca furar na frente de uma prioridade real. */
+function rankPrioridadePendencia(prioridade: string | null | undefined): number {
+  const i = (PRIORIDADE_CONTATO as readonly string[]).indexOf(prioridade ?? "");
+  return i === -1 ? PRIORIDADE_CONTATO.length : i;
+}
 
 /**
  * Top-N pendências mais urgentes para triagem rápida (BI "Qualidade da
  * Operação", bloco "Pendências críticas") — combina verificação de aceite
  * vencida e follow-up comercial vencido NUM ÚNICO RANKING (cada item rotulado
- * com seu `tipo`), ordenado por dias úteis de atraso decrescente. Isto NÃO
- * viola a regra de nunca somar as duas populações numa métrica: aqui não há
- * contagem nem percentual combinado, só uma lista de itens individuais para
- * triagem, cada um com seu tipo explícito — os dois KPIs de contagem
- * continuam sempre separados (getVerificacoesAceiteVencidas/
- * getFollowupsComerciaisVencidos, nunca somados).
+ * com seu `tipo`). Isto NÃO viola a regra de nunca somar as duas populações
+ * numa métrica: aqui não há contagem nem percentual combinado, só uma lista
+ * de itens individuais para triagem, cada um com seu tipo explícito — os
+ * dois KPIs de contagem continuam sempre separados
+ * (getVerificacoesAceiteVencidas/getFollowupsComerciaisVencidos, nunca
+ * somados).
+ *
+ * Ordenação (correção de 2026-09-01, Seção 7.5 — 4 níveis, cada um só decide
+ * empate do anterior): 1) maior atraso; 2) estágio mais avançado na régua
+ * oficial (rankEstagioPendencia); 3) prioridade (Alta > Média > Baixa >
+ * Descartar > sem prioridade); 4) registro mais antigo primeiro (`created_at`
+ * ascendente — quem espera há mais tempo no cadastro, entre iguais nos 3
+ * critérios acima).
  */
 export function getPendenciasCriticas<
-  T extends ContatoParaVerificacao & { id: string; nome: string; empresa_id: string | null },
+  T extends ContatoParaVerificacao & {
+    id: string;
+    nome: string;
+    empresa_id: string | null;
+    prioridade?: string | null;
+    created_at?: string | null;
+  },
 >(contatos: T[], limite = 10): PendenciaCritica[] {
   const aceite = getVerificacoesAceiteVencidas(contatos).map((c): PendenciaCritica => ({
     id: c.id,
@@ -414,6 +528,8 @@ export function getPendenciasCriticas<
     status: c.status,
     tipo: "aceite",
     diasUteisAtraso: c.proximo_followup ? diasDeAtraso(c.proximo_followup) : 0,
+    prioridade: c.prioridade ?? null,
+    createdAt: c.created_at ?? null,
   }));
   const followup = getFollowupsComerciaisVencidos(contatos).map((c): PendenciaCritica => ({
     id: c.id,
@@ -422,8 +538,19 @@ export function getPendenciasCriticas<
     status: c.status,
     tipo: "followup",
     diasUteisAtraso: c.proximo_followup ? diasDeAtraso(c.proximo_followup) : 0,
+    prioridade: c.prioridade ?? null,
+    createdAt: c.created_at ?? null,
   }));
   return [...aceite, ...followup]
-    .sort((a, b) => b.diasUteisAtraso - a.diasUteisAtraso)
+    .sort((a, b) => {
+      if (b.diasUteisAtraso !== a.diasUteisAtraso) return b.diasUteisAtraso - a.diasUteisAtraso;
+      const rankEstagio = rankEstagioPendencia(b.status) - rankEstagioPendencia(a.status);
+      if (rankEstagio !== 0) return rankEstagio;
+      const rankPrioridade =
+        rankPrioridadePendencia(a.prioridade) - rankPrioridadePendencia(b.prioridade);
+      if (rankPrioridade !== 0) return rankPrioridade;
+      if (!a.createdAt || !b.createdAt) return 0;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    })
     .slice(0, limite);
 }

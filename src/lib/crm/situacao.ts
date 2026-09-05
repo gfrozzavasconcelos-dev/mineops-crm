@@ -663,14 +663,16 @@ export type SituacaoEmpresa =
   | "oportunidade_aberta"
   | "encerrada";
 
-export const SITUACAO_LABEL: Record<SituacaoEmpresa, string> = {
-  sem_contatos: "Sem contatos",
-  sem_abordagem: "Sem abordagem",
-  abordagem_iniciada: "Abordagem iniciada",
-  conversa_ativa: "Conversa ativa",
-  oportunidade_aberta: "Oportunidade aberta",
-  encerrada: "Encerrada / sem fit",
-};
+// SITUACAO_LABEL removido nesta tarefa (fechamento da taxonomia canônica,
+// 2026-09-04): traduzia `situacaoEmpresa()` num vocabulário PRÓPRIO
+// ("Conversa ativa", "Abordagem iniciada"...) exibido como um segundo badge
+// ("Situação") ao lado do StatusBadge da empresa — a mesma classificação
+// comercial dita de duas formas diferentes, podendo divergir do status
+// canônico exibido ao lado (ex.: status = "Em nutrição", badge de situação =
+// "Abordagem iniciada"). Ver `statusComercialEmpresa` abaixo, que substitui
+// o badge por um rótulo derivado do status/cadência canônica. `situacaoEmpresa()`
+// continua existindo só como entrada de `getProximaAcaoEmpresa` (texto de
+// sugestão, nunca um rótulo de classificação).
 
 const ACAO_RECOMENDADA: Record<SituacaoEmpresa, string> = {
   sem_contatos: "Cadastrar ou importar contatos prioritários.",
@@ -714,10 +716,6 @@ export function situacaoEmpresa(
   return "abordagem_iniciada";
 }
 
-export function temConversaAtiva(situacao: SituacaoEmpresa): boolean {
-  return situacao === "conversa_ativa" || situacao === "oportunidade_aberta";
-}
-
 export function contatosStats(contatosDaEmpresa: { status: string }[]) {
   const total = contatosDaEmpresa.length;
   const abordados = contatosDaEmpresa.filter((c) => isContatoIniciado(c.status)).length;
@@ -736,13 +734,10 @@ export function contatosStats(contatosDaEmpresa: { status: string }[]) {
 // página individual da Empresa e Contatos. Não duplicar estas regras.
 // ---------------------------------------------------------------------------
 
-export function isContatoAbordado(contato: { status: string }): boolean {
-  return isContatoIniciado(contato.status);
-}
-
-export function isContatoNaoAbordado(contato: { status: string }): boolean {
-  return !isContatoIniciado(contato.status);
-}
+// isContatoAbordado/isContatoNaoAbordado removidos na auditoria de saneamento
+// (2026-09-04): eram wrappers de uma linha sobre `isContatoIniciado(status)`,
+// sem NENHUM consumidor (nem UI, nem teste). Quem precisa da regra chama
+// `isContatoIniciado` direto — a fonte única continua sendo esta.
 
 export function isContatoEmConversaAtiva(contato: { status: string }): boolean {
   return isConversaAtiva(contato.status);
@@ -752,22 +747,15 @@ export function isContatoEncerrado(contato: { status: string }): boolean {
   return isEncerrado(contato.status);
 }
 
-export type SituacaoContato = "nao_abordado" | "conversa_ativa" | "encerrado" | "abordado";
+// getSituacaoContato/SituacaoContato removidos nesta tarefa (fechamento da
+// taxonomia canônica, 2026-09-04): zero consumidores reais (nem UI nem
+// teste) — era código morto que reproduzia a mesma classificação D9/ternária
+// já removida de `classificarSituacaoEmpresa`, nunca chegou a ser usado.
 
-/**
- * Situação individual do contato. "abordado" cobre estágios intermediários que já
- * tiveram abordagem mas ainda não são conversa ativa nem encerramento
- * (ex.: "Convite enviado", "Abordado").
- */
-export function getSituacaoContato(contato: { status: string }): SituacaoContato {
-  if (isContatoEncerrado(contato)) return "encerrado";
-  if (isContatoEmConversaAtiva(contato)) return "conversa_ativa";
-  if (isContatoNaoAbordado(contato)) return "nao_abordado";
-  return "abordado";
-}
-
-/** Alias nomeado de contatosStats() — indicadores agregados de uma empresa a partir de seus contatos. */
-export const getIndicadoresEmpresa = contatosStats;
+// getIndicadoresEmpresa removido na auditoria de saneamento (2026-09-04): era
+// só `export const getIndicadoresEmpresa = contatosStats` — um segundo nome
+// para a mesma função, sem consumidor. Dois nomes públicos para a mesma coisa
+// é exatamente o tipo de ambiguidade que esta camada não pode ter.
 
 export function isEmpresaSemContatos(contatosDaEmpresa: { status: string }[]): boolean {
   return contatosDaEmpresa.length === 0;
@@ -829,10 +817,7 @@ export function isEmpresaSemAbordagem(contatosDaEmpresa: { status: string }[]): 
   // pedido explícito do usuário): um só contato "Perdido" na empresa já
   // desqualifica ela de "sem abordagem" (perder pressupõe que já houve
   // abordagem, mesmo sem uma mensagem especificamente registrada).
-  return (
-    contatosDaEmpresa.length > 0 &&
-    !contatosDaEmpresa.some((c) => isContatoJaAbordado(c))
-  );
+  return contatosDaEmpresa.length > 0 && !contatosDaEmpresa.some((c) => isContatoJaAbordado(c));
 }
 
 /**
@@ -874,11 +859,6 @@ export function isEmpresaSemAgendamento(contatosDaEmpresa: { status: string }[])
   return contatosDaEmpresa.length > 0 && !isEmpresaComAgendamento(contatosDaEmpresa);
 }
 
-/** Empresa com pelo menos um contato abordado (status diferente de "Não conectado"). */
-export function isEmpresaComContatosAbordados(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isContatoIniciado(c.status));
-}
-
 /**
  * "Empresas não mapeadas" (Dashboard, renomeado nesta tarefa de "Empresas sem
  * contatos") — depende exclusivamente do atributo `empresas.mapeada`, nunca da
@@ -890,32 +870,53 @@ export function isEmpresaNaoMapeada(empresa: { mapeada?: boolean | null }): bool
   return empresa.mapeada !== true;
 }
 
-export const SITUACAO_CONTATOS_VALORES = ["EM CONVERSA", "EM ABORDAGEM", "SEM ABORDAGEM"] as const;
-export type SituacaoContatosEmpresa = (typeof SITUACAO_CONTATOS_VALORES)[number];
+// Régua linear usada só para "qual status de contato é mais avançado" —
+// replicada AQUI a partir da MESMA fonte (STATUS_ABORDAGEM_OFICIAIS, topo
+// deste arquivo) que já alimenta `ORDEM_ETAPAS_ABORDAGEM`/`rankEtapa` em
+// indicadores.ts (cadência linear confirmada em 2026-09-04): nunca uma ordem
+// nova inventada aqui — as duas derivam do mesmo array, sempre em acordo. Não
+// importar de indicadores.ts (evita import circular: indicadores.ts já
+// importa deste arquivo).
+const ORDEM_STATUS_EMPRESA = STATUS_ABORDAGEM_OFICIAIS.filter((s) => s !== "Perdido");
 
 /**
- * Coluna "Situação" da listagem de Empresas — calculada EXCLUSIVAMENTE a partir
- * dos mesmos grupos de contato que alimentam os cards da página individual da
- * Empresa (agruparContatosEmpresa: "Contatos em conversa ativa" e "Contatos já
- * abordados — em andamento"), nunca do campo `status` da própria empresa. Fonte
- * única — reutiliza isEmpresaEmConversaAtiva/isEmpresaComAbordagemEmAndamento,
- * já usadas pelo Dashboard e pelos filtros de /empresas, para nunca divergir.
+ * Coluna "Situação" da listagem de Empresas e badge da página individual —
+ * substitui `classificarSituacaoEmpresa` (removida nesta tarefa, fechamento
+ * da taxonomia canônica de 2026-09-04): a régua antiga traduzia os contatos
+ * da empresa num vocabulário PRÓPRIO ("EM CONVERSA"/"EM ABORDAGEM"/"SEM
+ * ABORDAGEM"), que podia divergir do texto exato do status canônico exibido
+ * no badge de Status ao lado (ex.: um contato "Em nutrição" fazia a empresa
+ * aparecer como "EM ABORDAGEM", nunca "Em nutrição" literalmente — a mesma
+ * classificação dita de duas formas diferentes, violando o princípio de
+ * fonte única de status). A REGRA DE PRIORIDADE é a mesma de sempre — dado
+ * um conjunto de contatos, decidir qual "representa" a empresa —, só o
+ * RÓTULO de saída muda: em vez de inventar uma palavra nova, devolve o
+ * PRÓPRIO status oficial (ou normalizado) do contato mais avançado na
+ * cadência linear (mesma ordem de `ORDEM_ETAPAS_ABORDAGEM`/`rankEtapa` do
+ * funil, indicadores.ts — nunca uma ordem de prioridade nova).
  *
- * Prioridade (uma empresa nunca recebe mais de um valor):
- * 1. EM CONVERSA — pelo menos um contato em conversa ativa (mesmo que também
- *    tenha contato em abordagem em andamento).
- * 2. EM ABORDAGEM — sem contato em conversa ativa, mas com pelo menos um
- *    contato em abordagem em andamento.
- * 3. SEM ABORDAGEM — nenhum contato em conversa ativa nem em abordagem em
- *    andamento. Inclui empresa sem nenhum contato, empresa só com contatos
- *    ainda não abordados e empresa só com contatos encerrados/fechados/perdidos.
+ * "Perdido" só é devolvido quando TODOS os contatos abordados da empresa
+ * estão perdidos (nenhum outro sinal de trabalho ativo) — reaproveita a
+ * mesma regra geral do CRM de que perder pressupõe abordagem prévia
+ * (isContatoJaAbordado): um único contato "Perdido" isolado nunca esconde
+ * outro contato mais avançado e ainda ativo na mesma empresa.
  */
-export function classificarSituacaoEmpresa(
+export function statusComercialEmpresa(
   contatosDaEmpresa: { status: string }[],
-): SituacaoContatosEmpresa {
-  if (isEmpresaEmConversaAtiva(contatosDaEmpresa)) return "EM CONVERSA";
-  if (isEmpresaComAbordagemEmAndamento(contatosDaEmpresa)) return "EM ABORDAGEM";
-  return "SEM ABORDAGEM";
+): StatusAbordagem | "sem_contatos" {
+  if (contatosDaEmpresa.length === 0) return "sem_contatos";
+  let melhorRank = -1;
+  let melhorStatus: StatusAbordagem | null = null;
+  for (const c of contatosDaEmpresa) {
+    const normalizado = normalizarStatusAbordagem(c.status);
+    if (normalizado === "Perdido") continue;
+    const rank = ORDEM_STATUS_EMPRESA.indexOf(normalizado);
+    if (rank > melhorRank) {
+      melhorRank = rank;
+      melhorStatus = normalizado;
+    }
+  }
+  return melhorStatus ?? "Perdido";
 }
 
 /**
@@ -1259,3 +1260,20 @@ export function resolverIdsPorViewAgregada(
   if (!predicado([])) return idsComContatoQueCasam;
   return [...idsComContatoQueCasam, ...semNenhumContato()];
 }
+
+// ---------------------------------------------------------------------------
+// Leads (Pipeline → Leads, 2026-08-27) — visão sintética da PROSPECÇÃO de
+// Contatos. `/leads` conta cada coluna via 9 queries `count:"exact",
+// head:true` server-side (useLeadsPipeline.ts) — nunca precisou de uma
+// agregação client-side própria. A função que existia aqui para esse fim
+// (`contarContatosPorStatusOficial`) nunca teve consumidor real e foi
+// removida na auditoria de métricas de 2026-09-02: era uma implementação
+// DUPLICADA, byte-a-byte idêntica em regra, de `contarContatosPorStatusAtual`
+// (indicadores.ts) — a que de fato alimenta "Onde os contatos estão hoje" em
+// Indicadores Comerciais. Manter as duas vivas arriscava uma delas ficar
+// desatualizada em silêncio se a régua de normalização mudasse (mesmo
+// princípio de "fonte única" documentado no topo deste arquivo). A cobertura
+// de teste (>1000 registros, percentual com denominador real, invariante de
+// mover-1-contato) foi portada para indicadores.test.ts junto com a função
+// que continua viva.
+// ---------------------------------------------------------------------------
