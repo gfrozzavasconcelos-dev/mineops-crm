@@ -27,13 +27,19 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 }
 
 
-// Lê uma variável de ambiente aceitando as duas nomenclaturas em uso neste
-// projeto — "VITE_<NOME>" (convenção do Vite para expor ao bundle do
-// navegador) e "<NOME>" sem prefixo (convenção que o Lovable Cloud usa ao
-// injetar a conexão Supabase no Preview/Publish) — e checando tanto
-// `import.meta.env` (client-side, build-time) quanto `process.env` (SSR).
-// Sem isso, o app quebra no Lovable Preview sempre que ele só define uma das
-// duas formas (ver docs/configuracao-ambiente-lovable.md).
+// Lê uma variável de ambiente aceitando as duas nomenclaturas, e checando
+// tanto `import.meta.env` (cliente, substituído em tempo de build) quanto
+// `process.env` (SSR, lido em tempo de execução):
+//
+//   - "VITE_<NOME>"  — convenção do Vite para expor ao bundle do navegador.
+//   - "<NOME>"       — sem prefixo, que é como a plataforma de hospedagem
+//                      injeta a variável no processo do SSR (Cloudflare
+//                      Workers/Vercel). Variável VITE_* é congelada no build;
+//                      a sem prefixo é a única que o servidor lê em runtime.
+//
+// A dupla nomenclatura nasceu do Lovable Cloud (que injetava ora uma, ora
+// outra), mas continua NECESSÁRIA depois da saída dele — pelo motivo acima,
+// não por compatibilidade histórica (reconfirmado na auditoria de 2026-09-04).
 function readSupabaseEnvVar(name: string): string | undefined {
   const viteEnv = import.meta.env as Record<string, string | undefined>;
   const nodeEnv = typeof process !== 'undefined' ? (process.env as Record<string, string | undefined>) : undefined;
@@ -55,7 +61,7 @@ function createSupabaseClient() {
       ...(!SUPABASE_URL ? ['SUPABASE_URL (ou VITE_SUPABASE_URL)'] : []),
       ...(!SUPABASE_PUBLISHABLE_KEY ? ['SUPABASE_PUBLISHABLE_KEY (ou VITE_SUPABASE_PUBLISHABLE_KEY)'] : []),
     ];
-    const message = `Missing Supabase environment variable(s): ${missing.join(', ')}. Connect Supabase in Lovable Cloud.`;
+    const message = `Missing Supabase environment variable(s): ${missing.join(', ')}. Defina-a(s) no .env.local (dev) ou nas variaveis de ambiente do deploy.`;
     console.error(`[Supabase] ${message}`);
     throw new Error(message);
   }

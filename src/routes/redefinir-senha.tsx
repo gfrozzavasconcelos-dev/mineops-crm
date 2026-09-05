@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth/AuthProvider";
+import { validarNovaSenha, mensagemErroRedefinirSenha } from "@/lib/auth/recuperacaoSenha";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,8 +12,6 @@ import { Card } from "@/components/ui/card";
 export const Route = createFileRoute("/redefinir-senha")({
   component: RedefinirSenhaPage,
 });
-
-const SENHA_MIN = 8;
 
 function RedefinirSenhaPage() {
   const auth = useAuth();
@@ -24,9 +23,14 @@ function RedefinirSenhaPage() {
 
   // O link enviado por e-mail (resetPasswordForEmail) estabelece uma sessão de
   // recuperação automaticamente ao carregar esta página (supabase-js detecta o
-  // token na URL). Sem essa sessão, o link é inválido/expirado.
+  // token na URL e dispara o evento PASSWORD_RECOVERY — AuthProvider.tsx). Sem
+  // essa sessão, o link é inválido/expirado. Checar `isPasswordRecovery`
+  // especificamente (não só "authenticated" genérico) — achado real desta
+  // auditoria: um usuário JÁ logado normalmente que navegasse direto para esta
+  // URL também é "authenticated", mas nunca passou pelo fluxo de recovery de
+  // verdade; `isPasswordRecovery` é a única fonte que distingue os dois casos.
   if (auth.status === "loading") return null;
-  if (auth.status !== "authenticated") {
+  if (!(auth.status === "authenticated" && auth.isPasswordRecovery)) {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
         <Card className="w-full max-w-sm p-6 text-center">
@@ -47,12 +51,11 @@ function RedefinirSenhaPage() {
     if (enviando) return;
     setErro(null);
 
-    if (senha.length < SENHA_MIN) {
-      setErro(`A senha deve ter pelo menos ${SENHA_MIN} caracteres.`);
-      return;
-    }
-    if (senha !== confirmarSenha) {
-      setErro("As senhas não coincidem.");
+    // validarNovaSenha (testada em recuperacaoSenha.test.ts) — nunca uma
+    // segunda régua de validação aqui.
+    const erroValidacao = validarNovaSenha(senha, confirmarSenha);
+    if (erroValidacao) {
+      setErro(erroValidacao);
       return;
     }
 
@@ -61,7 +64,9 @@ function RedefinirSenhaPage() {
     setEnviando(false);
 
     if (error) {
-      setErro("Não foi possível redefinir a senha. Tente novamente.");
+      // mensagemErroRedefinirSenha (testada em recuperacaoSenha.test.ts) —
+      // nunca um catch-all silencioso.
+      setErro(mensagemErroRedefinirSenha(error));
       return;
     }
 
