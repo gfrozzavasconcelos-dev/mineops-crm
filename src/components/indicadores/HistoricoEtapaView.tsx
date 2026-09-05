@@ -20,13 +20,18 @@ import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { Users } from "lucide-react";
 import { formatDateBR, sanitizeSearchText } from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { useEmpresasMin } from "@/hooks/useEmpresasMin";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 import {
   agruparHistoricoPorContato,
   filtrarContatosQueAlcancaramEtapa,
   filtrarContatosQueAlcancaramEtapaNoPeriodo,
+  contatoContaNaEtapaAtual,
   type ContatoComOrigemEtapa,
   type TransicaoStatus,
 } from "@/lib/crm/indicadores";
+import { comSelectCorrecaoTransicaoStatus } from "@/lib/crm/schemaFlags";
+import { useHistoricoTransicoes } from "@/hooks/useHistoricoTransicoes";
 
 const PAGE_SIZE = 50;
 
@@ -40,11 +45,10 @@ type ContatoHistoricoEtapa = {
   fonte: string | null;
   responsavel_id: string | null;
 };
-type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
 
 /**
- * Drill-down por trás dos cards "Convites enviados"/"Aceites" (Controle BI,
+ * Drill-down por trás dos cards "Convites enviados"/"Convites aceitos" (Controle BI,
  * Funil & Conversão) — mostra EXATAMENTE os contatos que
  * `filtrarContatosQueAlcancaramEtapa` conta, nunca uma segunda régua/consulta
  * que possa divergir do número do card. `etapa` decide o que "alcançar"
@@ -54,19 +58,36 @@ type Responsavel = { id: string; nome: string };
  * LEGADO que só existe pós-conexão). `empresaId` (opcional) restringe ao
  * mesmo escopo "Por empresa" que o usuário estava vendo no card.
  *
- * `periodo` (opcional) troca a régua de "sempre estoque atual" para a mesma
- * coorte DATADA de `calcularEntradasEtapaNoPeriodo` — drill-down por trás dos
- * cards "Em nutrição"/"Em agendamento"/"Em proposta"/"Contatos perdidos" (aba
- * Funil & Conversão, sempre "no período selecionado", nunca estoque total).
- * Nível C (inferido, sem data) nunca aparece neste modo — mesma régua do
- * card, nunca uma segunda.
+ * `periodo` (opcional) troca a régua para a coorte histórica DATADA de
+ * `calcularEntradasEtapaNoPeriodo` — drill-down por trás dos cards "Em
+ * nutrição"/"Em agendamento"/"Em proposta" quando um período ESPECÍFICO está
+ * selecionado (nunca "Todo o período"). Nível C (inferido, sem data) nunca
+ * aparece neste modo — mesma régua do card, nunca uma segunda.
+ *
+ * SEM `periodo` ("Todo o período"), o comportamento depende de
+ * `fonteAcumulado` (auditoria de fechamento da cadência, segunda revisão,
+ * 2026-09-04 — a régua de "Todo o período" deixou de ser única):
+ *   - `"statusAtual"` (default): SOMENTE o status ATUAL de cada contato
+ *     (`contatoContaNaEtapaAtual`, indicadores.ts) — nunca histórico, nunca
+ *     evento antigo, nunca regressão. Usada pelos cards do FUNIL sequencial
+ *     de Performance Comercial (Convites Enviados/Aceitos, Em nutrição, Em
+ *     agendamento, Agendado, Em proposta — /prospeccao-convites,
+ *     /prospeccao-aceites, /estagio-funil para essas etapas).
+ *   - `"historico"`: preserva o comportamento ORIGINAL — `filtrarContatosQueAlcancaramEtapa`
+ *     (comprovado por histórico real OU inferência Nível C pela régua,
+ *     imune a regressão sem correção explícita). Usada por features que
+ *     genuinamente precisam de uma pergunta histórica, não do funil atual:
+ *     "Contatos perdidos" (`/estagio-funil?etapa=Perdido` — "alguma vez
+ *     alcançou Perdido, e status atual ainda é Perdido") e "Perdidos após
+ *     agendamento" (`/perdidos-apos-agendamento` — "alcançou 'Em
+ *     agendamento' um dia, comprovado por histórico, e foi perdido depois")
+ *     — a resposta certa para as duas NUNCA pode vir do status atual sozinho
+ *     (um contato Perdido, por definição, não está mais em nenhuma etapa da
+ *     cadência ativa).
  *
  * `filtroAdicional` (opcional) refina a lista JÁ resolvida por `etapa`/
- * `periodo` com um predicado extra do chamador (ex.: "e o status atual é
- * 'Perdido'", ver /perdidos-apos-agendamento) — nunca uma segunda régua de
- * passagem: a comprovação de `etapa` continua sendo feita só por
- * `filtrarContatosQueAlcancaramEtapa`/`etapaAindaValida`, este filtro só
- * restringe QUAIS dos que já alcançaram a etapa aparecem aqui.
+ * `periodo`/`fonteAcumulado` com um predicado extra do chamador (ex.: "e o
+ * status atual é 'Perdido'") — nunca uma segunda régua de passagem.
  */
 export function HistoricoEtapaView({
   titulo,
@@ -77,6 +98,7 @@ export function HistoricoEtapaView({
   empresaId,
   periodo,
   filtroAdicional,
+  fonteAcumulado = "statusAtual",
 }: {
   titulo: string;
   descricao: string;
@@ -86,6 +108,8 @@ export function HistoricoEtapaView({
   empresaId?: string;
   periodo?: { desde: Date; ate: Date };
   filtroAdicional?: (item: ContatoComOrigemEtapa<ContatoHistoricoEtapa>) => boolean;
+  /** Só importa quando `periodo` está ausente ("Todo o período"). Ver doc da função. */
+  fonteAcumulado?: "statusAtual" | "historico";
 }) {
   const [busca, setBusca] = useState("");
   const [page, setPage] = useState(1);
@@ -106,32 +130,23 @@ export function HistoricoEtapaView({
     refetch,
   } = useQuery({
     queryKey: ["historico-etapa-contatos"],
+    // `staleTime` (auditoria de fechamento, 2026-09-05): varredura COMPLETA de
+    // `contatos` (~4.3k linhas) que rodava de novo a cada montagem da tela.
+    // Seguro porque `invalidarCacheContatos` (cacheKeys.ts) invalida esta chave
+    // em toda escrita de contato — `invalidateQueries` sempre força refetch,
+    // independentemente do staleTime.
+    staleTime: 2 * 60_000,
     queryFn: () =>
       fetchAllRows<ContatoHistoricoEtapa>(
         "contatos",
         "id,nome,empresa_id,cargo,status,linkedin,fonte,responsavel_id",
       ),
   });
-  const { data: historico = [], isLoading: historicoLoading } = useQuery({
-    queryKey: ["historico-etapa-historico"],
-    queryFn: () =>
-      fetchAllRows<TransicaoStatus>(
-        "historico_transicoes_status",
-        "contato_id,status_anterior,status_novo,data_transicao",
-        (q) => q.order("data_transicao", { ascending: true }),
-      ),
-  });
-  const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min"],
-    queryFn: async () =>
-      ((await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[]) ?? [],
-  });
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () =>
-      ((await supabase.from("responsaveis").select("id,nome").order("nome"))
-        .data as Responsavel[]) ?? [],
-  });
+  // Mesma varredura do Dashboard e de Indicadores Comerciais — fonte única
+  // (auditoria de fechamento, 2026-09-05).
+  const { data: historico = [], isLoading: historicoLoading } = useHistoricoTransicoes();
+  const { data: empresas = [] } = useEmpresasMin();
+  const { data: responsaveis = [] } = useResponsaveis();
   const empresaMap = useMemo(
     () => Object.fromEntries(empresas.map((e) => [e.id, e.nome])),
     [empresas],
@@ -156,20 +171,33 @@ export function HistoricoEtapaView({
   );
 
   // MESMA função que gera o número do card — nunca uma segunda régua. Com
-  // `periodo`, é a versão DATADA (calcularEntradasEtapaNoPeriodo delega para
-  // a mesma `filtrarContatosQueAlcancaramEtapaNoPeriodo` usada aqui).
+  // `periodo`, é a coorte histórica DATADA (calcularEntradasEtapaNoPeriodo
+  // delega para a mesma `filtrarContatosQueAlcancaramEtapaNoPeriodo` usada
+  // aqui). SEM `periodo` ("Todo o período"): SOMENTE status atual
+  // (`contatoContaNaEtapaAtual`, indicadores.ts — regra de negócio
+  // confirmada, auditoria de fechamento da cadência, 2026-09-04, segunda
+  // revisão) — nunca histórico, nunca evento antigo. `data` sempre `null`
+  // aqui (nenhum evento a datar — a UI já trata isso como "sem data
+  // conhecida", mesmo tratamento de Nível C de sempre).
   const alcancaram = useMemo(() => {
-    const base = periodo
-      ? filtrarContatosQueAlcancaramEtapaNoPeriodo(
-          contatosNoEscopo,
-          sequenciasPorContato,
-          etapa,
-          periodo.desde,
-          periodo.ate,
-        )
-      : filtrarContatosQueAlcancaramEtapa(contatosNoEscopo, sequenciasPorContato, etapa);
+    let base: ContatoComOrigemEtapa<ContatoHistoricoEtapa>[];
+    if (periodo) {
+      base = filtrarContatosQueAlcancaramEtapaNoPeriodo(
+        contatosNoEscopo,
+        sequenciasPorContato,
+        etapa,
+        periodo.desde,
+        periodo.ate,
+      );
+    } else if (fonteAcumulado === "historico") {
+      base = filtrarContatosQueAlcancaramEtapa(contatosNoEscopo, sequenciasPorContato, etapa);
+    } else {
+      base = contatosNoEscopo
+        .filter((c) => contatoContaNaEtapaAtual(c.status, etapa))
+        .map((c) => ({ contato: c, comprovado: true, data: null }));
+    }
     return filtroAdicional ? base.filter(filtroAdicional) : base;
-  }, [contatosNoEscopo, sequenciasPorContato, etapa, periodo, filtroAdicional]);
+  }, [contatosNoEscopo, sequenciasPorContato, etapa, periodo, fonteAcumulado, filtroAdicional]);
 
   const linhas = useMemo(() => {
     const termo = sanitizeSearchText(busca).toLowerCase();
