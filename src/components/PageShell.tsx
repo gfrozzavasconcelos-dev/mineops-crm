@@ -14,8 +14,19 @@ export function PageHeader({
   );
 }
 
+/**
+ * `@container` (redesign "Precision Enterprise", Seção 20 — responsividade):
+ * grades de métrica (KpiSection/MetricRow) usam breakpoints `@sm/@lg/@4xl`
+ * daqui em diante — CONTAINER queries, nunca `sm/lg` (viewport). Achado real:
+ * com a sidebar fixa (~256px), um viewport de 1024px sobra só ~745px de
+ * conteúdo — `lg:grid-cols-5` (calibrado para 1024px de VIEWPORT) disparava
+ * mesmo sem espaço real, truncando rótulos ("Convites envi…", "Empresas
+ * se…"). `@container` faz cada grade reagir à largura REAL disponível aqui
+ * dentro, nunca ao viewport inteiro — correto em qualquer largura de
+ * sidebar/tela, inclusive dentro de um drawer/painel mais estreito no futuro.
+ */
 export function PageShell({ children }: { children: ReactNode }) {
-  return <div className="p-6 max-w-[1600px] mx-auto">{children}</div>;
+  return <div className="@container p-6 max-w-[1600px] mx-auto">{children}</div>;
 }
 
 /**

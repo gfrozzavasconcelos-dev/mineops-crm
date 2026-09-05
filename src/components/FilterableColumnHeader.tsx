@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Filter, X, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,24 @@ export function FilterableColumnHeader({
 }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
+  // `children` é uma RENDER PROP e era invocada em TODO render deste
+  // cabeçalho, mesmo com o popover fechado — construindo a lista de opções
+  // inteira só para descartar (auditoria de performance, 2026-09-05: em
+  // /contatos são 8 cabeçalhos filtráveis, e o de Empresa sozinho monta 98
+  // opções; `PopoverContent` não vai para o DOM fechado, mas os elementos
+  // React já tinham sido criados como argumento dele). Agora o corpo só é
+  // construído quando o popover está aberto — e continua montado durante a
+  // animação de saída (`data-[state=closed]:animate-out` em ui/popover.tsx),
+  // para o conteúdo não sumir antes de o popover terminar de fechar.
+  const [corpoMontado, setCorpoMontado] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setCorpoMontado(true);
+      return;
+    }
+    const t = setTimeout(() => setCorpoMontado(false), 250);
+    return () => clearTimeout(t);
+  }, [open]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -50,7 +68,7 @@ export function FilterableColumnHeader({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-56 p-2">
-        {children(close)}
+        {corpoMontado && children(close)}
         {active && (
           <div className="mt-2 pt-2 border-t">
             <Button

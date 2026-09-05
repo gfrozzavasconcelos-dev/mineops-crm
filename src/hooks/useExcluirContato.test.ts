@@ -72,7 +72,7 @@ test("exclusão bem-sucedida: chama o delete, remove o contato do cache e avisa 
   assert.equal(qc.getQueryData(["contato", id, "ultima-perda"]), undefined);
 });
 
-test('invalida listas e contadores relevantes, nunca o prefixo genérico ["contato"]', async () => {
+test("invalida listas e contadores relevantes", async () => {
   const qc = criarQueryClientDeTeste();
   const id = "contato-456";
   const invalidadas = espiarInvalidateQueries(qc);
@@ -94,10 +94,44 @@ test('invalida listas e contadores relevantes, nunca o prefixo genérico ["conta
   ]) {
     assert.ok(prefixos.includes(esperado), `esperava invalidar algo prefixado por "${esperado}"`);
   }
-  // Regressão do 406: nunca mais invalidar ["contato"] sozinho (sem id) — era
-  // isso que forçava o refetch de .single() sobre o registro já excluído
-  // enquanto a página de detalhe ainda estava montada.
-  assert.ok(!invalidadas.some((k) => k.length === 1 && k[0] === "contato"));
+  // Regressão real reportada (2026-09-03): excluir os contatos de uma empresa
+  // não reduzia o card "Contatos" do Dashboard — a chave AGREGADA
+  // (["dashboard","agregados"], dashboard_kpis_agregados) nunca era invalidada,
+  // só as duas chaves antigas pré-migration ("dashboard","contatos" /
+  // "dashboard","contatos-status"). Checar só o prefixo "dashboard" não pega
+  // essa lacuna — precisa da chave exata.
+  assert.ok(
+    invalidadas.some((k) => k[0] === "dashboard" && k[1] === "agregados"),
+    'esperava invalidar ["dashboard","agregados"] (card Contatos/Empresas/Oportunidades/Negócios do Dashboard)',
+  );
+});
+
+// Reescrito na auditoria de saneamento (2026-09-04). A versão anterior provava
+// o mesmo bug de forma ESTRUTURAL ("nunca chamar invalidateQueries com a chave
+// exatamente ['contato']"), o que passou a ser falso quando ["contato"] entrou
+// no conjunto único — corretamente, porque EDITAR um contato precisa invalidar
+// a página de detalhe dele. O que nunca pode mudar é o COMPORTAMENTO: o
+// contato EXCLUÍDO não pode voltar a ser buscado (406 no .single()), enquanto
+// os OUTROS continuam invalidados. É isso que este teste passa a verificar,
+// diretamente no estado do cache.
+test("regressão do 406: a exclusão nunca deixa a página de detalhe do contato EXCLUÍDO marcada para refetch — mas invalida a dos demais", async () => {
+  const qc = criarQueryClientDeTeste();
+  const excluido = "contato-excluido";
+  const outro = "contato-que-fica";
+  qc.setQueryData(["contato", excluido], { id: excluido, nome: "Some" });
+  qc.setQueryData(["contato", excluido, "ultima-perda"], { data_transicao: "2026-01-01" });
+  qc.setQueryData(["contato", outro], { id: outro, nome: "Fica" });
+
+  const opcoes = criarOpcoesExcluirContato(qc, undefined, async () => {});
+  await new MutationObserver(qc, opcoes).mutate(excluido);
+
+  // O registro excluído sai do cache por completo — não sobra observador nem
+  // estado que possa disparar um .single() sobre uma linha inexistente.
+  assert.equal(qc.getQueryState(["contato", excluido]), undefined);
+  assert.equal(qc.getQueryState(["contato", excluido, "ultima-perda"]), undefined);
+  // A página de detalhe de qualquer OUTRO contato continua sendo invalidada
+  // (uma exclusão muda contadores que ela exibe).
+  assert.equal(qc.getQueryState(["contato", outro])?.isInvalidated, true);
 });
 
 test('cancela o fetch de ["contato", id] (e do sub-registro) antes de excluir', async () => {
