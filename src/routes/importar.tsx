@@ -26,7 +26,12 @@ import {
   type LinhaContatoPreparada,
 } from "@/lib/crm/prepararContatoImportacao";
 import { protegerPatchServicosProduto, comSelectServicosProdutos } from "@/lib/crm/schemaFlags";
-import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
+import {
+  invalidarCacheContatos,
+  invalidarCacheEmpresas,
+  invalidarCacheOportunidades,
+  invalidarCacheTarefas,
+} from "@/lib/crm/cacheKeys";
 import { formatarServicosProdutoCSV, normalizarSegmentoEmpresa } from "@/lib/crm/constants";
 import { PreviewImportacao } from "@/components/importacao/PreviewImportacao";
 import {
@@ -57,6 +62,7 @@ import {
 } from "@/lib/crm/responsaveis";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
 import { separarNovosParaRevisao, filtrarRevisaoMarcados } from "@/lib/crm/revisaoImportacao";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 
 export const Route = createFileRoute("/importar")({ component: ImportPage });
 
@@ -96,10 +102,20 @@ function ImportPage() {
   // arquivos diferentes nem grava preferência em lugar algum.
   const [revisaoDesmarcados, setRevisaoDesmarcados] = useState<Set<number>>(new Set());
 
-  // `empresas`/`contatos` continuam eager: quase toda ação desta página (analisar
-  // qualquer CSV, exportar empresas/contatos, "Copiar por empresa") depende do
-  // empMap/contMap montado a partir delas — adiar essas duas só empurraria a
-  // mesma espera para o primeiro clique, sem reduzir o total buscado.
+  // `empresas` continua eager (98 linhas — payload irrelevante) e `contatos`
+  // continua eager, mas com o SELECT MÍNIMO (auditoria de fechamento,
+  // 2026-09-05): a lógica de importação só precisa de
+  // `id,nome,linkedin,email,empresa_id` (é exatamente `ContatoExistenteMin`,
+  // dedupe.ts) para dedupe, empMap/contMap e resolução por nome. As outras 10
+  // colunas serviam SÓ a `exportContatos`/`copyPorEmpresa` e agora vêm de uma
+  // query própria com `enabled: false` + `refetch()` no clique — o mesmo
+  // padrão que interações/tarefas/oportunidades já usavam neste arquivo.
+  //
+  // Efeito medido: abrir /importar deixa de baixar 15 colunas × ~4.3k contatos
+  // e passa a baixar 5. Não foi adiada por completo de propósito: 3 fluxos de
+  // ESCRITA real (analisar contatos, importar tarefas, importar oportunidades)
+  // dependem desse índice, e transformar a tela de importação inteira em
+  // async-por-handler traria risco desproporcional ao ganho restante.
   //
   // queryKey isolada em ["importar", ...] (achado de performance/correção desta
   // tarefa): antes usava chaves "soltas" (["contatos"], ["empresas"],
@@ -142,6 +158,25 @@ function ImportPage() {
   } = useQuery({
     queryKey: ["importar", "contatos"],
     queryFn: async () => {
+      // ContatoExistenteMin (dedupe.ts) + nada além disso.
+      const rows = await fetchAllRows<Record<string, unknown>>(
+        "contatos",
+        "id,nome,linkedin,email,empresa_id",
+      );
+      return rows.sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+    },
+  });
+  // Conjunto LARGO de contatos — só para exportar/copiar. `enabled: false`:
+  // nunca roda no mount, só no clique (mesmo padrão de interações/tarefas/
+  // oportunidades abaixo).
+  const {
+    isLoading: contatosExportLoading,
+    isError: contatosExportError,
+    refetch: refetchContatosExport,
+  } = useQuery({
+    queryKey: ["importar", "contatos-export"],
+    enabled: false,
+    queryFn: async () => {
       const rows = await fetchAllRows<Record<string, unknown>>(
         "contatos",
         comSelectServicosProdutos(
@@ -156,14 +191,12 @@ function ImportPage() {
   // passado como `responsavelIdImportacao` a TODA chamada de
   // prepararLinhaContatoCSV nesta página. Select mínimo — mesmo padrão de
   // useResponsavelAtual (useRegistrarInteracao.ts).
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["importar", "responsaveis"],
-    queryFn: async () =>
-      ((await supabase.from("responsaveis").select("id,nome").order("nome")).data ?? []) as {
-        id: string;
-        nome: string;
-      }[],
-  });
+  // `useResponsaveis()` (chave ["responsaveis"], staleTime 5min) em vez de uma
+  // chave própria: a query aqui era byte-idêntica à do hook, e a MESMA chave
+  // ["importar","responsaveis"] tinha DOIS queryFn diferentes (este e o de
+  // ImportarContatosEmpresaDialog, que usava fetchAllRows sem `.order`) —
+  // exatamente a classe de bug que useRegistrarInteracao documenta.
+  const { data: responsaveis = [] } = useResponsaveis();
   const responsavelImportacao = useMemo(
     () => resolverResponsavelPorPrimeiroNome(responsaveis, RESPONSAVEL_PADRAO_IMPORTACAO_NOME),
     [responsaveis],
@@ -399,16 +432,18 @@ function ImportPage() {
         })),
     });
   }
-  function exportContatos() {
+  async function exportContatos() {
     // Regra permanente de exportação de CONTATOS (docs/claude/importacao-exportacao.md):
     // exclui somente Status e Prioridade, mantém os demais campos seguros —
     // este ponto ainda os incluía ("[PENDENTE DE AJUSTE DE CÓDIGO]" documentado,
     // corrigido na auditoria global). Não se aplica à exportação de Empresas
     // (regra é específica de Contatos, sem menção equivalente para Empresas).
+    const { data: linhasExport, error: erroExport } = await refetchContatosExport();
+    const contatos = linhasExport ?? [];
     tentarExportar({
       entidade: "contatos",
-      loading: contatosLoading,
-      error: contatosError,
+      loading: contatosExportLoading,
+      error: contatosExportError || !!erroExport,
       rows: contatos,
       nomeArquivo: `contatos_${new Date().toISOString().slice(0, 10)}.csv`,
       linhas: () =>
@@ -499,9 +534,15 @@ function ImportPage() {
     });
   }
 
-  function copyPorEmpresa() {
+  async function copyPorEmpresa() {
+    // Precisa de cargo/status/prioridade — fora do select mínimo eager.
+    const { data: linhasExport, error: erroExport } = await refetchContatosExport();
+    if (erroExport) {
+      toast.error("Erro ao carregar contatos — não foi possível montar a lista.");
+      return;
+    }
     const grupos: Record<string, string[]> = {};
-    (contatos as Array<Record<string, unknown>>).forEach((c) => {
+    ((linhasExport ?? []) as Array<Record<string, unknown>>).forEach((c) => {
       const emp = empMap[c.empresa_id as string] ?? "SEM EMPRESA";
       if (!grupos[emp]) grupos[emp] = [];
       grupos[emp].push(
@@ -856,17 +897,9 @@ function ImportPage() {
     // subconjunto, deixando os contadores "sem empresa"/"atividade vencida"/
     // "alta prioridade" desatualizados até o staleTime expirar sozinho).
     invalidarCacheContatos(qc);
-    // Cache local desta página (empMap/contMap/exportação) — sem isso, exportar
-    // contatos ou importar tarefas/oportunidades logo depois ainda veria a lista
-    // de antes do import, até o staleTime de 30s expirar.
-    qc.invalidateQueries({ queryKey: ["importar", "contatos"] });
-    if (empresasCriadas > 0) {
-      // Empresas novas criadas — atualiza listagem/Dashboard/filtros de empresa
-      // e o cache local desta página, nunca só o de contatos.
-      qc.invalidateQueries({ queryKey: ["empresas"] });
-      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
-      qc.invalidateQueries({ queryKey: ["importar", "empresas"] });
-    }
+    // Empresas novas criadas pelo próprio import — o conjunto de EMPRESAS é
+    // outro (listagem/Dashboard/filtros/índice id->nome).
+    if (empresasCriadas > 0) invalidarCacheEmpresas(qc);
     toast.success(
       `${ok} contatos importados${empresasCriadas > 0 ? `, ${empresasCriadas} empresas criadas` : ""}`,
     );
@@ -948,9 +981,7 @@ function ImportPage() {
         `${previewEmpresas.resultados.filter((r) => r.acao === "invalida" || r.acao === "ambigua").length} inválidas/ambíguas (ignoradas).`,
     }));
     setPreviewEmpresas(null);
-    qc.invalidateQueries({ queryKey: ["empresas"] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
-    qc.invalidateQueries({ queryKey: ["importar", "empresas"] });
+    invalidarCacheEmpresas(qc);
     toast.success(`${ok} empresas importadas`);
   }
 
@@ -990,9 +1021,7 @@ function ImportPage() {
     }
     const { ok, fail } = await inserirEmLotes("tarefas", payloads);
     setResults((prev) => ({ ...prev, tarefas: `${ok} importadas, ${fail + invalidas} falharam.` }));
-    qc.invalidateQueries({ queryKey: ["tarefas"] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "tarefas"] });
-    qc.invalidateQueries({ queryKey: ["atividades"] });
+    invalidarCacheTarefas(qc);
     toast.success(`${ok} tarefas importadas`);
   }
 
@@ -1024,9 +1053,10 @@ function ImportPage() {
         empresa_id: empresaNome ? (empresaIdByName[empresaNome] ?? null) : null,
         contato_id: contatoNome ? (contatoIdByName[contatoNome] ?? null) : null,
         // Normaliza sempre — cobre tanto a ausência da coluna "Etapa" quanto valores
-        // antigos/fora da lista oficial (ex.: "Lead identificado", "Abordagem
-        // iniciada"), garantindo que a oportunidade importada nunca fique invisível
-        // no Kanban de /oportunidades (ver src/lib/crm/oportunidades.ts).
+        // antigos/fora das 4 macroetapas oficiais (ex.: "Proposta enviada", herdado
+        // da régua de 9 etapas anterior a 2026-08-27), garantindo que a oportunidade
+        // importada nunca fique invisível no Kanban de /oportunidades (ver
+        // src/lib/crm/oportunidades.ts).
         etapa: normalizarEtapaOportunidade(r["Etapa"]),
         valor_estimado: r["Valor estimado"] ? Number(r["Valor estimado"]) : null,
         probabilidade: r["Probabilidade %"] ? Number(r["Probabilidade %"]) : null,
@@ -1083,9 +1113,7 @@ function ImportPage() {
       ...prev,
       oportunidades: `${ok} importadas, ${fail + invalidas} falharam.`,
     }));
-    qc.invalidateQueries({ queryKey: ["oportunidades"] });
-    qc.invalidateQueries({ queryKey: ["dashboard", "oportunidades"] });
-    qc.invalidateQueries({ queryKey: ["atividades"] });
+    invalidarCacheOportunidades(qc);
     toast.success(`${ok} oportunidades importadas`);
   }
 

@@ -1,13 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
 import { AtividadesJanelaFixaView } from "@/components/atividades/AtividadesJanelaFixaView";
 import { VerificacoesSemAceiteSection } from "@/components/atividades/VerificacoesSemAceiteSection";
 import { VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
 import { PageShell } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 
+type Search = { aba?: "atrasadas" | "verificacoes" };
+
 export const Route = createFileRoute("/atividades-atrasadas")({
   component: AtividadesAtrasadasPage,
+  validateSearch: (search: Record<string, unknown>): Search => ({
+    aba: search.aba === "verificacoes" ? "verificacoes" : undefined,
+  }),
 });
 
 /**
@@ -20,7 +24,18 @@ export const Route = createFileRoute("/atividades-atrasadas")({
  * simultaneamente na lista comum.
  */
 function AtividadesAtrasadasPage() {
-  const [aba, setAba] = useState<"atrasadas" | "verificacoes">("atrasadas");
+  // Aba na URL, não em useState local (auditoria de integridade de
+  // navegação): o card "Verificações sem aceite" do Dashboard linkava para cá
+  // sem nenhuma forma de indicar qual aba abrir — o useState local sempre
+  // defaultava para "Atividades atrasadas" (categoria mutuamente exclusiva,
+  // ver módulo verificacoesAceite.ts), então o clique NUNCA mostrava o que o
+  // card prometia. Com a aba na URL, o Dashboard pode linkar
+  // `search={{ aba: "verificacoes" }}` e cair direto na aba certa.
+  const { aba: abaUrl } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const aba = abaUrl ?? "atrasadas";
+  const setAba = (v: "atrasadas" | "verificacoes") =>
+    navigate({ search: { aba: v === "atrasadas" ? undefined : v } });
 
   if (!VERIFICACOES_ACEITE_DISPONIVEL) {
     return <AtividadesJanelaFixaView janela="atrasadas" />;

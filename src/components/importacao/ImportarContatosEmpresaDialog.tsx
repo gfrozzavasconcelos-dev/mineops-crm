@@ -21,6 +21,7 @@ import {
   RESPONSAVEL_PADRAO_IMPORTACAO_NOME,
 } from "@/lib/crm/responsaveis";
 import { PreviewImportacao } from "./PreviewImportacao";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 
 type ContatoExistenteMin = { id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null };
 
@@ -62,12 +63,12 @@ export function ImportarContatosEmpresaDialog({
   const [resultado, setResultado] = useState<string | null>(null);
 
   // Responsável padrão da importação (regra obrigatória, 2026-08-25) — mesma
-  // resolução de src/routes/importar.tsx, nunca uma segunda régua.
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["importar", "responsaveis"],
-    queryFn: () => fetchAllRows<{ id: string; nome: string }>("responsaveis", "id,nome"),
-    enabled: open,
-  });
+  // resolução de src/routes/importar.tsx, nunca uma segunda régua. Desde
+  // 2026-09-05 usa o hook compartilhado: antes esta query e a de importar.tsx
+  // dividiam a chave ["importar","responsaveis"] com queryFn DIFERENTES
+  // (fetchAllRows sem `.order` aqui, `.select().order()` lá) — qual das duas
+  // populava o cache dependia de quem montasse primeiro.
+  const { data: responsaveis = [] } = useResponsaveis();
   const responsavelImportacao = resolverResponsavelPorPrimeiroNome(
     responsaveis,
     RESPONSAVEL_PADRAO_IMPORTACAO_NOME,
@@ -179,9 +180,7 @@ export function ImportarContatosEmpresaDialog({
       setPreview(null);
       // Uma única invalidação por cache ao final — nunca por linha. Mesmo
       // conjunto usado por contatos/index.tsx/importar.tsx (fonte única).
-      qc.invalidateQueries({ queryKey: ["contatos-por-empresa", empresaId] });
       invalidarCacheContatos(qc);
-      qc.invalidateQueries({ queryKey: ["importar", "contatos"] });
       toast.success(`${ok} contato${ok === 1 ? "" : "s"} importado${ok === 1 ? "" : "s"} para ${empresaNome}`);
     } catch (e) {
       // Sem isso, uma falha aqui (rede/RLS) deixava o botão preso em

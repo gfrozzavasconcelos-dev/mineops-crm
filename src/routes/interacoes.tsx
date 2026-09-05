@@ -2,20 +2,47 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { invalidarCacheContatos, invalidarCacheInteracoes } from "@/lib/crm/cacheKeys";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Card } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ListPagination } from "@/components/ListPagination";
+import { DataTableShell, DataTableScrollArea } from "@/components/DataTableShell";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { EmptyState } from "@/components/EmptyState";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
@@ -24,7 +51,10 @@ import { toast } from "sonner";
 import { Plus, MessageSquareText } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { CANAIS, resultadosParaTipo } from "@/lib/crm/constants";
-import { rotuloTipoInteracao as rotulo, getOpcoesTipoInteracaoComLegado } from "@/lib/crm/modeloComercial";
+import {
+  rotuloTipoInteracao as rotulo,
+  getOpcoesTipoInteracaoComLegado,
+} from "@/lib/crm/modeloComercial";
 import { TIPOS_EVENTO_EXECUCAO_CADENCIA } from "@/lib/crm/execucaoCadencia";
 import {
   temMarcaDataManual,
@@ -34,8 +64,14 @@ import {
   agoraParaDatetimeLocal,
 } from "@/lib/crm/registrarInteracao";
 import { useResponsavelAtual } from "@/hooks/useRegistrarInteracao";
+import { useEmpresasMin } from "@/hooks/useEmpresasMin";
 import { Badge } from "@/components/ui/badge";
-import { formatDateBR, sanitizeSearchText, escapeIlike, mensagemErroAmigavel } from "@/lib/crm/format";
+import {
+  formatDateBR,
+  sanitizeSearchText,
+  escapeIlike,
+  mensagemErroAmigavel,
+} from "@/lib/crm/format";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { ContatoCombobox } from "@/components/ContatoCombobox";
 import { FormSection, FormSectionDivider } from "@/components/FormSection";
@@ -58,9 +94,16 @@ export const Route = createFileRoute("/interacoes")({
 const PAGE_SIZE = 20;
 
 type Interacao = {
-  id: string; contato_id: string | null; empresa_id: string | null;
-  data: string; canal: string | null; tipo: string | null; resumo: string | null;
-  resultado: string | null; proxima_acao: string | null; proximo_followup: string | null;
+  id: string;
+  contato_id: string | null;
+  empresa_id: string | null;
+  data: string;
+  canal: string | null;
+  tipo: string | null;
+  resumo: string | null;
+  resultado: string | null;
+  proxima_acao: string | null;
+  proximo_followup: string | null;
   responsavel_id: string | null;
   /** Embed via FK interacoes.contato_id -> contatos.id — evita carregar a base inteira
    * de contatos só para exibir/buscar o nome na listagem (Rodada 4, Parte 1). */
@@ -105,16 +148,11 @@ function InteracoesPage() {
     setPage(1);
   }, [buscaDebounced, fCanal, fResp]);
 
-  const { data: empresas = [] } = useQuery({
-    // Chave compartilhada com Contatos/Negócios — mesmo select (id+nome). Era
-    // "empresas-min2" (chave duplicada, mesmo formato) até esta correção.
-    queryKey: ["empresas-min"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("empresas").select("id,nome").order("nome");
-      if (error) throw error;
-      return data as Empresa[];
-    },
-  });
+  // useEmpresasMin (auditoria de métricas, 2026-09-02): fonte única de
+  // ["empresas-min"] — antes desta correção era "empresas-min2" (chave
+  // duplicada), depois virou uma cópia própria da mesma queryFn; agora é a
+  // implementação compartilhada por todos os consumidores. Ver useEmpresasMin.ts.
+  const { data: empresas = [] } = useEmpresasMin();
   // `responsaveis` agora vem de useResponsavelAtual() (acima) — que já consulta
   // ["responsaveis", "email-ativo"] (chave composta, para não colidir com as
   // ~14 telas que usam ["responsaveis"] com select "id,nome" — comentário
@@ -141,9 +179,19 @@ function InteracoesPage() {
     // reduz o refetch repetido de ~2.900 linhas ao navegar de volta para esta
     // página várias vezes ao longo do dia (achado da auditoria de performance).
     staleTime: 5 * 60 * 1000,
+    // `enabled` (achado de performance): só usado para resolver nome->id da
+    // busca textual (nunca para exibir linhas, ver comentário acima) — antes
+    // disparava incondicionalmente ao abrir a tela, pagando o custo da tabela
+    // inteira mesmo quando o usuário só filtra por canal/responsável e nunca
+    // digita nada. `staleTime` acima continua garantindo que, uma vez
+    // buscado, uma 2ª busca na mesma sessão não paga o custo de novo.
+    enabled: buscaDebounced.trim().length > 0,
   });
   const empMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
-  const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
+  const respMap = useMemo(
+    () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
+    [responsaveis],
+  );
 
   // Dados do contato pré-selecionado pelo raio ("Registrar interação"), só
   // para pré-preencher Empresa/Responsável do contato — nunca para bloquear a
@@ -157,7 +205,12 @@ function InteracoesPage() {
         .eq("id", search.contatoId as string)
         .maybeSingle();
       if (error) throw error;
-      return data as { id: string; nome: string; empresa_id: string | null; responsavel_id: string | null } | null;
+      return data as {
+        id: string;
+        nome: string;
+        empresa_id: string | null;
+        responsavel_id: string | null;
+      } | null;
     },
     enabled: !!search.contatoId && search.novo === "1",
   });
@@ -180,7 +233,10 @@ function InteracoesPage() {
     setOpenDlg(true);
     // Limpa a URL — evita reabrir o diálogo num refresh/voltar e mantém o link
     // do raio "consumível" uma única vez, como qualquer outra navegação.
-    navigate({ search: (prev) => ({ ...prev, novo: undefined, contatoId: undefined }), replace: true });
+    navigate({
+      search: (prev) => ({ ...prev, novo: undefined, contatoId: undefined }),
+      replace: true,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search.novo, search.contatoId, contatoPreSelecionado, responsavelAtual]);
 
@@ -208,9 +264,19 @@ function InteracoesPage() {
     return q.not("tipo", "in", `(${TIPOS_EVENTO_EXECUCAO_CADENCIA.join(",")})`);
   }
 
+  // Nenhum filtro ativo => a contagem filtrada JÁ é o total geral.
+  const semFiltrosAtivos = fCanal === "all" && fResp === "all" && !buscaSan;
+
   // Total geral (sem filtro) — só para o texto "N interações" do cabeçalho.
+  //
+  // `enabled` (auditoria de fechamento, 2026-09-05): sem filtro ativo, esta
+  // contagem e a contagem FILTRADA abaixo produzem exatamente o mesmo número —
+  // eram 2 requisições HEAD idênticas em toda abertura de /interações. /empresas
+  // (`empresas-total-count`) e /negócios (`negocios-total-count`) já usavam
+  // exatamente este `enabled`; /interações era a única das três sem ele.
   const { data: totalInteracoesCount = 0 } = useQuery({
     queryKey: ["interacoes-total-count"],
+    enabled: !semFiltrosAtivos,
     queryFn: async () => {
       const { count, error } = await excluirEventosTecnicos(
         supabase.from("interacoes").select("id", { count: "exact", head: true }),
@@ -228,8 +294,10 @@ function InteracoesPage() {
     if (buscaSan) {
       const pattern = `%${escapeIlike(buscaSan)}%`;
       const orParts = [`resumo.ilike.${pattern}`, `tipo.ilike.${pattern}`];
-      if (empresaIdsDaBusca.length > 0) orParts.push(`empresa_id.in.(${empresaIdsDaBusca.join(",")})`);
-      if (contatoIdsDaBusca.length > 0) orParts.push(`contato_id.in.(${contatoIdsDaBusca.join(",")})`);
+      if (empresaIdsDaBusca.length > 0)
+        orParts.push(`empresa_id.in.(${empresaIdsDaBusca.join(",")})`);
+      if (contatoIdsDaBusca.length > 0)
+        orParts.push(`contato_id.in.(${contatoIdsDaBusca.join(",")})`);
       q = q.or(orParts.join(","));
     }
     return q;
@@ -244,7 +312,10 @@ function InteracoesPage() {
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       const q = aplicarFiltrosInteracoes(
-        supabase.from("interacoes").select("id", { count: "exact", head: true }).abortSignal(signal),
+        supabase
+          .from("interacoes")
+          .select("id", { count: "exact", head: true })
+          .abortSignal(signal),
       );
       const { count, error } = await q;
       if (error) throw error;
@@ -295,17 +366,20 @@ function InteracoesPage() {
   const safePage = Math.min(page, totalPages);
   const pagedIds = useMemo(() => paged.map((i) => i.id), [paged]);
   const allPagedSelected = pagedIds.length > 0 && pagedIds.every((id) => selected.has(id));
-  const toggleAll = () => setSelected((prev) => {
-    const next = new Set(prev);
-    if (allPagedSelected) pagedIds.forEach((id) => next.delete(id));
-    else pagedIds.forEach((id) => next.add(id));
-    return next;
-  });
-  const toggleOne = (id: string) => setSelected((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
+  const toggleAll = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (allPagedSelected) pagedIds.forEach((id) => next.delete(id));
+      else pagedIds.forEach((id) => next.add(id));
+      return next;
+    });
+  const toggleOne = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const saveMut = useMutation({
     mutationFn: async (p: Partial<Interacao>) => {
@@ -314,7 +388,10 @@ function InteracoesPage() {
       // ContatoCombobox) — não há mais o mapa de contatos aqui para repetir a regra.
       const { contato: _contato, ...payload } = p;
       if (p.id) {
-        const { error } = await supabase.from("interacoes").update(payload as never).eq("id", p.id);
+        const { error } = await supabase
+          .from("interacoes")
+          .update(payload as never)
+          .eq("id", p.id);
         if (error) throw error;
       } else {
         // Validação centralizada — MESMA regra de negócio do raio/ações rápidas
@@ -348,25 +425,45 @@ function InteracoesPage() {
         // devolvia o dia em UTC — adiantava 1 dia perto da meia-noite em
         // fuso negativo (Brasil, UTC-3). Bug real encontrado e corrigido em
         // 2026-08-13.
-        await supabase.from("contatos").update({
-          data_ultima_interacao: normalizarParaData(validado.payload.data),
-          proximo_followup: validado.payload.proximo_followup,
-        }).eq("id", validado.payload.contato_id);
+        // Bug real corrigido (2026-08-27, auditoria sistêmica): o `error`
+        // deste update nunca era lido — se falhasse (RLS, rede), a interação
+        // já estava salva e o toast dizia "sucesso", mas
+        // data_ultima_interacao/proximo_followup do contato ficavam
+        // silenciosamente desatualizados (alimentam Atividades de
+        // hoje/atrasadas). Best-effort de propósito (nunca desfaz a
+        // interação já confirmada), mas o usuário precisa saber.
+        const { error: erroContato } = await supabase
+          .from("contatos")
+          .update({
+            data_ultima_interacao: normalizarParaData(validado.payload.data),
+            proximo_followup: validado.payload.proximo_followup,
+          })
+          .eq("id", validado.payload.contato_id);
+        if (erroContato) {
+          console.error(
+            "[interacoes] falha ao atualizar data_ultima_interacao/proximo_followup do contato (não bloqueante)",
+            erroContato,
+          );
+          toast.error(
+            "Interação registrada, mas não foi possível atualizar a data do contato — verifique manualmente.",
+          );
+        }
       }
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["interacoes"] });
-      qc.invalidateQueries({ queryKey: ["contatos"] });
-      // Dashboard não consulta a tabela interacoes — mas registrar uma interação nova
-      // atualiza data_ultima_interacao/proximo_followup do CONTATO (acima), que sim
-      // alimenta "Atividades de hoje/atrasadas" — por isso invalida "contatos", não o
-      // prefixo inteiro (ver nota em contatos/index.tsx).
-      qc.invalidateQueries({ queryKey: ["dashboard", "contatos"] });
-      qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
+      // Esta mutation grava em DUAS tabelas: `interacoes` e, logo acima,
+      // `contatos` (data_ultima_interacao/proximo_followup). Até 2026-09-04 ela
+      // invalidava só 4 chaves à mão e deixava velhos, entre outros, a central
+      // de Atividades (staleTime de 2min), o kanban de /leads e os KPIs de
+      // follow-up vencido do Dashboard — todos leem `proximo_followup`.
+      invalidarCacheInteracoes(qc);
+      invalidarCacheContatos(qc);
       toast.success("Interação registrada");
-      setOpenDlg(false); setEditing(null);
+      setOpenDlg(false);
+      setEditing(null);
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível registrar a interação.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível registrar a interação.")),
   });
 
   const delMut = useMutation({
@@ -375,11 +472,11 @@ function InteracoesPage() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["interacoes"] });
-      qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
+      invalidarCacheInteracoes(qc);
       toast.success("Interação removida");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a interação.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a interação.")),
   });
 
   const bulkDelMut = useMutation({
@@ -388,31 +485,52 @@ function InteracoesPage() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["interacoes"] });
-      qc.invalidateQueries({ queryKey: ["interacoes-total-count"] });
+      invalidarCacheInteracoes(qc);
       toast.success("Interações removidas");
       setSelected(new Set());
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir as interações selecionadas.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível excluir as interações selecionadas.")),
   });
 
   return (
     <PageShell>
-      <PageHeader title="Interações" description={
-        isLoading
-          ? "Carregando interações…"
-          : isError
-            ? "Erro ao carregar interações — tente atualizar a página."
-            : `${totalInteracoesCount} interações · ${total} exibidas`
-      }
+      <PageHeader
+        title="Interações"
+        description={
+          isLoading
+            ? "Carregando interações…"
+            : isError
+              ? "Erro ao carregar interações — tente atualizar a página."
+              : // Sem filtro ativo, `total` JÁ é o total geral — mesma expressão de
+                // /empresas e /negócios (a contagem geral nem chega a ser buscada).
+                `${semFiltrosAtivos ? total : totalInteracoesCount} interações · ${total} exibidas`
+        }
         actions={
-          <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
+          <Dialog
+            open={openDlg}
+            onOpenChange={(o) => {
+              setOpenDlg(o);
+              if (!o) setEditing(null);
+            }}
+          >
             <DialogTrigger asChild>
-              <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" />Nova interação</Button>
+              <Button onClick={() => setEditing({ ...EMPTY })}>
+                <Plus className="h-4 w-4 mr-1" />
+                Nova interação
+              </Button>
             </DialogTrigger>
-            <InteracaoDialog value={editing} onChange={setEditing} empresas={empresas} responsaveis={responsaveis} onSubmit={() => editing && saveMut.mutate(editing)} saving={saveMut.isPending} />
+            <InteracaoDialog
+              value={editing}
+              onChange={setEditing}
+              empresas={empresas}
+              responsaveis={responsaveis}
+              onSubmit={() => editing && saveMut.mutate(editing)}
+              saving={saveMut.isPending}
+            />
           </Dialog>
-        } />
+        }
+      />
       {/* Canal e Responsável não têm equivalente em coluna/aba nesta página (auditoria
           de interface executiva) — ficam em "Filtros adicionais" em vez de sumir. */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -444,21 +562,41 @@ function InteracoesPage() {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="opt-filtro-canal-interacao">Canal</Label>
             <Select value={draftCanal} onValueChange={setDraftCanal}>
-              <SelectTrigger id="opt-filtro-canal-interacao"><SelectValue placeholder="Canal" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todos canais</SelectItem>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              <SelectTrigger id="opt-filtro-canal-interacao">
+                <SelectValue placeholder="Canal" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos canais</SelectItem>
+                {CANAIS.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="opt-filtro-resp-interacao">Responsável</Label>
             <Select value={draftResp} onValueChange={setDraftResp}>
-              <SelectTrigger id="opt-filtro-resp-interacao"><SelectValue placeholder="Responsável" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+              <SelectTrigger id="opt-filtro-resp-interacao">
+                <SelectValue placeholder="Responsável" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos responsáveis</SelectItem>
+                {responsaveis.map((r) => (
+                  <SelectItem key={r.id} value={r.id}>
+                    {r.nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
         </OptionalFilters>
         {(fCanal !== "all" || fResp !== "all") && (
           <>
-            {fCanal !== "all" && <ActiveFilterChip label={`Canal: ${fCanal}`} onRemove={() => setFCanal("all")} />}
+            {fCanal !== "all" && (
+              <ActiveFilterChip label={`Canal: ${fCanal}`} onRemove={() => setFCanal("all")} />
+            )}
             {fResp !== "all" && (
               <ActiveFilterChip
                 label={`Responsável: ${responsaveis.find((r) => r.id === fResp)?.nome ?? "—"}`}
@@ -473,55 +611,98 @@ function InteracoesPage() {
         count={selected.size}
         label="interação"
         onClear={() => setSelected(new Set())}
-        onDeleteConfirmed={(onDone) => bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })}
+        onDeleteConfirmed={(onDone) =>
+          bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })
+        }
         isPending={bulkDelMut.isPending}
       />
 
-      <Card>
+      {/* DataTableShell (auditoria de consolidação, 2026-09-04) — mesmo
+          núcleo compartilhado de Contatos/Empresas/Negócios/Tarefas: contém
+          a rolagem aqui, nunca na página, e cabeçalho gruda de verdade. */}
+      <DataTableShell>
+        <DataTableScrollArea>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-8"><Checkbox checked={allPagedSelected} aria-label="Selecionar todas" onCheckedChange={toggleAll} /></TableHead>
+              <TableHead className="w-8">
+                <Checkbox
+                  checked={allPagedSelected}
+                  aria-label="Selecionar todas"
+                  onCheckedChange={toggleAll}
+                />
+              </TableHead>
               <TableHead>Data</TableHead>
               <TableHead>Contato</TableHead>
               <TableHead>Empresa</TableHead>
               <TableHead>Canal / Tipo</TableHead>
               <TableHead>Resumo</TableHead>
-              <TableHead>Resultado</TableHead>
+              {/* Progressive disclosure (achado real, medido com dados
+                  representativos via fixture local de verificação — nunca
+                  gravado no banco): a coluna mais dispensável em 1366px —
+                  o Resumo (texto livre) já costuma conter o desfecho. */}
+              <TableHead className="hidden @[1150px]:table-cell">Resultado</TableHead>
               <TableHead>Próx. follow-up</TableHead>
               <TableHead>Responsável</TableHead>
-              <TableHead className="w-24"><span className="sr-only">Ações</span></TableHead>
+              <TableHead className="w-24">
+                <span className="sr-only">Ações</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {isLoading && (
+              <TableRow>
+                <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                  Carregando…
+                </TableCell>
+              </TableRow>
+            )}
             {isError && (
               <TableRow>
                 <TableCell colSpan={10} className="text-center text-destructive py-8">
                   Erro ao carregar interações.{" "}
-                  <button type="button" disabled={isRefetching} onClick={() => refetch()} className="underline hover:no-underline disabled:opacity-50">
+                  <button
+                    type="button"
+                    disabled={isRefetching}
+                    onClick={() => refetch()}
+                    className="underline hover:no-underline disabled:opacity-50"
+                  >
                     {isRefetching ? "Tentando…" : "Tentar novamente"}
                   </button>
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && !isError && total === 0 && (
-              <TableRow><TableCell colSpan={10}>
-                <EmptyState
-                  icon={MessageSquareText}
-                  title="Nenhuma interação registrada."
-                  description="Registre conversas, reuniões, respostas e follow-ups para manter o histórico comercial."
-                  action={
-                    <Button size="sm" onClick={() => { setEditing({ ...EMPTY }); setOpenDlg(true); }}>
-                      <Plus className="h-4 w-4 mr-1" /> Nova interação
-                    </Button>
-                  }
-                />
-              </TableCell></TableRow>
+              <TableRow>
+                <TableCell colSpan={10}>
+                  <EmptyState
+                    icon={MessageSquareText}
+                    title="Nenhuma interação registrada."
+                    description="Registre conversas, reuniões, respostas e follow-ups para manter o histórico comercial."
+                    action={
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setEditing({ ...EMPTY });
+                          setOpenDlg(true);
+                        }}
+                      >
+                        <Plus className="h-4 w-4 mr-1" /> Nova interação
+                      </Button>
+                    }
+                  />
+                </TableCell>
+              </TableRow>
             )}
             {paged.map((i) => (
               <TableRow key={i.id}>
-                <TableCell><Checkbox checked={selected.has(i.id)} aria-label={`Selecionar interação${i.contato ? ` de ${i.contato.nome}` : ""}`} onCheckedChange={() => toggleOne(i.id)} /></TableCell>
+                <TableCell>
+                  <Checkbox
+                    checked={selected.has(i.id)}
+                    aria-label={`Selecionar interação${i.contato ? ` de ${i.contato.nome}` : ""}`}
+                    onCheckedChange={() => toggleOne(i.id)}
+                  />
+                </TableCell>
                 <TableCell className="text-sm">
                   {new Date(i.data).toLocaleDateString("pt-BR")}
                   {/* Data digitada ≠ data capturada na hora. Numa tela de
@@ -537,12 +718,29 @@ function InteracoesPage() {
                   )}
                 </TableCell>
                 <TableCell className="text-sm">
-                  {i.contato ? <ContatoNomeLinkedin id={i.contato.id} nome={i.contato.nome} linkedin={i.contato.linkedin} fonte={i.contato.fonte} /> : "—"}
+                  {i.contato ? (
+                    <ContatoNomeLinkedin
+                      id={i.contato.id}
+                      nome={i.contato.nome}
+                      linkedin={i.contato.linkedin}
+                      fonte={i.contato.fonte}
+                    />
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
                 <TableCell className="text-sm">
-                  {i.empresa_id && empMap[i.empresa_id]
-                    ? <Link to="/empresas/$id" params={{ id: i.empresa_id }} className="hover:underline hover:text-accent">{empMap[i.empresa_id]}</Link>
-                    : "—"}
+                  {i.empresa_id && empMap[i.empresa_id] ? (
+                    <Link
+                      to="/empresas/$id"
+                      params={{ id: i.empresa_id }}
+                      className="hover:underline hover:text-accent"
+                    >
+                      {empMap[i.empresa_id]}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
                 <TableCell className="text-sm">
                   {/* Canal em branco é NULL de propósito (o registro rápido nunca
@@ -562,7 +760,9 @@ function InteracoesPage() {
                       fica só o que a pessoa escreveu. */}
                   {resumoSemMarcaDataManual(i.resumo) || "—"}
                 </TableCell>
-                <TableCell className="text-sm">{i.resultado ?? "—"}</TableCell>
+                <TableCell className="text-sm hidden @[1150px]:table-cell">
+                  {i.resultado ?? "—"}
+                </TableCell>
                 <TableCell className="text-sm">{formatDateBR(i.proximo_followup)}</TableCell>
                 <TableCell className="text-sm">
                   {/* Interação sem responsável é um achado de auditoria, não um
@@ -587,7 +787,10 @@ function InteracoesPage() {
                   <div className="flex justify-end">
                     <RowActionsMenu
                       label={`interação de ${rotulo(i.tipo)}`}
-                      onEdit={() => { setEditing(i); setOpenDlg(true); }}
+                      onEdit={() => {
+                        setEditing(i);
+                        setOpenDlg(true);
+                      }}
                       onDelete={() => setToDelete(i)}
                     />
                   </div>
@@ -596,20 +799,36 @@ function InteracoesPage() {
             ))}
           </TableBody>
         </Table>
-        <ListPagination page={safePage} totalPages={totalPages} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
-      </Card>
+        </DataTableScrollArea>
+        <ListPagination
+          page={safePage}
+          totalPages={totalPages}
+          totalItems={total}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPage}
+        />
+      </DataTableShell>
 
-      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
+      <AlertDialog
+        open={!!toDelete}
+        onOpenChange={(o) => {
+          if (!o) setToDelete(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remover interação?</AlertDialogTitle>
-            <AlertDialogDescription>Este registro de interação será removido permanentemente.</AlertDialogDescription>
+            <AlertDialogDescription>
+              Este registro de interação será removido permanentemente.
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delMut.isPending}
-              onClick={() => { if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) }); }}
+              onClick={() => {
+                if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) });
+              }}
             >
               Remover
             </AlertDialogAction>
@@ -621,18 +840,27 @@ function InteracoesPage() {
 }
 
 function InteracaoDialog({
-  value, onChange, empresas, responsaveis, onSubmit, saving,
+  value,
+  onChange,
+  empresas,
+  responsaveis,
+  onSubmit,
+  saving,
 }: {
   value: Partial<Interacao> | null;
   onChange: (v: Partial<Interacao> | null) => void;
-  empresas: Empresa[]; responsaveis: Responsavel[];
-  onSubmit: () => void; saving: boolean;
+  empresas: Empresa[];
+  responsaveis: Responsavel[];
+  onSubmit: () => void;
+  saving: boolean;
 }) {
   if (!value) return null;
   const set = (k: keyof Interacao, v: unknown) => onChange({ ...value, [k]: v });
   return (
     <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-      <DialogHeader><DialogTitle>{value.id ? "Editar interação" : "Nova interação"}</DialogTitle></DialogHeader>
+      <DialogHeader>
+        <DialogTitle>{value.id ? "Editar interação" : "Nova interação"}</DialogTitle>
+      </DialogHeader>
       {/* Só 2 grupos (não 5) — este é o formulário de uso mais frequente do CRM
           e precisa continuar rápido de preencher; agrupar demais aqui seria
           fricção, não clareza. */}
@@ -657,16 +885,40 @@ function InteracaoDialog({
           <div>
             <Label id="interacao-empresa-label">Empresa</Label>
             <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
-              <SelectTrigger aria-labelledby="interacao-empresa-label"><SelectValue placeholder="Auto pelo contato" /></SelectTrigger>
-              <SelectContent>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+              <SelectTrigger aria-labelledby="interacao-empresa-label">
+                <SelectValue placeholder="Auto pelo contato" />
+              </SelectTrigger>
+              <SelectContent>
+                {empresas.map((e) => (
+                  <SelectItem key={e.id} value={e.id}>
+                    {e.nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
-          <div><Label htmlFor="interacao-data">Data</Label><Input id="interacao-data" type="datetime-local" value={value.data?.slice(0,16) ?? ""} onChange={(e) => set("data", e.target.value)} /></div>
+          <div>
+            <Label htmlFor="interacao-data">Data</Label>
+            <Input
+              id="interacao-data"
+              type="datetime-local"
+              value={value.data?.slice(0, 16) ?? ""}
+              onChange={(e) => set("data", e.target.value)}
+            />
+          </div>
           <div>
             <Label id="interacao-canal-label">Canal</Label>
             <Select value={value.canal ?? ""} onValueChange={(v) => set("canal", v)}>
-              <SelectTrigger aria-labelledby="interacao-canal-label"><SelectValue /></SelectTrigger>
-              <SelectContent>{CANAIS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              <SelectTrigger aria-labelledby="interacao-canal-label">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CANAIS.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
         </FormSection>
@@ -683,11 +935,19 @@ function InteracaoDialog({
                 // diferente) — nunca deixa um Resultado que não faz mais sentido
                 // gravado em silêncio.
                 const resultadosDoNovoTipo = resultadosParaTipo(v);
-                const resultadoAindaValido = !!value.resultado && (resultadosDoNovoTipo as readonly string[]).includes(value.resultado);
-                onChange({ ...value, tipo: v, resultado: resultadoAindaValido ? value.resultado : null });
+                const resultadoAindaValido =
+                  !!value.resultado &&
+                  (resultadosDoNovoTipo as readonly string[]).includes(value.resultado);
+                onChange({
+                  ...value,
+                  tipo: v,
+                  resultado: resultadoAindaValido ? value.resultado : null,
+                });
               }}
             >
-              <SelectTrigger aria-labelledby="interacao-tipo-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+              <SelectTrigger aria-labelledby="interacao-tipo-label">
+                <SelectValue placeholder="Selecionar" />
+              </SelectTrigger>
               <SelectContent>
                 {/* value = canônico gravado no banco; label = rótulo humano. Tipo
                     representa exclusivamente O QUE ACONTECEU comercialmente — canal
@@ -706,27 +966,69 @@ function InteracaoDialog({
           <div>
             <Label id="interacao-resultado-label">Resultado</Label>
             <Select value={value.resultado ?? ""} onValueChange={(v) => set("resultado", v)}>
-              <SelectTrigger aria-labelledby="interacao-resultado-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
-              <SelectContent>{resultadosParaTipo(value.tipo).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              <SelectTrigger aria-labelledby="interacao-resultado-label">
+                <SelectValue placeholder="Selecionar" />
+              </SelectTrigger>
+              <SelectContent>
+                {resultadosParaTipo(value.tipo).map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
           <div className="col-span-2">
             <Label id="interacao-responsavel-label">Responsável comercial</Label>
-            <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
-              <SelectTrigger aria-labelledby="interacao-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
+            <Select
+              value={value.responsavel_id ?? "none"}
+              onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}
+            >
+              <SelectTrigger aria-labelledby="interacao-responsavel-label">
+                <SelectValue placeholder="Selecionar" />
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Sem responsável</SelectItem>
-                {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+                {responsaveis.map((r) => (
+                  <SelectItem key={r.id} value={r.id}>
+                    {r.nome}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
-          <div className="col-span-2"><Label htmlFor="interacao-resumo">Resumo</Label><Textarea id="interacao-resumo" rows={3} value={value.resumo ?? ""} onChange={(e) => set("resumo", e.target.value)} /></div>
-          <div className="col-span-2"><Label htmlFor="interacao-proxima-acao">Próxima ação</Label><Input id="interacao-proxima-acao" value={value.proxima_acao ?? ""} onChange={(e) => set("proxima_acao", e.target.value)} /></div>
-          <div><Label htmlFor="interacao-proximo-followup">Próximo follow-up</Label><Input id="interacao-proximo-followup" type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} /></div>
+          <div className="col-span-2">
+            <Label htmlFor="interacao-resumo">Resumo</Label>
+            <Textarea
+              id="interacao-resumo"
+              rows={3}
+              value={value.resumo ?? ""}
+              onChange={(e) => set("resumo", e.target.value)}
+            />
+          </div>
+          <div className="col-span-2">
+            <Label htmlFor="interacao-proxima-acao">Próxima ação</Label>
+            <Input
+              id="interacao-proxima-acao"
+              value={value.proxima_acao ?? ""}
+              onChange={(e) => set("proxima_acao", e.target.value)}
+            />
+          </div>
+          <div>
+            <Label htmlFor="interacao-proximo-followup">Próximo follow-up</Label>
+            <Input
+              id="interacao-proximo-followup"
+              type="date"
+              value={value.proximo_followup ?? ""}
+              onChange={(e) => set("proximo_followup", e.target.value || null)}
+            />
+          </div>
         </FormSection>
       </div>
       <DialogFooter>
-        <Button onClick={onSubmit} disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
+        <Button onClick={onSubmit} disabled={saving}>
+          {saving ? "Salvando…" : "Salvar"}
+        </Button>
       </DialogFooter>
     </DialogContent>
   );

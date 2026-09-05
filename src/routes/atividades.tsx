@@ -2,35 +2,69 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
 import { PriorityBadge } from "@/components/StatusBadge";
-import { ExternalLink, Copy, Check, CheckCircle2, X, CalendarClock, UserX } from "lucide-react";
+import { ExternalLink, Copy, Check, CheckCircle2, CalendarClock, UserX } from "lucide-react";
 import { isAtividadeAtrasada, isAtividadeHoje, podeReagendarCadencia } from "@/lib/crm/atividades";
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
 import { VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
-import { podeRegistrarVerificacaoAceite, getRotuloVerificacaoAceiteComPrazo, getMaxVerificacoesAceite } from "@/lib/crm/verificacoesAceite";
+import {
+  podeRegistrarVerificacaoAceite,
+  getRotuloVerificacaoAceiteComPrazo,
+  getMaxVerificacoesAceite,
+} from "@/lib/crm/verificacoesAceite";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { TaskLink } from "@/components/tarefas/TaskLink";
 import { JornadaCelula } from "@/components/comercial/JornadaCelula";
 import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import {
-  type ViewJanela, compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto,
+  type ViewJanela,
+  compararLinhas,
+  filtrarPorJanela,
+  aplicarFiltrosComuns,
+  PrazoBadge,
+  copiarTexto,
 } from "@/components/atividades/atividadesHelpers";
 import { OptionalFilters } from "@/components/OptionalFilters";
-import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
+import { ActiveFiltersRow, type ActiveFilterItem } from "@/components/ActiveFilters";
+import { FilterToolbar, FilterToolbarGroup } from "@/components/FilterToolbar";
 import { Label } from "@/components/ui/label";
 
 const PAGE_SIZE = 25;
 
 type AtividadesSearch = {
-  view?: string; tipo?: string; acao?: string; prioridade?: string; responsavel?: string; empresaId?: string;
+  view?: string;
+  tipo?: string;
+  acao?: string;
+  prioridade?: string;
+  responsavel?: string;
+  empresaId?: string;
+  /** Drill-down exato de Indicadores Comerciais ("Follow-ups comerciais
+   * vencidos" — auditoria de 2026-08-31): exclui `tipo === "verificar_aceite"`
+   * das abordagens exibidas, sem precisar de um segundo valor de `acao` que
+   * signifique "todas menos uma". Nunca combinado com `acao` (o card de
+   * origem usa um ou outro, nunca os dois). */
+  excluirAceite?: boolean;
 };
 
 export const Route = createFileRoute("/atividades")({
@@ -42,6 +76,7 @@ export const Route = createFileRoute("/atividades")({
     prioridade: typeof search.prioridade === "string" ? search.prioridade : undefined,
     responsavel: typeof search.responsavel === "string" ? search.responsavel : undefined,
     empresaId: typeof search.empresaId === "string" ? search.empresaId : undefined,
+    excluirAceite: search.excluirAceite === true || search.excluirAceite === "1" ? true : undefined,
   }),
 });
 
@@ -71,10 +106,20 @@ const NATUREZAS: { key: Natureza; label: string }[] = [
   { key: "oportunidades", label: "Oportunidades e negociações" },
 ];
 
-type AcaoAbordagem = "todas" | "enviar_convite" | "enviar_primeira_mensagem" | "verificar_resposta_apresentacao";
+type AcaoAbordagem =
+  | "todas"
+  | "enviar_convite"
+  | "verificar_aceite"
+  | "enviar_primeira_mensagem"
+  | "verificar_resposta_apresentacao";
 const ACOES_ABORDAGEM: { key: AcaoAbordagem; label: string }[] = [
   { key: "todas", label: "Todas as ações" },
   { key: "enviar_convite", label: "Enviar convite" },
+  // Adicionada para o drill-down exato de "Verificações de aceite vencidas"
+  // (Indicadores Comerciais, auditoria de 2026-08-31) — mesmo valor de
+  // AbordagemLinha.tipo já usado por getTipoAtividadeContato (atividades.ts),
+  // nunca uma segunda régua.
+  { key: "verificar_aceite", label: "Verificar aceite" },
   { key: "enviar_primeira_mensagem", label: "Enviar primeira mensagem" },
   { key: "verificar_resposta_apresentacao", label: "Verificar resposta da apresentação" },
 ];
@@ -84,9 +129,13 @@ function AtividadesPage() {
   const navigate = Route.useNavigate();
   const search = Route.useSearch();
 
-  const [viewJanela, setViewJanela] = useState<ViewJanela>(() => (isViewJanela(search.view) ? search.view : "todas"));
+  const [viewJanela, setViewJanela] = useState<ViewJanela>(() =>
+    isViewJanela(search.view) ? search.view : "todas",
+  );
   const [natureza, setNatureza] = useState<Natureza>("abordagens");
-  const [acao, setAcao] = useState<AcaoAbordagem>(() => (search.acao && ACAO_KEYS.has(search.acao) ? (search.acao as AcaoAbordagem) : "todas"));
+  const [acao, setAcao] = useState<AcaoAbordagem>(() =>
+    search.acao && ACAO_KEYS.has(search.acao) ? (search.acao as AcaoAbordagem) : "todas",
+  );
   const [somentePrioridadeAlta, setSomentePrioridadeAlta] = useState(search.prioridade === "alta");
   const [fResponsavel, setFResponsavel] = useState(search.responsavel ?? "all");
   const [fEmpresa, setFEmpresa] = useState(search.empresaId ?? "all");
@@ -137,12 +186,34 @@ function AtividadesPage() {
     navigate({ search: {} });
   };
 
-  const filtroAtivo = viewJanela !== "todas" || acao !== "todas" || somentePrioridadeAlta || fResponsavel !== "all" || fEmpresa !== "all";
+  // Drill-down exato de "Follow-ups comerciais vencidos" (Indicadores
+  // Comerciais) — nunca um estado local (é só-leitura da URL, o card de
+  // origem sempre define o valor, nunca um toggle nesta tela).
+  const excluirAceite = search.excluirAceite === true;
+
+  const filtroAtivo =
+    viewJanela !== "todas" ||
+    acao !== "todas" ||
+    excluirAceite ||
+    somentePrioridadeAlta ||
+    fResponsavel !== "all" ||
+    fEmpresa !== "all";
 
   const {
-    isLoading, isError, empresas, responsaveis, empresaMap, respMap,
-    abordagensRows, tarefasRows, oportunidadesRows, contatoMensagem, resumoGlobal,
-    reagendarContatoMut, reagendarTarefaMut, concluirTarefaMut,
+    isLoading,
+    isError,
+    empresas,
+    responsaveis,
+    empresaMap,
+    respMap,
+    abordagensRows,
+    tarefasRows,
+    oportunidadesRows,
+    contatoMensagem,
+    resumoGlobal,
+    reagendarContatoMut,
+    reagendarTarefaMut,
+    concluirTarefaMut,
     registrarVerificacaoAceiteMut,
   } = useAtividadesData();
   const salvandoPorContato = usePendingKeys();
@@ -160,41 +231,90 @@ function AtividadesPage() {
     dataAte: "",
   };
 
-  const abordagensNaJanela = useMemo(() => filtrarPorJanela(abordagensRows, viewJanela), [abordagensRows, viewJanela]);
-  const tarefasNaJanela = useMemo(() => filtrarPorJanela(tarefasRows, viewJanela), [tarefasRows, viewJanela]);
-  const oportunidadesNaJanela = useMemo(() => filtrarPorJanela(oportunidadesRows, viewJanela), [oportunidadesRows, viewJanela]);
+  const abordagensNaJanela = useMemo(
+    () => filtrarPorJanela(abordagensRows, viewJanela),
+    [abordagensRows, viewJanela],
+  );
+  const tarefasNaJanela = useMemo(
+    () => filtrarPorJanela(tarefasRows, viewJanela),
+    [tarefasRows, viewJanela],
+  );
+  const oportunidadesNaJanela = useMemo(
+    () => filtrarPorJanela(oportunidadesRows, viewJanela),
+    [oportunidadesRows, viewJanela],
+  );
 
   const abordagensExibidas = useMemo(() => {
-    const base = acao === "todas" ? abordagensNaJanela : abordagensNaJanela.filter((a) => a.tipo === acao);
-    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) => compararLinhas(a, b, viewJanela));
-  }, [abordagensNaJanela, acao, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela]);
+    let base =
+      acao === "todas" ? abordagensNaJanela : abordagensNaJanela.filter((a) => a.tipo === acao);
+    if (excluirAceite) base = base.filter((a) => a.tipo !== "verificar_aceite");
+    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) =>
+      compararLinhas(a, b, viewJanela),
+    );
+  }, [
+    abordagensNaJanela,
+    acao,
+    excluirAceite,
+    somentePrioridadeAlta,
+    fResponsavel,
+    fEmpresa,
+    viewJanela,
+  ]);
 
   const tarefasExibidas = useMemo(
-    () => aplicarFiltrosComuns(tarefasNaJanela, filtrosComuns).sort((a, b) => compararLinhas(a, b, viewJanela)),
+    () =>
+      aplicarFiltrosComuns(tarefasNaJanela, filtrosComuns).sort((a, b) =>
+        compararLinhas(a, b, viewJanela),
+      ),
     [tarefasNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela],
   );
   const oportunidadesExibidas = useMemo(() => {
-    const base = fTipo === "all" ? oportunidadesNaJanela : oportunidadesNaJanela.filter((o) => o.origem === fTipo);
-    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) => compararLinhas(a, b, viewJanela));
+    const base =
+      fTipo === "all"
+        ? oportunidadesNaJanela
+        : oportunidadesNaJanela.filter((o) => o.origem === fTipo);
+    return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) =>
+      compararLinhas(a, b, viewJanela),
+    );
   }, [oportunidadesNaJanela, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela]);
   // Oportunidades/negócios ativos sem próxima ação/data — nunca aparecem nas
   // janelas "hoje"/"atrasadas"/"futuras" (não têm data para julgar isso), mas
   // nunca podem simplesmente desaparecer sem aviso (só na aba "todas" já
   // aparecem normalmente, com "—" na coluna de data).
   const oportunidadesSemData = useMemo(
-    () => aplicarFiltrosComuns(oportunidadesRows.filter((o) => !o.dataPrevista), filtrosComuns),
+    () =>
+      aplicarFiltrosComuns(
+        oportunidadesRows.filter((o) => !o.dataPrevista),
+        filtrosComuns,
+      ),
     [oportunidadesRows, somentePrioridadeAlta, fResponsavel, fEmpresa],
   );
 
   // Paginação client-side por natureza — evita renderizar milhares de linhas de uma vez
   // (a base de contatos já passa de 2 mil; ver fetchAllRows acima).
   const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [natureza, viewJanela, acao, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa]);
-  const totalNatureza = natureza === "abordagens" ? abordagensExibidas.length : natureza === "tarefas" ? tarefasExibidas.length : oportunidadesExibidas.length;
+  useEffect(() => {
+    setPage(1);
+  }, [natureza, viewJanela, acao, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa]);
+  const totalNatureza =
+    natureza === "abordagens"
+      ? abordagensExibidas.length
+      : natureza === "tarefas"
+        ? tarefasExibidas.length
+        : oportunidadesExibidas.length;
   const totalPaginas = Math.max(1, Math.ceil(totalNatureza / PAGE_SIZE));
-  const abordagensPagina = useMemo(() => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [abordagensExibidas, page]);
-  const tarefasPagina = useMemo(() => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [tarefasExibidas, page]);
-  const oportunidadesPagina = useMemo(() => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [oportunidadesExibidas, page]);
+  const abordagensPagina = useMemo(
+    () => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [abordagensExibidas, page],
+  );
+  const tarefasPagina = useMemo(
+    () => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [tarefasExibidas, page],
+  );
+  const oportunidadesPagina = useMemo(
+    () => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [oportunidadesExibidas, page],
+  );
 
   // Jornada comercial das linhas VISÍVEIS — mesma régua e mesmo hook das visões
   // dedicadas (/atividades-hoje, /atividades-atrasadas), para as duas telas
@@ -226,26 +346,68 @@ function AtividadesPage() {
   const { modeloPorContato, carregandoInteracoes } = useModeloComercialPagina(contatosParaJornada);
 
   const { title, subtitle } = useMemo(() => {
-    if (viewJanela === "hoje") return { title: "Atividades de hoje", subtitle: "Ações comerciais previstas para hoje." };
-    if (viewJanela === "atrasadas") return { title: "Atividades atrasadas", subtitle: "Ações comerciais com prazo anterior a hoje e ainda pendentes." };
-    if (viewJanela === "futuras") return { title: "Atividades futuras", subtitle: "Ações comerciais previstas para depois de hoje." };
-    return { title: "Atividades comerciais", subtitle: "Central de ações comerciais por tipo de operação." };
+    if (viewJanela === "hoje")
+      return { title: "Atividades de hoje", subtitle: "Ações comerciais previstas para hoje." };
+    if (viewJanela === "atrasadas")
+      return {
+        title: "Atividades atrasadas",
+        subtitle: "Ações comerciais com prazo anterior a hoje e ainda pendentes.",
+      };
+    if (viewJanela === "futuras")
+      return {
+        title: "Atividades futuras",
+        subtitle: "Ações comerciais previstas para depois de hoje.",
+      };
+    return {
+      title: "Atividades comerciais",
+      subtitle: "Central de ações comerciais por tipo de operação.",
+    };
   }, [viewJanela]);
 
   function EstadoVazioSecao({ natureza }: { natureza: Natureza }) {
     if (viewJanela === "hoje") {
-      return <EmptyState icon={CheckCircle2} title="Nenhuma atividade prevista para hoje." description="Não há ações comerciais programadas para hoje." />;
+      return (
+        <EmptyState
+          icon={CheckCircle2}
+          title="Nenhuma atividade prevista para hoje."
+          description="Não há ações comerciais programadas para hoje."
+        />
+      );
     }
     if (viewJanela === "atrasadas") {
-      return <EmptyState icon={CheckCircle2} title="Nenhuma atividade atrasada." description="Todas as ações comerciais pendentes estão dentro do prazo." />;
+      return (
+        <EmptyState
+          icon={CheckCircle2}
+          title="Nenhuma atividade atrasada."
+          description="Todas as ações comerciais pendentes estão dentro do prazo."
+        />
+      );
     }
     if (natureza === "abordagens") {
-      return <EmptyState icon={CheckCircle2} title="Nenhuma abordagem pendente." description="Não há funcionários aguardando ação comercial neste filtro." />;
+      return (
+        <EmptyState
+          icon={CheckCircle2}
+          title="Nenhuma abordagem pendente."
+          description="Não há funcionários aguardando ação comercial neste filtro."
+        />
+      );
     }
     if (natureza === "tarefas") {
-      return <EmptyState icon={CheckCircle2} title="Nenhuma tarefa pendente." description="As tarefas comerciais estão em dia." />;
+      return (
+        <EmptyState
+          icon={CheckCircle2}
+          title="Nenhuma tarefa pendente."
+          description="As tarefas comerciais estão em dia."
+        />
+      );
     }
-    return <EmptyState icon={CheckCircle2} title="Nenhuma oportunidade com ação pendente." description="As oportunidades não possuem próximos passos pendentes neste filtro." />;
+    return (
+      <EmptyState
+        icon={CheckCircle2}
+        title="Nenhuma oportunidade com ação pendente."
+        description="As oportunidades não possuem próximos passos pendentes neste filtro."
+      />
+    );
   }
 
   const mostrarColunaAtraso = viewJanela === "atrasadas";
@@ -254,32 +416,27 @@ function AtividadesPage() {
     <PageShell>
       <PageHeader
         title={title}
-        description={isLoading ? "Carregando atividades…" : isError ? "Erro ao carregar atividades — tente atualizar a página." : subtitle}
+        description={
+          isLoading
+            ? "Carregando atividades…"
+            : isError
+              ? "Erro ao carregar atividades — tente atualizar a página."
+              : subtitle
+        }
       />
 
-      {filtroAtivo && (
-        <div className="flex items-center justify-between gap-2 mb-3 px-3 py-2 rounded-md border bg-accent/10 text-sm">
-          <span>
-            Filtro aplicado:{" "}
-            {[
-              viewJanela !== "todas" ? `Janela = ${VIEWS_JANELA.find((v) => v.key === viewJanela)?.label}` : null,
-              acao !== "todas" ? `Ação = ${ACOES_ABORDAGEM.find((a) => a.key === acao)?.label}` : null,
-              somentePrioridadeAlta ? "Só prioridade alta" : null,
-              fResponsavel !== "all" ? `Responsável = ${respMap[fResponsavel] ?? "—"}` : null,
-              fEmpresa !== "all" ? `Empresa = ${empresaMap[fEmpresa] ?? "—"}` : null,
-            ].filter(Boolean).join(" · ")}
-            {" · "}{resumoGlobal.totalHoje} hoje · {resumoGlobal.totalAtrasadas} atrasadas
-          </span>
-          <Button variant="ghost" size="sm" onClick={limparFiltros}>
-            <X className="h-4 w-4 mr-1" /> Limpar filtro
-          </Button>
-        </div>
-      )}
-
-      <Tabs value={viewJanela} onValueChange={(v) => changeViewJanela(v as ViewJanela)} className="mb-2">
-        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
+      {/* Nível 1 — JANELA DE TEMPO: segmented control (escolha mutuamente
+          exclusiva de quando as atividades acontecem). Contagem já embutida
+          no rótulo — nunca repetida depois num banner separado (refatoração
+          de hierarquia visual, 2026-09-04). */}
+      <Tabs
+        value={viewJanela}
+        onValueChange={(v) => changeViewJanela(v as ViewJanela)}
+        className="mb-2"
+      >
+        <TabsList variant="segmented" className="flex-wrap">
           {VIEWS_JANELA.map((v) => (
-            <TabsTrigger key={v.key} value={v.key}>
+            <TabsTrigger key={v.key} variant="segmented" value={v.key}>
               {v.label}
               {v.key === "hoje" && ` (${resumoGlobal.totalHoje})`}
               {v.key === "atrasadas" && ` (${resumoGlobal.totalAtrasadas})`}
@@ -289,85 +446,157 @@ function AtividadesPage() {
         </TabsList>
       </Tabs>
 
-      {/* Responsável/Empresa não têm equivalente em aba/categoria/coluna — ficam em
-          "Filtros adicionais". "Alta prioridade" continua um toggle compacto e
-          visível. changeResponsavel/changeEmpresa já gravam na URL — o painel só
-          adia a chamada para o clique em Aplicar (evita 1 navigate por tecla/clique
-          dentro do painel). */}
-      <div className="flex flex-wrap items-center gap-2 mb-3">
-        <Button
-          variant={somentePrioridadeAlta ? "default" : "outline"}
-          onClick={() => changePrioridadeAlta(!somentePrioridadeAlta)}
-        >
-          Alta prioridade
-        </Button>
-        <OptionalFilters
-          open={optFiltersOpen}
-          onOpenChange={(o) => {
-            if (o) {
-              setDraftResponsavel(fResponsavel);
-              setDraftEmpresa(fEmpresa);
-            }
-            setOptFiltersOpen(o);
-          }}
-          activeCount={(fResponsavel !== "all" ? 1 : 0) + (fEmpresa !== "all" ? 1 : 0)}
-          onApply={() => {
-            changeResponsavel(draftResponsavel);
-            changeEmpresa(draftEmpresa);
-          }}
-          onClear={() => {
-            changeResponsavel("all");
-            changeEmpresa("all");
-          }}
-        >
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="opt-filtro-resp-atividades-hub">Responsável</Label>
-            <Select value={draftResponsavel} onValueChange={setDraftResponsavel}>
-              <SelectTrigger id="opt-filtro-resp-atividades-hub"><SelectValue placeholder="Responsável" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos os responsáveis</SelectItem>
-                {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="opt-filtro-empresa-atividades-hub">Empresa</Label>
-            <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
-              <SelectTrigger id="opt-filtro-empresa-atividades-hub"><SelectValue placeholder="Empresa" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as empresas</SelectItem>
-                {empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-        </OptionalFilters>
-        {fResponsavel !== "all" && (
-          <ActiveFilterChip
-            label={`Responsável: ${responsaveis.find((r) => r.id === fResponsavel)?.nome ?? "—"}`}
-            onRemove={() => changeResponsavel("all")}
-          />
-        )}
-        {fEmpresa !== "all" && (
-          <ActiveFilterChip
-            label={`Empresa: ${empresas.find((e) => e.id === fEmpresa)?.nome ?? "—"}`}
-            onRemove={() => changeEmpresa("all")}
-          />
-        )}
-      </div>
-
+      {/* Nível 2 — TIPO: segmented control (abordagem/tarefa/oportunidade
+          nunca aparecem juntas na mesma tabela). */}
       <Tabs value={natureza} onValueChange={(v) => setNatureza(v as Natureza)} className="mb-3">
-        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-          <TabsTrigger value="abordagens">Abordagens ({abordagensExibidas.length})</TabsTrigger>
-          <TabsTrigger value="tarefas">Tarefas comerciais ({tarefasExibidas.length})</TabsTrigger>
-          <TabsTrigger value="oportunidades">Oportunidades e negociações ({oportunidadesExibidas.length})</TabsTrigger>
+        <TabsList variant="segmented" className="flex-wrap">
+          <TabsTrigger variant="segmented" value="abordagens">
+            Abordagens ({abordagensExibidas.length})
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="tarefas">
+            Tarefas comerciais ({tarefasExibidas.length})
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="oportunidades">
+            Oportunidades e negociações ({oportunidadesExibidas.length})
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
+      {/* "Alta prioridade" e "Filtros adicionais" são FILTROS, nunca um novo
+          nível de navegação — vivem na toolbar de filtros, não em mais uma
+          fileira de abas (refatoração de hierarquia visual, 2026-09-04).
+          changeResponsavel/changeEmpresa já gravam na URL — o painel só adia
+          a chamada para o clique em Aplicar (evita 1 navigate por tecla/
+          clique dentro do painel). */}
+      <FilterToolbar className="mb-2">
+        <FilterToolbarGroup>
+          <Button
+            variant={somentePrioridadeAlta ? "default" : "outline"}
+            onClick={() => changePrioridadeAlta(!somentePrioridadeAlta)}
+          >
+            Alta prioridade
+          </Button>
+          <OptionalFilters
+            open={optFiltersOpen}
+            onOpenChange={(o) => {
+              if (o) {
+                setDraftResponsavel(fResponsavel);
+                setDraftEmpresa(fEmpresa);
+              }
+              setOptFiltersOpen(o);
+            }}
+            activeCount={(fResponsavel !== "all" ? 1 : 0) + (fEmpresa !== "all" ? 1 : 0)}
+            onApply={() => {
+              changeResponsavel(draftResponsavel);
+              changeEmpresa(draftEmpresa);
+            }}
+            onClear={() => {
+              changeResponsavel("all");
+              changeEmpresa("all");
+            }}
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="opt-filtro-resp-atividades-hub">Responsável</Label>
+              <Select value={draftResponsavel} onValueChange={setDraftResponsavel}>
+                <SelectTrigger id="opt-filtro-resp-atividades-hub">
+                  <SelectValue placeholder="Responsável" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos os responsáveis</SelectItem>
+                  {responsaveis.map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="opt-filtro-empresa-atividades-hub">Empresa</Label>
+              <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
+                <SelectTrigger id="opt-filtro-empresa-atividades-hub">
+                  <SelectValue placeholder="Empresa" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas as empresas</SelectItem>
+                  {empresas.map((e) => (
+                    <SelectItem key={e.id} value={e.id}>
+                      {e.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </OptionalFilters>
+        </FilterToolbarGroup>
+      </FilterToolbar>
+
+      {/* Filtros ativos — versão compacta (refatoração de hierarquia visual,
+          2026-09-04): substitui o banner grande "Filtro aplicado: Janela = X
+          · Y hoje · Z atrasadas", que repetia números já visíveis nas abas
+          acima. Cada filtro é removível individualmente; "Limpar tudo" some
+          por trás de `onClearAll` quando não há nada para limpar. */}
+      <ActiveFiltersRow
+        className="mb-3"
+        onClearAll={filtroAtivo ? limparFiltros : undefined}
+        filtros={[
+          viewJanela !== "todas"
+            ? {
+                key: "janela",
+                label: VIEWS_JANELA.find((v) => v.key === viewJanela)?.label ?? viewJanela,
+                onRemove: () => changeViewJanela("todas"),
+              }
+            : null,
+          acao !== "todas"
+            ? {
+                key: "acao",
+                label: ACOES_ABORDAGEM.find((a) => a.key === acao)?.label ?? acao,
+                onRemove: () => changeAcao("todas"),
+              }
+            : null,
+          excluirAceite
+            ? {
+                key: "excluir-aceite",
+                label: "Só follow-up comercial",
+                onRemove: () =>
+                  navigate({ search: (prev) => ({ ...prev, excluirAceite: undefined }) }),
+              }
+            : null,
+          somentePrioridadeAlta
+            ? {
+                key: "prioridade-alta",
+                label: "Alta prioridade",
+                onRemove: () => changePrioridadeAlta(false),
+              }
+            : null,
+          fResponsavel !== "all"
+            ? {
+                key: "responsavel",
+                label: `Responsável: ${respMap[fResponsavel] ?? "—"}`,
+                onRemove: () => changeResponsavel("all"),
+              }
+            : null,
+          fEmpresa !== "all"
+            ? {
+                key: "empresa",
+                label: `Empresa: ${empresaMap[fEmpresa] ?? "—"}`,
+                onRemove: () => changeEmpresa("all"),
+              }
+            : null,
+        ].filter((f): f is ActiveFilterItem => f !== null)}
+      />
+
       {natureza === "abordagens" && (
         <>
+          {/* Nível 3 — AÇÃO: fileira de filtro (variant="filter"), mais leve
+              que Janela/Tipo — é a dimensão mais granular e opcional. */}
           <Tabs value={acao} onValueChange={(v) => changeAcao(v as AcaoAbordagem)} className="mb-3">
-            <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-              {ACOES_ABORDAGEM.map((a) => <TabsTrigger key={a.key} value={a.key}>{a.label}</TabsTrigger>)}
+            <TabsList variant="filter">
+              {ACOES_ABORDAGEM.map((a) => (
+                <TabsTrigger key={a.key} variant="filter" value={a.key}>
+                  {a.label}
+                </TabsTrigger>
+              ))}
             </TabsList>
           </Tabs>
 
@@ -389,16 +618,38 @@ function AtividadesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-                {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+                {isLoading && (
+                  <TableRow>
+                    <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                      Carregando…
+                    </TableCell>
+                  </TableRow>
+                )}
+                {isError && (
+                  <TableRow>
+                    <TableCell colSpan={11} className="text-center text-destructive py-8">
+                      Erro ao carregar atividades — tente atualizar a página.
+                    </TableCell>
+                  </TableRow>
+                )}
                 {!isLoading && !isError && abordagensExibidas.length === 0 && (
-                  <TableRow><TableCell colSpan={11}><EstadoVazioSecao natureza="abordagens" /></TableCell></TableRow>
+                  <TableRow>
+                    <TableCell colSpan={11}>
+                      <EstadoVazioSecao natureza="abordagens" />
+                    </TableCell>
+                  </TableRow>
                 )}
                 {abordagensPagina.map((a) => {
                   const mensagens = contatoMensagem.get(a.contatoId);
-                  const copiarRelevante = a.tipo === "enviar_convite" ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
-                    : a.tipo === "enviar_primeira_mensagem" ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
-                    : null;
+                  const copiarRelevante =
+                    a.tipo === "enviar_convite"
+                      ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
+                      : a.tipo === "enviar_primeira_mensagem"
+                        ? {
+                            label: "Copiar primeira mensagem",
+                            texto: mensagens?.mensagemPrimeiroContato,
+                          }
+                        : null;
                   const podeReagendar = podeReagendarCadencia(a);
                   // Mesma condição de AtividadesJanelaFixaView.tsx (fonte única de
                   // comportamento — ver STATUS_ELEGIVEIS_VERIFICACAO_ACEITE): sem
@@ -412,16 +663,40 @@ function AtividadesPage() {
                   return (
                     <TableRow key={a.contatoId}>
                       <TableCell className="text-sm">
-                        <ContatoNomeLinkedin id={a.contatoId} nome={a.contatoNome} linkedin={a.linkedin} />
+                        <ContatoNomeLinkedin
+                          id={a.contatoId}
+                          nome={a.contatoNome}
+                          linkedin={a.linkedin}
+                        />
                       </TableCell>
                       <TableCell className="text-sm">
-                        {a.empresaId ? <Link to="/empresas/$id" params={{ id: a.empresaId }} className="hover:underline hover:text-accent">{a.empresaNome}</Link> : "—"}
+                        {a.empresaId ? (
+                          <Link
+                            to="/empresas/$id"
+                            params={{ id: a.empresaId }}
+                            className="hover:underline hover:text-accent"
+                          >
+                            {a.empresaNome}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{[a.cargo, a.area].filter(Boolean).join(" · ") || "—"}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {[a.cargo, a.area].filter(Boolean).join(" · ") || "—"}
+                      </TableCell>
                       <TableCell className="text-sm">{a.statusCadencia}</TableCell>
-                      <TableCell className="text-sm max-w-[220px]" title={a.acaoRecomendada}>{a.acaoRecomendada}</TableCell>
-                      <TableCell className="text-sm">{a.dataPrevista ? formatDateBR(a.dataPrevista) : "—"}</TableCell>
-                      {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={a.dataPrevista} /></TableCell>}
+                      <TableCell className="text-sm max-w-[220px]" title={a.acaoRecomendada}>
+                        {a.acaoRecomendada}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {a.dataPrevista ? formatDateBR(a.dataPrevista) : "—"}
+                      </TableCell>
+                      {mostrarColunaAtraso && (
+                        <TableCell>
+                          <PrazoBadge dataPrevista={a.dataPrevista} />
+                        </TableCell>
+                      )}
                       <TableCell>
                         <JornadaCelula
                           modelo={modeloPorContato[a.contatoId]}
@@ -429,17 +704,43 @@ function AtividadesPage() {
                           carregando={carregandoInteracoes}
                         />
                       </TableCell>
-                      <TableCell>{a.prioridade ? <PriorityBadge value={a.prioridade} /> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>
+                      <TableCell>
+                        {a.prioridade ? (
+                          <PriorityBadge value={a.prioridade} />
+                        ) : (
+                          <span className="text-muted-foreground text-sm">—</span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-sm">{a.responsavelNome}</TableCell>
                       <TableCell>
                         <div className="flex gap-1 justify-end flex-wrap">
                           {getLinkedinHref(a.linkedin) && (
-                            <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn" aria-label="Abrir LinkedIn">
-                              <a href={getLinkedinHref(a.linkedin)!} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" /></a>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              asChild
+                              title="Abrir LinkedIn"
+                              aria-label="Abrir LinkedIn"
+                            >
+                              <a
+                                href={getLinkedinHref(a.linkedin)!}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
                             </Button>
                           )}
                           {copiarRelevante?.texto && (
-                            <Button size="icon" variant="ghost" title={copiarRelevante.label} aria-label={copiarRelevante.label} onClick={() => copiarTexto(copiarRelevante.texto!, copiarRelevante.label)}>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              title={copiarRelevante.label}
+                              aria-label={copiarRelevante.label}
+                              onClick={() =>
+                                copiarTexto(copiarRelevante.texto!, copiarRelevante.label)
+                              }
+                            >
                               <Copy className="h-4 w-4" />
                             </Button>
                           )}
@@ -470,7 +771,22 @@ function AtividadesPage() {
                             </Button>
                           ) : (
                             podeReagendar && (
-                              <Button size="icon" variant="ghost" disabled={reagendarContatoMut.isPending} title={a.rotuloReagendar!} aria-label={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia, empresaId: a.empresaId, responsavelId: a.responsavelId, prazoAnterior: a.dataPrevista })}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                disabled={reagendarContatoMut.isPending}
+                                title={a.rotuloReagendar!}
+                                aria-label={a.rotuloReagendar!}
+                                onClick={() =>
+                                  reagendarContatoMut.mutate({
+                                    id: a.contatoId,
+                                    status: a.statusCadencia,
+                                    empresaId: a.empresaId,
+                                    responsavelId: a.responsavelId,
+                                    prazoAnterior: a.dataPrevista,
+                                  })
+                                }
+                              >
                                 <CalendarClock className="h-4 w-4 text-warning-foreground" />
                               </Button>
                             )
@@ -482,7 +798,13 @@ function AtividadesPage() {
                 })}
               </TableBody>
             </Table>
-            <ListPagination page={page} totalPages={totalPaginas} totalItems={abordagensExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+            <ListPagination
+              page={page}
+              totalPages={totalPaginas}
+              totalItems={abordagensExibidas.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
           </Card>
         </>
       )}
@@ -506,25 +828,68 @@ function AtividadesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-              {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                    Carregando…
+                  </TableCell>
+                </TableRow>
+              )}
+              {isError && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center text-destructive py-8">
+                    Erro ao carregar atividades — tente atualizar a página.
+                  </TableCell>
+                </TableRow>
+              )}
               {!isLoading && !isError && tarefasExibidas.length === 0 && (
-                <TableRow><TableCell colSpan={11}><EstadoVazioSecao natureza="tarefas" /></TableCell></TableRow>
+                <TableRow>
+                  <TableCell colSpan={11}>
+                    <EstadoVazioSecao natureza="tarefas" />
+                  </TableCell>
+                </TableRow>
               )}
               {tarefasPagina.map((t) => (
                 <TableRow key={t.id}>
-                  <TableCell className="text-sm font-medium"><TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink></TableCell>
+                  <TableCell className="text-sm font-medium">
+                    <TaskLink taskId={t.id} titulo={t.titulo}>
+                      {t.titulo}
+                    </TaskLink>
+                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                   <TableCell className="text-sm">
-                    {t.empresaId ? <Link to="/empresas/$id" params={{ id: t.empresaId }} className="hover:underline hover:text-accent">{t.empresaNome}</Link> : "—"}
+                    {t.empresaId ? (
+                      <Link
+                        to="/empresas/$id"
+                        params={{ id: t.empresaId }}
+                        className="hover:underline hover:text-accent"
+                      >
+                        {t.empresaNome}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
                   </TableCell>
                   <TableCell className="text-sm">
                     {t.contatos.length === 0 && "—"}
                     {t.contatos.length > 0 && (
-                      <div className="flex items-center gap-1 flex-wrap" aria-label={formatarContatosResumo(t.contatos)}>
-                        <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} />
+                      <div
+                        className="flex items-center gap-1 flex-wrap"
+                        aria-label={formatarContatosResumo(t.contatos)}
+                      >
+                        <ContatoNomeLinkedin
+                          id={t.contatos[0].id}
+                          nome={t.contatos[0].nome}
+                          linkedin={t.contatos[0].linkedin}
+                        />
                         {t.contatos.length > 1 && (
-                          <span className="text-xs text-muted-foreground shrink-0" title={t.contatos.slice(1).map((c) => c.nome).join(", ")}>
+                          <span
+                            className="text-xs text-muted-foreground shrink-0"
+                            title={t.contatos
+                              .slice(1)
+                              .map((c) => c.nome)
+                              .join(", ")}
+                          >
                             +{t.contatos.length - 1}
                           </span>
                         )}
@@ -533,7 +898,9 @@ function AtividadesPage() {
                   </TableCell>
                   <TableCell>
                     <JornadaCelula
-                      modelo={t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined}
+                      modelo={
+                        t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined
+                      }
                       nomePorResponsavel={respMap}
                       carregando={carregandoInteracoes && t.contatos.length === 1}
                       motivoAusencia={
@@ -545,23 +912,57 @@ function AtividadesPage() {
                       }
                     />
                   </TableCell>
-                  <TableCell className="text-sm">{t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}</TableCell>
-                  {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={t.dataPrevista} /></TableCell>}
-                  <TableCell>{t.prioridade ? <PriorityBadge value={t.prioridade} /> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>
+                  <TableCell className="text-sm">
+                    {t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}
+                  </TableCell>
+                  {mostrarColunaAtraso && (
+                    <TableCell>
+                      <PrazoBadge dataPrevista={t.dataPrevista} />
+                    </TableCell>
+                  )}
+                  <TableCell>
+                    {t.prioridade ? (
+                      <PriorityBadge value={t.prioridade} />
+                    ) : (
+                      <span className="text-muted-foreground text-sm">—</span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-sm">{t.status}</TableCell>
                   <TableCell className="text-sm">{t.responsavelNome}</TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
-                      <Button size="icon" variant="ghost" disabled={concluirTarefaMut.isPending} title="Marcar concluída" aria-label="Marcar concluída" onClick={() => concluirTarefaMut.mutate(t.id)}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        disabled={concluirTarefaMut.isPending}
+                        title="Marcar concluída"
+                        aria-label="Marcar concluída"
+                        onClick={() => concluirTarefaMut.mutate(t.id)}
+                      >
                         <Check className="h-4 w-4 text-success" />
                       </Button>
                       {isAtividadeAtrasada(t) && (
-                        <Button size="icon" variant="ghost" disabled={reagendarTarefaMut.isPending} title="Reagendar +1 dia" aria-label="Reagendar +1 dia" onClick={() => reagendarTarefaMut.mutate(t.id)}>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          disabled={reagendarTarefaMut.isPending}
+                          title="Reagendar +1 dia"
+                          aria-label="Reagendar +1 dia"
+                          onClick={() => reagendarTarefaMut.mutate(t.id)}
+                        >
                           <CalendarClock className="h-4 w-4 text-warning-foreground" />
                         </Button>
                       )}
-                      <Button size="icon" variant="ghost" asChild title="Abrir tarefa" aria-label="Abrir tarefa">
-                        <Link to="/tarefas/$id" params={{ id: t.id }}><ExternalLink className="h-4 w-4" /></Link>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        asChild
+                        title="Abrir tarefa"
+                        aria-label="Abrir tarefa"
+                      >
+                        <Link to="/tarefas/$id" params={{ id: t.id }}>
+                          <ExternalLink className="h-4 w-4" />
+                        </Link>
                       </Button>
                     </div>
                   </TableCell>
@@ -569,77 +970,153 @@ function AtividadesPage() {
               ))}
             </TableBody>
           </Table>
-          <ListPagination page={page} totalPages={totalPaginas} totalItems={tarefasExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+          <ListPagination
+            page={page}
+            totalPages={totalPaginas}
+            totalItems={tarefasExibidas.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+          />
         </Card>
       )}
 
       {natureza === "oportunidades" && (
         <>
           <Tabs value={fTipo} onValueChange={(v) => setFTipo(v as typeof fTipo)} className="mb-3">
-            <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-              <TabsTrigger value="all">Todos os tipos</TabsTrigger>
-              <TabsTrigger value="oportunidade">Oportunidades</TabsTrigger>
-              <TabsTrigger value="negocio">Negociações</TabsTrigger>
+            <TabsList variant="filter">
+              <TabsTrigger variant="filter" value="all">
+                Todos os tipos
+              </TabsTrigger>
+              <TabsTrigger variant="filter" value="oportunidade">
+                Oportunidades
+              </TabsTrigger>
+              <TabsTrigger variant="filter" value="negocio">
+                Negociações
+              </TabsTrigger>
             </TabsList>
           </Tabs>
           {oportunidadesSemData.length > 0 && viewJanela !== "todas" && (
             <div className="mb-3 text-sm rounded-md border border-warning/40 bg-warning/10 text-warning-foreground px-3 py-2">
-              {oportunidadesSemData.length} oportunidade(s)/negócio(s) ativo(s) sem próxima ação definida — não
-              aparecem nesta janela porque não têm data, mas continuam pendentes de acompanhamento. Veja a aba "Todas".
+              {oportunidadesSemData.length} oportunidade(s)/negócio(s) ativo(s) sem próxima ação
+              definida — não aparecem nesta janela porque não têm data, mas continuam pendentes de
+              acompanhamento. Veja a aba "Todas".
             </div>
           )}
           <Card>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Oportunidade / Negócio</TableHead>
-                <TableHead>Empresa</TableHead>
-                <TableHead>Etapa / Status</TableHead>
-                <TableHead>Valor</TableHead>
-                <TableHead>Probabilidade</TableHead>
-                <TableHead>Próximo passo</TableHead>
-                <TableHead>Próximo follow-up</TableHead>
-                {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
-                <TableHead>Responsável</TableHead>
-                <TableHead className="w-40">Ações</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-              {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
-              {!isLoading && !isError && oportunidadesExibidas.length === 0 && (
-                <TableRow><TableCell colSpan={10}><EstadoVazioSecao natureza="oportunidades" /></TableCell></TableRow>
-              )}
-              {oportunidadesPagina.map((o) => (
-                <TableRow key={`${o.origem}:${o.id}`}>
-                  <TableCell className="text-sm font-medium">{o.nome}</TableCell>
-                  <TableCell className="text-sm">
-                    {o.empresaId ? <Link to="/empresas/$id" params={{ id: o.empresaId }} className="hover:underline hover:text-accent">{o.empresaNome}</Link> : "—"}
-                  </TableCell>
-                  <TableCell className="text-sm">{o.etapaOuStatus}</TableCell>
-                  <TableCell className="text-sm">{o.valor != null ? o.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }) : "—"}</TableCell>
-                  <TableCell className="text-sm">{o.probabilidade != null ? `${o.probabilidade}%` : "—"}</TableCell>
-                  <TableCell className="text-sm max-w-[200px]" title={o.proximoPasso ?? undefined}>{o.proximoPasso ?? "—"}</TableCell>
-                  <TableCell className="text-sm">{o.dataPrevista ? formatDateBR(o.dataPrevista) : "—"}</TableCell>
-                  {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={o.dataPrevista} /></TableCell>}
-                  <TableCell className="text-sm">{o.responsavelNome}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1 justify-end flex-wrap">
-                      {o.origem === "negocio" ? (
-                        <Button size="sm" variant="ghost" asChild><Link to="/negocios/$id" params={{ id: o.id }}>Abrir negócio</Link></Button>
-                      ) : (
-                        <Button size="sm" variant="ghost" asChild><Link to="/oportunidades">Abrir oportunidade</Link></Button>
-                      )}
-                      <Button size="sm" variant="ghost" asChild><Link to="/interacoes">Registrar interação</Link></Button>
-                      <Button size="sm" variant="ghost" asChild><Link to="/tarefas">Criar tarefa</Link></Button>
-                    </div>
-                  </TableCell>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Oportunidade / Negócio</TableHead>
+                  <TableHead>Empresa</TableHead>
+                  <TableHead>Etapa / Status</TableHead>
+                  <TableHead>Valor</TableHead>
+                  <TableHead>Probabilidade</TableHead>
+                  <TableHead>Próximo passo</TableHead>
+                  <TableHead>Próximo follow-up</TableHead>
+                  {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
+                  <TableHead>Responsável</TableHead>
+                  <TableHead className="w-40">Ações</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <ListPagination page={page} totalPages={totalPaginas} totalItems={oportunidadesExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
-        </Card>
+              </TableHeader>
+              <TableBody>
+                {isLoading && (
+                  <TableRow>
+                    <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                      Carregando…
+                    </TableCell>
+                  </TableRow>
+                )}
+                {isError && (
+                  <TableRow>
+                    <TableCell colSpan={10} className="text-center text-destructive py-8">
+                      Erro ao carregar atividades — tente atualizar a página.
+                    </TableCell>
+                  </TableRow>
+                )}
+                {!isLoading && !isError && oportunidadesExibidas.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={10}>
+                      <EstadoVazioSecao natureza="oportunidades" />
+                    </TableCell>
+                  </TableRow>
+                )}
+                {oportunidadesPagina.map((o) => (
+                  <TableRow key={`${o.origem}:${o.id}`}>
+                    <TableCell className="text-sm font-medium">{o.nome}</TableCell>
+                    <TableCell className="text-sm">
+                      {o.empresaId ? (
+                        <Link
+                          to="/empresas/$id"
+                          params={{ id: o.empresaId }}
+                          className="hover:underline hover:text-accent"
+                        >
+                          {o.empresaNome}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm">{o.etapaOuStatus}</TableCell>
+                    <TableCell className="text-sm">
+                      {o.valor != null
+                        ? o.valor.toLocaleString("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                            maximumFractionDigits: 0,
+                          })
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {o.probabilidade != null ? `${o.probabilidade}%` : "—"}
+                    </TableCell>
+                    <TableCell
+                      className="text-sm max-w-[200px]"
+                      title={o.proximoPasso ?? undefined}
+                    >
+                      {o.proximoPasso ?? "—"}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {o.dataPrevista ? formatDateBR(o.dataPrevista) : "—"}
+                    </TableCell>
+                    {mostrarColunaAtraso && (
+                      <TableCell>
+                        <PrazoBadge dataPrevista={o.dataPrevista} />
+                      </TableCell>
+                    )}
+                    <TableCell className="text-sm">{o.responsavelNome}</TableCell>
+                    <TableCell>
+                      <div className="flex gap-1 justify-end flex-wrap">
+                        {o.origem === "negocio" ? (
+                          <Button size="sm" variant="ghost" asChild>
+                            <Link to="/negocios/$id" params={{ id: o.id }}>
+                              Abrir negócio
+                            </Link>
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="ghost" asChild>
+                            <Link to="/oportunidades">Abrir oportunidade</Link>
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link to="/interacoes">Registrar interação</Link>
+                        </Button>
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link to="/tarefas">Criar tarefa</Link>
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <ListPagination
+              page={page}
+              totalPages={totalPaginas}
+              totalItems={oportunidadesExibidas.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
+          </Card>
         </>
       )}
     </PageShell>

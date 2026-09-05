@@ -14,7 +14,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   Select,
@@ -24,14 +23,34 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AbrirLinkedinsButton } from "@/components/atividades/AbrirLinkedinsButton";
-import { StatusBadge, PriorityBadge, SituacaoBadge } from "@/components/StatusBadge";
+import { RowActionsMenu } from "@/components/RowActionsMenu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { InlineBadgeSelect, InlineSelect, InlineMultiSelect } from "@/components/InlineEdit";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import { ConflitoEmpresaDialog } from "@/components/ConflitoEmpresaDialog";
+import { useConflitoEmpresaEmAgendamento } from "@/hooks/useConflitoEmpresaEmAgendamento";
 import { ImportarContatosEmpresaDialog } from "@/components/importacao/ImportarContatosEmpresaDialog";
 import { ProximaAcaoCard } from "@/components/ProximaAcaoCard";
-import { ProximaAcaoDialog, type ProximaAcaoFormValues } from "@/components/empresas/ProximaAcaoDialog";
+import {
+  ProximaAcaoDialog,
+  type ProximaAcaoFormValues,
+} from "@/components/empresas/ProximaAcaoDialog";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, ArrowRight, Pencil, Plus, ExternalLink, CheckCircle2, CalendarClock, XCircle, Trash2, Download, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Pencil,
+  Plus,
+  ExternalLink,
+  CheckCircle2,
+  CalendarClock,
+  XCircle,
+  Trash2,
+  Download,
+  Upload,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   STATUS_EMPRESA,
@@ -50,7 +69,11 @@ import {
   ActiveFilterChip,
 } from "@/components/FilterableColumnHeader";
 import { Input } from "@/components/ui/input";
-import { filtrarContatosSecao, statusPresentesNaSecao, OPCAO_SEM_AREA } from "@/lib/crm/filtrosContatoEmpresa";
+import {
+  filtrarContatosSecao,
+  statusPresentesNaSecao,
+  OPCAO_SEM_AREA,
+} from "@/lib/crm/filtrosContatoEmpresa";
 import { IconeObservacao } from "@/components/IconeObservacao";
 import { JornadaComercial } from "@/components/comercial/JornadaComercial";
 import { AcoesRapidasContato } from "@/components/comercial/AcoesRapidasContato";
@@ -58,7 +81,7 @@ import { OrigemLeadBadge } from "@/components/comercial/OrigemLeadBadge";
 import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import type { ModeloComercialContato } from "@/lib/crm/modeloComercial";
 import {
-  situacaoEmpresa,
+  statusComercialEmpresa,
   getProximaAcaoEmpresa,
   agruparContatosEmpresa,
   isEmpresaNaoMapeada,
@@ -73,11 +96,20 @@ import {
   STATUS_ABORDADO_ENCERRADO,
 } from "@/lib/crm/situacao";
 import {
-  protegerPatchPerdaMotivos, comSelectPerdaMotivos,
-  comSelectServicosProdutos, protegerPatchServicosProduto, garantirPatchNaoVazio,
+  protegerPatchPerdaMotivos,
+  comSelectPerdaMotivos,
+  comSelectServicosProdutos,
+  protegerPatchServicosProduto,
+  garantirPatchNaoVazio,
   comSelectVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
-import { formatDateBR, formatMoeda, getLinkedinHref, getSafeExternalHref, mensagemErroAmigavel } from "@/lib/crm/format";
+import {
+  formatDateBR,
+  formatMoeda,
+  getLinkedinHref,
+  getSafeExternalHref,
+  mensagemErroAmigavel,
+} from "@/lib/crm/format";
 import { toCSV, downloadCSV, slugifyNomeEmpresa } from "@/lib/crm/csv";
 import { getSituacaoNegociosEmpresa, STATUS_RESUMO_LABEL } from "@/lib/crm/negocios";
 import {
@@ -90,12 +122,19 @@ import {
 import { contatoTemAcaoPendente, contatoTemFollowupVencido } from "@/lib/crm/verificacoesAceite";
 import { useAuth } from "@/lib/auth/AuthProvider";
 import { atualizarContatoComTransicaoStatus } from "@/lib/crm/historico";
-import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
+import { invalidarCacheContatos, invalidarCacheEmpresas } from "@/lib/crm/cacheKeys";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/empresas/$id")({
@@ -164,6 +203,17 @@ function EmpresaDetailPage() {
   const [openEdit, setOpenEdit] = useState(false);
   const [edit, setEdit] = useState<Partial<Empresa> | null>(null);
   const [importarContatosOpen, setImportarContatosOpen] = useState(false);
+  // Reestruturação em tabs (redesign "Precision Enterprise", 2026-09-05 —
+  // Seção 10): os 5 grupos de contato + Negócios + Observações eram 7 Cards
+  // empilhados, sempre todos renderizados ao mesmo tempo. "aba" separa
+  // Visão geral/Contatos/Negócios; "grupoContato" (segmentado, dentro da aba
+  // Contatos) garante que só UM dos 5 grupos renderiza por vez — nunca mais
+  // os 5 simultâneos (nem o caso extremo de uma seção com centenas de
+  // contatos abertos ao lado de outras 4 seções completas).
+  const [aba, setAba] = useState<"visao-geral" | "contatos" | "negocios">("visao-geral");
+  const [grupoContato, setGrupoContato] = useState<
+    "agendamento" | "conectado" | "nutricao" | "encerrado" | "nao-abordado"
+  >("agendamento");
 
   const {
     data: empresa,
@@ -175,9 +225,13 @@ function EmpresaDetailPage() {
   } = useQuery({
     queryKey: ["empresa", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("empresas")
-        .select("id,nome,pais,estado,segmento,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id,mapeada")
-        .eq("id", id).single();
+      const { data, error } = await supabase
+        .from("empresas")
+        .select(
+          "id,nome,pais,estado,segmento,tipo_operacao,porte,website,linkedin,status,prioridade,observacoes,responsavel_id,mapeada",
+        )
+        .eq("id", id)
+        .single();
       if (error) throw error;
       return data as Empresa;
     },
@@ -222,12 +276,7 @@ function EmpresaDetailPage() {
       return data as Oportunidade[];
     },
   });
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () =>
-      ((await supabase.from("responsaveis").select("id,nome").order("nome"))
-        .data as Responsavel[]) ?? [],
-  });
+  const { data: responsaveis = [] } = useResponsaveis();
   const { data: negocios = [] } = useQuery({
     queryKey: ["negocios-por-empresa", id],
     queryFn: async () => {
@@ -246,10 +295,12 @@ function EmpresaDetailPage() {
     [responsaveis],
   );
 
-  const situacao = useMemo(
-    () => situacaoEmpresa(contatos, oportunidades),
-    [contatos, oportunidades],
-  );
+  // Situação comercial da empresa = status canônico mais avançado entre os
+  // contatos vinculados (statusComercialEmpresa, situacao.ts) — substitui
+  // `situacaoEmpresa`/SituacaoBadge (removidos nesta tarefa, fechamento da
+  // taxonomia canônica de 2026-09-04): nunca mais um vocabulário próprio
+  // ("Conversa ativa"...) divergente do status literal exibido ao lado.
+  const statusComercial = useMemo(() => statusComercialEmpresa(contatos), [contatos]);
   const proximaAcao = useMemo(
     () => getProximaAcaoEmpresa(contatos, oportunidades),
     [contatos, oportunidades],
@@ -265,13 +316,7 @@ function EmpresaDetailPage() {
   // Classificação única (agruparContatosEmpresa, situacao.ts) — fonte dos 5
   // BLOCOS DE LISTA desta página (cada contato aparece numa única lista).
   const grupos = useMemo(() => agruparContatosEmpresa(contatos), [contatos]);
-  const {
-    naoAbordados,
-    conectados,
-    abordadosAtivos,
-    abordadosEncerrados,
-    emAgendamento,
-  } = grupos;
+  const { naoAbordados, conectados, abordadosAtivos, abordadosEncerrados, emAgendamento } = grupos;
 
   // Cards do topo "Ainda não abordados"/"Conectados"/"Já abordados" — DIMENSÕES
   // INDEPENDENTES, não uma partição: um contato "Conectado" sem mensagem conta
@@ -348,15 +393,12 @@ function EmpresaDetailPage() {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["empresa", id] });
-      qc.invalidateQueries({ queryKey: ["empresas"] });
-      // Este diálogo edita status/prioridade/responsável — os mesmos campos que a edição
-      // inline em empresas/index.tsx já invalida no Dashboard; faltava aqui (achado desta auditoria).
-      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
+      invalidarCacheEmpresas(qc);
       toast.success("Empresa atualizada");
       setOpenEdit(false);
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a empresa.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a empresa.")),
   });
 
   // Toggle imediato, fora do diálogo de edição (mesmo padrão de negocios/$id.tsx
@@ -380,9 +422,7 @@ function EmpresaDetailPage() {
       return { anterior };
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["empresa", id] });
-      qc.invalidateQueries({ queryKey: ["empresas"] });
-      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
+      invalidarCacheEmpresas(qc);
       toast.success("Empresa atualizada");
     },
     onError: (e: Error, _mapeada, context) => {
@@ -449,9 +489,12 @@ function EmpresaDetailPage() {
       const csv = toCSV(linhas);
       const data = new Date().toISOString().slice(0, 10);
       downloadCSV(`contatos-${slugifyNomeEmpresa(empresa!.nome)}-${data}.csv`, csv);
-      toast.success(`${rows.length} contato${rows.length === 1 ? "" : "s"} exportado${rows.length === 1 ? "" : "s"}`);
+      toast.success(
+        `${rows.length} contato${rows.length === 1 ? "" : "s"} exportado${rows.length === 1 ? "" : "s"}`,
+      );
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível exportar os contatos desta empresa.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível exportar os contatos desta empresa.")),
   });
 
   // Edição rápida (chips) dos contatos direto nesta página — mesmo padrão e
@@ -475,23 +518,25 @@ function EmpresaDetailPage() {
       await atualizarContatoComTransicaoStatus(supabase, {
         id: contatoId,
         patch: patchProtegido,
-        transicao: historicoStatusAnterior !== undefined && patch.status
-          ? { statusAnterior: historicoStatusAnterior, statusNovo: patch.status, empresaId: id, origemAlteracao: "pagina_empresa" }
-          : undefined,
+        transicao:
+          historicoStatusAnterior !== undefined && patch.status
+            ? {
+                statusAnterior: historicoStatusAnterior,
+                statusNovo: patch.status,
+                empresaId: id,
+                origemAlteracao: "pagina_empresa",
+              }
+            : undefined,
       });
     },
     onSuccess: () => {
-      // Lista própria desta página + o mesmo conjunto usado por
-      // contatos/index.tsx (achado desta auditoria: a lista aqui estava
-      // desatualizada em relação a invalidarCacheContatos — faltavam
-      // "alta-prioridade", "atividades/contatos" e "contatos-min-nome",
-      // deixando o Dashboard e as telas de Atividades desatualizados após
-      // editar status/prioridade de um contato por aqui).
-      qc.invalidateQueries({ queryKey: ["contatos-por-empresa", id] });
+      // ["contatos-por-empresa"] (a lista desta página) faz parte do conjunto
+      // único desde 2026-09-04 — nada a invalidar à mão aqui.
       invalidarCacheContatos(qc);
       toast.success("Contato atualizado");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar o contato.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar o contato.")),
   });
   // Estado de salvamento por CONTATO+CAMPO (nunca a mutation inteira) — ver
   // src/hooks/usePendingKeys.ts e mesma correção em contatos/index.tsx.
@@ -501,6 +546,7 @@ function EmpresaDetailPage() {
     patch: PatchRegraFollowup;
     statusAnterior: string;
   } | null>(null);
+  const conflitoEmpresa = useConflitoEmpresaEmAgendamento();
 
   // Exclusão segura de contato direto do card — mesma mutation centralizada
   // (src/hooks/useExcluirContato.ts) usada no perfil do contato e na
@@ -520,7 +566,9 @@ function EmpresaDetailPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("proxima_acao_empresa")
-        .select("id,descricao,status,data_prevista,hora,prioridade,responsavel_id,contato_id,proximo_contato_sugerido_id,observacoes,created_at")
+        .select(
+          "id,descricao,status,data_prevista,hora,prioridade,responsavel_id,contato_id,proximo_contato_sugerido_id,observacoes,created_at",
+        )
         .eq("empresa_id", id)
         .in("status", ["pendente", "reagendada"])
         .order("created_at", { ascending: false })
@@ -584,19 +632,30 @@ function EmpresaDetailPage() {
       toast.success(vars.statusAlvo === "reagendada" ? "Ação reagendada" : "Próxima ação salva");
       setAcaoDialog(null);
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a próxima ação.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a próxima ação.")),
   });
 
   const statusAcaoMut = useMutation({
-    mutationFn: async ({ acaoId, status }: { acaoId: string; status: "concluida" | "cancelada" }) => {
-      const { error } = await supabase.from("proxima_acao_empresa").update({ status } as never).eq("id", acaoId);
+    mutationFn: async ({
+      acaoId,
+      status,
+    }: {
+      acaoId: string;
+      status: "concluida" | "cancelada";
+    }) => {
+      const { error } = await supabase
+        .from("proxima_acao_empresa")
+        .update({ status } as never)
+        .eq("id", acaoId);
       if (error) throw error;
     },
     onSuccess: (_data, vars) => {
       invalidarProximaAcao();
       toast.success(vars.status === "concluida" ? "Ação concluída" : "Ação cancelada");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a ação.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível atualizar a ação.")),
   });
 
   const removerAcaoMut = useMutation({
@@ -623,21 +682,30 @@ function EmpresaDetailPage() {
   function salvarCampoContato(contatoId: string, campo: string, patch: Partial<Contato>) {
     const chave = `${contatoId}:${campo}`;
     salvandoCampoContato.add(chave);
-    fieldMutContato.mutate({ id: contatoId, patch }, { onSettled: () => salvandoCampoContato.remove(chave) });
+    fieldMutContato.mutate(
+      { id: contatoId, patch },
+      { onSettled: () => salvandoCampoContato.remove(chave) },
+    );
   }
 
   function mudarStatusContato(contato: Contato, novoStatus: string) {
     if (novoStatus === contato.status) return;
-    const patch = aplicarRegraFollowupPorStatus(contato, novoStatus);
     if (novoStatus === "Perdido") {
+      const patch = aplicarRegraFollowupPorStatus(contato, novoStatus);
       setPerdaPendenteContato({ id: contato.id, patch, statusAnterior: contato.status });
       return;
     }
-    const chave = `${contato.id}:status`;
-    salvandoCampoContato.add(chave);
-    fieldMutContato.mutate(
-      { id: contato.id, patch, historicoStatusAnterior: contato.status },
-      { onSettled: () => salvandoCampoContato.remove(chave) },
+    conflitoEmpresa.solicitarTransicao(
+      { contatoId: contato.id, empresaId: empresa?.id ?? null, novoStatus },
+      () => {
+        const patch = aplicarRegraFollowupPorStatus(contato, novoStatus);
+        const chave = `${contato.id}:status`;
+        salvandoCampoContato.add(chave);
+        fieldMutContato.mutate(
+          { id: contato.id, patch, historicoStatusAnterior: contato.status },
+          { onSettled: () => salvandoCampoContato.remove(chave) },
+        );
+      },
     );
   }
 
@@ -660,7 +728,8 @@ function EmpresaDetailPage() {
           isEmpty={!isLoading && !isError && !empresa}
           errorLabel="Erro ao carregar esta empresa — verifique sua conexão e atualize a página."
           emptyLabel="Empresa não encontrada."
-          onRetry={() => refetch()} isRetrying={isRefetching}
+          onRetry={() => refetch()}
+          isRetrying={isRefetching}
         />
       </PageShell>
     );
@@ -678,7 +747,9 @@ function EmpresaDetailPage() {
           <h1 className="text-xl font-semibold">{empresa.nome}</h1>
           <StatusBadge value={empresa.status} />
           <PriorityBadge value={empresa.prioridade} />
-          <SituacaoBadge value={situacao} />
+          <StatusBadge
+            value={statusComercial === "sem_contatos" ? "Sem contatos" : statusComercial}
+          />
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer border rounded-full px-2 py-1">
             <Checkbox
               checked={!isEmpresaNaoMapeada(empresa)}
@@ -687,18 +758,49 @@ function EmpresaDetailPage() {
             />
             Mapeada
           </label>
-          <Dialog
-            open={openEdit}
-            onOpenChange={(o) => {
-              setOpenEdit(o);
-              if (o) setEdit(empresa);
-            }}
-          >
-            <DialogTrigger asChild>
-              <Button variant="ghost" size="icon" className="ml-auto" aria-label={`Editar ${empresa.nome}`}>
-                <Pencil className="h-4 w-4" />
+          <div className="ml-auto flex items-center gap-1">
+            {getLinkedinHref(empresa.linkedin) && (
+              <Button asChild size="sm" variant="outline" className="h-8">
+                <a href={getLinkedinHref(empresa.linkedin)!} target="_blank" rel="noreferrer">
+                  <ExternalLink className="h-3.5 w-3.5 mr-1.5" /> LinkedIn
+                </a>
               </Button>
-            </DialogTrigger>
+            )}
+            <RowActionsMenu
+              label={empresa.nome}
+              onEdit={() => {
+                setOpenEdit(true);
+                setEdit(empresa);
+              }}
+              editLabel="Editar situação comercial"
+              extraItems={
+                <>
+                  {getSafeExternalHref(empresa.website) && (
+                    <DropdownMenuItem asChild>
+                      <a
+                        href={getSafeExternalHref(empresa.website)!}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink className="h-4 w-4" /> Abrir website
+                      </a>
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    disabled={exportarContatosMut.isPending}
+                    onClick={() => exportarContatosMut.mutate()}
+                  >
+                    <Download className="h-4 w-4" />
+                    {exportarContatosMut.isPending ? "Exportando…" : "Exportar contatos"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setImportarContatosOpen(true)}>
+                    <Upload className="h-4 w-4" /> Importar contatos
+                  </DropdownMenuItem>
+                </>
+              }
+            />
+          </div>
+          <Dialog open={openEdit} onOpenChange={setOpenEdit}>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Editar situação comercial</DialogTitle>
@@ -792,45 +894,10 @@ function EmpresaDetailPage() {
               .filter(Boolean)
               .join(" · ")}
           </span>
-          <div className="flex flex-wrap gap-1.5">
-            {getLinkedinHref(empresa.linkedin) && (
-              <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                <a href={getLinkedinHref(empresa.linkedin)!} target="_blank" rel="noreferrer">
-                  <ExternalLink className="h-3 w-3 mr-1" /> LinkedIn
-                </a>
-              </Button>
-            )}
-            {getSafeExternalHref(empresa.website) && (
-              <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                <a href={getSafeExternalHref(empresa.website)!} target="_blank" rel="noreferrer">
-                  <ExternalLink className="h-3 w-3 mr-1" /> Website
-                </a>
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 text-xs"
-              disabled={exportarContatosMut.isPending}
-              onClick={() => exportarContatosMut.mutate()}
-            >
-              <Download className="h-3 w-3 mr-1" />
-              {exportarContatosMut.isPending ? "Exportando…" : "Exportar contatos desta empresa"}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 text-xs"
-              onClick={() => setImportarContatosOpen(true)}
-            >
-              <Upload className="h-3 w-3 mr-1" />
-              Importar contatos para esta empresa
-            </Button>
-          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">
+      <div className="grid grid-cols-2 @lg:grid-cols-3 @4xl:grid-cols-6 gap-2 mb-4">
         <Indicator
           label="Contatos"
           value={contatos.length}
@@ -876,9 +943,13 @@ function EmpresaDetailPage() {
           acao={
             <span className="flex items-center gap-2 flex-wrap">
               {acaoManual.descricao}
-              <Badge variant="outline" className="text-[10px] uppercase tracking-wide">Manual</Badge>
+              <Badge variant="outline" className="text-[10px] uppercase tracking-wide">
+                Manual
+              </Badge>
               {acaoManual.status === "reagendada" && (
-                <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">Reagendada</Badge>
+                <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">
+                  Reagendada
+                </Badge>
               )}
             </span>
           }
@@ -887,7 +958,9 @@ function EmpresaDetailPage() {
               ? [
                   {
                     label: "Data prevista",
-                    value: formatDateBR(acaoManual.data_prevista) + (acaoManual.hora ? ` às ${acaoManual.hora}` : ""),
+                    value:
+                      formatDateBR(acaoManual.data_prevista) +
+                      (acaoManual.hora ? ` às ${acaoManual.hora}` : ""),
                   },
                 ]
               : []),
@@ -911,7 +984,9 @@ function EmpresaDetailPage() {
                   },
                 ]
               : []),
-            ...(acaoManual.observacoes ? [{ label: "Observações", value: acaoManual.observacoes }] : []),
+            ...(acaoManual.observacoes
+              ? [{ label: "Observações", value: acaoManual.observacoes }]
+              : []),
           ]}
           acoesRapidas={
             <>
@@ -963,7 +1038,9 @@ function EmpresaDetailPage() {
           acao={
             <span className="flex items-center gap-2 flex-wrap">
               {proximaAcao}
-              <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">Sugestão automática</Badge>
+              <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">
+                Sugestão automática
+              </Badge>
             </span>
           }
           itens={[
@@ -1057,170 +1134,226 @@ function EmpresaDetailPage() {
         contatos={contatos.map((c) => ({ id: c.id, nome: c.nome }))}
         responsaveis={responsaveis}
         onConfirm={(valores) =>
-          salvarAcaoMut.mutate({ valores, statusAlvo: acaoDialog === "reagendar" ? "reagendada" : undefined })
+          salvarAcaoMut.mutate({
+            valores,
+            statusAlvo: acaoDialog === "reagendar" ? "reagendada" : undefined,
+          })
         }
       />
 
-      <ContatoSection
-        titulo="Contatos em agendamento"
-        contatos={emAgendamento}
-        respMap={respMap}
-        tone="success"
-        vazio="Nenhum contato em agendamento."
-        edicao={edicaoContatos}
-        modeloPorContato={modeloPorContato}
-        empresaIdAtual={id}
-        respMapJornada={respMap}
-        abrirLinkedins
-      />
-      <ContatoSection
-        titulo="Contato conectado"
-        contatos={conectados}
-        respMap={respMap}
-        tone="success"
-        vazio="Nenhum contato aceitou a conexão ainda sem mensagem enviada."
-        edicao={edicaoContatos}
-        modeloPorContato={modeloPorContato}
-        empresaIdAtual={id}
-        respMapJornada={respMap}
-        abrirLinkedins
-      />
-      <ContatoSection
-        titulo="Contatos em nutrição"
-        contatos={abordadosAtivos}
-        respMap={respMap}
-        vazio="Nenhum contato em nutrição."
-        edicao={edicaoContatos}
-        modeloPorContato={modeloPorContato}
-        empresaIdAtual={id}
-        respMapJornada={respMap}
-        abrirLinkedins
-      />
-      <ContatoSection
-        titulo="Contatos encerrados / fechados / perdidos"
-        contatos={abordadosEncerrados}
-        respMap={respMap}
-        tone="destructive"
-        vazio="Nenhum contato abordado encerrado."
-        edicao={edicaoContatos}
-        modeloPorContato={modeloPorContato}
-        empresaIdAtual={id}
-        respMapJornada={respMap}
-        abrirLinkedins
-      />
-      <ContatoSection
-        titulo="Contatos ainda não abordados"
-        contatos={naoAbordados}
-        respMap={respMap}
-        vazio="Todos os contatos já foram abordados."
-        edicao={edicaoContatos}
-        modeloPorContato={modeloPorContato}
-        empresaIdAtual={id}
-        respMapJornada={respMap}
-        abrirLinkedins
-        linkedinsSoNaoConectado
-      />
+      <Tabs value={aba} onValueChange={(v) => setAba(v as typeof aba)}>
+        <TabsList variant="primary">
+          <TabsTrigger value="visao-geral" variant="primary">Visão geral</TabsTrigger>
+          <TabsTrigger value="contatos" variant="primary">Contatos</TabsTrigger>
+          <TabsTrigger value="negocios" variant="primary">Negócios</TabsTrigger>
+        </TabsList>
 
-      <Card className="mb-4">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
-            <span>Negócios / Propostas</span>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground font-normal">{negocios.length}</span>
-              <Button variant="outline" size="sm" asChild>
-                <Link to="/negocios" search={{ criarNovo: "sim", empresaId: id }}>
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Novo negócio
-                </Link>
-              </Button>
-            </div>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {negocios.length === 0 && (
-            <div className="text-xs text-muted-foreground">Nenhum negócio/proposta vinculada.</div>
-          )}
-          {negocios.length > 0 && (
-            <div className="text-sm flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 border-b">
-              <span>
-                <span className="text-muted-foreground">Status: </span>
-                <span className="font-medium">
-                  {STATUS_RESUMO_LABEL[situacaoNegocios.statusResumo]}
-                </span>
-              </span>
-              <span>
-                <span className="text-muted-foreground">Valor em aberto: </span>
-                <span className="font-medium">{formatMoeda(situacaoNegocios.valorEmAberto)}</span>
-              </span>
-              <span>
-                <span className="text-muted-foreground">Valor ganho: </span>
-                <span className="font-medium">{formatMoeda(situacaoNegocios.valorGanho)}</span>
-              </span>
-              {proximoFollowupNegocio && (
-                <span>
-                  <span className="text-muted-foreground">Próximo follow-up: </span>
-                  <span className="font-medium">{formatDateBR(proximoFollowupNegocio)}</span>
-                </span>
+        <TabsContent value="visao-geral" className="pt-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Observações da empresa</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm whitespace-pre-wrap">
+              {empresa.observacoes || (
+                <span className="text-muted-foreground">Nenhuma observação registrada.</span>
               )}
-              {responsavelNegocios && (
-                <span>
-                  <span className="text-muted-foreground">Responsável: </span>
-                  <span className="font-medium">{respMap[responsavelNegocios] ?? "—"}</span>
-                </span>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="contatos" className="pt-4">
+          {/* Segmentado (não Card por grupo): só UM grupo renderiza por vez —
+              corrige o achado real do redesign de 2026-09-05 (uma seção
+              expandida com centenas de contatos derrubava 4 outras seções
+              completas para baixo dela na mesma tela). */}
+          <Tabs value={grupoContato} onValueChange={(v) => setGrupoContato(v as typeof grupoContato)}>
+            <TabsList variant="segmented" className="mb-3">
+              <TabsTrigger value="agendamento" variant="segmented">
+                Em agendamento ({emAgendamento.length})
+              </TabsTrigger>
+              <TabsTrigger value="conectado" variant="segmented">
+                Conectado ({conectados.length})
+              </TabsTrigger>
+              <TabsTrigger value="nutricao" variant="segmented">
+                Em nutrição ({abordadosAtivos.length})
+              </TabsTrigger>
+              <TabsTrigger value="encerrado" variant="segmented">
+                Encerrados ({abordadosEncerrados.length})
+              </TabsTrigger>
+              <TabsTrigger value="nao-abordado" variant="segmented">
+                Não abordados ({naoAbordados.length})
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="agendamento">
+              <ContatoSection
+                titulo="Contatos em agendamento"
+                contatos={emAgendamento}
+                respMap={respMap}
+                tone="success"
+                vazio="Nenhum contato em agendamento."
+                edicao={edicaoContatos}
+                modeloPorContato={modeloPorContato}
+                empresaIdAtual={id}
+                respMapJornada={respMap}
+                abrirLinkedins
+              />
+            </TabsContent>
+            <TabsContent value="conectado">
+              <ContatoSection
+                titulo="Contato conectado"
+                contatos={conectados}
+                respMap={respMap}
+                tone="success"
+                vazio="Nenhum contato aceitou a conexão ainda sem mensagem enviada."
+                edicao={edicaoContatos}
+                modeloPorContato={modeloPorContato}
+                empresaIdAtual={id}
+                respMapJornada={respMap}
+                abrirLinkedins
+              />
+            </TabsContent>
+            <TabsContent value="nutricao">
+              <ContatoSection
+                titulo="Contatos em nutrição"
+                contatos={abordadosAtivos}
+                respMap={respMap}
+                vazio="Nenhum contato em nutrição."
+                edicao={edicaoContatos}
+                modeloPorContato={modeloPorContato}
+                empresaIdAtual={id}
+                respMapJornada={respMap}
+                abrirLinkedins
+              />
+            </TabsContent>
+            <TabsContent value="encerrado">
+              <ContatoSection
+                titulo="Contatos encerrados / fechados / perdidos"
+                contatos={abordadosEncerrados}
+                respMap={respMap}
+                tone="destructive"
+                vazio="Nenhum contato abordado encerrado."
+                edicao={edicaoContatos}
+                modeloPorContato={modeloPorContato}
+                empresaIdAtual={id}
+                respMapJornada={respMap}
+                abrirLinkedins
+              />
+            </TabsContent>
+            <TabsContent value="nao-abordado">
+              <ContatoSection
+                titulo="Contatos ainda não abordados"
+                contatos={naoAbordados}
+                respMap={respMap}
+                vazio="Todos os contatos já foram abordados."
+                edicao={edicaoContatos}
+                modeloPorContato={modeloPorContato}
+                empresaIdAtual={id}
+                respMapJornada={respMap}
+                abrirLinkedins
+                linkedinsSoNaoConectado
+              />
+            </TabsContent>
+          </Tabs>
+        </TabsContent>
+
+        <TabsContent value="negocios" className="pt-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
+                <span>Negócios / Propostas</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground font-normal">{negocios.length}</span>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to="/negocios" search={{ criarNovo: "sim", empresaId: id }}>
+                      <Plus className="h-3.5 w-3.5 mr-1" /> Novo negócio
+                    </Link>
+                  </Button>
+                </div>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {negocios.length === 0 && (
+                <div className="text-xs text-muted-foreground">Nenhum negócio vinculado.</div>
               )}
-            </div>
-          )}
-          {negocios.map((n) => {
-            const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
-            return (
-              <div key={n.id} className="border rounded-md p-2">
-                <div className="flex items-start justify-between gap-2">
-                  <Link
-                    to="/negocios/$id"
-                    params={{ id: n.id }}
-                    className="font-medium text-sm hover:underline hover:text-accent"
-                  >
-                    {n.nome}
-                  </Link>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-sm text-muted-foreground">
-                      {formatMoeda(n.valor_total, n.moeda)}
+              {negocios.length > 0 && (
+                <div className="text-sm flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 border-b">
+                  <span>
+                    <span className="text-muted-foreground">Status: </span>
+                    <span className="font-medium">
+                      {STATUS_RESUMO_LABEL[situacaoNegocios.statusResumo]}
                     </span>
-                    <StatusBadge value={n.status} />
+                  </span>
+                  <span>
+                    <span className="text-muted-foreground">Valor contratado: </span>
+                    <span className="font-medium">{formatMoeda(situacaoNegocios.valorAtivo)}</span>
+                  </span>
+                  {proximoFollowupNegocio && (
+                    <span>
+                      <span className="text-muted-foreground">Próximo follow-up: </span>
+                      <span className="font-medium">{formatDateBR(proximoFollowupNegocio)}</span>
+                    </span>
+                  )}
+                  {responsavelNegocios && (
+                    <span>
+                      <span className="text-muted-foreground">Responsável: </span>
+                      <span className="font-medium">{respMap[responsavelNegocios] ?? "—"}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+              {negocios.map((n) => {
+                // Auditoria de métricas (2026-09-02): comparação de Date bruta bypassa a
+                // régua central (dias úteis, nunca conta fim de semana — classificarDataPrevista)
+                // já usada por TODO outro "vencido" desta mesma página (contatos, followup
+                // empresa) — `isFollowupVencido` é a única fonte, nunca uma segunda conta.
+                const vencido = isFollowupVencido({ proximo_followup: n.proximo_followup });
+                return (
+                  <div key={n.id} className="border rounded-md p-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link
+                        to="/negocios/$id"
+                        params={{ id: n.id }}
+                        className="font-medium text-sm hover:underline hover:text-accent"
+                      >
+                        {n.nome}
+                      </Link>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-sm text-muted-foreground">
+                          {formatMoeda(n.valor_total, n.moeda)}
+                        </span>
+                        <StatusBadge value={n.status} />
+                      </div>
+                    </div>
+                    <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <span>
+                        Licenças: {n.quantidade_licencas ?? "—"}
+                        {n.tipo_licenca ? ` (${n.tipo_licenca})` : ""}
+                      </span>
+                      <span>·</span>
+                      <span>
+                        Tempo de uso:{" "}
+                        {n.duracao_meses
+                          ? `${n.duracao_meses} ${n.duracao_meses === 1 ? "mês" : "meses"}`
+                          : "—"}
+                        {n.periodo_contratado ? ` · ${n.periodo_contratado}` : ""}
+                      </span>
+                      <span>·</span>
+                      <span>Envio: {formatDateBR(n.data_envio_proposta)}</span>
+                      <span>·</span>
+                      <span className={vencido ? "text-destructive font-medium" : ""}>
+                        Próx. follow-up: {formatDateBR(n.proximo_followup)}
+                      </span>
+                      <span>·</span>
+                      <span>Responsável: {respMap[n.responsavel_id ?? ""] ?? "—"}</span>
+                    </div>
                   </div>
-                </div>
-                <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 mt-1.5">
-                  <span>
-                    Licenças: {n.quantidade_licencas ?? "—"}
-                    {n.tipo_licenca ? ` (${n.tipo_licenca})` : ""}
-                  </span>
-                  <span>·</span>
-                  <span>
-                    Tempo de uso: {n.duracao_meses ? `${n.duracao_meses} meses` : "—"}
-                    {n.periodo_contratado ? ` · ${n.periodo_contratado}` : ""}
-                  </span>
-                  <span>·</span>
-                  <span>Envio: {formatDateBR(n.data_envio_proposta)}</span>
-                  <span>·</span>
-                  <span className={vencido ? "text-destructive font-medium" : ""}>
-                    Próx. follow-up: {formatDateBR(n.proximo_followup)}
-                  </span>
-                  <span>·</span>
-                  <span>Responsável: {respMap[n.responsavel_id ?? ""] ?? "—"}</span>
-                </div>
-              </div>
-            );
-          })}
-        </CardContent>
-      </Card>
-
-      {empresa.observacoes && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Observações da empresa</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm whitespace-pre-wrap">{empresa.observacoes}</CardContent>
-        </Card>
-      )}
+                );
+              })}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
 
       <ImportarContatosEmpresaDialog
         open={importarContatosOpen}
@@ -1253,7 +1386,20 @@ function EmpresaDetailPage() {
         }}
       />
 
-      <AlertDialog open={!!contatoParaExcluir} onOpenChange={(o) => { if (!o) setContatoParaExcluir(null); }}>
+      <ConflitoEmpresaDialog
+        open={conflitoEmpresa.dialogAberto}
+        conflito={conflitoEmpresa.conflitoPendente}
+        novoStatus={conflitoEmpresa.novoStatusPendente}
+        onCancel={conflitoEmpresa.cancelar}
+        onConfirm={conflitoEmpresa.confirmar}
+      />
+
+      <AlertDialog
+        open={!!contatoParaExcluir}
+        onOpenChange={(o) => {
+          if (!o) setContatoParaExcluir(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir contato?</AlertDialogTitle>
@@ -1291,7 +1437,9 @@ function EmpresaDetailPage() {
               disabled={removerAcaoMut.isPending}
               onClick={() => {
                 if (!acaoManual) return;
-                removerAcaoMut.mutate(acaoManual.id, { onSuccess: () => setConfirmarRemoverAcao(false) });
+                removerAcaoMut.mutate(acaoManual.id, {
+                  onSuccess: () => setConfirmarRemoverAcao(false),
+                });
               }}
             >
               {removerAcaoMut.isPending ? "Removendo…" : "Remover"}
@@ -1343,6 +1491,13 @@ function Indicator({
 }
 
 const LIMITE_CONTATOS_VISIVEIS = 5;
+/** Incremento de carregamento (Seção 10 do redesign "Precision Enterprise",
+ * 2026-09-05 — bug real corrigido): antes, "Exibir mais" era um interruptor
+ * binário que renderizava TODOS os contatos filtrados de uma vez (uma seção
+ * com 253 contatos jogava as 253 linhas — cada uma com edição inline,
+ * jornada comercial etc. — no DOM num único clique). Agora cresce aos poucos,
+ * nunca tudo de uma vez. */
+const INCREMENTO_CONTATOS_VISIVEIS = 10;
 
 /** Dependências de edição rápida repassadas de EmpresaDetailPage para cada ContatoSection/linha. */
 type EdicaoContatos = {
@@ -1403,7 +1558,7 @@ function ContatoSection({
   /** Empresa desta página — vinculada à interação registrada pela ação rápida. */
   empresaIdAtual?: string;
 }) {
-  const [expandido, setExpandido] = useState(false);
+  const [visivelCount, setVisivelCount] = useState(LIMITE_CONTATOS_VISIVEIS);
   // Estado de filtro INDEPENDENTE por seção (uma instância de ContatoSection
   // por card — React nunca compartilha useState entre instâncias): mudar
   // busca/Área/Status numa seção nunca afeta as demais.
@@ -1428,7 +1583,12 @@ function ContatoSection({
   // src/lib/crm/filtrosContatoEmpresa.ts). Filtra em memória (dados já
   // carregados pela query desta página) — nenhuma consulta nova por filtro.
   const filtrados = useMemo(
-    () => filtrarContatosSecao(contatos, { busca, areas: areasSelecionadas, status: statusSelecionados }),
+    () =>
+      filtrarContatosSecao(contatos, {
+        busca,
+        areas: areasSelecionadas,
+        status: statusSelecionados,
+      }),
     [contatos, busca, areasSelecionadas, statusSelecionados],
   );
 
@@ -1437,11 +1597,11 @@ function ContatoSection({
   // também reinicia, por segurança (evita mostrar 0 escondendo resultado já
   // carregado quando o novo texto filtra menos itens que o corte atual).
   useEffect(() => {
-    setExpandido(false);
+    setVisivelCount(LIMITE_CONTATOS_VISIVEIS);
   }, [busca, areasSelecionadas, statusSelecionados]);
 
-  const restantes = filtrados.length - LIMITE_CONTATOS_VISIVEIS;
-  const visiveis = expandido ? filtrados : filtrados.slice(0, LIMITE_CONTATOS_VISIVEIS);
+  const restantes = filtrados.length - visivelCount;
+  const visiveis = filtrados.slice(0, visivelCount);
   const { podeEditar, isSalvando, responsaveis, onMudarStatus, onSalvarCampo } = edicao;
   const opcoesArea = [
     ...AREAS.map((a) => ({ value: a as string, label: a as string })),
@@ -1578,7 +1738,12 @@ function ContatoSection({
                     <InlineBadgeSelect
                       value={c.status}
                       options={getOpcoesStatusComLegado(c.status)}
-                      renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
+                      renderBadge={(v) => (
+                        <StatusBadge
+                          value={v}
+                          perdaMotivos={v === c.status ? c.perda_motivos : undefined}
+                        />
+                      )}
                       disabled={isSalvando(c.id, "status")}
                       ariaLabel={`Alterar status de ${c.nome}`}
                       onSave={(v) => onMudarStatus(c, v)}
@@ -1628,7 +1793,8 @@ function ContatoSection({
                       </a>
                     </span>
                   )}
-                  {(podeEditar || normalizarArrayServicosProduto(c.servicos_produtos).length > 0) && (
+                  {(podeEditar ||
+                    normalizarArrayServicosProduto(c.servicos_produtos).length > 0) && (
                     <span className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">
                       {podeEditar ? (
                         <InlineMultiSelect
@@ -1638,7 +1804,11 @@ function ContatoSection({
                           align="start"
                           disabled={isSalvando(c.id, "servicos_produtos")}
                           ariaLabel={`Alterar Serviço/Produto de ${c.nome}`}
-                          onSave={(v) => onSalvarCampo(c.id, "servicos_produtos", { servicos_produtos: normalizarArrayServicosProduto(v) })}
+                          onSave={(v) =>
+                            onSalvarCampo(c.id, "servicos_produtos", {
+                              servicos_produtos: normalizarArrayServicosProduto(v),
+                            })
+                          }
                         />
                       ) : (
                         normalizarArrayServicosProduto(c.servicos_produtos).join(" · ")
@@ -1653,7 +1823,9 @@ function ContatoSection({
                         align="start"
                         disabled={isSalvando(c.id, "canais_conversa")}
                         ariaLabel={`Alterar canais de conversa de ${c.nome}`}
-                        onSave={(v) => onSalvarCampo(c.id, "canais_conversa", { canais_conversa: v })}
+                        onSave={(v) =>
+                          onSalvarCampo(c.id, "canais_conversa", { canais_conversa: v })
+                        }
                       />
                     ) : c.canais_conversa?.length ? (
                       c.canais_conversa.join(", ")
@@ -1677,7 +1849,9 @@ function ContatoSection({
                         disabled={isSalvando(c.id, "responsavel_id")}
                         ariaLabel={`Alterar responsável por ${c.nome}`}
                         onSave={(v) =>
-                          onSalvarCampo(c.id, "responsavel_id", { responsavel_id: v === "none" ? null : v })
+                          onSalvarCampo(c.id, "responsavel_id", {
+                            responsavel_id: v === "none" ? null : v,
+                          })
                         }
                       />
                     ) : (
@@ -1693,31 +1867,43 @@ function ContatoSection({
                   </Link>
                 </Button>
                 {podeEditar && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-7 w-7"
-                    disabled={edicao.excluindo}
-                    onClick={() => edicao.onExcluir(c)}
-                    aria-label={`Excluir ${c.nome}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                  </Button>
+                  // "Excluir" só dentro do "⋯" (redesign "Precision Enterprise" —
+                  // Seção 20, Ações globais): antes era um ícone de lixeira vermelho
+                  // permanentemente visível em toda linha — exclusão de contato não é
+                  // operação frequente o bastante para ganhar esse peso visual
+                  // constante, mesmo padrão já usado em Contatos/Empresas (list).
+                  <RowActionsMenu
+                    label={c.nome}
+                    onDelete={() => edicao.onExcluir(c)}
+                    deleteDisabled={edicao.excluindo}
+                    triggerClassName="h-7 w-7"
+                    iconClassName="h-3.5 w-3.5"
+                  />
                 )}
               </div>
             </div>
           );
         })}
-        {filtrados.length > LIMITE_CONTATOS_VISIVEIS && (
+        {restantes > 0 && (
           <Button
             variant="ghost"
             size="sm"
             className="w-full text-xs text-muted-foreground hover:text-accent"
-            onClick={() => setExpandido((v) => !v)}
+            onClick={() =>
+              setVisivelCount((v) => Math.min(v + INCREMENTO_CONTATOS_VISIVEIS, filtrados.length))
+            }
           >
-            {expandido
-              ? "Mostrar menos"
-              : `Exibir mais ${restantes} contato${restantes === 1 ? "" : "s"}`}
+            {`Exibir mais ${Math.min(restantes, INCREMENTO_CONTATOS_VISIVEIS)} contato${Math.min(restantes, INCREMENTO_CONTATOS_VISIVEIS) === 1 ? "" : "s"} (${restantes} restante${restantes === 1 ? "" : "s"})`}
+          </Button>
+        )}
+        {visivelCount > LIMITE_CONTATOS_VISIVEIS && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full text-xs text-muted-foreground"
+            onClick={() => setVisivelCount(LIMITE_CONTATOS_VISIVEIS)}
+          >
+            Mostrar menos
           </Button>
         )}
       </CardContent>

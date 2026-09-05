@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
+import { ActiveFiltersRow } from "@/components/ActiveFilters";
 import { DuplicadosContatosView } from "@/components/duplicados/DuplicadosContatosView";
 import { DuplicadosEmpresasView } from "@/components/duplicados/DuplicadosEmpresasView";
 import type { NivelConfiancaDuplicado } from "@/lib/crm/duplicados";
@@ -74,17 +74,31 @@ function DuplicadosPage() {
         description="Contatos e empresas que parecem estar cadastrados mais de uma vez. Esta tela é de REVISÃO e SIMULAÇÃO: nada é mesclado, excluído ou arquivado."
       />
 
+      {/* Contatos|Empresas: SEGMENTED CONTROL (escolha mutuamente exclusiva de
+          escopo), nunca navegação primária entre páginas (refatoração de
+          hierarquia visual, 2026-09-04). */}
       <Tabs value={aba} onValueChange={(v) => setAba(v as Aba)} className="mb-4">
-        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-          <TabsTrigger value="contatos">Contatos</TabsTrigger>
-          <TabsTrigger value="empresas">Empresas</TabsTrigger>
+        <TabsList variant="segmented">
+          <TabsTrigger variant="segmented" value="contatos">
+            Contatos
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="empresas">
+            Empresas
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
       {search.nivel && (
-        <div className="mb-3">
-          <ActiveFilterChip label={`Confiança: ${LABEL_NIVEL[search.nivel]}`} onRemove={limparNivel} />
-        </div>
+        <ActiveFiltersRow
+          className="mb-3"
+          filtros={[
+            {
+              key: "nivel",
+              label: `Confiança: ${LABEL_NIVEL[search.nivel]}`,
+              onRemove: limparNivel,
+            },
+          ]}
+        />
       )}
 
       {aba === "contatos" && <DuplicadosContatosView nivelFiltro={search.nivel} />}

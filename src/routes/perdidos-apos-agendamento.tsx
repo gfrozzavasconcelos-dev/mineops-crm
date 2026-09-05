@@ -26,6 +26,14 @@ export const Route = createFileRoute("/perdidos-apos-agendamento")({
       colunaData="Alcançou 'Em agendamento' em"
       emptyDescription="Nenhum contato perdido havia chegado a 'Em agendamento'."
       filtroAdicional={(item) => item.comprovado && item.contato.status === "Perdido"}
+      // Pergunta genuinamente histórica ("alcançou 'Em agendamento' um dia,
+      // comprovado por histórico real, e foi perdido depois") — nunca
+      // respondida pelo status atual sozinho (um contato Perdido não está em
+      // nenhuma etapa da cadência ativa). Ver doc de `fonteAcumulado` em
+      // HistoricoEtapaView.tsx (auditoria de fechamento da cadência,
+      // 2026-09-04, segunda revisão — "Todo o período" do FUNIL virou
+      // status-atual, mas esta feature não é o funil).
+      fonteAcumulado="historico"
     />
   ),
 });

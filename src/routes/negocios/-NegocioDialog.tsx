@@ -10,8 +10,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormSection, FormSectionDivider } from "@/components/FormSection";
 import { DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
-import { MOTIVOS_PERDA, MOTIVO_PERDA_LABEL } from "@/lib/crm/situacao";
+import { TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { getOpcoesStatusNegocioComLegado } from "@/lib/crm/negocios";
 import { PRAZO_OPORTUNIDADES_DISPONIVEL } from "@/lib/crm/schemaFlags";
 import type { NegocioForm, Empresa, Responsavel } from "./index";
 
@@ -101,9 +101,9 @@ export function NegocioDialog({
           </div>
           <div>
             <Label id="negocio-status-label">Status</Label>
-            <Select value={value.status ?? "Proposta em preparação"} onValueChange={(v) => set("status", v)}>
+            <Select value={value.status ?? "Ativo"} onValueChange={(v) => set("status", v)}>
               <SelectTrigger aria-labelledby="negocio-status-label"><SelectValue /></SelectTrigger>
-              <SelectContent>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              <SelectContent>{getOpcoesStatusNegocioComLegado(value.status).map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="col-span-2">
@@ -129,7 +129,7 @@ export function NegocioDialog({
 
         <FormSectionDivider />
 
-        <FormSection title="Comercial">
+        <FormSection title="Contratação">
           <div>
             <Label id="negocio-tipo-venda-label">Tipo de venda</Label>
             <Select value={value.tipo_venda ?? ""} onValueChange={(v) => set("tipo_venda", v)}>
@@ -166,7 +166,6 @@ export function NegocioDialog({
               </Select>
             </div>
           </div>
-          <div><Label htmlFor="negocio-probabilidade">Probabilidade de fechamento (%)</Label><Input id="negocio-probabilidade" type="number" min={0} max={100} value={value.probabilidade ?? ""} onChange={(e) => set("probabilidade", e.target.value ? Number(e.target.value) : null)} /></div>
           <div className="col-span-2 flex flex-wrap gap-4">
             <label className="flex items-center gap-2 text-sm cursor-pointer">
               <Checkbox checked={!!value.inclui_suporte} onCheckedChange={(c) => set("inclui_suporte", !!c)} /> Inclui suporte
@@ -182,9 +181,9 @@ export function NegocioDialog({
 
         <FormSectionDivider />
 
-        <FormSection title="Jornada">
+        <FormSection title="Pós-venda">
           <div>
-            <Label id="negocio-responsavel-label">Responsável comercial</Label>
+            <Label id="negocio-responsavel-label">Responsável</Label>
             <Select value={value.responsavel_id ?? "none"} onValueChange={(v) => set("responsavel_id", v === "none" ? null : v)}>
               <SelectTrigger aria-labelledby="negocio-responsavel-label"><SelectValue placeholder="Selecionar" /></SelectTrigger>
               <SelectContent>
@@ -193,9 +192,7 @@ export function NegocioDialog({
               </SelectContent>
             </Select>
           </div>
-          <div><Label htmlFor="negocio-link-proposta">Link da proposta</Label><Input id="negocio-link-proposta" value={value.link_proposta ?? ""} onChange={(e) => set("link_proposta", e.target.value)} placeholder="https://…" /></div>
-          <div><Label htmlFor="negocio-data-envio">Data de envio da proposta</Label><Input id="negocio-data-envio" type="date" value={value.data_envio_proposta ?? ""} onChange={(e) => set("data_envio_proposta", e.target.value || null)} /></div>
-          <div><Label htmlFor="negocio-previsao-fechamento">Previsão de fechamento</Label><Input id="negocio-previsao-fechamento" type="date" value={value.data_prevista_fechamento ?? ""} onChange={(e) => set("data_prevista_fechamento", e.target.value || null)} /></div>
+          <div><Label htmlFor="negocio-link-proposta">Link do contrato/proposta</Label><Input id="negocio-link-proposta" value={value.link_proposta ?? ""} onChange={(e) => set("link_proposta", e.target.value)} placeholder="https://…" /></div>
           <div className="col-span-2">
             <Label htmlFor="negocio-proximo-followup">Próximo follow-up</Label>
             <Input id="negocio-proximo-followup" type="date" value={value.proximo_followup ?? ""} onChange={(e) => set("proximo_followup", e.target.value || null)} />
@@ -218,37 +215,6 @@ export function NegocioDialog({
             </>
           )}
         </FormSection>
-
-        {value.status === "Perdida" && (
-          <>
-            <FormSectionDivider />
-            <FormSection title="Motivo da perda">
-              <div className="col-span-2">
-                <Label id="negocio-motivo-perda-label">Motivo da perda *</Label>
-                <div role="group" aria-labelledby="negocio-motivo-perda-label" className="space-y-1.5 mt-1">
-                  {MOTIVOS_PERDA.map((m) => {
-                    const marcados = value.perda_motivos ?? [];
-                    return (
-                      <label key={m} className="flex items-center gap-2 text-sm cursor-pointer">
-                        <Checkbox
-                          checked={marcados.includes(m)}
-                          onCheckedChange={() =>
-                            set("perda_motivos", marcados.includes(m) ? marcados.filter((x) => x !== m) : [...marcados, m])
-                          }
-                        />
-                        {MOTIVO_PERDA_LABEL[m]}
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="col-span-2">
-                <Label htmlFor="negocio-motivo-perda-obs">Observação (opcional)</Label>
-                <Input id="negocio-motivo-perda-obs" value={value.motivo_perda ?? ""} onChange={(e) => set("motivo_perda", e.target.value)} />
-              </div>
-            </FormSection>
-          </>
-        )}
 
         <FormSectionDivider />
 

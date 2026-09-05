@@ -18,6 +18,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
+import { useEmpresasMin } from "@/hooks/useEmpresasMin";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 import { QueryState } from "@/components/PageShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +35,7 @@ import {
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
 import { OrigemLeadBadge } from "@/components/comercial/OrigemLeadBadge";
-import { CopyCheck, EyeOff, ChevronDown, ChevronUp } from "lucide-react";
+import { CopyCheck, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { formatDateBR, getLinkedinHref } from "@/lib/crm/format";
 import {
@@ -68,7 +70,10 @@ const FAIXA: Record<ClassificacaoDuplicado, string> = {
 };
 
 type ContatoBruto = ContatoDuplicavel & { empresa_id: string | null; fonte?: string | null };
-type Vinculos = Record<string, { interacoes: number; tarefas: number; oportunidades: number; negocios: number }>;
+type Vinculos = Record<
+  string,
+  { interacoes: number; tarefas: number; oportunidades: number; negocios: number }
+>;
 
 /**
  * Revisão de contatos duplicados — REVISÃO E SIMULAÇÃO, nunca mesclagem.
@@ -87,11 +92,7 @@ type Vinculos = Record<string, { interacoes: number; tarefas: number; oportunida
  * confiança (confirmado, ou provável+possível juntos), em vez de despejar
  * todos.
  */
-export function DuplicadosContatosView({
-  nivelFiltro,
-}: {
-  nivelFiltro?: NivelConfiancaDuplicado;
-}) {
+export function DuplicadosContatosView({ nivelFiltro }: { nivelFiltro?: NivelConfiancaDuplicado }) {
   const [descartados, setDescartados] = useState<Set<string>>(new Set());
   const [expandido, setExpandido] = useState<string | null>(null);
   const [pagina, setPagina] = useState(1);
@@ -109,6 +110,12 @@ export function DuplicadosContatosView({
     isRefetching,
   } = useQuery({
     queryKey: ["duplicados", "contatos"],
+    // `staleTime` (auditoria de fechamento, 2026-09-05): varredura COMPLETA de
+    // `contatos` (~4.3k linhas) que rodava de novo a cada montagem da tela.
+    // Seguro porque `invalidarCacheContatos` (cacheKeys.ts) invalida esta chave
+    // em toda escrita de contato — `invalidateQueries` sempre força refetch,
+    // independentemente do staleTime.
+    staleTime: 2 * 60_000,
     queryFn: async () =>
       (await fetchAllRows<ContatoBruto>(
         "contatos",
@@ -116,29 +123,19 @@ export function DuplicadosContatosView({
       )) ?? [],
   });
 
-  // Chave compartilhada com Contatos/Interações/Negócios — mesmo select (id+nome).
-  const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("empresas").select("id,nome").order("nome");
-      if (error) throw error;
-      return (data ?? []) as { id: string; nome: string }[];
-    },
-  });
+  // Chave compartilhada com Contatos/Interações/Negócios/etc — fonte única em
+  // useEmpresasMin (auditoria de métricas, 2026-09-02): antes cada consumidor
+  // definia sua própria queryFn sob a mesma chave; como o React Query faz
+  // dedupe só pela chave, qual implementação populava o cache dependia da
+  // ordem de montagem — ver comentário de useEmpresasMin.ts.
+  const { data: empresas = [] } = useEmpresasMin();
   const empresaNome = useMemo(
     () => Object.fromEntries(empresas.map((e) => [e.id, e.nome])),
     [empresas],
   );
 
   // "id,nome" — mesmo select das demais páginas que compartilham ["responsaveis"].
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("responsaveis").select("id,nome").order("nome");
-      if (error) throw error;
-      return (data ?? []) as { id: string; nome: string }[];
-    },
-  });
+  const { data: responsaveis = [] } = useResponsaveis();
   const respNome = useMemo(
     () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
     [responsaveis],
@@ -152,7 +149,10 @@ export function DuplicadosContatosView({
       { rotulo: "Cargo", valor: (c: ContatoDuplicavel) => c.cargo },
       { rotulo: "E-mail", valor: (c: ContatoDuplicavel) => c.email },
       { rotulo: "Telefone", valor: (c: ContatoDuplicavel) => c.telefone },
-      { rotulo: "LinkedIn", valor: (c: ContatoDuplicavel) => (getLinkedinHref(c.linkedin) ? "sim" : null) },
+      {
+        rotulo: "LinkedIn",
+        valor: (c: ContatoDuplicavel) => (getLinkedinHref(c.linkedin) ? "sim" : null),
+      },
       { rotulo: "Área", valor: (c: ContatoDuplicavel) => c.area },
       { rotulo: "Senioridade", valor: (c: ContatoDuplicavel) => c.senioridade },
       { rotulo: "Status", valor: (c: ContatoDuplicavel) => c.status },
@@ -176,7 +176,9 @@ export function DuplicadosContatosView({
   const visiveis = useMemo(() => {
     const semDescartados = grupos.filter((g) => !descartados.has(g.chave));
     return nivelFiltro
-      ? semDescartados.filter((g) => NIVEL_POR_CLASSIFICACAO_DUPLICADO[g.classificacao] === nivelFiltro)
+      ? semDescartados.filter(
+          (g) => NIVEL_POR_CLASSIFICACAO_DUPLICADO[g.classificacao] === nivelFiltro,
+        )
       : semDescartados;
   }, [grupos, descartados, nivelFiltro]);
 
@@ -265,34 +267,49 @@ export function DuplicadosContatosView({
                 const { divergentes, iguais } = compararCampos(g, campos);
                 return (
                   <Card key={g.chave} className={`border-l-4 ${FAIXA[g.classificacao]}`}>
-                    <CardHeader className="pb-2">
+                    {/* Densidade (refatoração de hierarquia visual, 2026-09-04):
+                        CardHeader base tem p-6 — pesado demais para uma linha de
+                        triagem. Override local p-3 (não o componente global, que
+                        outras telas usam de propósito com o padding padrão). Três
+                        regiões: IDENTIFICAÇÃO (badge+confiança+nomes), DIAGNÓSTICO
+                        (evidências/conflitos) e AÇÕES (Comparar como ação primária
+                        outline, "Não são duplicados" secundária/ghost — nunca o
+                        mesmo peso visual). */}
+                    <CardHeader className="gap-1 p-3 pb-2">
                       <CardTitle className="text-sm flex items-center justify-between flex-wrap gap-2">
                         <span className="inline-flex items-center gap-2 flex-wrap">
-                          <Badge variant="outline" className={`${TOM[g.classificacao]} text-[10px]`}>
+                          <Badge
+                            variant="outline"
+                            className={`${TOM[g.classificacao]} text-[10px]`}
+                          >
                             {LABEL_CLASSIFICACAO_DUPLICADO[g.classificacao]}
                           </Badge>
                           <span className="text-xs text-muted-foreground font-normal">
-                            confiança {Math.round(g.confianca * 100)}%
+                            {Math.round(g.confianca * 100)}% confiança
                           </span>
                         </span>
                         <span className="flex items-center gap-1">
                           <Button
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             className="h-7 text-xs"
                             onClick={() => setExpandido(aberto ? null : g.chave)}
                             aria-expanded={aberto}
                           >
                             {aberto ? (
-                              <>Ocultar <ChevronUp className="h-3.5 w-3.5 ml-1" /></>
+                              <>
+                                Ocultar <ChevronUp className="h-3.5 w-3.5 ml-1" />
+                              </>
                             ) : (
-                              <>Comparar <ChevronDown className="h-3.5 w-3.5 ml-1" /></>
+                              <>
+                                Comparar <ChevronDown className="h-3.5 w-3.5 ml-1" />
+                              </>
                             )}
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 text-xs"
+                            className="h-7 text-xs text-muted-foreground"
                             title="Some da lista até recarregar a página — a decisão NÃO é salva (depende da proposta D)"
                             onClick={() => setDescartados((s) => new Set(s).add(g.chave))}
                           >
@@ -307,22 +324,32 @@ export function DuplicadosContatosView({
                         {g.contatos.map((c, i) => (
                           <span key={c.id} className="inline-flex items-center gap-1">
                             {i > 0 && <span className="text-muted-foreground">↔</span>}
-                            <Link to="/contatos/$id" params={{ id: c.id }} className="hover:underline hover:text-accent">
+                            <Link
+                              to="/contatos/$id"
+                              params={{ id: c.id }}
+                              className="hover:underline hover:text-accent"
+                            >
                               {c.nome}
                             </Link>
                             <OrigemLeadBadge fonte={(c as ContatoBruto).fonte} />
                             {c.id === principal.id && g.contatos.length > 1 && (
-                              <Badge variant="outline" className="text-[9px] bg-success/15 text-success border-success/30">
+                              <Badge
+                                variant="outline"
+                                className="text-[9px] bg-success/15 text-success border-success/30"
+                              >
                                 principal sugerido
                               </Badge>
                             )}
                           </span>
                         ))}
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {g.evidencias.join(" · ") || "sem evidência forte"}
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                        <span>{g.evidencias.join(" · ") || "sem evidência forte"}</span>
                         {g.conflitos.length > 0 && (
-                          <span className="text-destructive"> · conflitos: {g.conflitos.join(", ")}</span>
+                          <span className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 font-medium text-warning-foreground">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                            {g.conflitos.join(", ")}
+                          </span>
                         )}
                       </div>
                     </CardHeader>
@@ -351,7 +378,10 @@ export function DuplicadosContatosView({
                                       {l.rotulo}
                                     </TableCell>
                                     {l.valores.map((v, i) => (
-                                      <TableCell key={g.contatos[i].id} className="text-xs text-destructive font-medium">
+                                      <TableCell
+                                        key={g.contatos[i].id}
+                                        className="text-xs text-destructive font-medium"
+                                      >
                                         {v || "—"}
                                       </TableCell>
                                     ))}
@@ -379,9 +409,10 @@ export function DuplicadosContatosView({
                         {g.contatos.length > 1 && (
                           <div className="text-xs border rounded p-2 bg-muted/40 space-y-1">
                             <div className="font-medium">
-                              Se mesclados em {principal.nome}: {impacto.interacoesMovidas} interação(ões),{" "}
-                              {impacto.tarefasMovidas} tarefa(s) e {impacto.negociosMovidos} negócio(s) passariam
-                              para o principal; {impacto.duplicadosIds.length} registro(s) seriam arquivados.
+                              Se mesclados em {principal.nome}: {impacto.interacoesMovidas}{" "}
+                              interação(ões), {impacto.tarefasMovidas} tarefa(s) e{" "}
+                              {impacto.negociosMovidos} negócio(s) passariam para o principal;{" "}
+                              {impacto.duplicadosIds.length} registro(s) seriam arquivados.
                             </div>
                             {impacto.camposEmConflito.length > 0 && (
                               <div className="text-destructive">
@@ -390,7 +421,8 @@ export function DuplicadosContatosView({
                               </div>
                             )}
                             <div className="text-muted-foreground">
-                              Simulação — mesclagem real depende de uma RPC transacional ainda não criada (proposta E).
+                              Simulação — mesclagem real depende de uma RPC transacional ainda não
+                              criada (proposta E).
                             </div>
                           </div>
                         )}

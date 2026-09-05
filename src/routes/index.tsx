@@ -2,7 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PageShell, PageHeader } from "@/components/PageShell";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AlertBanner } from "@/components/AlertBanner";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,11 +22,14 @@ import { fetchAllRows } from "@/lib/crm/fetchAll";
 import {
   agruparHistoricoPorContato,
   filtrarContatosQueAlcancaramEtapa,
+  contatoContaNaEtapaAtual,
   type TransicaoStatus,
 } from "@/lib/crm/indicadores";
 import { hojeISO } from "@/lib/crm/atividades";
 import { STATUS_NEGOCIO_EM_ABERTO } from "@/lib/crm/negocios";
-import { ETAPAS_REUNIAO, ETAPAS_PROPOSTA_NEGOCIACAO } from "@/hooks/useAtividadesData";
+import { comSelectCorrecaoTransicaoStatus } from "@/lib/crm/schemaFlags";
+import { useHistoricoTransicoes } from "@/hooks/useHistoricoTransicoes";
+import { ETAPAS_ATIVIDADE_OPORTUNIDADE } from "@/hooks/useAtividadesData";
 import {
   construirParametrosDashboardAgregado,
   type ValoresDistintosDashboard,
@@ -47,11 +51,6 @@ export const Route = createFileRoute("/")({
 // oportunidades, negócios inteiros, e a maioria dos campos de contato) saiu
 // daqui — agora vem pronto de dashboard_kpis_agregados.
 type ContatoMin = { id: string; status: string };
-// Usada só pelo card "Oportunidades abertas"/resumo de atividades — bate com
-// a régua de /oportunidades?view=abertas e da central de Atividades. Passada
-// como PARÂMETRO para a RPC (nunca reimplementada em SQL) — ver
-// construirParametrosDashboardAgregado.
-const ETAPAS_ATIVIDADE_OPORTUNIDADE = [...ETAPAS_REUNIAO, ...ETAPAS_PROPOSTA_NEGOCIACAO];
 
 /**
  * Duas consultas independentes: `contatosQ` (só id+status, para
@@ -79,7 +78,17 @@ function useDashboardData() {
     // do Dashboard para id+status sem trocar a chave, isso teria virado
     // exatamente essa colisão silenciosa.
     queryKey: ["dashboard", "contatos-status"],
-    queryFn: () => fetchAllRows<ContatoMin>("contatos", "id,status"),
+    // `parallelCount` (auditoria de performance transversal): sem filtro, sempre
+    // a tabela inteira (4.298 linhas hoje, 5 páginas) — mesmo critério de
+    // Contatos/Atividades/histórico acima.
+    // `staleTime` (auditoria de performance, 2026-09-05): sem ele o default 0
+    // fazia TODA volta ao Dashboard rebaixar as 4.298 linhas de novo (5
+    // páginas). Mesma janela de 2min já usada pelo dataset compacto de
+    // /contatos e pela agregação de /empresas; as mutações continuam
+    // invalidando esta chave explicitamente (invalidarCacheContatos), e
+    // `staleTime` nunca bloqueia invalidação.
+    staleTime: 2 * 60_000,
+    queryFn: () => fetchAllRows<ContatoMin>("contatos", "id,status", undefined, { parallelCount: true }),
   });
   const agregadosQ = useQuery({
     queryKey: ["dashboard", "agregados"],
@@ -94,7 +103,7 @@ function useDashboardData() {
         ETAPAS_ATIVIDADE_OPORTUNIDADE,
         STATUS_NEGOCIO_EM_ABERTO,
       );
-      const { data, error } = await supabase.rpc("dashboard_kpis_agregados", params as never);
+      const { data, error } = await supabase.rpc("dashboard_kpis_agregados", params);
       if (error) throw error;
       return data as unknown as KpisAgregadosDashboard;
     },
@@ -193,7 +202,7 @@ function KpiSection({ title, children }: { title: string; children: React.ReactN
       <div className="border-b border-border px-3.5 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {title}
       </div>
-      <div className="grid grid-cols-2 divide-x divide-y divide-border sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-5">
+      <div className="grid grid-cols-2 divide-x divide-y divide-border @lg:grid-cols-3 @lg:divide-y-0 @4xl:grid-cols-5">
         {children}
       </div>
     </Card>
@@ -266,71 +275,6 @@ function CardAtividadesJanela({
   );
 }
 
-/** Linha compacta e clicável da seção "Ações prioritárias" — substitui o gráfico de funil. */
-function PriorityActionRow({
-  icon: Icon,
-  label,
-  description,
-  value,
-  tone,
-  to,
-  search,
-  error,
-  loading,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  description: string;
-  value: number;
-  tone?: "default" | "warning" | "destructive";
-  to: string;
-  search?: Record<string, string>;
-  /** true quando a consulta da qual esta linha depende falhou — mostra "Erro" em vez de um número. */
-  error?: boolean;
-  /** true enquanto a consulta da qual esta linha depende ainda está carregando. */
-  loading?: boolean;
-}) {
-  const toneClass = error
-    ? "text-destructive"
-    : tone === "warning"
-      ? "text-warning-foreground"
-      : tone === "destructive"
-        ? "text-destructive"
-        : "text-primary";
-  const iconBgClass =
-    tone === "warning"
-      ? "bg-warning/15"
-      : tone === "destructive"
-        ? "bg-destructive/10"
-        : "bg-accent/10";
-  return (
-    <Link
-      to={to}
-      search={search}
-      className="flex items-center gap-3 py-2 first:pt-0 last:pb-0 hover:bg-muted/50 -mx-1 px-1 rounded-md transition-colors group"
-      title="Clique para ver detalhes"
-    >
-      <div
-        className={`h-8 w-8 rounded-md flex items-center justify-center shrink-0 ${iconBgClass}`}
-      >
-        <Icon className={`h-4 w-4 ${toneClass}`} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">{label}</div>
-        <div className="text-xs text-muted-foreground truncate">{description}</div>
-      </div>
-      {loading ? (
-        <Skeleton className="h-6 w-8 shrink-0" />
-      ) : (
-        <div className={`text-xl font-semibold shrink-0 ${toneClass}`}>
-          {error ? "Erro" : value}
-        </div>
-      )}
-      <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 transition-transform group-hover:translate-x-0.5" />
-    </Link>
-  );
-}
-
 function Dashboard() {
   const { contatosQ, agregadosQ } = useDashboardData();
 
@@ -342,7 +286,7 @@ function Dashboard() {
   // Nenhuma consulta com erro cai em valor vazio/zero silenciosamente — os
   // dados abaixo só servem para cálculo seguro; a exibição de cada card usa
   // as flags *Falhou para mostrar "Erro" em vez de fingir que o valor é 0
-  // (ver KpiCard/PriorityActionRow).
+  // (ver KpiCard/CardAtividadesJanela).
   const contatos = contatosQ.data ?? [];
   const contatosFalhou = contatosQ.isError;
   const contatosCarregando = contatosQ.isLoading;
@@ -371,16 +315,17 @@ function Dashboard() {
   // Histórico de transições — usado só por "Convites enviados"/"Perdidos após
   // agendamento" (estoque acumulado, precisa da SEQUÊNCIA real de eventos, não
   // uma contagem simples — por isso não foi movido para dashboard_kpis_agregados,
-  // ver dashboardAgregacao.ts). Buscado por completo — conferido ao vivo (achado
-  // de 2026-08-22): a tabela inteira cabe numa única página de 1000 linhas.
-  const historicoQ = useQuery({
-    queryKey: ["dashboard", "historico"],
-    queryFn: () =>
-      fetchAllRows<TransicaoStatus>(
-        "historico_transicoes_status",
-        "contato_id,status_anterior,status_novo,data_transicao",
-      ),
-  });
+  // ver dashboardAgregacao.ts). Buscado por completo. NUNCA MAIS cabe numa
+  // única página de 1000 (achado desta auditoria de performance, medido ao
+  // vivo: já passa de 1000 linhas, 2 páginas) — o comentário anterior (2026-
+  // 08-22) ficou desatualizado com o crescimento real da tabela; corrigido
+  // aqui e por isso ganhou `parallelCount` (mesmo critério de Contatos/
+  // Atividades: dataset grande o bastante para valer a contagem isolada).
+  // FONTE ÚNICA compartilhada com Indicadores Comerciais e "Estágio do funil"
+  // (auditoria de fechamento, 2026-09-05): as três telas faziam a MESMA
+  // varredura completa desta tabela sob chaves diferentes — ver
+  // src/hooks/useHistoricoTransicoes.ts.
+  const historicoQ = useHistoricoTransicoes();
   const historicoFalhou = historicoQ.isError;
   const historicoCarregando = historicoQ.isLoading;
   const sequenciasPorContato = useMemo(() => {
@@ -389,19 +334,23 @@ function Dashboard() {
     return new Map(sequencias.map((s) => [s.contatoId, s]));
   }, [contatos, historicoQ.data]);
 
-  // "Convites enviados" (2026-08-22, achado real — pedido explícito): usa o
-  // estoque ACUMULADO — todo contato que um dia SAIU de "Não conectado" para
-  // "Convite enviado", mesmo quem avançou além ou foi perdido depois — MESMA
-  // régua do card "Convites enviados" de Indicadores Comerciais
-  // (filtrarContatosQueAlcancaramEtapa, indicadores.ts), os dois nunca divergem.
+  // "Convites enviados" — SOMENTE status ATUAL (auditoria de fechamento da
+  // cadência, 2026-09-04, segunda revisão: o funil sequencial de Performance
+  // Comercial deixou de usar histórico/evento antigo/regressão — usa
+  // `contatoContaNaEtapaAtual`, indicadores.ts). MESMA régua do card
+  // "Convites Enviados" de Indicadores Comerciais ("Todo o período"), os
+  // dois nunca divergem.
   const convitesEnviados = useMemo(
-    () =>
-      filtrarContatosQueAlcancaramEtapa(contatos, sequenciasPorContato, "Convite enviado").length,
-    [contatos, sequenciasPorContato],
+    () => contatos.filter((c) => contatoContaNaEtapaAtual(c.status, "Convite enviado")).length,
+    [contatos],
   );
   // "Perdidos após agendamento" (card, 2026-08-22, pedido explícito): dos
   // contatos hoje "Perdido", quantos JÁ tinham alcançado "Em agendamento" —
-  // sinal de perda mais grave que "nunca chegou a agendar".
+  // sinal de perda mais grave que "nunca chegou a agendar". Pergunta
+  // GENUINAMENTE histórica (nunca respondida pelo status atual sozinho, já
+  // que "Perdido" não pertence à cadência ativa) — continua usando
+  // `filtrarContatosQueAlcancaramEtapa` (mesma régua de
+  // /perdidos-apos-agendamento, nunca duplicada).
   const perdidosAposAgendamento = useMemo(() => {
     const contatosPerdidosMin = contatos.filter((c) => c.status === "Perdido");
     return filtrarContatosQueAlcancaramEtapa(
@@ -415,7 +364,14 @@ function Dashboard() {
     <PageShell>
       <PageHeader title="Dashboard" description="Visão geral da operação comercial do SIMUL8." />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+      {/* Tira operacional — "o que exige minha atenção agora" (Seção 7 do
+          redesign "Precision Enterprise", 2026-09-05): as 3 linhas que antes
+          eram um grid de 2 + um Card "Ações prioritárias" separado logo
+          abaixo agora são UM único agrupamento de 3, a primeira coisa que a
+          tela responde. "Alta prioridade" nunca teve outra representação na
+          página (auditoria de redundância de 2026-09-02) — só mudou de
+          moldura, o valor/link continuam exatamente os mesmos. */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
         <CardAtividadesJanela
           titulo="Atividades de hoje"
           descricao="Ações comerciais previstas para hoje."
@@ -434,6 +390,19 @@ function Dashboard() {
           error={atividadesFalhou}
           loading={atividadesCarregando}
         />
+        <CardAtividadesJanela
+          titulo="Alta prioridade"
+          descricao="Registros comerciais prioritários que exigem atenção."
+          tone="destructive"
+          valor={
+            (agregados?.alta_prioridade_contatos ?? 0) +
+            (agregados?.alta_prioridade_empresas ?? 0) +
+            (agregados?.alta_prioridade_tarefas ?? 0)
+          }
+          to="/alta-prioridade"
+          error={altaPrioridadeFalhou}
+          loading={altaPrioridadeCarregando}
+        />
       </div>
 
       {/* /atividades (central que une contato/tarefa/oportunidade numa só agenda)
@@ -451,107 +420,45 @@ function Dashboard() {
       </div>
 
       {(contatosFalhou || agregadosFalhou || historicoFalhou) && (
-        <div className="flex items-center gap-2 text-sm px-3 py-2 rounded-md bg-destructive/10 text-destructive border border-destructive/30 mb-3">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span className="flex-1">
-            Não foi possível carregar{" "}
-            {[
-              contatosFalhou && "contatos",
-              agregadosFalhou && "indicadores agregados",
-              historicoFalhou && "histórico",
-            ]
-              .filter(Boolean)
-              .join(", ")}{" "}
-            agora — os cards afetados mostram "Erro" em vez de um número. O restante do Dashboard
-            continua correto.
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={tentarNovamente}
-            className="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10"
-          >
-            Tentar novamente
-          </Button>
-        </div>
+        <AlertBanner
+          tone="destructive"
+          className="mb-3"
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={tentarNovamente}
+              className="border-destructive/40 text-destructive hover:bg-destructive/10"
+            >
+              Tentar novamente
+            </Button>
+          }
+        >
+          Não foi possível carregar{" "}
+          {[
+            contatosFalhou && "contatos",
+            agregadosFalhou && "indicadores agregados",
+            historicoFalhou && "histórico",
+          ]
+            .filter(Boolean)
+            .join(", ")}{" "}
+          agora — os cards afetados mostram "Erro" em vez de um número. O restante do Dashboard
+          continua correto.
+        </AlertBanner>
       )}
 
-      <Card className="mb-3">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Ações prioritárias</CardTitle>
-        </CardHeader>
-        <CardContent className="divide-y">
-          <PriorityActionRow
-            icon={ListChecks}
-            label="Atividades de hoje"
-            tone="default"
-            description="Ações comerciais previstas para hoje"
-            value={agregados?.atividades_hoje ?? 0}
-            to="/atividades-hoje"
-            error={atividadesFalhou}
-            loading={atividadesCarregando}
-          />
-          <PriorityActionRow
-            icon={AlertTriangle}
-            label="Atividades atrasadas"
-            tone="destructive"
-            description="Tarefas, mensagens e ações comerciais com prazo anterior a hoje"
-            value={agregados?.atividades_atrasadas ?? 0}
-            to="/atividades-atrasadas"
-            error={atividadesFalhou}
-            loading={atividadesCarregando}
-          />
-          <PriorityActionRow
-            icon={Building2}
-            label="Sem abordagem"
-            tone="warning"
-            description="Empresas com contatos mapeados fora de nutrição"
-            value={agregados?.empresas_sem_abordagem ?? 0}
-            to="/empresas"
-            search={{ view: "sem-abordagem" }}
-            error={empresasAgrupadasFalhou}
-            loading={empresasAgrupadasCarregando}
-          />
-          <PriorityActionRow
-            icon={Building2}
-            label="Empresas não mapeadas"
-            tone="warning"
-            description="Status 'Mapeada' ainda não marcado"
-            value={agregados?.empresas_nao_mapeadas ?? 0}
-            to="/empresas"
-            search={{ view: "nao-mapeadas" }}
-            error={agregadosFalhou}
-            loading={agregadosCarregando}
-          />
-          <PriorityActionRow
-            icon={Users}
-            label="Alta prioridade"
-            tone="destructive"
-            description="Registros comerciais prioritários que exigem atenção"
-            value={
-              (agregados?.alta_prioridade_contatos ?? 0) +
-              (agregados?.alta_prioridade_empresas ?? 0) +
-              (agregados?.alta_prioridade_tarefas ?? 0)
-            }
-            to="/alta-prioridade"
-            error={altaPrioridadeFalhou}
-            loading={altaPrioridadeCarregando}
-          />
-          <PriorityActionRow
-            icon={Target}
-            label="Oportunidades abertas"
-            tone="default"
-            description="Oportunidades comerciais em andamento"
-            value={agregados?.oportunidades_abertas ?? 0}
-            to="/oportunidades"
-            search={{ view: "abertas" }}
-            error={oportunidadesAbertasFalhou}
-            loading={oportunidadesAbertasCarregando}
-          />
-        </CardContent>
-      </Card>
-
-      <KpiSection title="Base comercial">
+      {/* Composição executiva (Seção 7 do redesign "Precision Enterprise",
+          2026-09-05): as 6 KpiSections originais (Base comercial / Abordagem
+          e engajamento / Controle de contatos / Cobertura e origem / Empresas
+          — abordagem e conexão / Oportunidades e negócios) viravam 6
+          superfícies empilhadas para responder, no fundo, só 4 perguntas —
+          "como está minha base/pipeline", "como está o engajamento", "o que é
+          risco/gargalo" e "como está a cobertura". Reagrupadas por PERGUNTA,
+          não por tabela de origem — nenhum `agregados.*` foi removido,
+          renomeado ou recalculado; só a superfície que o exibe mudou (mesmo
+          princípio de KpiSection: células dentro de UMA superfície, nunca um
+          card por número). */}
+      <KpiSection title="Base e pipeline">
         <KpiCard
           icon={Building2}
           label="Empresas"
@@ -568,9 +475,36 @@ function Dashboard() {
           error={agregadosFalhou}
           loading={agregadosCarregando}
         />
+        <KpiCard
+          icon={Target}
+          label="Oportunidades"
+          value={agregados?.oportunidades_abertas ?? 0}
+          tone="success"
+          to="/oportunidades"
+          search={{ view: "abertas" }}
+          error={oportunidadesAbertasFalhou}
+          loading={oportunidadesAbertasCarregando}
+        />
+        <KpiCard
+          icon={Handshake}
+          label="Negócios"
+          value={agregados?.negocios_ativos ?? 0}
+          tone="success"
+          to="/negocios"
+          // Integridade de navegação: "valor-em-aberto" nunca foi um
+          // NegocioView válido (only "todos"|"ativos"|"em-renovacao"|
+          // "encerrados", negocios.ts) — o filtro era descartado
+          // silenciosamente (isNegocioView -> undefined) e o clique sempre
+          // caía em "Todos", nunca nos negócios ativos que o card promete
+          // (mesma métrica: `negocios_ativos` é literalmente a contagem de
+          // status "Ativo", a view "ativos" já filtra por isso).
+          search={{ view: "ativos" }}
+          error={agregadosFalhou}
+          loading={agregadosCarregando}
+        />
       </KpiSection>
 
-      <KpiSection title="Abordagem e engajamento">
+      <KpiSection title="Engajamento">
         <KpiCard
           icon={Users}
           label="Convites enviados"
@@ -587,9 +521,6 @@ function Dashboard() {
           error={agregadosFalhou}
           loading={agregadosCarregando}
         />
-      </KpiSection>
-
-      <KpiSection title="Controle de contatos">
         <KpiCard
           icon={MessageCircle}
           label="Em agendamento"
@@ -599,6 +530,9 @@ function Dashboard() {
           error={agregadosFalhou}
           loading={agregadosCarregando}
         />
+      </KpiSection>
+
+      <KpiSection title="Riscos e gargalos">
         <KpiCard
           icon={AlertTriangle}
           label="Perdidos após agendamento"
@@ -608,30 +542,21 @@ function Dashboard() {
           error={contatosFalhou || historicoFalhou}
           loading={contatosCarregando || historicoCarregando}
         />
-      </KpiSection>
-
-      <KpiSection title="Cobertura e origem">
         <KpiCard
           icon={AlertTriangle}
           label="Verificações sem aceite"
           value={agregados?.verificacoes_sem_aceite ?? 0}
           tone="warning"
           to="/atividades-atrasadas"
+          // Integridade de navegação (auditoria sistêmica): sem isto, o clique
+          // caía sempre na aba "Atividades atrasadas" (default do useState
+          // local da página) — uma categoria mutuamente exclusiva de
+          // "Verificações sem aceite" (verificacoesAceite.ts) — nunca
+          // mostrando o que este card promete.
+          search={{ aba: "verificacoes" }}
           error={agregadosFalhou}
           loading={agregadosCarregando}
         />
-        <KpiCard
-          icon={Users}
-          label="Leads do PRM Minitab"
-          value={agregados?.leads_prm ?? 0}
-          to="/origem-prm"
-          error={agregadosFalhou}
-          loading={agregadosCarregando}
-          secondaryIcon={<MinitabSimboloIcon tamanho={16} />}
-        />
-      </KpiSection>
-
-      <KpiSection title="Empresas — abordagem e conexão">
         <KpiCard
           icon={AlertTriangle}
           label="Empresas sem abordagem"
@@ -662,6 +587,9 @@ function Dashboard() {
           error={empresasAgrupadasFalhou}
           loading={empresasAgrupadasCarregando}
         />
+      </KpiSection>
+
+      <KpiSection title="Cobertura e origem">
         <KpiCard
           icon={Building2}
           label="Empresas não mapeadas"
@@ -672,28 +600,14 @@ function Dashboard() {
           error={agregadosFalhou}
           loading={agregadosCarregando}
         />
-      </KpiSection>
-
-      <KpiSection title="Oportunidades e negócios">
         <KpiCard
-          icon={Target}
-          label="Oportunidades"
-          value={agregados?.oportunidades_abertas ?? 0}
-          tone="success"
-          to="/oportunidades"
-          search={{ view: "abertas" }}
-          error={oportunidadesAbertasFalhou}
-          loading={oportunidadesAbertasCarregando}
-        />
-        <KpiCard
-          icon={Handshake}
-          label="Negócios"
-          value={agregados?.negocios_ativos ?? 0}
-          tone="success"
-          to="/negocios"
-          search={{ view: "valor-em-aberto" }}
+          icon={Users}
+          label="Leads do PRM Minitab"
+          value={agregados?.leads_prm ?? 0}
+          to="/origem-prm"
           error={agregadosFalhou}
           loading={agregadosCarregando}
+          secondaryIcon={<MinitabSimboloIcon tamanho={16} />}
         />
       </KpiSection>
     </PageShell>

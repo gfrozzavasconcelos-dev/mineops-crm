@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/EmptyState";
 import { ListPagination } from "@/components/ListPagination";
-import { Building2, EyeOff, ChevronDown, ChevronUp } from "lucide-react";
+import { Building2, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { formatDateBR } from "@/lib/crm/format";
 import { useEmpresasParaRevisao } from "@/hooks/useEmpresasParaRevisao";
 import {
@@ -150,7 +150,7 @@ export function DuplicadosEmpresasView({
       { rotulo: "Segmento", valor: (e: EmpresaDuplicavel) => e.segmento },
       { rotulo: "País", valor: (e: EmpresaDuplicavel) => e.pais },
       { rotulo: "Estado", valor: (e: EmpresaDuplicavel) => e.estado },
-      { rotulo: "Situação", valor: (e: EmpresaDuplicavel) => e.status },
+      { rotulo: "Status", valor: (e: EmpresaDuplicavel) => e.status },
       { rotulo: "Criada em", valor: (e: EmpresaDuplicavel) => formatDateBR(e.created_at ?? null) },
     ],
     [],
@@ -191,19 +191,22 @@ export function DuplicadosEmpresasView({
                 const { divergentes, iguais } = compararCampos(g, campos);
                 return (
                   <Card key={g.chave} className={`border-l-4 ${FAIXA[g.classificacao]}`}>
-                    <CardHeader className="pb-2">
+                    {/* Densidade + hierarquia de ações — mesmo tratamento de
+                        DuplicadosContatosView.tsx (refatoração de design
+                        system, 2026-09-04). */}
+                    <CardHeader className="gap-1 p-3 pb-2">
                       <CardTitle className="text-sm flex items-center justify-between flex-wrap gap-2">
                         <span className="inline-flex items-center gap-2 flex-wrap">
                           <Badge variant="outline" className={`${TOM[g.classificacao]} text-[10px]`}>
                             {LABEL_CLASSIFICACAO_EMPRESA[g.classificacao]}
                           </Badge>
                           <span className="text-xs text-muted-foreground font-normal">
-                            confiança {Math.round(g.confianca * 100)}%
+                            {Math.round(g.confianca * 100)}% confiança
                           </span>
                         </span>
                         <span className="flex items-center gap-1">
                           <Button
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             className="h-7 text-xs"
                             onClick={() => setExpandido(aberto ? null : g.chave)}
@@ -218,7 +221,7 @@ export function DuplicadosEmpresasView({
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 text-xs"
+                            className="h-7 text-xs text-muted-foreground"
                             title="Some da lista até recarregar a página — a decisão NÃO é salva (depende da proposta D)"
                             onClick={() => setDescartados((s) => new Set(s).add(g.chave))}
                           >
@@ -245,10 +248,13 @@ export function DuplicadosEmpresasView({
                           </span>
                         ))}
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {g.evidencias.join(" · ") || "sem evidência forte"}
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                        <span>{g.evidencias.join(" · ") || "sem evidência forte"}</span>
                         {g.conflitos.length > 0 && (
-                          <span className="text-destructive"> · conflitos: {g.conflitos.join(", ")}</span>
+                          <span className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 font-medium text-warning-foreground">
+                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                            {g.conflitos.join(", ")}
+                          </span>
                         )}
                       </div>
                     </CardHeader>

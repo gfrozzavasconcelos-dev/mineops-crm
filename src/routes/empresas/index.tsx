@@ -2,7 +2,12 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { sanitizeSearchText, escapeIlike, getLinkedinHref, mensagemErroAmigavel } from "@/lib/crm/format";
+import {
+  sanitizeSearchText,
+  escapeIlike,
+  getLinkedinHref,
+  mensagemErroAmigavel,
+} from "@/lib/crm/format";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,42 +31,35 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ViewSelector } from "@/components/ViewSelector";
-import {
-  StatusBadge,
-  PriorityBadge,
-  SituacaoContatosBadge,
-  NegocioResumoBadge,
-} from "@/components/StatusBadge";
+import { StatusBadge, PriorityBadge, NegocioResumoBadge } from "@/components/StatusBadge";
 import { InlineText, InlineSelect, InlineBadgeSelect } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
+import { DataTableShell, DataTableScrollArea } from "@/components/DataTableShell";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { EmptyState } from "@/components/EmptyState";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { toast } from "sonner";
-import { Plus, X, Building2 } from "lucide-react";
+import { Plus, Building2 } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 import { SEGMENTOS, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
   contatosStats,
-  classificarSituacaoEmpresa,
-  type SituacaoContatosEmpresa,
+  statusComercialEmpresa,
+  type StatusAbordagem,
   VIEWS_EMPRESA_COM_AGREGACAO,
   resolverIdsPorViewAgregada,
   isEmpresaNaoMapeada,
 } from "@/lib/crm/situacao";
 import { getSituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
-import { comSelectVerificacoesAceite } from "@/lib/crm/schemaFlags";
+import { invalidarCacheEmpresas } from "@/lib/crm/cacheKeys";
 import { EmpresaFormDialog } from "./-EmpresaDialog";
-import {
-  FilterableColumnHeader,
-  MultiSelectFilterList,
-  ActiveFilterChip,
-} from "@/components/FilterableColumnHeader";
+import { FilterableColumnHeader, MultiSelectFilterList } from "@/components/FilterableColumnHeader";
+import { ActiveFiltersRow } from "@/components/ActiveFilters";
 import { parseListaFiltro, serializarListaFiltro, alternarValorLista } from "@/lib/crm/filtros";
 import { EMPRESAS_VIEWS, isEmpresaView, type EmpresaView } from "@/lib/crm/views";
 
@@ -130,7 +128,8 @@ const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>
   },
   "sem-abordagem": {
     title: "Sem abordagem",
-    subtitle: "Empresas com contatos mapeados em que nenhum deles tem qualquer evidência de comunicação ativa enviada pela EC.",
+    subtitle:
+      "Empresas com contatos mapeados em que nenhum deles tem qualquer evidência de comunicação ativa enviada pela EC.",
   },
   "sem-contatos": {
     title: "Empresas sem contatos",
@@ -146,12 +145,11 @@ const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>
   },
   "sem-conexao": {
     title: "Empresas sem conexão",
-    subtitle:
-      "Empresas com contatos mapeados em que nenhum deles aceitou a conexão ainda.",
+    subtitle: "Empresas com contatos mapeados em que nenhum deles aceitou a conexão ainda.",
   },
   "sem-agendamento": {
     title: "Empresas sem agendamento",
-    subtitle: "Empresas com contatos mapeados em que nenhum deles está no status \"Em agendamento\".",
+    subtitle: 'Empresas com contatos mapeados em que nenhum deles está no status "Em agendamento".',
   },
   "nao-mapeadas": {
     title: "Empresas não mapeadas",
@@ -218,23 +216,7 @@ function EmpresasPage() {
     view,
   ]);
 
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () => {
-      // select "id,nome" (sem "ativo", nunca lido nesta tela) — igual aos ~14
-      // outros consumidores de ["responsaveis"] no app. Achado do check-up:
-      // como TODOS compartilham a mesma queryKey, quem popular o cache primeiro
-      // decide o shape para todo mundo; ter um select divergente aqui era uma
-      // armadilha latente (campo `ativo` viraria `undefined` silenciosamente
-      // dependendo da ordem de navegação).
-      const { data, error } = await supabase
-        .from("responsaveis")
-        .select("id,nome")
-        .order("nome");
-      if (error) throw error;
-      return data as Responsavel[];
-    },
-  });
+  const { data: responsaveis = [] } = useResponsaveis();
   // Chave ["dashboard","contatos"] preservada por compatibilidade com
   // invalidarCacheContatos()/13 pontos que invalidam por esse nome — mas,
   // desde a agregação server-side do Dashboard (2026-08-26), esta é a ÚNICA
@@ -253,11 +235,35 @@ function EmpresasPage() {
   // paginada abaixo, com .range() real.
   const { data: contatosStatus = [], isLoading: contatosStatusLoading } = useQuery({
     queryKey: ["dashboard", "contatos"],
+    // `parallelCount` (auditoria de performance transversal): sem filtro,
+    // sempre a tabela inteira (4.298 linhas hoje, 5 páginas) — mesmo critério
+    // já aplicado em Contatos/Atividades/Dashboard.
+    //
+    // SELECT ENXUTO (auditoria de performance, 2026-09-05 — medido ao vivo):
+    // esta query trazia 6 colunas (`status,prioridade,proximo_followup,
+    // empresa_id` + as 2 de verificação de aceite) das 4.298 linhas, mas
+    // `ContatoMin` (o tipo desta tela) só tem `empresa_id` e `status`, e os
+    // três únicos consumidores — `contatosStats`, `statusComercialEmpresa` e
+    // `resolverIdsPorViewAgregada` — leem SOMENTE `status`. As outras 4
+    // colunas eram baixadas e descartadas em toda visita a /empresas
+    // (~60% do payload desta query). Nenhum outro `useQuery` DEFINE a chave
+    // ["dashboard","contatos"] (os demais pontos só a invalidam — ver
+    // cacheKeys.ts), então estreitar aqui não deixa nenhuma tela herdando
+    // linhas incompletas do cache: é exatamente o risco descrito no comentário
+    // acima, e ele não se aplica quando só existe UM produtor da chave.
+    //
+    // `staleTime` (mesma auditoria): sem ele o default é 0, então TODA entrada
+    // em /empresas rebaixava as 4.298 linhas outra vez (5 requests; a mais
+    // lenta medida em ~2,8s) — inclusive só ao voltar da página de uma
+    // empresa. 2min é a mesma janela já usada pelo dataset compacto de
+    // /contatos; as mutações continuam invalidando explicitamente
+    // (invalidarCacheContatos), e `staleTime` nunca bloqueia invalidação — só
+    // evita o refetch automático por remontagem.
+    staleTime: 2 * 60_000,
     queryFn: () =>
-      fetchAllRows<ContatoMin>(
-        "contatos",
-        comSelectVerificacoesAceite("status,prioridade,proximo_followup,empresa_id"),
-      ),
+      fetchAllRows<ContatoMin>("contatos", "empresa_id,status", undefined, {
+        parallelCount: true,
+      }),
   });
   // Indicador de Negócios/Propostas usa EXCLUSIVAMENTE a tabela `negocios` — não confundir
   // com `oportunidades` (avanço comercial inicial, entidade separada).
@@ -299,11 +305,12 @@ function EmpresasPage() {
   // demais colunas da empresa.
   const { data: todosEmpresaIds = [], isLoading: todosEmpresaIdsLoading } = useQuery({
     queryKey: ["empresas-ids"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("empresas").select("id");
-      if (error) throw error;
-      return (data ?? []).map((e) => e.id as string);
-    },
+    // fetchAllRows (auditoria de métricas, 2026-09-02): `.select()` puro sem
+    // `.range()` trunca em 1000 linhas (teto padrão do PostgREST) — mesma
+    // classe de bug já corrigida nas outras consultas desta página (linhas
+    // acima). Universo incompleto de ids faria "sem-abordagem"/"sem-contatos"
+    // etc. sub-contar empresas reais acima de 1000 linhas.
+    queryFn: async () => (await fetchAllRows<{ id: string }>("empresas", "id")).map((e) => e.id),
     enabled: viewPrecisaAgregacao,
   });
   const agregacaoCarregando =
@@ -428,6 +435,13 @@ function EmpresasPage() {
   const { data: total = 0, isLoading: totalLoading } = useQuery({
     queryKey: ["empresas", "total", filtrosSemPagina],
     placeholderData: keepPreviousData,
+    // staleTime curto — mesmo achado/racional de contatos/index.tsx (auditoria
+    // de performance, 2026-09-03): overhead de transporte domina o tempo de
+    // cada request neste ambiente, não o processamento no Postgres. Evita
+    // refazer a busca ao revisitar a mesma combinação de filtros em poucos
+    // segundos (ex.: abrir uma empresa e voltar), sem deixar dado "antigo"
+    // visível por muito tempo nem bloquear invalidação explícita de mutation.
+    staleTime: 15_000,
     enabled: empresasQueryEnabled,
     queryFn: async ({ signal }) => {
       if (listaVaziaPorViewAgregada) return 0;
@@ -451,6 +465,8 @@ function EmpresasPage() {
   } = useQuery({
     queryKey: ["empresas", "page", queryFiltros],
     placeholderData: keepPreviousData,
+    // Mesmo staleTime curto e mesmo racional da query de total acima.
+    staleTime: 15_000,
     // Views agregadas só podem resolver a query quando idsDaViewAgregada já foi
     // calculado (não-null) — evita disparar a busca paginada com um filtro
     // incompleto (e mostrar "0 resultados" por 1 frame) enquanto a agregação
@@ -482,16 +498,17 @@ function EmpresasPage() {
 
   const isLoading = empresasLoading || totalLoading || agregacaoCarregando;
 
-  // Coluna "Situação" — calculada exclusivamente a partir dos mesmos grupos de
-  // contato que alimentam os cards da página individual da Empresa (ver
-  // classificarSituacaoEmpresa em situacao.ts: reusa isEmpresaEmConversaAtiva/
-  // isEmpresaComAbordagemEmAndamento, nunca o campo `status` da própria empresa).
-  // Não é um campo salvo na empresa, então não é editável aqui. Calculada só
-  // para a página atual (≤ PAGE_SIZE linhas) — nunca para a base inteira.
+  // Coluna "Situação" — status canônico mais avançado entre os contatos
+  // vinculados (statusComercialEmpresa, situacao.ts — substitui
+  // `classificarSituacaoEmpresa`/"EM CONVERSA"/"EM ABORDAGEM"/"SEM ABORDAGEM",
+  // removidas nesta tarefa: fechamento da taxonomia canônica de 2026-09-04,
+  // nunca mais um vocabulário próprio divergente do status literal). Não é um
+  // campo salvo na empresa, então não é editável aqui. Calculada só para a
+  // página atual (≤ PAGE_SIZE linhas) — nunca para a base inteira.
   const situacaoContatosPorEmpresa = useMemo(() => {
-    const map: Record<string, SituacaoContatosEmpresa> = {};
+    const map: Record<string, StatusAbordagem | "sem_contatos"> = {};
     empresasPage.forEach((e) => {
-      map[e.id] = classificarSituacaoEmpresa(contatosPorEmpresa[e.id] ?? []);
+      map[e.id] = statusComercialEmpresa(contatosPorEmpresa[e.id] ?? []);
     });
     return map;
   }, [empresasPage, contatosPorEmpresa]);
@@ -535,25 +552,33 @@ function EmpresasPage() {
     // "travar"/"não registrar na hora" a cada clique. A linha muda na hora do
     // clique; onSuccess continua invalidando por trás para eventual
     // consistência (nunca finge que o servidor confirmou antes de confirmar).
+    // Snapshot/rollback só DESTA linha (bug real corrigido, 2026-08-27 —
+    // auditoria sistêmica, mesmo padrão de contatos/index.tsx): a versão
+    // anterior tirava snapshot/rollback do ARRAY inteiro da página — duas
+    // edições em empresas diferentes em voo ao mesmo tempo podiam se
+    // atropelar se uma delas falhasse.
     onMutate: async ({ id, patch }) => {
       const chavePagina = ["empresas", "page", queryFiltros] as const;
-      const anterior = qc.getQueryData<Empresa[]>(chavePagina);
+      const linhaAnterior =
+        qc.getQueryData<Empresa[]>(chavePagina)?.find((e) => e.id === id) ?? null;
       qc.setQueryData<Empresa[]>(chavePagina, (old) =>
         old?.map((e) => (e.id === id ? { ...e, ...patch } : e)),
       );
-      return { anterior, chavePagina };
+      return { id, linhaAnterior, chavePagina };
     },
     onError: (e: Error, _vars, context) => {
-      if (context?.anterior) qc.setQueryData(context.chavePagina, context.anterior);
+      if (context?.linhaAnterior) {
+        const linhaAnterior = context.linhaAnterior;
+        qc.setQueryData<Empresa[]>(context.chavePagina, (old) =>
+          old?.map((emp) => (emp.id === context.id ? linhaAnterior : emp)),
+        );
+      }
       toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração."));
     },
-    onSuccess: (_data, { id }) => {
-      qc.invalidateQueries({ queryKey: ["empresas"] });
-      // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
-      // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
-      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
-      // Ver comentário equivalente em EmpresaFormDialog (-EmpresaDialog.tsx).
-      qc.invalidateQueries({ queryKey: ["empresa", id] });
+    onSuccess: () => {
+      // Só o conjunto de EMPRESAS — este arquivo não grava em
+      // contatos/tarefas/oportunidades/negocios.
+      invalidarCacheEmpresas(qc);
       toast.success("Salvo");
     },
   });
@@ -574,17 +599,12 @@ function EmpresasPage() {
       const { error } = await supabase.from("empresas").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: ["empresas"] });
-      // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
-      // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
-      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
-      qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
-      qc.invalidateQueries({ queryKey: ["empresas-ids"] });
-      qc.invalidateQueries({ queryKey: ["empresa", id] });
+    onSuccess: () => {
+      invalidarCacheEmpresas(qc);
       toast.success("Empresa removida");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a empresa.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível excluir a empresa.")),
   });
 
   const bulkDelMut = useMutation({
@@ -592,18 +612,13 @@ function EmpresasPage() {
       const { error } = await supabase.from("empresas").delete().in("id", ids);
       if (error) throw error;
     },
-    onSuccess: (_data, ids) => {
-      qc.invalidateQueries({ queryKey: ["empresas"] });
-      // Só invalida "empresas" — este arquivo só grava na tabela empresas, não em
-      // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
-      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
-      qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
-      qc.invalidateQueries({ queryKey: ["empresas-ids"] });
-      ids.forEach((id) => qc.invalidateQueries({ queryKey: ["empresa", id] }));
+    onSuccess: () => {
+      invalidarCacheEmpresas(qc);
       toast.success("Empresas removidas");
       setSelected(new Set());
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir as empresas selecionadas.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível excluir as empresas selecionadas.")),
   });
 
   // Chips de filtro ativo — mesma fonte de verdade (search/URL) usada pelos
@@ -688,16 +703,7 @@ function EmpresasPage() {
         }
       />
 
-      {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          {chips.map((c) => (
-            <ActiveFilterChip key={c.key} label={c.label} onRemove={c.onRemove} />
-          ))}
-          <Button variant="ghost" size="sm" onClick={limparTodosFiltros}>
-            <X className="h-4 w-4 mr-1" /> Limpar todos
-          </Button>
-        </div>
-      )}
+      <ActiveFiltersRow className="mb-3" filtros={chips} onClearAll={limparTodosFiltros} />
 
       <div className="mb-4">
         <ViewSelector views={VIEWS} value={view} onChange={changeView} />
@@ -719,19 +725,33 @@ function EmpresasPage() {
         count={selected.size}
         label="empresa"
         onClear={() => setSelected(new Set())}
-        onDeleteConfirmed={(onDone) => bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })}
+        onDeleteConfirmed={(onDone) =>
+          bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })
+        }
         isPending={bulkDelMut.isPending}
       />
 
-      <Card>
+      <DataTableShell>
+        <DataTableScrollArea>
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead className="w-8">
-                <Checkbox checked={allPagedSelected} aria-label="Selecionar todas" onCheckedChange={toggleAll} />
+                <Checkbox
+                  checked={allPagedSelected}
+                  aria-label="Selecionar todas"
+                  onCheckedChange={toggleAll}
+                />
               </TableHead>
               <TableHead>Empresa</TableHead>
-              <TableHead>
+              {/* Progressive disclosure por largura real do container (redesign
+                  "Precision Enterprise" — Empresas): Empresa, Status, Situação,
+                  Negócios, Responsável e Ações são o núcleo de account
+                  management desta grade e nunca escondem. Segmento/País-UF/
+                  Prioridade/Mapeada entram progressivamente em containers mais
+                  largos (mesmo idioma de contatos/index.tsx — @container do
+                  PageShell, nunca media query nem redução de fonte). */}
+              <TableHead className="hidden @[1500px]:table-cell">
                 <FilterableColumnHeader
                   label="Segmento"
                   active={fSegmentoList.length > 0}
@@ -746,7 +766,7 @@ function EmpresasPage() {
                   )}
                 </FilterableColumnHeader>
               </TableHead>
-              <TableHead>País/UF</TableHead>
+              <TableHead className="hidden @[1250px]:table-cell">País/UF</TableHead>
               <TableHead>
                 <FilterableColumnHeader
                   label="Status"
@@ -762,7 +782,7 @@ function EmpresasPage() {
                   )}
                 </FilterableColumnHeader>
               </TableHead>
-              <TableHead>
+              <TableHead className="hidden @[1400px]:table-cell">
                 <FilterableColumnHeader
                   label="Prioridade"
                   active={fPrioridadeList.length > 0}
@@ -779,7 +799,7 @@ function EmpresasPage() {
               </TableHead>
               <TableHead>Situação</TableHead>
               <TableHead>Negócios</TableHead>
-              <TableHead className="text-center">Mapeada</TableHead>
+              <TableHead className="text-center hidden @[1100px]:table-cell">Mapeada</TableHead>
               <TableHead>
                 <FilterableColumnHeader
                   label="Responsável"
@@ -798,7 +818,9 @@ function EmpresasPage() {
                   )}
                 </FilterableColumnHeader>
               </TableHead>
-              <TableHead className="w-24"><span className="sr-only">Ações</span></TableHead>
+              <TableHead className="w-24">
+                <span className="sr-only">Ações</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -885,24 +907,26 @@ function EmpresasPage() {
                       </a>
                     )}
                   </TableCell>
-                  <TableCell className="text-sm">
+                  <TableCell className="text-sm hidden @[1500px]:table-cell">
                     <InlineSelect
                       value={e.segmento ?? ""}
-                      placeholder="Selecionar"
                       options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
                       disabled={salvandoCampo.has(`${e.id}:segmento`)}
                       ariaLabel={`Alterar segmento de ${e.nome}`}
                       onSave={(v) => salvarCampo(e.id, "segmento", { segmento: v })}
                     />
                   </TableCell>
-                  <TableCell className="text-sm">
+                  <TableCell className="text-sm hidden @[1250px]:table-cell">
                     <InlineText
                       value={[e.pais, e.estado].filter(Boolean).join(" / ") || null}
                       placeholder="—"
                       disabled={salvandoCampo.has(`${e.id}:pais_estado`)}
                       onSave={(v) => {
                         const [pais, estado] = v.split("/").map((s) => s.trim());
-                        salvarCampo(e.id, "pais_estado", { pais: pais || null, estado: estado || null });
+                        salvarCampo(e.id, "pais_estado", {
+                          pais: pais || null,
+                          estado: estado || null,
+                        });
                       }}
                     />
                   </TableCell>
@@ -916,7 +940,7 @@ function EmpresasPage() {
                       onSave={(v) => salvarCampo(e.id, "status", { status: v })}
                     />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="hidden @[1400px]:table-cell">
                     <InlineBadgeSelect
                       value={e.prioridade}
                       options={PRIORIDADE_EMPRESA}
@@ -927,10 +951,11 @@ function EmpresasPage() {
                     />
                   </TableCell>
                   <TableCell>
-                    <span title="Situação calculada automaticamente a partir dos contatos vinculados (mesma classificação dos cards da página da empresa) — não é editável diretamente.">
-                      <SituacaoContatosBadge
-                        value={situacaoContatosPorEmpresa[e.id] ?? "SEM ABORDAGEM"}
-                      />
+                    <span title="Status canônico mais avançado entre os contatos vinculados a esta empresa — não é editável diretamente.">
+                      {(() => {
+                        const v = situacaoContatosPorEmpresa[e.id] ?? "sem_contatos";
+                        return <StatusBadge value={v === "sem_contatos" ? "Sem contatos" : v} />;
+                      })()}
                     </span>
                   </TableCell>
                   <TableCell>
@@ -946,7 +971,7 @@ function EmpresasPage() {
                             className="text-xs text-muted-foreground hover:text-accent hover:underline"
                             title="Criar negócio para esta empresa"
                           >
-                            Sem proposta
+                            Sem negócio
                           </Link>
                         );
                       }
@@ -961,7 +986,7 @@ function EmpresasPage() {
                       );
                     })()}
                   </TableCell>
-                  <TableCell className="text-center">
+                  <TableCell className="text-center hidden @[1100px]:table-cell">
                     <Checkbox
                       checked={!isEmpresaNaoMapeada(e)}
                       title="Marcar/desmarcar como mapeada"
@@ -979,7 +1004,11 @@ function EmpresasPage() {
                       ]}
                       ariaLabel={`Alterar responsável de ${e.nome}`}
                       disabled={salvandoCampo.has(`${e.id}:responsavel_id`)}
-                      onSave={(v) => salvarCampo(e.id, "responsavel_id", { responsavel_id: v === "none" ? null : v })}
+                      onSave={(v) =>
+                        salvarCampo(e.id, "responsavel_id", {
+                          responsavel_id: v === "none" ? null : v,
+                        })
+                      }
                     />
                   </TableCell>
                   <TableCell>
@@ -996,6 +1025,7 @@ function EmpresasPage() {
             })}
           </TableBody>
         </Table>
+        </DataTableScrollArea>
         <ListPagination
           page={safePage}
           totalPages={totalPages}
@@ -1003,7 +1033,7 @@ function EmpresasPage() {
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
         />
-      </Card>
+      </DataTableShell>
 
       <AlertDialog
         open={!!toDelete}
@@ -1016,7 +1046,7 @@ function EmpresasPage() {
             <AlertDialogTitle>Remover empresa?</AlertDialogTitle>
             <AlertDialogDescription>
               {toDelete
-                ? `"${toDelete.nome}" será removida permanentemente. Contatos, interações, tarefas e oportunidades vinculados ficarão sem empresa associada.`
+                ? `"${toDelete.nome}" será removida permanentemente. Contatos, interações, tarefas, oportunidades e negócios vinculados ficarão sem empresa associada.`
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
