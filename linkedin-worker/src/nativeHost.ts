@@ -4,8 +4,13 @@
  * concepts/native-messaging, ago/2026): cada mensagem é JSON UTF-8
  * precedido por um cabeçalho de 32 bits (ordem nativa do processo — LE no
  * Windows) com o tamanho do corpo. Máximo 1MB host→extensão, 64MiB
- * extensão→host (não impomos esse teto aqui — o próprio Chrome corta antes
- * se for excedido).
+ * extensão→host — dentro do pipe real mediado pelo Chrome o próprio
+ * navegador já corta antes disso, mas `DecodificadorFrames` impõe o mesmo
+ * teto localmente (achado de auditoria de segurança): sem isso, um
+ * cabeçalho de 4 bytes apontando um corpo gigante (bug ou algo escrevendo
+ * neste stdin fora do pipe real do Chrome) faria `Buffer.concat` acumular
+ * indefinidamente esperando um corpo que nunca completa — exaustão de
+ * memória local (DoS), nunca execução de código.
  *
  * A extensão NUNCA deve confiar cegamente no payload recebido daqui — do
  * lado do worker, o mesmo princípio vale ao contrário: toda mensagem
@@ -26,6 +31,11 @@ export function codificarMensagem(msg: MensagemProtocolo): Buffer {
   return Buffer.concat([header, json]);
 }
 
+/** Teto próprio do decodificador — mesmo valor documentado pelo Chrome para
+ * extensão→host (ver comentário do arquivo). Qualquer cabeçalho declarando
+ * um corpo maior é tratado como frame inválido, nunca acumulado. */
+export const MAX_FRAME_BYTES = 64 * 1024 * 1024;
+
 /** Decodificador incremental — stdin entrega chunks arbitrários, nunca uma
  * mensagem completa garantida por chunk. Acumula até ter o cabeçalho + o
  * corpo inteiro, então devolve as mensagens completas encontradas. */
@@ -37,6 +47,16 @@ export class DecodificadorFrames {
     const mensagens: unknown[] = [];
     while (this.buffer.length >= 4) {
       const tamanho = this.buffer.readUInt32LE(0);
+      if (tamanho > MAX_FRAME_BYTES) {
+        // Cabeçalho aponta um corpo acima do teto do próprio protocolo —
+        // descarta tudo que já foi acumulado (não há como saber onde
+        // começaria a próxima mensagem válida dentro de um frame inválido)
+        // e reporta como mensagem malformada, mesmo caminho de erro do
+        // JSON.parse abaixo.
+        this.buffer = Buffer.alloc(0);
+        mensagens.push({ __erroParse: true, __erroFrameGigante: true, tamanhoDeclarado: tamanho });
+        break;
+      }
       if (this.buffer.length < 4 + tamanho) break;
       const corpo = this.buffer.subarray(4, 4 + tamanho).toString("utf8");
       this.buffer = this.buffer.subarray(4 + tamanho);

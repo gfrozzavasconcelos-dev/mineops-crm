@@ -11,8 +11,7 @@
     "nativeMessaging"
   ],
   "host_permissions": [
-    "https://www.linkedin.com/*",
-    "https://*.linkedin.com/*"
+    "https://www.linkedin.com/*"
   ],
   "action": {
     "default_popup": "popup.html",

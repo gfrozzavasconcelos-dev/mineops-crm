@@ -108,7 +108,11 @@ function montarPerfil({ nome = "Fulano de Tal", botoes = [], grauNoNome = null }
     ariaLabel: b.ariaLabel,
     top: 40,
   }));
-  const secao = { tag: "section", top: 0, filhos: [heading, { tag: "div", top: 30, filhos: acoes }] };
+  const secao = {
+    tag: "section",
+    top: 0,
+    filhos: [heading, { tag: "div", top: 30, filhos: acoes }],
+  };
   const main = criarNo({ tag: "main", filhos: [secao] });
   return main;
 }
@@ -198,7 +202,7 @@ test("Pendente via aria-label (toast/botão sem texto visível) -> INVITATION_PE
 // nativo — sem isto, perfilProntoParaRelacionamento nunca ficaria `true` e a
 // observação nunca confirmaria nada nesse caso real, mesmo com o cabeçalho
 // já carregado (indistinguível de "ainda carregando" para sempre).
-test("Conectar via <div role=\"button\"> (sem <button> nativo) -> CONNECT_AVAILABLE", () => {
+test('Conectar via <div role="button"> (sem <button> nativo) -> CONNECT_AVAILABLE', () => {
   const main = montarPerfil({ botoes: [{ tag: "div", role: "button", texto: "Conectar" }] });
   const sandbox = carregarSandbox(main);
   const r = sandbox.detectarRelacionamentoLinkedin();
@@ -206,8 +210,10 @@ test("Conectar via <div role=\"button\"> (sem <button> nativo) -> CONNECT_AVAILA
   assert.equal(r.confianca, "CONFIRMED");
 });
 
-test("Pendente via <span role=\"button\"> com aria-label -> INVITATION_PENDING", () => {
-  const main = montarPerfil({ botoes: [{ tag: "span", role: "button", texto: "", ariaLabel: "Pending" }] });
+test('Pendente via <span role="button"> com aria-label -> INVITATION_PENDING', () => {
+  const main = montarPerfil({
+    botoes: [{ tag: "span", role: "button", texto: "", ariaLabel: "Pending" }],
+  });
   const sandbox = carregarSandbox(main);
   const r = sandbox.detectarRelacionamentoLinkedin();
   assert.equal(r.estado, "INVITATION_PENDING");
@@ -231,11 +237,95 @@ test("DOM parcialmente carregado (section sem nenhuma ação ainda) -> UNKNOWN/I
   assert.equal(r.confianca, "INDETERMINATE");
 });
 
-test("sinais conflitantes (grau 1º E Pendente juntos) -> INDETERMINATE, nunca escolhe um dos dois arbitrariamente", () => {
+// Endurecimento 2026-09-02 (causa-raiz do bug real "2º + Pendente não
+// reconhecido, 3º + Pendente funcionava"): a versão anterior tratava
+// grau_1º + Pendente coexistindo como "contraditório" -> UNKNOWN, e o grau
+// era lido de `secao.textContent` inteiro (contaminável por QUALQUER "1º"/
+// "1st" solto em conexões em comum/sugestões dentro da mesma section) — um
+// falso grau_1º bastava para apagar uma leitura de Pendente já correta e
+// bem-escopada. Pendente agora decide sozinho, sempre — grau nunca rebaixa
+// uma ação explícita para UNKNOWN.
+test("Pendente decide sozinho mesmo com grau 1º coexistindo (nunca vira 'contraditório' -> UNKNOWN)", () => {
   const main = montarPerfil({ grauNoNome: "· 1º", botoes: [{ texto: "Pendente" }] });
   const sandbox = carregarSandbox(main);
   const r = sandbox.detectarRelacionamentoLinkedin();
+  assert.equal(r.estado, "INVITATION_PENDING");
+  assert.equal(r.confianca, "CONFIRMED");
+});
+
+// Regressão do bug real reportado: grau 2º nunca pode impedir a leitura de
+// Pendente — nem no caso literal do relatório, nem em qualquer variação.
+test("REGRESSÃO: perfil '2º' com 'Pendente' -> INVITATION_PENDING CONFIRMED (bug real, 2026-09-02)", () => {
+  const main = montarPerfil({
+    grauNoNome: "· 2º",
+    botoes: [{ texto: "Pendente" }, { texto: "Enviar mensagem" }, { texto: "Mais" }],
+  });
+  const sandbox = carregarSandbox(main);
+  const r = sandbox.detectarRelacionamentoLinkedin();
+  assert.equal(r.estado, "INVITATION_PENDING");
+  assert.equal(r.confianca, "CONFIRMED");
+});
+
+test("perfil '3º' com 'Pendente' produz EXATAMENTE a mesma decisão que '2º' com 'Pendente' (paridade de grau)", () => {
+  const main2 = montarPerfil({
+    grauNoNome: "· 2º",
+    botoes: [{ texto: "Pendente" }, { texto: "Enviar mensagem" }, { texto: "Mais" }],
+  });
+  const main3 = montarPerfil({
+    grauNoNome: "· 3º",
+    botoes: [{ texto: "Pendente" }, { texto: "Enviar mensagem" }, { texto: "Mais" }],
+  });
+  const r2 = carregarSandbox(main2).detectarRelacionamentoLinkedin();
+  const r3 = carregarSandbox(main3).detectarRelacionamentoLinkedin();
+  assert.equal(r2.estado, r3.estado);
+  assert.equal(r2.confianca, r3.confianca);
+});
+
+test("grau ausente (sem badge nenhum) não impede INVITATION_PENDING quando a ação já é suficiente", () => {
+  const main = montarPerfil({ botoes: [{ texto: "Pendente" }] });
+  const sandbox = carregarSandbox(main);
+  const r = sandbox.detectarRelacionamentoLinkedin();
+  assert.equal(r.estado, "INVITATION_PENDING");
+  assert.equal(r.confianca, "CONFIRMED");
+});
+
+test("grau 1º + 'Conectar' simultâneos é a ÚNICA contradição que ainda bloqueia -> UNKNOWN (não deveria acontecer de verdade)", () => {
+  const main = montarPerfil({ grauNoNome: "· 1º", botoes: [{ texto: "Conectar" }] });
+  const sandbox = carregarSandbox(main);
+  const r = sandbox.detectarRelacionamentoLinkedin();
+  assert.equal(r.estado, "UNKNOWN");
   assert.equal(r.confianca, "INDETERMINATE");
+});
+
+// Contaminação de section inteira (o mecanismo real da causa-raiz): um "1º"
+// solto em um elemento QUALQUER da section (não no heading, não isolado num
+// elemento-folha próprio) nunca deve ser lido como grau — só elemento-folha
+// isolado ou o texto do próprio heading contam.
+test("'1º' aparecendo dentro de texto NÃO isolado de outro elemento da section (ex.: conexão em comum) não é lido como grau — nunca contamina Pendente", () => {
+  const heading = { tag: "h1", texto: "Fulano de Tal", top: 10 };
+  const conexaoComum = {
+    tag: "span",
+    texto: "Você e Ciclano têm 1 conexão em comum, incluindo João, 1º grau dele",
+    top: 25,
+  };
+  const secao = {
+    tag: "section",
+    top: 0,
+    filhos: [
+      heading,
+      conexaoComum,
+      { tag: "div", top: 30, filhos: [{ tag: "button", texto: "Pendente", top: 40 }] },
+    ],
+  };
+  const main = criarNo({ tag: "main", filhos: [secao] });
+  const sandbox = carregarSandbox(main);
+  const r = sandbox.detectarRelacionamentoLinkedin();
+  assert.equal(r.estado, "INVITATION_PENDING");
+  assert.equal(r.confianca, "CONFIRMED");
+  assert.ok(
+    !r.evidencias.includes("grau_1o"),
+    "texto solto de outro elemento não pode virar evidência de grau",
+  );
 });
 
 test("execução repetida no mesmo DOM é idempotente (mesmo resultado sempre)", () => {
@@ -327,10 +417,18 @@ test("perfilProntoParaRelacionamento: false com a section ausente (null)", () =>
 
 test("botão 'Conectar' de um card lateral (fora da section do cabeçalho) NUNCA é considerado", () => {
   const heading = { tag: "h1", texto: "Fulano de Tal", top: 10 };
-  const secaoCabecalho = { tag: "section", top: 0, filhos: [heading, { tag: "div", top: 30, filhos: [] }] };
+  const secaoCabecalho = {
+    tag: "section",
+    top: 0,
+    filhos: [heading, { tag: "div", top: 30, filhos: [] }],
+  };
   // Card de "Pessoas que você talvez conheça" — FORA da section do cabeçalho,
   // mas dentro do mesmo <main> (cenário real do LinkedIn).
-  const cardLateral = { tag: "section", top: 500, filhos: [{ tag: "button", texto: "Conectar", top: 510 }] };
+  const cardLateral = {
+    tag: "section",
+    top: 500,
+    filhos: [{ tag: "button", texto: "Conectar", top: 510 }],
+  };
   const main = criarNo({ tag: "main", filhos: [secaoCabecalho, cardLateral] });
   const sandbox = carregarSandbox(main);
   const r = sandbox.detectarRelacionamentoLinkedin();
