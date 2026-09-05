@@ -16,6 +16,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootSource = readFileSync(path.join(__dirname, "../../routes/__root.tsx"), "utf8");
 const dashboardSource = readFileSync(path.join(__dirname, "../../routes/index.tsx"), "utf8");
 
+/**
+ * Fonte SEM comentários. Vários testes deste arquivo afirmam "X não aparece no
+ * código" — e X quase sempre aparece no COMENTÁRIO que explica por que ele foi
+ * removido. Comparar contra o código puro evita que documentar uma decisão
+ * quebre o teste que a protege (achado da auditoria de saneamento, 2026-09-04).
+ */
+function semComentarios(fonte: string): string {
+  return fonte.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ 	]*\/\/.*$/gm, "");
+}
+
+const rootCodigo = semComentarios(rootSource);
+
 test("__root.tsx: RootShell não usa window/document/localStorage durante a renderização (nenhuma divergência de conteúdo real entre servidor e cliente)", () => {
   const match = rootSource.match(/function RootShell[\s\S]*?\n}/);
   assert.ok(match, "deveria encontrar a função RootShell");
@@ -29,24 +41,33 @@ test("__root.tsx: RootShell não usa Date.now()/Math.random()/new Date() (nenhum
   assert.doesNotMatch(match[0], /Date\.now\(\)|Math\.random\(\)|new Date\(/);
 });
 
-test("__root.tsx: <html>/<head>/<body> usam suppressHydrationWarning — única divergência real é data-tsd-source (plugin de dev, nunca lido pela aplicação)", () => {
+// INVERTIDO na auditoria de saneamento (2026-09-04). Até aqui o teste exigia
+// `suppressHydrationWarning` em <html>/<head>/<body>, porque o
+// componentTagger/devtools do wrapper Lovable carimbava `data-tsd-source` com
+// valores diferentes no servidor e no cliente. Esses plugins não existem mais
+// (vite.config.ts passou a ser explícito e não instala instrumentação em modo
+// nenhum), então a causa sumiu — e manter a supressão passaria a ESCONDER um
+// mismatch real. O teste agora trava o oposto: nenhuma supressão no shell SSR.
+test("__root.tsx: RootShell NÃO usa suppressHydrationWarning — sem o plugin de dev que carimbava data-tsd-source, não existe divergência legítima a suprimir", () => {
   const match = rootSource.match(/function RootShell[\s\S]*?\n}/);
   assert.ok(match);
-  const corpo = match[0];
-  assert.match(corpo, /<html[^>]*suppressHydrationWarning/);
-  assert.match(corpo, /<head[^>]*suppressHydrationWarning/);
-  assert.match(corpo, /<body[^>]*suppressHydrationWarning/);
+  assert.doesNotMatch(match[0], /suppressHydrationWarning/);
 });
 
 test("__root.tsx: lang do <html> é um literal fixo ('pt-BR'), nunca calculado a partir de navigator/locale do navegador", () => {
   assert.match(rootSource, /<html lang="pt-BR"/);
 });
 
-test("__root.tsx: suppressHydrationWarning não está espalhado pelo resto da árvore (só nos 3 elementos JSX do shell SSR) — não é usado como solução genérica", () => {
-  const match = rootSource.match(/function RootShell[\s\S]*?\n}/);
-  assert.ok(match);
-  const ocorrenciasNoJsx = (match[0].match(/\ssuppressHydrationWarning/g) || []).length;
-  assert.equal(ocorrenciasNoJsx, 3, "deveria haver exatamente 3 atributos suppressHydrationWarning no JSX: html, head e body");
+test("__root.tsx: suppressHydrationWarning não é usado em NENHUM ponto do arquivo — nunca como solução genérica para um mismatch real", () => {
+  assert.doesNotMatch(rootCodigo, /suppressHydrationWarning/);
+});
+
+// Guarda anti-reintrodução: o CRM não pode voltar a depender de nada do
+// Lovable em runtime (auditoria de saneamento, 2026-09-04 — `reportLovableError`
+// enviava todo erro de boundary para `window.__lovableEvents`, um sink do
+// Lovable Cloud que nunca esteve confirmado no ambiente real de produção).
+test("__root.tsx: nenhuma referência ao Lovable em runtime (sem reportLovableError/__lovableEvents)", () => {
+  assert.doesNotMatch(rootCodigo, /reportLovableError|__lovableEvents|lovable-error-reporting/);
 });
 
 // ---------------------------------------------------------------------------

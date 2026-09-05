@@ -11,8 +11,6 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import { reportLovableError } from "../lib/lovable-error-reporting";
-import { logSupabaseConnectionOnce } from "../lib/supabase-env-check";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { Toaster } from "@/components/ui/sonner";
@@ -44,15 +42,11 @@ function NotFoundComponent() {
 }
 
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
-  // Revertido (auditoria de revisão): `reportLovableError` logo abaixo já
-  // reenvia o MESMO objeto `error` de forma incondicional (dev e produção),
-  // então suprimir só este console.error em produção não reduz exposição
-  // nenhuma — o dado já sai por outro caminho de qualquer forma. E como o
-  // sink de `reportLovableError` (`window.__lovableEvents`, injetado pelo
-  // Lovable Cloud) não está confirmado como presente no ambiente real de
-  // produção (Vercel, ver docs/DEPLOY_VERCEL.md), gatear o console.error
-  // arriscava apagar o único sinal de diagnóstico realmente disponível para
-  // um crash de boundary em produção, sem ganho de segurança comprovado.
+  // Único sinal de diagnóstico de um crash de boundary em produção. Até
+  // 2026-09-04 existia ao lado dele um `reportLovableError`, que reenviava o
+  // mesmo erro para `window.__lovableEvents` (sink injetado pelo Lovable
+  // Cloud) — removido nesta auditoria: o sink nunca esteve confirmado no
+  // ambiente real de produção e o CRM não depende mais de nada do Lovable.
   // Console de erro aqui é visível só na sessão do próprio usuário afetado
   // (não é log de servidor nem enviado a terceiro) — categoria de risco
   // diferente dos `console.error` já gateados em telas com mutation (esses
@@ -60,9 +54,6 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   // redundância; aqui não há outro sinal).
   console.error(error);
   const router = useRouter();
-  useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -123,27 +114,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
-// suppressHydrationWarning nestes 3 elementos — justificativa (auditoria
-// "Dashboard preso em skeleton/hydration mismatch"): o único atributo que
-// diverge entre servidor e cliente aqui é `data-tsd-source`, injetado pelo
-// plugin de dev do Lovable (componentTagger, dev-only — ver vite.config.ts),
-// nunca por este código. Confirmado ao vivo (Console real, mesmo erro do
-// relatório): servidor manda `__root.tsx:115:5`/`:116:7`/`:119:7` e o cliente
-// recalcula `:117:10`/`:118:7`/`:121:7` para os MESMOS 3 elementos — a
-// divergência é só na anotação de debug do plugin (nunca lida pela aplicação;
-// já auditado em "LinkedIn Profile Extension": "nenhum arquivo da extensão contém
-// data-tsd-source"), não em conteúdo real. `<html>`, `<head>` e `<body>` aqui
-// não têm nenhum atributo dinâmico próprio (sem window/document, sem
-// Date.now()/Math.random(), sem locale, sem tema condicional) — a divergência
-// é inevitável (o plugin não pode ser desligado só no SSR) e segura de
-// suprimir (não existe outro atributo/conteúdo que possa divergir aqui).
+// Sem `suppressHydrationWarning` (removido na auditoria de 2026-09-04). Ele
+// existia nos 3 elementos por UM motivo só: o `data-tsd-source` que o
+// componentTagger/devtools do wrapper Lovable carimbava em cada elemento
+// divergia entre servidor e cliente. Esses plugins não existem mais (o
+// vite.config.ts passou a ser explícito e não instala instrumentação em modo
+// nenhum), então a causa da divergência sumiu — e manter a supressão só
+// esconderia um mismatch REAL que aparecesse depois. `<html>`, `<head>` e
+// `<body>` aqui não têm nenhum atributo dinâmico próprio (sem
+// window/document, sem Date.now()/Math.random(), sem locale, sem tema
+// condicional), então não há divergência legítima a suprimir.
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
-      <head suppressHydrationWarning>
+    <html lang="pt-BR">
+      <head>
         <HeadContent />
       </head>
-      <body suppressHydrationWarning>
+      <body>
         {children}
         <Scripts />
       </body>
@@ -155,9 +142,6 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const publica = ROTAS_PUBLICAS.has(pathname);
-  useEffect(() => {
-    logSupabaseConnectionOnce();
-  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
