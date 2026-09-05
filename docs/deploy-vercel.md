@@ -12,7 +12,32 @@ main       --push-->  Production Deployment automático  -->  crm.ecprojetos.com
 
 Sem abrir painel, sem CLI, sem promover alias à mão.
 
-## Estado atual — DOIS bloqueios abertos (2026-09-05)
+## ATENÇÃO — existem DOIS repositórios GitHub
+
+Descoberto em 2026-09-05, e é a explicação de meses de "push não publica":
+
+| Repositório                          | Papel                                                              |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| `ECProjetos/mineops-crm`             | **É o que a Vercel observa.** Push em `main` aqui gera Production. |
+| `gfrozzavasconcelos-dev/mineops-crm` | Repositório de trabalho/histórico. A Vercel **não** olha para ele. |
+
+O `origin` local aponta para o segundo. O remote `ecp` aponta para o primeiro.
+**Um release só chega em produção se `main` for para `ecp`.**
+
+```bash
+git push origin main   # histórico/CI
+git push ecp main      # <- este é o que publica
+```
+
+Em 2026-09-05 o `ecp/main` estava 94 commits atrás; o push foi fast-forward
+puro (`f23e2a5..7ea8ec8`), sem force e sem perda. Confirmado que a integração
+respondeu em ~10 s criando um Production Deployment com
+`githubCommitSha` correto e `githubCommitAuthorLogin = gfrozzavasconcelos-dev`.
+
+Consolidar os dois repositórios num só é uma decisão pendente do usuário — até
+lá, **sempre empurrar para `ecp`**.
+
+## Estado atual — bloqueio aberto (2026-09-05)
 
 O fluxo acima **ainda não está ativo**. Dois problemas independentes, ambos do
 lado da plataforma/conta — nenhum no código:
@@ -32,34 +57,23 @@ cobrança pendente ou conta em revisão.
 → Ação: abrir o painel do team **ECProjetos** → Settings/Billing e o Inspect de
 um deployment, e resolver o que estiver sinalizado.
 
-### 2. Git Integration não conecta (repositório privado sem acesso)
+### 2. ~~Git Integration~~ — RESOLVIDO
 
-`vercel git connect` falha com:
+A integração está conectada a `ECProjetos/mineops-crm` e **funciona**: o push
+em `main` cria Production Deployment automaticamente, com o commit e o autor
+corretos. O `vercel git connect` falhava antes porque eu tentava conectar o
+repositório errado (`gfrozzavasconcelos-dev/…`), ao qual o GitHub App da Vercel
+de fato não tem acesso.
 
-> Failed to connect gfrozzavasconcelos-dev/mineops-crm to project. Make sure
-> there aren't any typos and that you have access to the repository if it's
-> private.
+Sobre autoria: o objeto Git está correto (`git cat-file -p <sha>` →
+`gfrozzavasconcelos-dev <gfrozzavasconcelos@gmail.com>`) e a Vercel associou
+`githubCommitAuthorLogin = gfrozzavasconcelos-dev`. **Nunca reescrever
+histórico por causa de e-mail exibido em painel.**
 
-O repositório é **privado** e o GitHub App da Vercel, na conta conectada ao
-team, **não tem acesso a ele**.
+## Depois de destravar a conta
 
-→ Ação: no GitHub, conceder acesso do app **Vercel** ao repositório
-`gfrozzavasconcelos-dev/mineops-crm` (Settings → Applications → Vercel →
-Configure → Repository access), e então reconectar.
-
-Observação importante: é daí que vem a divergência de e-mail vista no painel. O
-objeto Git está correto — `git cat-file -p <sha>` mostra
-`gfrozzavasconcelos-dev <gfrozzavasconcelos@gmail.com>` em author e committer.
-Qualquer e-mail diferente exibido pela Vercel vem da identidade da conexão
-GitHub dela, **não do commit**. Nunca reescrever histórico para "corrigir" isso.
-
-## Depois de destravar
-
-1. `vercel git connect` (deve conectar sem erro);
-2. confirmar Production Branch = `main`;
-3. `git push origin main` e conferir que nasce um Production Deployment com
-   source = Git;
-4. a partir daí, a CLI deixa de ser necessária.
+`git push ecp main` já basta — a Production nasce sozinha. A CLI deixa de ser
+necessária.
 
 ## CLI — só como exceção
 
