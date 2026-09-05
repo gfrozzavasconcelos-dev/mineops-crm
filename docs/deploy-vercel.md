@@ -1,114 +1,98 @@
-# Deploy do CRM EC Projetos no Vercel
+# Deploy — MineOps CRM
 
-## 1. Repositório
+Provedor de produção: **Vercel**. Domínio: `crm.ecprojetos.com.br`.
+Projeto: `crm.ecprojetos.com.br` (team ECProjetos). Nunca criar projeto novo.
 
-- URL: https://github.com/gfrozzavasconcelos-dev/mineops-crm
-- Branch de produção: `main`
-- Commit validado: `899e567` (2026-07-24) — RLS aplicada nas 13 tabelas, acesso anônimo bloqueado, extensão LinkedIn autenticada (PR #3) e check-up de estabilidade/performance pós-segurança (PR #4)
+## Fluxo alvo (o que queremos como processo normal)
 
-## 2. Configuração do projeto
+```
+feature/*  --push-->  Preview Deployment automático
+main       --push-->  Production Deployment automático  -->  crm.ecprojetos.com.br
+```
 
-Este não é um SPA estático — é um app **TanStack Start (SSR)** construído com **Nitro**. O
-build já gera a saída no formato que a Vercel espera (Build Output API v3,
-`.vercel/output`) automaticamente quando roda dentro do ambiente de build da
-Vercel — nenhum `vercel.json` é necessário.
+Sem abrir painel, sem CLI, sem promover alias à mão.
 
-| Campo | Valor |
-|---|---|
-| Framework preset | **Other** (não selecionar "Vite" nem outro preset — o build já entrega `.vercel/output` pronto, a Vercel detecta e usa direto) |
-| Root Directory | raiz do repositório (não mexer) |
-| Install Command | `npm ci` (usa o `package-lock.json` existente) |
-| Build Command | `npm run build` (não precisa de comando especial — o próprio `vite.config.ts` já detecta `process.env.VERCEL`, que a Vercel define sozinha, e ajusta o build automaticamente) |
-| Output Directory | **deixar em branco / não configurar** — a Vercel usa `.vercel/output` gerado pelo build, não uma pasta de output tradicional |
-| Node.js Version | Selecionar a versão padrão/LTS mais recente oferecida pela Vercel (testado localmente com Node 24; se a Vercel não oferecer essa versão, 22.x também funciona) |
+## Estado atual — DOIS bloqueios abertos (2026-09-05)
 
-Não há API Routes nem backend separado — todo o servidor (SSR + qualquer
-lógica de servidor) roda dentro da própria função gerada pelo Nitro.
+O fluxo acima **ainda não está ativo**. Dois problemas independentes, ambos do
+lado da plataforma/conta — nenhum no código:
 
-## 3. Variáveis de ambiente
+### 1. Deployments retornam `readyState: BLOCKED`
 
-Nenhuma delas deve ter valor colocado neste documento — só os nomes.
+Qualquer deployment, por qualquer método (CLI ou Git), nasce `BLOCKED`:
+`createdAt` e o `readyStateAt` do build são o mesmo instante, `output: []`,
+build de 0 ms. Não é falha de build, fila nem timeout — a Vercel recusa
+processar na criação.
 
-| Nome | Obrigatória | Ambientes | Finalidade | Pública ou sensível |
-|---|---|---|---|---|
-| `VITE_SUPABASE_URL` | **Sim** | Production, Preview, Development | URL do projeto Supabase de produção (`biwzcyeziuggvnsvyyks`), usada pelo cliente (navegador) e no SSR | Pública |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | **Sim** | Production, Preview, Development | Chave publicável/anônima do Supabase, usada pelo cliente e no SSR | Pública |
-| `SUPABASE_URL` | Recomendada (mesmo valor de `VITE_SUPABASE_URL`) | Production, Preview, Development | Mesma URL, sem prefixo `VITE_` — mantém compatibilidade com trechos de código server-side que ainda não estão em uso ativo | Pública |
-| `SUPABASE_PUBLISHABLE_KEY` | Recomendada (mesmo valor de `VITE_SUPABASE_PUBLISHABLE_KEY`) | Production, Preview, Development | Mesma chave, sem prefixo `VITE_` | Pública |
+A CLI não expõe o motivo literal (`vercel inspect --json` mostra só o estado).
+**Ele aparece no painel**, normalmente como aviso no team/projeto. Causas
+típicas: limite de plano atingido, uso comercial detectado em plano Hobby,
+cobrança pendente ou conta em revisão.
 
-**Nunca configurar na Vercel** (não são necessárias para o app funcionar e
-nunca devem ficar num ambiente de deploy):
+→ Ação: abrir o painel do team **ECProjetos** → Settings/Billing e o Inspect de
+um deployment, e resolver o que estiver sinalizado.
 
-- `SUPABASE_SERVICE_ROLE_KEY` — usada só por um cliente administrativo que
-  hoje não é chamado por nenhuma rota ativa; se um dia for ativado, precisa
-  entrar como variável **sensível/secreta** no ambiente correto, nunca com
-  prefixo `VITE_`.
-- `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` — só usadas localmente
-  pela Supabase CLI para aplicar migrations; o app publicado nunca as lê.
-- `SUPABASE_PROJECT_ID` / `VITE_SUPABASE_PROJECT_ID` — usadas só por
-  scripts locais (`scripts/*.ts`), não pelo app.
+### 2. Git Integration não conecta (repositório privado sem acesso)
 
-## 4. Passo a passo no Vercel
+`vercel git connect` falha com:
 
-1. Importar o repositório `gfrozzavasconcelos-dev/mineops-crm`.
-2. Selecionar a branch `main`.
-3. Configurar o build conforme a tabela da Seção 2 (Framework: Other, Install:
-   `npm ci`, Build: `npm run build`, Output Directory: em branco).
-4. Cadastrar as variáveis de ambiente da Seção 3 (as duas obrigatórias, no
-   mínimo) nos ambientes Production, Preview e Development.
-5. Executar o deploy.
-6. Abrir a URL de produção gerada pela Vercel.
-7. Validar as rotas conforme o checklist da Seção 5.
+> Failed to connect gfrozzavasconcelos-dev/mineops-crm to project. Make sure
+> there aren't any typos and that you have access to the repository if it's
+> private.
 
-## 5. Validação pós-deploy
+O repositório é **privado** e o GitHub App da Vercel, na conta conectada ao
+team, **não tem acesso a ele**.
 
-Checklist:
+→ Ação: no GitHub, conceder acesso do app **Vercel** ao repositório
+`gfrozzavasconcelos-dev/mineops-crm` (Settings → Applications → Vercel →
+Configure → Repository access), e então reconectar.
 
-- [ ] Login
-- [ ] Dashboard carrega com números reais
-- [ ] Contatos (listagem)
-- [ ] Empresas (listagem)
-- [ ] Importação de contatos (prévia — não precisa confirmar de verdade)
-- [ ] Filtros (contatos perdidos, sem empresa)
-- [ ] Negócios
-- [ ] Refresh (F5) numa rota interna, ex.: `/contatos` — não pode dar 404
-- [ ] Acesso direto pela URL a uma rota interna (colar a URL direto no navegador)
-- [ ] Console do navegador sem erro crítico
-- [ ] Comunicação com o Supabase de produção (`biwzcyeziuggvnsvyyks`) confirmada — dados reais aparecendo
+Observação importante: é daí que vem a divergência de e-mail vista no painel. O
+objeto Git está correto — `git cat-file -p <sha>` mostra
+`gfrozzavasconcelos-dev <gfrozzavasconcelos@gmail.com>` em author e committer.
+Qualquer e-mail diferente exibido pela Vercel vem da identidade da conexão
+GitHub dela, **não do commit**. Nunca reescrever histórico para "corrigir" isso.
 
-## 6. Problemas comuns
+## Depois de destravar
 
-- **Variável ausente**: erro no console mencionando "Missing Supabase
-  environment variable(s)" — confirmar que `VITE_SUPABASE_URL` e
-  `VITE_SUPABASE_PUBLISHABLE_KEY` estão cadastradas no ambiente certo
-  (Production/Preview/Development) e que o deploy foi refeito depois de
-  cadastrar (variável nova só vale a partir do próximo build).
-- **Rota interna retornando 404**: não deveria acontecer (o app é SSR, não
-  SPA estático) — se acontecer, o Build Command ou o Framework Preset foram
-  configurados errado (verificar Seção 2).
-- **CORS**: não deve ocorrer nesta arquitetura (o navegador fala direto com
-  o Supabase, e o Supabase já aceita o domínio `*.vercel.app` por padrão via
-  CORS aberto da API REST) — se aparecer, confirmar a URL do Supabase
-  configurada.
-- **Build incompatível**: se o log de build mostrar que gerou `.output/`
-  (formato Cloudflare) em vez de `.vercel/output`, o `process.env.VERCEL`
-  não foi detectado — conferir se o Build Command não foi customizado para
-  rodar fora do ambiente padrão de build da Vercel.
-- **Supabase incorreto**: se os dados que aparecerem não forem os
-  esperados, confirmar que a URL cadastrada é exatamente a do projeto
-  `biwzcyeziuggvnsvyyks` (produção), não outro projeto Supabase da conta.
-- **Chave secreta usada indevidamente**: nunca cadastrar
-  `SUPABASE_SERVICE_ROLE_KEY` neste projeto Vercel — ver Seção 3.
+1. `vercel git connect` (deve conectar sem erro);
+2. confirmar Production Branch = `main`;
+3. `git push origin main` e conferir que nasce um Production Deployment com
+   source = Git;
+4. a partir daí, a CLI deixa de ser necessária.
 
-## 7. Rollback
+## CLI — só como exceção
 
-- Para reverter o frontend: na aba **Deployments** do projeto na Vercel,
-  localizar o deployment anterior (que funcionava) e usar a opção
-  **Promote to Production** — isso troca a versão servida sem precisar de
-  um novo build.
-- Para voltar a um commit específico: criar/apontar o deploy para o commit
-  desejado da `main` (via novo deploy manual apontando o commit, ou
-  revertendo o commit no Git e deixando o deploy automático rodar).
-- **Nunca** alterar o banco Supabase para "desfazer" um problema de
-  frontend — rollback de frontend e rollback de banco são operações
-  completamente independentes; o banco não deve ser tocado neste processo.
+`vercel deploy --prod` fica reservado a recuperação/diagnóstico, nunca como
+release cotidiano. Enquanto o item 1 acima não for resolvido, ela também não
+funciona (o deployment nasce `BLOCKED`).
+
+## Build
+
+- Comando: `npm run build`. O `postbuild` roda o guard de bundle e **falha o
+  deploy** se instrumentação de dev voltar ao artifact.
+- `vite.config.ts` é dual-target: preset `vercel` quando `process.env.VERCEL`
+  existe (a Vercel define sozinha), `cloudflare-module` fora dela. O
+  `wrangler.json` que aparece no build local é o preset padrão, **não** o alvo
+  de produção.
+- Framework do projeto na Vercel: `tanstack-start` (nativo). Se algum dia voltar
+  a aparecer `tanstack-start-lovable`, é resíduo — corrigir com
+  `vercel project update --framework tanstack-start`.
+- Node: 24.x, igual ao local e ao CI.
+
+## Env (somente nomes)
+
+Production/Preview/Development têm: `SUPABASE_URL`,
+`SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`.
+Nenhuma secret sob `VITE_*` além das publicáveis. `SUPABASE_SERVICE_ROLE_KEY`
+não está no ambiente de produção — e não deve estar.
+
+## Banco
+
+Migrations **não** fazem parte do deploy. São operação separada e sensível, com
+autorização própria. Nenhum deployment aplica schema.
+
+## Checagem de release (não automatizável no repo)
+
+Antes de um release, confirmar no painel: projeto correto, Production Branch =
+`main`, framework `tanstack-start`, e nenhum aviso de conta.
