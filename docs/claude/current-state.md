@@ -4,6 +4,88 @@
 > factual — não é um changelog. Revalidar sempre que a informação parecer
 > desatualizada; nunca presumir sem checar `git status`/`git log` de novo.
 
+## [ATUAL] Reposicionamento comercial EC Projetos + SIMUL8 nas mensagens da LinkedIn Profile Extension (2026-09-02)
+
+Revisão integral dos 3 templates comerciais copiáveis (`src/lib/crm/mensagens.ts`,
+fonte única — nunca duplicados na extensão, que só espelha o bloco
+`MENSAGENS:GENERATED` via `npm run sync:extension-mensagens`): **Convite**
+(nota de pedido de conexão do LinkedIn, botão "Copiar convite"), **Abordagem**
+(pós-aceite, botão "Copiar abordagem") e **Convite Reunião** (mais completo,
+botão "Copiar Convite Reunião"), nos 3 idiomas (PT/ES/EN), com e sem empresa
+resolvida. Antes, os 3 templates usavam ângulos comerciais distintos entre si
+(Convite mencionava "gargalos"/"testar cenários", uma proposta de otimização
+de processo diferente do resto) — agora os 3 compartilham o mesmo eixo
+(simulação operacional com SIMUL8 + EC Projetos + capacidade/implantação/
+expansão/dimensionamento de recursos), variando só em profundidade/tamanho
+conforme o momento da cadência. "Convite Reunião" em PT usa o texto
+EXATO fornecido pelo produto (inclui referências de mercado — Cargill,
+BAMIN, CBA, Arecelor Mittal — preservadas literalmente, mesmo com a grafia
+"Arecelor Mittal"/"alguns player" tal como definidas; não é erro de
+digitação a corrigir). `{NOME}`/`{EMPRESA}` continuam resolvidos pelo mesmo
+mecanismo de sempre (`primeiroNome`/fallback sem empresa/sem nome), sem
+segunda forma criada. Nenhuma regra de CRM (relacionamento LinkedIn, CAS,
+follow-up, Supabase) foi tocada — escopo estritamente de conteúdo/templates.
+Testes: `mensagens.test.ts`/`mensagensSync.test.ts` (CRM ↔ extensão,
+incluindo o caso exato Diego/Aegea Saneamento) e suíte completa da extensão,
+todos verdes.
+
+**Correção pontual (2026-09-02, mesmo dia)**: PT de Abordagem e Convite
+Reunião foram substituídos por decisão final de produto — Abordagem PT
+voltou ao texto original ("Tenho acompanhado o contexto do setor...
+agregar nossos conhecimentos ao longo do tempo... material breve sobre o
+SIMUL8..."); Convite Reunião PT passou a "Boa tarde, {NOME}!" (sem a
+pontuação sem separador da versão anterior) e NUNCA mais cita empresas de
+referência (Cargill/BAMIN/CBA/Arecelor Mittal removidas do PT). EN/ES do
+Convite Reunião NÃO foram tocados nesta correção — continuam com as
+referências de mercado já existentes. Convite (pedido de conexão) inalterado.
+Novo caso de referência Diego/Aegea Saneamento trava ambos os textos em
+`mensagens.test.ts`/`mensagensSync.test.ts` (CRM ↔ extensão).
+
+## [ATUAL] Histórico comercial efetivo — correção operacional não contamina mais métrica (2026-09-01)
+
+Problema: `historico_transicoes_status` não distinguia "engano corrigido segundos
+depois" de mudança comercial real — toda linha inserida por
+`crm_transicao_status_contato` era tratada por conversão/tempo em
+etapa/primeira-última passagem/reversão de etapa/coortes como evento
+igualmente válido.
+
+- **Motor central**: `resolverTransicoesEfetivas` (privada,
+  `src/lib/crm/indicadores.ts`), chamada de dentro de
+  `agruparHistoricoPorContato` — único ponto que interpreta
+  `anula_transicao_id`. Todo consumidor de histórico (Dashboard, Indicadores
+  Comerciais, `HistoricoEtapaView`, `useLeadsPipeline`,
+  `identificarReversoesDeEtapa`) já passa por `agruparHistoricoPorContato`,
+  então herda a correção automaticamente — nenhuma tela reimplementa a regra.
+  Semântica: uma transição com `anula_transicao_id` aponta para uma anterior
+  do mesmo contato que ela corrige — a anterior some do histórico efetivo, a
+  corretiva assume o `status_anterior` efetivo da anulada (encadeável); se
+  isso zera a diferença (desfazer puro), a corretiva também não gera evento.
+  Nunca inventa data anterior; histórico BRUTO nunca é alterado/apagado.
+- **Persistência — menor estrutura robusta**: 1 coluna nova,
+  `historico_transicoes_status.anula_transicao_id` (nullable, self-FK), em vez
+  de tabela auxiliar ou booleano "efetiva" materializado (2 fontes de
+  verdade). Migration `20260901120000_correcao_transicao_status.sql`
+  **criada, NÃO aplicada** — aguarda autorização. `crm_transicao_status_contato`
+  ganhou `p_anula_transicao_id` opcional (validado: mesmo contato, ainda não
+  corrigida, `status_novo` bate com o `status_anterior` da transição atual).
+  Nova RPC `crm_marcar_transicao_como_corretiva` para correção retroativa de
+  par contíguo já existente (bloqueia com erro claro quando ambíguo).
+- **Flag** `CORRECAO_TRANSICAO_STATUS_DISPONIVEL` (`schemaFlags.ts`, `false`)
+  — mesmo padrão de `VERIFICACOES_ACEITE_DISPONIVEL`. Enquanto `false`,
+  nenhum SELECT lê `anula_transicao_id` e `atualizarContatoComTransicaoStatus`
+  recusa (erro claro) qualquer `anulaTransicaoId` pedido — nunca falha em
+  silêncio. Todo dado hoje em produção fica com a coluna implicitamente
+  ausente = evento comercial normal (nunca reclassificado automaticamente).
+- **UI** (`contatos/$id.tsx`, atrás da mesma flag): botão "Desfazer" na
+  transição de status mais recente quando seguro (status atual ainda bate,
+  ainda não corrigida); card Histórico mostra badges "Corrigido"/"Correção"
+  sem esconder a linha bruta.
+- Testes: 16 cenários de domínio novos em `indicadores.test.ts` (desfazer
+  puro, correção para outro destino, reversão real preservada, encadeamento,
+  fail-safe de referência ausente, integração com
+  `identificarReversoesDeEtapa`) + testes de recusa/flag em `historico.test.ts`.
+  `test:crm` 1715/1715, `tsc --noEmit` limpo, `vite build` OK.
+
 ## [ATUAL] Fechamento das pendências da auditoria Raio-X (2026-08-26)
 
 Ciclo único fechando os P1/P2/P3 executáveis da auditoria técnica integral
@@ -271,10 +353,18 @@ usuário cobrindo 6 frentes independentes, todas concluídas no mesmo ciclo
   precisaram de compatibilidade (contados por grep, sem consultar dado real):
   situacao.ts (5 arrays/constantes + 1 alias), atividades.ts
   (`getTransicoesValidasStatus`), verificacoesAceite.ts (1 comentário/família),
-  `views.ts`/`contatos/index.tsx` (filtro `apresentacao-enviada`, preservado —
-  utilidade para localizar o backlog legado), `indicadores-comerciais.tsx`
-  (KPI `apresentacoesEnviadas` e `MARCOS_HISTORICO`, preservados sem
-  alteração), extensão (`linkedin-utils.js`, regenerado via sync).
+  `views.ts`/`contatos/index.tsx` (filtro `apresentacao-enviada`, preservado
+  nesta tarefa — utilidade para localizar o backlog legado), `indicadores-
+  comerciais.tsx` (KPI `apresentacoesEnviadas` e `MARCOS_HISTORICO`,
+  preservados sem alteração nesta tarefa), extensão (`linkedin-utils.js`,
+  regenerado via sync).
+  > **Atualização (2026-08-27, limpeza de legado):** os 2 pontos acima já não
+  > existem. `apresentacoesEnviadas`/`MARCOS_HISTORICO` foram removidos de
+  > `indicadores-comerciais.tsx` em tarefa intermediária não documentada
+  > aqui na época. O filtro `apresentacao-enviada` (`views.ts`/`contatos/
+  > index.tsx`) foi removido nesta tarefa — só servia para navegar o
+  > backlog legado; contato com esse literal continua acessível em
+  > "Abordados"/busca. Nenhum dado real foi alterado por essa remoção.
 - **Cadência de verificação de aceite — REGRA COMERCIAL DEFINITIVA da
   família CONVITE redefinida** (decisão explícita do usuário nesta tarefa,
   supersede o teto único de 2, fixado em 2026-08-04):
@@ -329,6 +419,10 @@ obrigatoriamente sequenciais): "Em nutrição" (comunicação passiva) e "Em
 agendamento" (abordagem direta) → "Agendado" → "Em proposta" → "Ganho"/
 "Perdido". "Apresentação enviada" continua oficial, ponte entre os dois
 caminhos, agora com a MESMA cadência (7+7 dias) de "Em agendamento".
+> **Superado em 2026-08-11** (ver entrada acima, mais recente): "Apresentação
+> enviada" removida de `STATUS_ABORDAGEM_OFICIAIS` — a régua caiu de 10 para
+> **9** status. Diagrama e texto aqui preservados como histórico da decisão
+> original de 2026-08-08, não como estado atual.
 
 - **Status**: `STATUS_ABORDAGEM_OFICIAIS` (situacao.ts) = Não conectado,
   Convite enviado, Conectado, Em nutrição, Apresentação enviada, Em
@@ -727,12 +821,18 @@ migration aplicada, nenhum dado real alterado, nenhum RLS alterado, sem push.
 - Desenvolvimento direto no VS Code, com o Claude Code como executor local
   (leitura/edição de código, testes, build, git local) — não há mais fluxo
   ativo via Lovable.
-- **Lovable é legado histórico**: não é ambiente de desenvolvimento ativo,
-  não publica, não é dependência operacional e não é decisão pendente.
-  Dependências com "lovable" no nome (`@lovable.dev/vite-tanstack-config`,
-  `lovable-tagger`) permanecem no `package.json` porque ainda são consumidas
-  pelo build atual (confirmado antes de qualquer remoção) — não remover só
-  por causa do nome.
+- **Lovable saiu do projeto por completo (2026-09-04)**: não é ambiente de
+  desenvolvimento, não publica, não é dependência de build e não existe mais
+  em runtime. `@lovable.dev/vite-tanstack-config` (e com ele `lovable-tagger`
+  e `@tanstack/devtools-vite`, que vinham como dependências transitivas dele)
+  foi REMOVIDO; `vite.config.ts` passou a montar a lista de plugins de forma
+  explícita, com apenas o que o projeto usa de fato (tailwindcss, alias `@`,
+  tanstackStart, nitro só na build, plugin-react). Também saíram do runtime
+  `reportLovableError` (enviava todo erro de boundary para
+  `window.__lovableEvents`) e o `suppressHydrationWarning` do shell SSR, que
+  só existia por causa do `data-tsd-source` carimbado por aquele plugin.
+  Guardas contra reintrodução: `scripts/verificar-bundle-limpo.mjs`
+  (`postbuild`, falha a build) e testes em `src/lib/crm/rootShell.test.ts`.
 - **Vercel é o ambiente de produção** (deploy manual, autorizado
   separadamente — nunca automático a partir de uma sessão do Claude Code).
 - Controle de versão: Git, branch de trabalho atual (verificar
@@ -756,17 +856,43 @@ migration aplicada, nenhum dado real alterado, nenhum RLS alterado, sem push.
 - Backfill `servicos_produtos`/SIMUL8: **executado em 2026-08-12** — ver
   seção "[ATUAL] Serviço/Produto habilitado + backfill global SIMUL8/
   Guilherme" no topo deste documento.
-- CSP: `Content-Security-Policy-Report-Only` (nunca enforcing) definida em
-  `vite.config.ts`, aplicada via `nitro.routeRules` — confirmada presente em
-  `.output/public/_headers` após `npm run build`. Promover para enforcing
-  exige validação dedicada em ambiente equivalente ao deploy e autorização
-  separada (não faz parte deste ciclo).
+- CSP: **duas políticas** definidas em `vite.config.ts` e aplicadas via
+  `nitro.routeRules` (confirmadas em `.output/public/_headers` após
+  `npm run build`): `Content-Security-Policy` ENFORCING com as diretivas que
+  não dependem de script (connect/style/img/font/object/base-uri/
+  frame-ancestors/form-action) e `Content-Security-Policy-Report-Only` com a
+  política estrita completa. `script-src`/`default-src` ficam de fora do
+  enforcing porque o TanStack Start injeta um `<script>` inline de hidratação
+  em toda página SSR. **Fontes 100% self-hospedadas** (`@fontsource/inter` no
+  app, `@fontsource/montserrat` no /login) — a Montserrat vinha do Google
+  Fonts e teria sido bloqueada por `font-src 'self' data:` no primeiro deploy
+  desta branch; foi internalizada em 2026-09-04 em vez de afrouxar a política.
+  Verificado ao vivo: zero requisição para fonts.googleapis.com/gstatic.com.
+- `overrides` no `package.json` (2026-09-04): `browserslist` fixado em
+  `4.28.8`. Motivo: o passo "Audit (production dependencies)" da CI
+  (`npm audit --omit=dev`) já falhava em `HEAD` por 2 advisories high em
+  `browserslist <= 4.28.6` (chega ao runtime por
+  `@tanstack/react-start` -> `@tanstack/start-plugin-core` -> `@babel/core`).
+  `4.28.8` corrige as duas, está dentro do range `^4.24.0` que o Babel exige e
+  tem ~1 mês de idade — a versão mais nova (`4.28.9`) tinha 11h de publicação,
+  dentro da janela de 24h da política de supply chain do `bunfig.toml`.
+  Revisitar quando a cadeia do Babel subir sozinha.
 - CI local versionada em `.github/workflows/ci.yml` (`pull_request`/`push`
   para `main`): `npm ci`, typecheck, `test:crm`, `test:linkedin-extension`,
   `build`, `npm audit --omit=dev`. Sem secrets, sem acesso ao Supabase, sem
   deploy.
-- Testes atuais: `npm run test:crm` (632 testes) e
-  `npm run test:linkedin-extension` (274 testes) — ver `docs/claude/testes.md`.
+- Testes atuais (`npm run test:all`, 2026-09-04): `test:crm` 1.852,
+  `test:linkedin-extension` 522, `test:scr-extension` 116,
+  `test:linkedin-worker` 44 — **2.534 no total, 0 falhas**. Ver
+  `docs/claude/testes.md`.
+- Scripts de desenvolvimento (2026-09-04): **`npm run dev` É o modo rápido** —
+  não existe mais `dev:fast` (virou redundante quando a instrumentação saiu do
+  `vite dev`) nem `build:dev` (gerava bundle "de produção" com React em modo
+  dev; removido para que não haja caminho fácil de publicar uma build
+  contaminada). Invalidação de cache tem fonte única em
+  `src/lib/crm/cacheKeys.ts`, com teste de contrato por entidade e uma guarda
+  mecânica (`cacheKeys-cobertura.test.ts`) que lê o código-fonte e falha se
+  alguma `queryKey` nova ficar sem invalidador.
 - **Limitação de ambiente registrada nesta data**: a sessão local do Claude
   Code (sandbox) não teve acesso de rede ao projeto Supabase
   (`biwzcyeziuggvnsvyyks.supabase.co`) — TCP para as duas IPs resolvidas

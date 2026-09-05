@@ -1,10 +1,3 @@
-<!-- LOVABLE:BEGIN -->
-> [!IMPORTANT]
-> Este repositório pode sincronizar commits com Lovable.
-> Não reescreva histórico já publicado: sem force-push, amend/rebase/squash de commits já enviados.
-> Mantenha a branch sincronizada em estado compilável/testável.
-<!-- LOVABLE:END -->
-
 # MineOps CRM — AGENTS.md
 
 Instruções para agentes/ferramentas que não usam `CLAUDE.md` como fonte principal.

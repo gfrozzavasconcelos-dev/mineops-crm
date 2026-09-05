@@ -52,11 +52,19 @@ inventa nem bloqueia a linha).
 
 ## [ATUAL] Situação da empresa (coluna calculada)
 
-`classificarSituacaoEmpresa` (`situacao.ts`) — nunca usa o campo manual
-`empresas.status`, só o status dos contatos vinculados. Valores:
-`EM CONVERSA` > `EM ABORDAGEM` > `SEM ABORDAGEM` (prioridade fixa, uma
-empresa nunca recebe mais de um valor). Fonte única — reutilizada por
-Dashboard e pelos filtros de `/empresas`, nunca duplicar essa lógica.
+`statusComercialEmpresa` (`situacao.ts`) — nunca usa o campo manual
+`empresas.status`, só o status dos contatos vinculados. Substitui
+`classificarSituacaoEmpresa`/"EM CONVERSA"/"EM ABORDAGEM"/"SEM ABORDAGEM"
+(removida no fechamento da taxonomia canônica, 2026-09-04: essa régua
+traduzia os contatos num vocabulário próprio que podia divergir do status
+literal exibido ao lado — ver princípio "não podem existir duas taxonomias
+comerciais concorrentes"). Devolve o próprio status oficial (normalizado) do
+contato mais avançado na cadência linear (mesma ordem de
+`ORDEM_ETAPAS_ABORDAGEM`/`rankEtapa`, `indicadores.ts`) — ou `"sem_contatos"`
+quando a empresa não tem contato vinculado, ou `"Perdido"` quando todos os
+contatos abordados estão perdidos. Renderizado com o mesmo `StatusBadge` do
+status de contato (nunca um badge/vocabulário próprio). Fonte única —
+reutilizada pela página individual da Empresa e pela listagem `/empresas`.
 
 ## [ATUAL] Exportação por empresa
 
@@ -99,14 +107,7 @@ próprio, independente de ter ou não contatos).
 
 Card "Comunicação em andamento" (baseado em `isEmpresaComAbordagemEmAndamento`)
 **removido do Dashboard** nesta tarefa — a função em si permanece (ainda
-usada pela coluna "Situação" da listagem de Empresas,
-`classificarSituacaoEmpresa`, e pela página individual da Empresa,
-`agruparContatosEmpresa`), só o card foi retirado por ser redundante com o
-novo modelo binário.
-
-A régua ternária antiga (EM CONVERSA / EM ABORDAGEM / SEM ABORDAGEM,
-`classificarSituacaoEmpresa`, coluna "Situação" da listagem) **não foi
-alterada** — é um indicador independente do novo "Sem abordagem" do
-Dashboard, com semântica própria (distingue conversa ativa de abordagem em
-andamento; "Sem abordagem" do Dashboard não faz essa distinção e também
-exclui empresa sem contato, que a régua ternária inclui por vacuidade).
+usada pela página individual da Empresa, `agruparContatosEmpresa`), só o card
+foi retirado por ser redundante com o novo modelo binário. A coluna
+"Situação" da listagem de Empresas não usa mais esta função — ver
+`statusComercialEmpresa` acima.

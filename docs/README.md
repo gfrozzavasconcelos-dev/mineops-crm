@@ -1,0 +1,11 @@
+# Documentação do MineOps CRM
+
+| Diretório | O que é |
+|---|---|
+| `claude/` | **Verdade atual.** Contexto operacional por área do CRM. Começa em `current-state.md`. |
+| `design/` | Referências visuais em uso. |
+| `migrations-propostas-futuras/` | Migrations **propostas e ainda não aplicadas** — plano, não histórico. Ver o README de lá antes de executar qualquer coisa. |
+| `archive/` | **Histórico.** Auditorias, migrações executadas e arquiteturas substituídas. Não é verdade operacional; ver `archive/README.md`. |
+
+Regra: quando um documento divergir do código ou do banco vivo, **o código e o
+banco vencem**. A fonte única de regra de negócio é `src/lib/crm/`.

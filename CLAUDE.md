@@ -35,6 +35,21 @@ Depois:
 
 Não varra automaticamente todo o repositório, `docs/`, migrations, backups ou `node_modules`.
 
+### Onde está a verdade
+
+Ordem de autoridade, da maior para a menor:
+
+1. **código** — `src/lib/crm/*.ts` é a fonte única de regra de negócio;
+2. **banco/ambiente vivo** — para schema, RLS e dados;
+3. **`docs/claude/`** — contexto operacional atual, começando por `current-state.md`;
+4. **`docs/migrations-propostas-futuras/`** — plano, não estado.
+
+`docs/archive/` é **histórico**: auditorias, migrações já executadas e
+arquiteturas substituídas (Vercel, Lovable, Supabase antigo). **Não carregue por
+padrão** e nunca o trate como verdade operacional — abra um arquivo de lá apenas
+para investigar por que uma decisão foi tomada. Divergiu do código ou do banco?
+O código e o banco vencem.
+
 ## 3. Git
 
 - Continue na branch atual.

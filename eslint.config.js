@@ -6,11 +6,11 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  // `extensions/archive/` guarda as extensões de scraping pré-unificação, só
-  // para preservação e consulta durante o merge — código congelado, com bugs
-  // conhecidos e documentados em `extensions/archive/README.md`. Não é produto
-  // ativo e não deve ser corrigido no lugar; lintar só geraria ruído.
-  { ignores: ["dist", ".output", ".vinxi", "extensions/archive"] },
+  // `extensions/archive/` foi removida na auditoria de higiene de 2026-09-05:
+  // era código congelado sem consumidor, preservado no histórico do Git. A
+  // análise comparativa das três extensões (incluindo os 10 bugs a não
+  // reintroduzir) continua em `docs/archive/extensoes-linkedin-pre-unificacao.md`.
+  { ignores: ["dist", ".output", ".vinxi", ".tanstack", ".wrangler"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
