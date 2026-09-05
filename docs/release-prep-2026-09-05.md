@@ -5,16 +5,16 @@ Branch `feature/linkedin-extensions-worker-architecture`.
 
 ## O que entra
 
-| Área | Mudança |
-|---|---|
-| Build | `vite.config.ts` próprio (sem o wrapper Lovable), Montserrat self-hosted, guard de bundle no `postbuild` |
-| Auth | Sessão persistente, recuperação de senha, guard de isolamento do `service_role` |
+| Área        | Mudança                                                                                                                             |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Build       | `vite.config.ts` próprio (sem o wrapper Lovable), Montserrat self-hosted, guard de bundle no `postbuild`                            |
+| Auth        | Sessão persistente, recuperação de senha, guard de isolamento do `service_role`                                                     |
 | Performance | Cache unificado (`cacheKeys.ts`), fim de 3 varreduras duplicadas do histórico, tabelas com linha memoizada e coluna redimensionável |
-| Domínio | Status/histórico consolidados, correções e anulações respeitadas, taxonomia canônica única |
-| Indicadores | 4 dimensões de segmentação, tempo de permanência por etapa, funil sem "gargalo" e sem tabela detalhada |
-| Leads | Pipeline como tela dedicada |
-| LinkedIn | Detecção de relacionamento na Profile Extension, guard de permissões na Scr Extension, ajustes no worker |
-| Repositório | Lovable e Bun removidos, docs separadas em atual × histórico |
+| Domínio     | Status/histórico consolidados, correções e anulações respeitadas, taxonomia canônica única                                          |
+| Indicadores | 4 dimensões de segmentação, tempo de permanência por etapa, funil sem "gargalo" e sem tabela detalhada                              |
+| Leads       | Pipeline como tela dedicada                                                                                                         |
+| LinkedIn    | Detecção de relacionamento na Profile Extension, guard de permissões na Scr Extension, ajustes no worker                            |
+| Repositório | Lovable e Bun removidos, docs separadas em atual × histórico                                                                        |
 
 ## Breaking changes
 
@@ -45,29 +45,47 @@ permanecem): nenhuma consulta perde plano.
 
 ## Variáveis de ambiente (apenas nomes)
 
-| Nome | Escopo | Obrigatória |
-|---|---|---|
-| `SUPABASE_URL` (ou `VITE_SUPABASE_URL`) | runtime + build | **sim** |
-| `SUPABASE_PUBLISHABLE_KEY` (ou `VITE_SUPABASE_PUBLISHABLE_KEY`) | runtime + build, client-safe | **sim** |
-| `SUPABASE_PROJECT_ID` / `VITE_SUPABASE_PROJECT_ID` | ferramentas | não |
-| `SUPABASE_SERVICE_ROLE_KEY` | **server-only** | não (nenhum importador hoje) |
-| `CRM_EMAIL`, `CRM_SENHA` | scripts locais de leitura | não (nunca em produção) |
-| `OLD_*` / `NEW_SUPABASE_*` | script de migração pontual | não |
+| Nome                                                            | Escopo                       | Obrigatória                  |
+| --------------------------------------------------------------- | ---------------------------- | ---------------------------- |
+| `SUPABASE_URL` (ou `VITE_SUPABASE_URL`)                         | runtime + build              | **sim**                      |
+| `SUPABASE_PUBLISHABLE_KEY` (ou `VITE_SUPABASE_PUBLISHABLE_KEY`) | runtime + build, client-safe | **sim**                      |
+| `SUPABASE_PROJECT_ID` / `VITE_SUPABASE_PROJECT_ID`              | ferramentas                  | não                          |
+| `SUPABASE_SERVICE_ROLE_KEY`                                     | **server-only**              | não (nenhum importador hoje) |
+| `CRM_EMAIL`, `CRM_SENHA`                                        | scripts locais de leitura    | não (nunca em produção)      |
+| `OLD_*` / `NEW_SUPABASE_*`                                      | script de migração pontual   | não                          |
 
 `client.ts` aceita as duas grafias (com e sem `VITE_`), então o SSR consegue ler
 a variante de runtime. **Nenhuma secret pode ir para uma variável `VITE_*`** —
 tudo com esse prefixo é embutido no bundle do navegador.
 
-## Deploy (Cloudflare Workers via Nitro)
+## Deploy — produção é **Vercel** (corrigido em 2026-09-05)
 
-- Build: `npm run build` (o `postbuild` roda o guard de bundle e falha se
-  instrumentação de dev voltar).
-- Saída: `.output/` — `public/` (assets) + `server/index.mjs` (Worker).
-- Config gerada: `.output/server/wrangler.json`
-  (`compatibility_date` 2026-09-02, `nodejs_compat`).
-- Publicação: `npx nitro deploy --prebuilt` (ou o fluxo de Pages/Workers já
-  configurado no projeto Cloudflare). **Confirmar o alvo antes de rodar.**
+Correção de um erro do ciclo anterior: o relatório de preparação dizia que a
+produção era Cloudflare. **Não é.** Verificado agora por requisição real a
+`crm.ecprojetos.com.br`, que responde com `Server: Vercel` e `X-Vercel-Id`.
+
+O repositório é **dual-target de propósito** (`vite.config.ts`):
+
+- `defaultPreset: "cloudflare-module"` — usado no build local e em qualquer
+  build fora da Vercel;
+- `preset: "vercel"` quando `process.env.VERCEL` existe — a Vercel define essa
+  variável sozinha durante o build. Nunca configurar à mão.
+
+Por isso o build local gera `.output/server/wrangler.json`: é o preset padrão,
+não o alvo de produção. **Não rodar wrangler/`nitro deploy` para publicar** —
+isso criaria um ambiente paralelo em outra plataforma, sem efeito no domínio.
+
+- Mecanismo real: **integração Git da Vercel** — a Vercel observa o repositório
+  no GitHub e builda sozinha. Push na branch de produção (`main`) dispara o
+  deploy de produção; branches de feature geram preview.
+- Build: `npm run build` (executado pela Vercel; o `postbuild` roda o guard de
+  bundle e falha o deploy se instrumentação de dev voltar).
+- Headers/CSP: vêm das `routeRules` do Nitro (`vite.config.ts`), não do
+  `.output/public/_headers` — esse arquivo é formato Cloudflare/Netlify e a
+  Vercel o ignora.
 - Domínio: `crm.ecprojetos.com.br`.
+- Não há workflow de deploy no repositório, e não há credencial Cloudflare
+  configurada neste ambiente — coerente com o deploy ser da Vercel.
 
 ## Headers
 
@@ -87,10 +105,10 @@ tudo com esse prefixo é embutido no bundle do navegador.
 
 ## Rollback
 
-1. **Código:** `git revert` do range desta branch ou redeploy do build anterior
-   no Cloudflare (o Workers mantém versões anteriores publicadas).
-2. **Cloudflare:** rollback pela própria versão anterior do Worker — não exige
-   rebuild.
+1. **Código:** `git revert` do range desta branch em `main` (a Vercel rebuilda
+   sozinha), ou promover o deployment anterior na Vercel.
+2. **Vercel:** "Instant Rollback" para o deployment anterior no painel do
+   projeto — não exige rebuild e é o caminho mais rápido.
 3. **Banco:** **não reverter nada.** O schema é backward compatible; o frontend
    antigo funciona com ele. Reverter a consolidação da RPC recriaria a
    ambiguidade PGRST203.
@@ -102,6 +120,7 @@ tudo com esse prefixo é embutido no bundle do navegador.
 ## Checklist de deploy
 
 ### Pré-deploy
+
 - [ ] `git status --short` limpo
 - [ ] HEAD testado a partir de estado limpo (`npm ci` + typecheck + testes + build)
 - [ ] CI verde (mesma sequência do workflow)
@@ -112,13 +131,15 @@ tudo com esse prefixo é embutido no bundle do navegador.
 - [ ] Rollback entendido (seções acima)
 
 ### Deploy
+
 - [ ] `npm run build`
-- [ ] Publicar com o fluxo Cloudflare do projeto
-- [ ] Validar logs do Worker
+- [ ] Publicar via merge em `main` (a Vercel builda sozinha)
+- [ ] Validar o build e os logs na Vercel
 - [ ] Validar HTTP 200 no domínio
 - [ ] Validar login real
 
 ### Pós-deploy
+
 - [ ] Dashboard, Contatos, Leads, Empresas, Indicadores
 - [ ] Filtros dos Indicadores e funil
 - [ ] Extensão Profile contra um perfil real
