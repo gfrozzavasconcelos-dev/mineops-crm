@@ -4,7 +4,16 @@ import { cn } from "@/lib/utils";
 
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
+    // SEM overflow-auto (achado do redesign "Precision Enterprise", Seção
+    // 16/9): qualquer valor de overflow diferente de "visible" aqui — mesmo
+    // "auto" sem nunca chegar a rolar de verdade — vira o "containing block"
+    // de posicionamento para QUALQUER sticky dentro da tabela (quirk de CSS:
+    // overflow não-visible sempre estabelece um scroll container, mesmo sem
+    // scrollbar visível), o que quebra TableHeader sticky relativo à janela.
+    // Nenhuma tabela do produto precisa de rolagem horizontal própria hoje —
+    // a estratégia responsiva (Seção 20) é esconder colunas secundárias em
+    // telas estreitas, nunca rolar a tabela inteira de lado.
+    <div className="relative w-full">
       <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
     </div>
   ),
@@ -15,7 +24,19 @@ const TableHeader = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => (
-  <thead ref={ref} className={cn("[&_tr]:border-b", className)} {...props} />
+  // sticky top-0 (redesign "Precision Enterprise", Seção 16 — DataTable
+  // único): nenhuma tabela do produto tinha cabeçalho fixo até aqui — corrigido
+  // de uma vez para TODA tabela que usa este primitive (Empresas, Contatos,
+  // Negócios, Tarefas, drill-downs), nunca por página. bg-card (não
+  // bg-background) porque toda tabela do produto hoje vive dentro de um
+  // <Card> branco — sem isso o conteúdo rolando por baixo apareceria através
+  // do cabeçalho. Não há header de app fixo no desktop (só no mobile, e esse
+  // sai do fluxo ao rolar) — top-0 nunca colide com outro elemento fixo.
+  <thead
+    ref={ref}
+    className={cn("sticky top-0 z-10 bg-card [&_tr]:border-b", className)}
+    {...props}
+  />
 ));
 TableHeader.displayName = "TableHeader";
 

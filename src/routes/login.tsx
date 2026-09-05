@@ -55,16 +55,6 @@ function LoginPage() {
 
   return (
     <div className="login-page">
-      {/* Montserrat só para esta rota — React 19 hoisteia/dedupe estes <link>
-          no <head>; sem `precedence`, nunca bloqueia o render (font-display:swap
-          já garante texto visível com a fonte de sistema até a Montserrat chegar). */}
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap"
-      />
-
       {/* Grafismo decorativo — 100% aria-hidden, pointer-events:none, nunca
           bloqueia o formulário; se falhar, some e o gradiente de fundo continua. */}
       <div className="login-bg-dots" aria-hidden="true" />

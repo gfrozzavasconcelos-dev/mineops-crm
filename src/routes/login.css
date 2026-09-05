@@ -1,3 +1,21 @@
+/* Montserrat SELF-HOSPEDADA (@fontsource) — os 5 pesos que este arquivo usa
+ * (400/500/600/700/800), nada além. Até 2026-09-04 a fonte vinha do Google
+ * Fonts via <link> em login.tsx, o que colidia de frente com a CSP enforcing
+ * do projeto (`style-src 'self' 'unsafe-inline'` + `font-src 'self' data:`,
+ * ver vite.config.ts): no primeiro deploy desta branch a Montserrat seria
+ * BLOQUEADA e o /login cairia em system-ui sem erro visível. Internalizar
+ * mantém a CSP estrita como está e elimina 2 hosts externos do caminho
+ * crítico do login. Mesmo padrão já usado pelo resto do app com
+ * @fontsource/inter em src/styles.css.
+ *
+ * Continua carregando SÓ em /login: este CSS é importado apenas por
+ * login.tsx e o Vite faz code-splitting por rota. */
+@import "@fontsource/montserrat/400.css";
+@import "@fontsource/montserrat/500.css";
+@import "@fontsource/montserrat/600.css";
+@import "@fontsource/montserrat/700.css";
+@import "@fontsource/montserrat/800.css";
+
 /*
  * Estilo exclusivo da tela de login — importado só por login.tsx. O Vite já
  * faz code-splitting por rota (confirmado em auditoria anterior), então este

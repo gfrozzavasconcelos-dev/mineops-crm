@@ -39,7 +39,7 @@ const SESSAO_VALIDA_TESTE = {
   email: "teste@ecprojetos.com.br",
 };
 
-function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {}) {
+function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated, onRuntimeMessage } = {}) {
   // onActionClicked/onTabsUpdated/onTabsActivated (opcionais): capturam a
   // função registrada pelo respectivo chrome.*.addListener no momento em que
   // background.js carrega — precisa ser passado ANTES de vm.runInContext
@@ -53,7 +53,7 @@ function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated } = {
     // chamadas é exercitada pelos testes abaixo (só inspecionam constantes).
     chrome: {
       runtime: {
-        onMessage: { addListener: () => {} },
+        onMessage: { addListener: onRuntimeMessage || (() => {}) },
         onInstalled: { addListener: () => {} },
         onStartup: { addListener: () => {} },
       },
@@ -166,6 +166,26 @@ test("CONTATOS_SELECT inclui observacoes (mesma consulta usada em todo o painel 
   assert.ok(
     CONTATOS_SELECT.split(",").includes("observacoes"),
     `CONTATOS_SELECT deveria incluir "observacoes": ${CONTATOS_SELECT}`,
+  );
+});
+
+test("chrome.runtime.onMessage: mensagem com sender.id de outra extensão é ignorada (achado da auditoria de segurança — defesa em profundidade)", () => {
+  let listenerRegistrado = null;
+  carregarSandbox({
+    onRuntimeMessage: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  let respostaRecebida = "NUNCA_CHAMADO";
+  assert.doesNotThrow(() =>
+    listenerRegistrado({ type: "LIST_EMPRESAS" }, { id: "outra-extensao-qualquer" }, (r) => {
+      respostaRecebida = r;
+    }),
+  );
+  assert.equal(
+    respostaRecebida,
+    "NUNCA_CHAMADO",
+    "sendResponse nunca deveria ser chamado para um sender.id diferente do próprio runtime.id",
   );
 });
 

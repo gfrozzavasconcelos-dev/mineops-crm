@@ -71,7 +71,7 @@ import {
   isPerdaMotivosValido,
   MOTIVOS_PERDA,
   isEncerrado,
-  classificarSituacaoEmpresa,
+  statusComercialEmpresa,
 } from "./situacao";
 
 // "Em conversa"/"Respondeu" deixaram de ser status oficiais na reestruturação
@@ -318,7 +318,11 @@ test("nenhum outro status conta em Em agendamento — nem 'Agendado'/'Em propost
     "Reunião realizada",
     "Oportunidade criada",
   ]) {
-    assert.equal(isEmAgendamento(status), false, `"${status}" não deveria contar em Em agendamento`);
+    assert.equal(
+      isEmAgendamento(status),
+      false,
+      `"${status}" não deveria contar em Em agendamento`,
+    );
   }
 });
 
@@ -778,7 +782,11 @@ test("resolverIdsPorViewAgregada: empresa 'encerrada' (Sem interesse) nunca cont
 });
 
 test("resolverIdsPorViewAgregada('sem-conexao'): empresas com contatos mapeados, mas nenhum conectado (isContatoConectadoOuAbordado) — nunca o literal status 'Conectado'", () => {
-  const ids = resolverIdsPorViewAgregada("sem-conexao", CONTATOS_POR_EMPRESA_FIXTURE, TODOS_IDS_FIXTURE);
+  const ids = resolverIdsPorViewAgregada(
+    "sem-conexao",
+    CONTATOS_POR_EMPRESA_FIXTURE,
+    TODOS_IDS_FIXTURE,
+  );
   assert.deepEqual(
     new Set(ids),
     new Set(["emp-sem-abordagem", "emp-abordagem-iniciada", "emp-encerrada"]),
@@ -868,8 +876,16 @@ test("(11) e (12): status LEGADOS de 'conversa ativa' antiga não entram mais em
     { status: "Cliente" },
   ]);
   assert.equal(grupos.emAgendamento.length, 0, "nenhum destes é o literal exato 'Em agendamento'");
-  assert.equal(grupos.abordadosAtivos.length, 3, "os 3 legados de comunicação em andamento caem aqui agora");
-  assert.equal(grupos.abordadosEncerrados.length, 3, "Perdido/Sem interesse/Cliente continuam encerrados");
+  assert.equal(
+    grupos.abordadosAtivos.length,
+    3,
+    "os 3 legados de comunicação em andamento caem aqui agora",
+  );
+  assert.equal(
+    grupos.abordadosEncerrados.length,
+    3,
+    "Perdido/Sem interesse/Cliente continuam encerrados",
+  );
 });
 
 test("'Em agendamento' (literal exato) é o único status que entra em emAgendamento", () => {
@@ -880,7 +896,11 @@ test("'Em agendamento' (literal exato) é o único status que entra em emAgendam
   ]);
   assert.equal(grupos.emAgendamento.length, 1);
   assert.equal(grupos.emAgendamento[0].status, "Em agendamento");
-  assert.equal(grupos.abordadosAtivos.length, 2, "'Agendado'/'Em proposta' saíram de emAgendamento e caem aqui");
+  assert.equal(
+    grupos.abordadosAtivos.length,
+    2,
+    "'Agendado'/'Em proposta' saíram de emAgendamento e caem aqui",
+  );
 });
 
 test("agruparContatosEmpresa: partição completa e sem sobreposição para todos os status oficiais", () => {
@@ -1154,105 +1174,111 @@ test("(8) as views abertas pelos cards do Dashboard existem na régua agregada d
 });
 
 // ---------------------------------------------------------------------------
-// classificarSituacaoEmpresa — nova coluna "Situação" da listagem de Empresas.
-// Reusa isEmpresaEmConversaAtiva/isEmpresaComAbordagemEmAndamento (mesmos
-// predicados dos cards "Contatos em conversa ativa"/"Contatos já abordados —
-// em andamento" da página individual da Empresa) — nunca uma régua nova.
+// statusComercialEmpresa — coluna "Situação" da listagem de Empresas e badge
+// da página individual (substitui `classificarSituacaoEmpresa`, removida no
+// fechamento da taxonomia canônica de 2026-09-04: "EM CONVERSA"/"EM
+// ABORDAGEM"/"SEM ABORDAGEM" era um vocabulário PRÓPRIO que podia divergir do
+// texto exato do status canônico exibido ao lado — ver princípio fundamental
+// no topo da tarefa: "não podem existir duas taxonomias comerciais
+// concorrentes"). Devolve o PRÓPRIO status oficial (normalizado) do contato
+// mais avançado na cadência linear (mesma ordem de ORDEM_ETAPAS_ABORDAGEM/
+// rankEtapa do funil, indicadores.ts) — nunca uma palavra nova inventada.
 // ---------------------------------------------------------------------------
 
-test("(21) empresa sem contatos -> SEM ABORDAGEM", () => {
-  assert.equal(classificarSituacaoEmpresa([]), "SEM ABORDAGEM");
+test("(21) empresa sem contatos -> sem_contatos", () => {
+  assert.equal(statusComercialEmpresa([]), "sem_contatos");
 });
 
-test("(22) empresa com contatos não abordados -> SEM ABORDAGEM", () => {
+test("(22) empresa com contatos não abordados -> status literal mais avançado entre eles (nunca uma palavra nova)", () => {
+  // "Não abordado" normaliza para "Não conectado" (rank 0); "Convite
+  // enviado" é rank 1 — o mais avançado vence, aparece literalmente.
   assert.equal(
-    classificarSituacaoEmpresa([{ status: "Não abordado" }, { status: "Convite enviado" }]),
-    "SEM ABORDAGEM",
+    statusComercialEmpresa([{ status: "Não abordado" }, { status: "Convite enviado" }]),
+    "Convite enviado",
   );
 });
 
-test("(23) empresa com 1 contato em abordagem em andamento -> EM ABORDAGEM", () => {
-  assert.equal(classificarSituacaoEmpresa([{ status: "1º MENSAGEM ENVIADA" }]), "EM ABORDAGEM");
+test("(23) empresa com 1 contato 'em abordagem' -> literal 'Em nutrição' (nunca 'Em abordagem', palavra que deixou de existir)", () => {
+  // "1º MENSAGEM ENVIADA" normaliza para "Em nutrição" (STATUS_ABORDAGEM_ALIASES).
+  assert.equal(statusComercialEmpresa([{ status: "1º MENSAGEM ENVIADA" }]), "Em nutrição");
 });
 
-test("(24) empresa com vários contatos em abordagem em andamento -> EM ABORDAGEM (contada uma vez, nunca duplicada)", () => {
-  const situacao = classificarSituacaoEmpresa([
+test("(24) empresa com vários contatos no mesmo estágio -> mesmo literal (nunca duplicado/alterado por repetição)", () => {
+  const situacao = statusComercialEmpresa([
     { status: "1º MENSAGEM ENVIADA" },
     { status: "2º MENSAGEM ENVIADA" },
   ]);
-  assert.equal(situacao, "EM ABORDAGEM");
+  assert.equal(situacao, "Em nutrição");
 });
 
-test("(25) empresa com 1 contato em conversa ativa -> EM CONVERSA", () => {
-  assert.equal(classificarSituacaoEmpresa([{ status: "Reunião agendada" }]), "EM CONVERSA");
+test("(25) empresa com 1 contato mais avançado -> literal do status oficial correspondente (nunca 'Em conversa', palavra que deixou de existir)", () => {
+  // "Reunião agendada" normaliza para "Agendado" (STATUS_ABORDAGEM_ALIASES).
+  assert.equal(statusComercialEmpresa([{ status: "Reunião agendada" }]), "Agendado");
 });
 
-test("(26) empresa com vários contatos em conversa ativa -> EM CONVERSA (contada uma vez)", () => {
-  const situacao = classificarSituacaoEmpresa([
+test("(26) empresa com vários contatos -> vence o de rank mais alto na cadência linear", () => {
+  // "Respondeu"/"Em conversa" são ambíguos (sem alias unívoco) -> caem no
+  // fallback "Não conectado" (rank 0); "Oportunidade criada" normaliza para
+  // "Em proposta" (rank 6) -> vence.
+  const situacao = statusComercialEmpresa([
     { status: "Respondeu" },
     { status: "Em conversa" },
     { status: "Oportunidade criada" },
   ]);
-  assert.equal(situacao, "EM CONVERSA");
+  assert.equal(situacao, "Em proposta");
 });
 
-test("(27) empresa com conversa ativa E abordagem em andamento simultaneamente -> EM CONVERSA (prioridade)", () => {
-  const situacao = classificarSituacaoEmpresa([
-    { status: "1º MENSAGEM ENVIADA" }, // abordagem em andamento
-    { status: "Respondeu" }, // conversa ativa
+test("(27) rank mais alto sempre vence, independente da ordem no array", () => {
+  const situacao = statusComercialEmpresa([
+    { status: "1º MENSAGEM ENVIADA" }, // "Em nutrição", rank 3
+    { status: "Respondeu" }, // fallback "Não conectado", rank 0
   ]);
-  assert.equal(situacao, "EM CONVERSA");
+  assert.equal(situacao, "Em nutrição");
 });
 
-test("(28) empresa somente com contatos encerrados -> SEM ABORDAGEM", () => {
+test("(28) empresa só com contatos perdidos -> 'Perdido' literal (nunca 'Sem abordagem' — perder pressupõe abordagem prévia)", () => {
+  // "Sem interesse" normaliza para "Perdido" (STATUS_ABORDAGEM_ALIASES).
   assert.equal(
-    classificarSituacaoEmpresa([{ status: "Perdido" }, { status: "Sem interesse" }]),
-    "SEM ABORDAGEM",
+    statusComercialEmpresa([{ status: "Perdido" }, { status: "Sem interesse" }]),
+    "Perdido",
   );
 });
 
-test("(29) coluna 'Situação' usa exatamente isEmpresaEmConversaAtiva/isEmpresaComAbordagemEmAndamento (régua AMPLA, independente de agruparContatosEmpresa desde 2026-08-20 — ver nota de 'indicadores independentes' acima)", () => {
-  const datasets = [
-    [],
-    [{ status: "Não abordado" }],
-    [{ status: "Convite enviado" }, { status: "Conectado" }],
-    [{ status: "1º MENSAGEM ENVIADA" }],
-    [{ status: "Reunião agendada" }],
-    [{ status: "1º MENSAGEM ENVIADA" }, { status: "Respondeu" }],
-    [{ status: "Perdido" }, { status: "Cliente" }],
-  ];
-  for (const contatos of datasets) {
-    const esperado = isEmpresaEmConversaAtiva(contatos)
-      ? "EM CONVERSA"
-      : isEmpresaComAbordagemEmAndamento(contatos)
-        ? "EM ABORDAGEM"
-        : "SEM ABORDAGEM";
-    assert.equal(classificarSituacaoEmpresa(contatos), esperado);
+test("(29) 1 contato ativo mais avançado nunca fica escondido por outro contato perdido isolado", () => {
+  const situacao = statusComercialEmpresa([
+    { status: "Perdido" },
+    { status: "Em agendamento" },
+  ]);
+  assert.equal(situacao, "Em agendamento");
+});
+
+test("(30) régua de prioridade é exatamente STATUS_ABORDAGEM_OFICIAIS sem 'Perdido' (mesma fonte de ORDEM_ETAPAS_ABORDAGEM do funil) — varredura completa, par a par", () => {
+  const ordem = STATUS_ABORDAGEM_OFICIAIS.filter((s) => s !== "Perdido");
+  for (let i = 0; i < ordem.length; i++) {
+    for (let j = 0; j < ordem.length; j++) {
+      const situacao = statusComercialEmpresa([{ status: ordem[i] }, { status: ordem[j] }]);
+      const esperado = i >= j ? ordem[i] : ordem[j];
+      assert.equal(
+        situacao,
+        esperado,
+        `[${ordem[i]}, ${ordem[j]}] deveria resolver para "${esperado}"`,
+      );
+    }
   }
 });
 
-test("(30) coluna 'Situação' usa os MESMOS predicados que os filtros de /empresas (isEmpresaEmConversaAtiva/isEmpresaComAbordagemEmAndamento) — sem divergência possível", () => {
-  const contatos = [{ status: "1º MENSAGEM ENVIADA" }, { status: "Não abordado" }];
-  assert.equal(
-    classificarSituacaoEmpresa(contatos) === "EM CONVERSA",
-    isEmpresaEmConversaAtiva(contatos),
-  );
-  assert.equal(
-    classificarSituacaoEmpresa(contatos) === "EM ABORDAGEM",
-    !isEmpresaEmConversaAtiva(contatos) && isEmpresaComAbordagemEmAndamento(contatos),
-  );
-});
-
-test("(31) só existem os 3 valores oficiais — SITUACAO_CONTATOS_VALORES", () => {
+test("(31) só devolve um dos 9 status oficiais ou 'sem_contatos' — nunca uma palavra fora da régua canônica", () => {
   const amostras = [
     [],
     [{ status: "Não abordado" }],
     [{ status: "1º MENSAGEM ENVIADA" }],
     [{ status: "Respondeu" }],
+    [{ status: "Perdido" }],
   ];
+  const valores = [...STATUS_ABORDAGEM_OFICIAIS, "sem_contatos"];
   for (const contatos of amostras) {
-    const situacao = classificarSituacaoEmpresa(contatos);
-    assert.ok(["EM CONVERSA", "EM ABORDAGEM", "SEM ABORDAGEM"].includes(situacao));
+    const situacao = statusComercialEmpresa(contatos);
+    assert.ok(valores.includes(situacao as never), `"${situacao}" não é um valor canônico`);
   }
 });
 
@@ -1276,9 +1302,7 @@ test("(31) só existem os 3 valores oficiais — SITUACAO_CONTATOS_VALORES", () 
 // ---------------------------------------------------------------------------
 
 test("STATUS_SEM_COMUNICACAO_ATIVA_ENVIADA é exatamente o complemento de isComunicacaoAtivaEnviada", () => {
-  const porPredicado = STATUS_ABORDAGEM_OFICIAIS.filter(
-    (s) => !isComunicacaoAtivaEnviada(s),
-  );
+  const porPredicado = STATUS_ABORDAGEM_OFICIAIS.filter((s) => !isComunicacaoAtivaEnviada(s));
   assert.deepEqual([...STATUS_SEM_COMUNICACAO_ATIVA_ENVIADA], [...porPredicado]);
 });
 
@@ -1345,3 +1369,12 @@ test("isContatoComunicacaoEmAndamento mede COMUNICAÇÃO em andamento (ainda nã
   assert.equal(isContatoComunicacaoEmAndamento("Conectado"), false);
   assert.equal(isContatoComunicacaoEmAndamento("Convite enviado"), false);
 });
+
+// contarContatosPorStatusOficial (Pipeline → Leads, 2026-08-27) foi removida
+// na auditoria de métricas de 2026-09-02 — implementação DUPLICADA, nunca
+// consumida em produção (nem por /leads, que sempre contou cada coluna via
+// `count:"exact",head:true` server-side), da mesma régua já implementada e
+// já em uso real como `contarContatosPorStatusAtual` (indicadores.ts). Essa
+// cobertura de teste (>1000 registros, percentual, invariante de
+// mover-1-contato) foi portada para indicadores.test.ts junto com a função
+// que continua viva — ver comentário em situacao.ts no lugar desta seção.

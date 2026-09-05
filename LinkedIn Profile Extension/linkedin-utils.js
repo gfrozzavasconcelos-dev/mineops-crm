@@ -253,44 +253,44 @@ const MSG_IDIOMAS = [
   "Inglês"
 ];
 const MSG_TEMPLATE_CONEXAO_PADRAO = {
-  "Português": "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
-  "Espanhol": "¡Hola, {NOME}! Vi tu trayectoria en {EMPRESA} y me gustaría presentarme. Represento a EC Projetos, partner oficial en América Latina de SIMUL8, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectarnos?",
-  "Inglês": "Hello, {NOME}! I saw your work at {EMPRESA} and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a Minitab simulation software. Simulation helps identify bottlenecks, test scenarios and support decisions. Can we connect?"
+  "Português": "Olá, {NOME}! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na {EMPRESA} e gostaria de me conectar.",
+  "Espanhol": "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en {EMPRESA} y me gustaría conectar.",
+  "Inglês": "Hello, {NOME}! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at {EMPRESA} and would like to connect."
 };
 const MSG_TEMPLATE_CONEXAO_SEM_EMPRESA = {
-  "Português": "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
-  "Espanhol": "¡Hola, {NOME}! Vi tu trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, partner oficial en América Latina de SIMUL8, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectarnos?",
-  "Inglês": "Hello, {NOME}! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a Minitab simulation software. Simulation helps identify bottlenecks, test scenarios and support decisions. Can we connect?"
+  "Português": "Olá, {NOME}! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
+  "Espanhol": "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
+  "Inglês": "Hello, {NOME}! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your professional work and would like to connect."
 };
 const MSG_TEMPLATE_CONEXAO_SEM_NOME = {
-  "Português": "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
-  "Espanhol": "¡Hola! Vi tu trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, partner oficial en América Latina de SIMUL8, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectarnos?",
-  "Inglês": "Hello! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a Minitab simulation software. Simulation helps identify bottlenecks, test scenarios and support decisions. Can we connect?"
+  "Português": "Olá! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
+  "Espanhol": "¡Hola! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
+  "Inglês": "Hello! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your professional work and would like to connect."
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO = {
   "Português": "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da {EMPRESA} e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
-  "Espanhol": "¡Buenas tardes, {NOME}! Gracias por la conexión. He estado siguiendo el contexto del sector y de {EMPRESA}, y creo que con el tiempo podemos sumar nuestros conocimientos. Aprovecho para compartir un material breve sobre SIMUL8, la herramienta que utilizamos para simulación de procesos y apoyo a la toma de decisiones. Si el tema tiene sentido para usted, quedo a disposición para conversar. ¡Hasta pronto!",
-  "Inglês": "Good afternoon, {NOME}! Thank you for connecting. I've been following the context of the industry and of {EMPRESA}, and I believe we can add value to each other's work over time. I'd like to share a brief material about SIMUL8, the tool we use for process simulation and decision-making support. If this topic makes sense for you, I'm happy to talk further. Talk soon!"
+  "Espanhol": "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector y de {EMPRESA}, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
+  "Inglês": "Good afternoon, {NOME}! Thank you for connecting. Following the context of the industry and of {EMPRESA}, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you."
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_EMPRESA = {
   "Português": "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
-  "Espanhol": "¡Buenas tardes, {NOME}! Gracias por la conexión. He estado siguiendo el contexto del sector, y creo que con el tiempo podemos sumar nuestros conocimientos. Aprovecho para compartir un material breve sobre SIMUL8, la herramienta que utilizamos para simulación de procesos y apoyo a la toma de decisiones. Si el tema tiene sentido para usted, quedo a disposición para conversar. ¡Hasta pronto!",
-  "Inglês": "Good afternoon, {NOME}! Thank you for connecting. I've been following the context of the industry, and I believe we can add value to each other's work over time. I'd like to share a brief material about SIMUL8, the tool we use for process simulation and decision-making support. If this topic makes sense for you, I'm happy to talk further. Talk soon!"
+  "Espanhol": "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
+  "Inglês": "Good afternoon, {NOME}! Thank you for connecting. Following the context of the industry, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you."
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_NOME = {
   "Português": "Boa tarde! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
-  "Espanhol": "¡Buenas tardes! Gracias por la conexión. He estado siguiendo el contexto del sector, y creo que con el tiempo podemos sumar nuestros conocimientos. Aprovecho para compartir un material breve sobre SIMUL8, la herramienta que utilizamos para simulación de procesos y apoyo a la toma de decisiones. Si el tema tiene sentido para usted, quedo a disposición para conversar. ¡Hasta pronto!",
-  "Inglês": "Good afternoon! Thank you for connecting. I've been following the context of the industry, and I believe we can add value to each other's work over time. I'd like to share a brief material about SIMUL8, the tool we use for process simulation and decision-making support. If this topic makes sense for you, I'm happy to talk further. Talk soon!"
+  "Espanhol": "¡Buenas tardes! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
+  "Inglês": "Good afternoon! Thank you for connecting. Following the context of the industry, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you."
 };
 const MSG_TEMPLATE_CONVITE_REUNIAO = {
-  "Português": "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a {EMPRESA} a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar o software e sua aplicação ao seu negócio?",
-  "Espanhol": "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas como {EMPRESA} a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tendría interés en una breve conversación para que pueda presentarle el software y su aplicación en su negocio?",
-  "Inglês": "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like {EMPRESA} assess capacity and support decision-making for project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the software and its application to your business?"
+  "Português": "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a {EMPRESA} a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
+  "Espanhol": "Buenos días, {NOME}. En EC Projetos, utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas como {EMPRESA} a evaluar capacidad y apoyar decisiones en la implantación de proyectos, la expansión y el dimensionamiento de recursos. Trabajamos con players del mercado como Cargill, BAMIN, CBA y ArcelorMittal. ¿Le interesaría una breve conversación para presentarle la utilidad de SIMUL8 en su contexto?",
+  "Inglês": "Good morning, {NOME}. At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like {EMPRESA} assess capacity and support decisions on project implementation, expansion, and resource sizing. We've worked with market players such as Cargill, BAMIN, CBA, and ArcelorMittal. Would you be interested in a brief conversation so I can show you how SIMUL8 could apply to your context?"
 };
 const MSG_TEMPLATE_CONVITE_REUNIAO_SEM_EMPRESA = {
-  "Português": "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas de diversos segmentos a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar o software e sua aplicação ao seu negócio?",
-  "Espanhol": "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas de diversos sectores a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tendría interés en una breve conversación para que pueda presentarle el software y su aplicación en su negocio?",
-  "Inglês": "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies across different sectors assess capacity and support decision-making for project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the software and its application to your business?"
+  "Português": "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas de diversos segmentos a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
+  "Espanhol": "Buenos días, {NOME}. En EC Projetos, utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas de diversos sectores a evaluar capacidad y apoyar decisiones en la implantación de proyectos, la expansión y el dimensionamiento de recursos. Trabajamos con players del mercado como Cargill, BAMIN, CBA y ArcelorMittal. ¿Le interesaría una breve conversación para presentarle la utilidad de SIMUL8 en su contexto?",
+  "Inglês": "Good morning, {NOME}. At EC Projetos, we use SIMUL8 to develop operational simulations that help companies across different sectors assess capacity and support decisions on project implementation, expansion, and resource sizing. We've worked with market players such as Cargill, BAMIN, CBA, and ArcelorMittal. Would you be interested in a brief conversation so I can show you how SIMUL8 could apply to your context?"
 };
 const MSG_PT_KEYWORDS = [
   "pt",
@@ -1635,6 +1635,15 @@ function derivarModeloComercialExt(contato, interacoes) {
   // inalcançável pelo fluxo real. Escopado às duas grafias da família
   // convite (nunca a "Perdido"/outro status com contagem legada parada em
   // número alto por acaso).
+  // Bug real corrigido (2026-08-27, espelho de modeloComercial.ts): "Perdido"/
+  // "Ganho" são alcançáveis de QUALQUER etapa (inclusive direto de "Convite
+  // enviado", sem nunca ter conectado) — sem evento real, "convite_enviado"
+  // (afirmação ATIVA de "aguardando aceite") é enganoso para um
+  // relacionamento já encerrado. Só suprime o INFERIDO por status
+  // (marcoConvite.origem !== "evento") — um convite com evento real nunca é
+  // descartado, mesmo após o contato ser perdido.
+  const conviteSemEvidenciaRealAposEncerramento =
+    (status === "Perdido" || status === "Ganho") && marcoConvite.origem !== "evento";
   let estado;
   if (marcoAceite.ocorreu) estado = "conectado";
   else if (
@@ -1643,7 +1652,7 @@ function derivarModeloComercialExt(contato, interacoes) {
   )
     estado = "sem_aceite_encerrado";
   else if (status === "Não aceitou") estado = "nao_aceitou";
-  else if (marcoConvite.ocorreu) estado = "convite_enviado";
+  else if (marcoConvite.ocorreu && !conviteSemEvidenciaRealAposEncerramento) estado = "convite_enviado";
   else estado = "nao_convidado";
 
   // --- APRESENTAÇÃO --------------------------------------------------------
@@ -1683,12 +1692,18 @@ function derivarModeloComercialExt(contato, interacoes) {
   // "abordado" (binário canônico) = existe QUALQUER evidência objetiva de
   // comunicação ativa enviada pela EC. Não existe mais categoria
   // "indeterminada" — mesma régua de src/lib/crm/modeloComercial.ts.
+  //
+  // "Perdido" sempre conta (bug real corrigido 2026-08-27, paridade com
+  // isContatoJaAbordado/situacao.ts): perder pressupõe trabalho comercial
+  // prévio, mesmo sem nenhuma `interacao` registrada e mesmo quando o status
+  // atual sozinho (Perdido é alcançável de qualquer etapa) não prova nada.
   const abordado =
     marcoAbordagem.ocorreu ||
     marcoApresentacao.ocorreu ||
     marcoResposta.ocorreu ||
     Boolean(ambigua) ||
     Boolean(portfolioEnviado) ||
+    status === "Perdido" ||
     MC_STATUS_COMUNICACAO_ATIVA_ENVIADA.indexOf(status) !== -1;
 
   // --- SITUAÇÃO ------------------------------------------------------------
@@ -2109,21 +2124,43 @@ function transicaoRelacionamentoValidaExt(statusAtual, novoStatus) {
 }
 
 /**
- * "Existe verificação de aceite devida (hoje ou vencida) agora" — espelho do
- * OR de contatoTemVerificacaoAceiteVencida/contatoTemVerificacaoAceiteHoje
- * (verificacoesAceite.ts), restrito por construção à família convite (mesmo
- * universo de VA_STATUS_ELEGIVEIS ∩ REL_ORIGEM_VALIDA_CONECTADO — nunca conta
- * verificação de agendamento por sinal de DOM). Nunca conta se o contato já
- * esgotou o teto (estaNaCategoriaEspecialVerificacaoExt) — a cadência já
- * encerrou, uma observação nova não deve reabri-la.
+ * REGRA CENTRAL ÚNICA de "existe uma etapa de verificação devida AGORA"
+ * (auditoria de 2026-09-03) — espelho exato de verificacaoAceiteDevida
+ * (src/lib/crm/verificacoesAceite.ts), cobrindo as DUAS famílias (convite E
+ * agendamento — mesmo universo de podeRegistrarVerificacaoAceiteExt). Nunca
+ * olha `verificacao_convite_em` nem quantas vezes o botão foi clicado —
+ * cliques repetidos no mesmo dia devolvem o MESMO resultado. Paridade travada
+ * por modeloComercialSync.test.ts.
+ *
+ * Usada tanto pelo botão manual ("Ainda não aceitou"/"Ainda sem confirmação",
+ * content.js) quanto — via verificacaoAceiteDevidaExt abaixo — pela detecção
+ * automática de relacionamento: a ÚNICA diferença permitida entre os dois é o
+ * gatilho, nunca a régua de elegibilidade. Antes desta função, o botão manual
+ * não checava data nenhuma (só status + teto), permitindo consumir uma etapa
+ * antes da hora só por clicar cedo — bug real corrigido nesta auditoria.
  */
-function verificacaoAceiteDevidaExt(contato) {
-  if (!contato || REL_ORIGEM_VALIDA_CONECTADO.indexOf(contato.status) === -1) return false;
+function verificacaoAceiteDevida(contato, hoje) {
+  const hojeEfetivo = hoje || hojeISO();
+  if (!contato || !podeRegistrarVerificacaoAceiteExt(contato.status)) return false;
   const contagem = Number(contato.verificacoes_convite) || 0;
   if (estaNaCategoriaEspecialVerificacaoExt(contagem, contato.status)) return false;
   const followup = contato.proximo_followup;
   if (!followup) return false;
-  return String(followup).slice(0, 10) <= hojeISO();
+  return String(followup).slice(0, 10) <= hojeEfetivo;
+}
+
+/**
+ * "Existe verificação de aceite devida (hoje ou vencida) agora" E a origem é
+ * uma das duas transições que a observação de DOM pode legitimamente propor
+ * (REL_ORIGEM_VALIDA_CONECTADO — nunca conta verificação de agendamento por
+ * sinal de DOM, "Em agendamento"/"Apresentação enviada" não são observáveis
+ * no LinkedIn). Composição do gate de família (só aqui, específico do
+ * caminho automático) com a regra central verificacaoAceiteDevida acima —
+ * nunca uma segunda comparação de data isolada.
+ */
+function verificacaoAceiteDevidaExt(contato) {
+  if (!contato || REL_ORIGEM_VALIDA_CONECTADO.indexOf(contato.status) === -1) return false;
+  return verificacaoAceiteDevida(contato);
 }
 
 /**

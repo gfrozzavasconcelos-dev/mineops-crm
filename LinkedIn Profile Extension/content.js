@@ -34,7 +34,10 @@ const DIAGNOSTICO = false;
 function logDiag(categoria, ...args) {
   if (DIAGNOSTICO) console.log(`[EC-CRM-EXT][${categoria}]`, ...args);
 }
-logDiag("BOOT", "content script carregado", { url: location.href, readyState: document.readyState });
+logDiag("BOOT", "content script carregado", {
+  url: location.href,
+  readyState: document.readyState,
+});
 
 const FEEDBACK = {
   consultando: "Verificando cadastro...",
@@ -51,7 +54,7 @@ const FEEDBACK = {
   followupConfirmado: "Follow-up reagendado e confirmado no CRM.",
   verificacaoAceiteConfirmada: "Verificação registrada — follow-up reagendado e confirmado no CRM.",
   verificacaoAceiteSemAceite:
-    "Última verificação registrada — contato movido para \"Verificações sem aceite\" no CRM.",
+    'Última verificação registrada — contato movido para "Verificações sem aceite" no CRM.',
   campoConfirmado: "Contato atualizado e confirmado no CRM.",
   observacoesSalvas: "Observações salvas e confirmadas no CRM.",
   // 403 do Supabase. Desde que a RLS passou a exigir autenticação
@@ -76,7 +79,8 @@ const FEEDBACK = {
   erroConsulta: "Erro ao consultar o CRM",
   sincronizando: "Sincronizando LinkedIn...",
   linkedinSincronizado: "LinkedIn sincronizado no CRM.",
-  linkedinConflito: "Este contato já tem um LinkedIn diferente cadastrado — verifique manualmente no CRM.",
+  linkedinConflito:
+    "Este contato já tem um LinkedIn diferente cadastrado — verifique manualmente no CRM.",
   verificacaoDesatualizada: "Verificação desatualizada — atualizando...",
 };
 
@@ -288,7 +292,8 @@ let relacionamentoGeracaoAtiva = null;
 // extensão foi recarregada/atualizada e este content script está órfão —
 // permanente até a página recarregar, nunca resolve com retry (retentar só
 // adicionaria ~1.7s de espera para o mesmo erro final).
-const REGEX_ERRO_TRANSIENTE_BACKGROUND = /(receiving end does not exist|could not establish connection|message port closed)/i;
+const REGEX_ERRO_TRANSIENTE_BACKGROUND =
+  /(receiving end does not exist|could not establish connection|message port closed)/i;
 const ENVIAR_MENSAGEM_ESPERA_MS = [200, 500, 1000];
 
 function aguardarMs(ms) {
@@ -301,7 +306,12 @@ function enviarMensagemUmaVez(msg) {
       chrome.runtime.sendMessage(msg, (resposta) => {
         if (chrome.runtime.lastError) {
           state.backgroundAcessivel = false;
-          logDiag("BACKGROUND", "sendMessage lastError", msg.type, chrome.runtime.lastError.message);
+          logDiag(
+            "BACKGROUND",
+            "sendMessage lastError",
+            msg.type,
+            chrome.runtime.lastError.message,
+          );
           resolve({ ok: false, code: "NETWORK_ERROR", message: chrome.runtime.lastError.message });
           return;
         }
@@ -414,7 +424,8 @@ const PALAVRAS_RUIDO_CABECALHO = new Set([
   "more",
   "perfil aprimorado com premium",
 ]);
-const PADRAO_CONTADOR_SOCIAL = /(conex[aã]o|conex[oõ]es|seguidor|following|connections?|followers?)/i;
+const PADRAO_CONTADOR_SOCIAL =
+  /(conex[aã]o|conex[oõ]es|seguidor|following|connections?|followers?)/i;
 const PADRAO_GRAU_CONEXAO_ISOLADO = /^[•·]?\s*\d+\s*[ºªo°]\s*[•·]?\s*$/;
 
 // Boilerplate do cabeçalho que nunca pode ser confundido com cargo/empresa:
@@ -613,17 +624,28 @@ function extrairEmpresa(secao, candidatosSemCargo) {
   for (const badge of badges) {
     if (badge.texto.length > 100) continue; // longo demais para ser nome de empresa/instituição
     if (textosInstituicao.has(badge.texto)) {
-      logDiag("EXTRACTION", "candidato a empresa rejeitado (href de /school//education/)", badge.texto);
+      logDiag(
+        "EXTRACTION",
+        "candidato a empresa rejeitado (href de /school//education/)",
+        badge.texto,
+      );
       continue;
     }
     if (pareceInstituicaoDeEnsino(badge.texto)) {
-      logDiag("EXTRACTION", "candidato a empresa rejeitado (palavra-chave de instituição de ensino)", badge.texto);
+      logDiag(
+        "EXTRACTION",
+        "candidato a empresa rejeitado (palavra-chave de instituição de ensino)",
+        badge.texto,
+      );
       continue;
     }
     logDiag("EXTRACTION", "empresa via badge validado do cabeçalho", badge.texto);
     return badge.texto;
   }
-  logDiag("EXTRACTION", "nenhuma empresa identificável com segurança no cabeçalho — campo deixado vazio");
+  logDiag(
+    "EXTRACTION",
+    "nenhuma empresa identificável com segurança no cabeçalho — campo deixado vazio",
+  );
   return "";
 }
 
@@ -637,11 +659,18 @@ function extractLinkedinProfileData() {
     return { nome: "", cargo: "", empresa: "" };
   }
   const nome = removerGrauConexao(limparEspacos(headingNome.textContent));
-  logDiag("EXTRACTION", nome ? "nome via heading mais alto de <main>" : "heading de nome encontrado mas sem texto", nome);
+  logDiag(
+    "EXTRACTION",
+    nome ? "nome via heading mais alto de <main>" : "heading de nome encontrado mas sem texto",
+    nome,
+  );
 
   const secao = acharSecaoDoCabecalho(headingNome);
   if (!secao) {
-    logDiag("EXTRACTION", "não foi possível delimitar a section do cabeçalho — cargo/empresa ficam vazios");
+    logDiag(
+      "EXTRACTION",
+      "não foi possível delimitar a section do cabeçalho — cargo/empresa ficam vazios",
+    );
     return { nome, cargo: "", empresa: "" };
   }
 
@@ -658,7 +687,9 @@ function extractLinkedinProfileData() {
   const cargo = cargoCand ? cargoCand.texto : "";
   logDiag(
     "EXTRACTION",
-    cargoCand ? "cargo via texto mais longo do cabeçalho" : "nenhum texto de cargo encontrado no cabeçalho",
+    cargoCand
+      ? "cargo via texto mais longo do cabeçalho"
+      : "nenhum texto de cargo encontrado no cabeçalho",
     cargo,
   );
 
@@ -698,7 +729,8 @@ function garantirWidget() {
     // widgetRoot continuaria "preenchido" em memória (órfão, fora do DOM) e o
     // widget desapareceria para sempre, sem nenhum sinal.
     const aindaPresente =
-      typeof document.getElementById === "function" && document.getElementById("mineops-crm-widget");
+      typeof document.getElementById === "function" &&
+      document.getElementById("mineops-crm-widget");
     if (aindaPresente) return widgetRoot;
     logDiag("LAUNCHER", "garantirWidget(): widget anterior não está mais no documento — recriando");
     widgetRoot = null;
@@ -759,12 +791,24 @@ function garantirWidget() {
 
   root.querySelector("#mineops-crm-toggle").addEventListener("click", onToggleClick);
   root.querySelector("#mineops-crm-copiar-convite").addEventListener("click", onCopiarConviteClick);
-  root.querySelector("#mineops-crm-convite-idioma").addEventListener("change", onConviteIdiomaChange);
-  root.querySelector("#mineops-crm-copiar-abordagem").addEventListener("click", onCopiarAbordagemClick);
-  root.querySelector("#mineops-crm-abordagem-idioma").addEventListener("change", onAbordagemIdiomaChange);
-  root.querySelector("#mineops-crm-copiar-convite-reuniao").addEventListener("click", onCopiarConviteReuniaoClick);
-  root.querySelector("#mineops-crm-convite-reuniao-idioma").addEventListener("change", onConviteReuniaoIdiomaChange);
-  root.querySelector("#mineops-crm-mensagens-abrir").addEventListener("click", onAbrirEditorMensagens);
+  root
+    .querySelector("#mineops-crm-convite-idioma")
+    .addEventListener("change", onConviteIdiomaChange);
+  root
+    .querySelector("#mineops-crm-copiar-abordagem")
+    .addEventListener("click", onCopiarAbordagemClick);
+  root
+    .querySelector("#mineops-crm-abordagem-idioma")
+    .addEventListener("change", onAbordagemIdiomaChange);
+  root
+    .querySelector("#mineops-crm-copiar-convite-reuniao")
+    .addEventListener("click", onCopiarConviteReuniaoClick);
+  root
+    .querySelector("#mineops-crm-convite-reuniao-idioma")
+    .addEventListener("change", onConviteReuniaoIdiomaChange);
+  root
+    .querySelector("#mineops-crm-mensagens-abrir")
+    .addEventListener("click", onAbrirEditorMensagens);
   root.querySelector("#mineops-crm-close").addEventListener("click", () => setPanelOpen(false));
   root.querySelector("#mineops-crm-minimizar").addEventListener("click", onMinimizarClick);
   root.querySelector("#mineops-crm-panel-header").addEventListener("click", (ev) => {
@@ -976,7 +1020,10 @@ function onPanelBodyClick(evento) {
     // observação sem precisar navegar para outro perfil e voltar. Nunca
     // reseta "confirmado"/"sincronizado" (já teve sucesso) nem "aguardando"
     // (observação já em andamento).
-    if (state.relacionamento && (state.relacionamento.fase === "indeterminado" || state.relacionamento.fase === "erro")) {
+    if (
+      state.relacionamento &&
+      (state.relacionamento.fase === "indeterminado" || state.relacionamento.fase === "erro")
+    ) {
       pararObservacaoRelacionamento();
       state.relacionamento = { fase: "ocioso", mensagem: null };
     }
@@ -1337,7 +1384,8 @@ function renderSelectPrioridade(id, valorAtual, disabled) {
  */
 function renderSelectArea(id, valorAtual, disabled) {
   const opcoes = AREAS_OFICIAIS.map(
-    (a) => `<option value="${escapeHtml(a)}" ${a === valorAtual ? "selected" : ""}>${escapeHtml(a)}</option>`,
+    (a) =>
+      `<option value="${escapeHtml(a)}" ${a === valorAtual ? "selected" : ""}>${escapeHtml(a)}</option>`,
   ).join("");
   return `<select id="${id}" class="mineops-crm-select" ${disabled ? "disabled" : ""}>${opcoes}</select>`;
 }
@@ -1354,7 +1402,8 @@ function renderSelectEmpresa(id, valorAtual, nomeDetectado, disabled) {
   const opcoesEmpresas = [...state.empresas]
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
     .map(
-      (e) => `<option value="${escapeHtml(e.id)}" ${valorAtual === e.id ? "selected" : ""}>${escapeHtml(e.nome)}</option>`,
+      (e) =>
+        `<option value="${escapeHtml(e.id)}" ${valorAtual === e.id ? "selected" : ""}>${escapeHtml(e.nome)}</option>`,
     )
     .join("");
   const opcaoNova = nomeDetectado
@@ -1380,7 +1429,8 @@ function renderSelectResponsavel(id, valorAtual, disabled) {
   const opcoes = [...state.responsaveis]
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
     .map(
-      (r) => `<option value="${escapeHtml(r.id)}" ${valorAtual === r.id ? "selected" : ""}>${escapeHtml(r.nome)}</option>`,
+      (r) =>
+        `<option value="${escapeHtml(r.id)}" ${valorAtual === r.id ? "selected" : ""}>${escapeHtml(r.nome)}</option>`,
     )
     .join("");
   return `
@@ -1531,7 +1581,8 @@ function renderSelectSenioridade(id, valor, disabled) {
   const atual = valor || "";
   const conhecido = !atual || MC_SENIORIDADES.indexOf(atual) !== -1;
   const opcoes = MC_SENIORIDADES.map(
-    (n) => `<option value="${escapeHtml(n)}" ${n === atual ? "selected" : ""}>${escapeHtml(n)}</option>`,
+    (n) =>
+      `<option value="${escapeHtml(n)}" ${n === atual ? "selected" : ""}>${escapeHtml(n)}</option>`,
   ).join("");
   const extra = conhecido
     ? ""
@@ -1611,36 +1662,27 @@ function renderJornada(c) {
     .filter(Boolean)
     .join("");
 
-  // Abordagem INDETERMINADA é um estado próprio, nunca "não abordado": houve
-  // comunicação de teor desconhecido. Esconder isso faria o operador abordar
-  // de novo alguém que talvez já tenha sido abordado.
-  const abordagemTexto = m.abordagem.ocorreu
-    ? "Abordagem comercial confirmada"
-    : m.abordado
-      ? "Comunicação enviada"
-      : "Sem abordagem comercial";
-  const abordagemClasse = m.abordagem.ocorreu
-    ? "mineops-crm-jornada-ok"
-    : m.abordado
-      ? "mineops-crm-jornada-duvida"
-      : "";
-
   const pendencias = [];
   if (m.portfolio.pendente) pendencias.push("Portfólio solicitado e ainda não enviado");
   if (m.portfolio.aguardandoRetorno) pendencias.push("Portfólio enviado, aguardando retorno");
   if (m.conexao.estado === "sem_aceite_encerrado") {
-    pendencias.push(`Sem aceite após ${getMaxVerificacoesAceiteExt(c.status)} verificações — fora da cadência`);
+    pendencias.push(
+      `Sem aceite após ${getMaxVerificacoesAceiteExt(c.status)} verificações — fora da cadência`,
+    );
   }
 
   const acoes = state.jornada.acoesSugeridas || [];
   const semInteracoes = (state.jornada.interacoes || []).length === 0;
 
+  // "Situação"/"abordagem" (m.situacao/m.situacaoOrigem/abordagemTexto)
+  // removidos nesta tarefa (fechamento da taxonomia canônica, 2026-09-04):
+  // traduziam o mesmo status já mostrado nos botões de status (renderBotoesStatus,
+  // acima nesta mesma tela) para um vocabulário próprio ("Sem abordagem
+  // comercial"/"Em conversa"...), reproduzindo o bug que o CRM web já havia
+  // corrigido (ver modeloComercial.ts — chip de `situacaoComercialPorStatus`
+  // removido pelo mesmo motivo). O marco "Abordagem comercial" na lista de
+  // marcos abaixo já cobre o mesmo fato com evidência real, quando existe.
   return `<div class="mineops-crm-jornada">
-    <div class="mineops-crm-jornada-topo">
-      <strong>${escapeHtml(m.situacao)}</strong>
-      <span>${escapeHtml(m.situacaoOrigem === "status" ? "deduzido do status" : "por eventos registrados")}</span>
-    </div>
-    <div class="mineops-crm-jornada-abordagem ${abordagemClasse}">${escapeHtml(abordagemTexto)}</div>
     ${m.conexao.verificacoes > 0 ? `<div class="mineops-crm-jornada-verif">Verificações de aceite: ${m.conexao.verificacoes} de ${getMaxVerificacoesAceiteExt(c.status)}</div>` : ""}
     ${marcos ? `<ul class="mineops-crm-jornada-marcos">${marcos}</ul>` : ""}
     ${pendencias.length ? `<div class="mineops-crm-jornada-pendencia">${pendencias.map((t) => escapeHtml(t)).join(" · ")}</div>` : ""}
@@ -1742,7 +1784,11 @@ function dadosParaDeteccaoIdiomaConvite() {
     };
   }
   if (state.extracted) {
-    return { empresa: state.extracted.empresa || null, observacoes: null, cargo: state.extracted.cargo || null };
+    return {
+      empresa: state.extracted.empresa || null,
+      observacoes: null,
+      cargo: state.extracted.cargo || null,
+    };
   }
   return null;
 }
@@ -1770,7 +1816,8 @@ function idiomaConviteAtual() {
  * nunca reimplementa a régua de qual template escolher.
  */
 function mensagemComOverride(tipoReservado, dados, idioma, gerarPadrao) {
-  const override = dados && dados.nome && dados.empresa ? obterModeloOverride(tipoReservado, idioma) : null;
+  const override =
+    dados && dados.nome && dados.empresa ? obterModeloOverride(tipoReservado, idioma) : null;
   if (!override) return gerarPadrao(dados, idioma);
   const nome = primeiroNomeExt(dados.nome);
   if (!nome) return null; // mesma defesa do gerador padrão — nunca copia texto quebrado
@@ -1781,7 +1828,12 @@ function mensagemComOverride(tipoReservado, dados, idioma, gerarPadrao) {
 function mensagemConexaoAtual() {
   const dados = dadosParaMensagemConexao();
   if (!dados) return null;
-  return mensagemComOverride("conexao_padrao", dados, idiomaConviteAtual(), gerarMensagemConexaoPadraoExt);
+  return mensagemComOverride(
+    "conexao_padrao",
+    dados,
+    idiomaConviteAtual(),
+    gerarMensagemConexaoPadraoExt,
+  );
 }
 
 /** Troca manual de idioma (seletor) — nunca recalcula/substitui nome ou empresa, só qual dos 3 templates já prontos usar na próxima cópia. */
@@ -1873,7 +1925,12 @@ function idiomaAbordagemAtual() {
 function mensagemAbordagemAtual() {
   const dados = dadosParaMensagemConexao();
   if (!dados) return null;
-  return mensagemComOverride("primeiro_contato", dados, idiomaAbordagemAtual(), gerarMensagemPrimeiroContatoExt);
+  return mensagemComOverride(
+    "primeiro_contato",
+    dados,
+    idiomaAbordagemAtual(),
+    gerarMensagemPrimeiroContatoExt,
+  );
 }
 
 /** Troca manual de idioma (seletor) — nunca recalcula/substitui nome ou empresa, só qual dos 3 templates já prontos usar na próxima cópia. */
@@ -1947,7 +2004,12 @@ function idiomaConviteReuniaoAtual() {
 function mensagemConviteReuniaoAtual() {
   const dados = dadosParaMensagemConexao();
   if (!dados) return null;
-  return mensagemComOverride("convite_reuniao", dados, idiomaConviteReuniaoAtual(), gerarMensagemConviteReuniaoExt);
+  return mensagemComOverride(
+    "convite_reuniao",
+    dados,
+    idiomaConviteReuniaoAtual(),
+    gerarMensagemConviteReuniaoExt,
+  );
 }
 
 function onConviteReuniaoIdiomaChange(evento) {
@@ -2190,17 +2252,22 @@ function inserirPlaceholderModeloMensagem(placeholder) {
 }
 
 function renderEditorModelosMensagem() {
-  const { tipoSelecionado, idiomaSelecionado, rascunho, rascunhoSujo, salvando, erro } = state.modelosMensagem;
-  const infoTipo = MODELOS_MENSAGEM_TIPOS.find((t) => t.tipo === tipoSelecionado) || MODELOS_MENSAGEM_TIPOS[0];
+  const { tipoSelecionado, idiomaSelecionado, rascunho, rascunhoSujo, salvando, erro } =
+    state.modelosMensagem;
+  const infoTipo =
+    MODELOS_MENSAGEM_TIPOS.find((t) => t.tipo === tipoSelecionado) || MODELOS_MENSAGEM_TIPOS[0];
   const temOverride = Boolean(obterModeloOverride(tipoSelecionado, idiomaSelecionado));
   const opcoesTipo = MODELOS_MENSAGEM_TIPOS.map(
-    (t) => `<option value="${t.tipo}" ${t.tipo === tipoSelecionado ? "selected" : ""}>${escapeHtml(t.rotulo)}</option>`,
+    (t) =>
+      `<option value="${t.tipo}" ${t.tipo === tipoSelecionado ? "selected" : ""}>${escapeHtml(t.rotulo)}</option>`,
   ).join("");
   const opcoesIdioma = MSG_IDIOMAS.map(
-    (i) => `<option value="${escapeHtml(i)}" ${i === idiomaSelecionado ? "selected" : ""}>${escapeHtml(i)}</option>`,
+    (i) =>
+      `<option value="${escapeHtml(i)}" ${i === idiomaSelecionado ? "selected" : ""}>${escapeHtml(i)}</option>`,
   ).join("");
   const chipsHtml = MODELOS_MENSAGEM_PLACEHOLDERS.map(
-    (p) => `<button type="button" class="mineops-crm-btn-secundario" data-action="mensagens-inserir-placeholder" data-placeholder="${escapeHtml(p)}" ${salvando ? "disabled" : ""}>${escapeHtml(p)}</button>`,
+    (p) =>
+      `<button type="button" class="mineops-crm-btn-secundario" data-action="mensagens-inserir-placeholder" data-placeholder="${escapeHtml(p)}" ${salvando ? "disabled" : ""}>${escapeHtml(p)}</button>`,
   ).join(" ");
   return `
     <div class="mineops-crm-titulo">Mensagens — editar textos dos botões</div>
@@ -2376,12 +2443,29 @@ function renderPanel() {
     // aparecem juntas. Uma vez em "Verificações sem aceite"
     // (estaNaCategoriaEspecialVerificacaoExt), nenhum botão de verificação/
     // reagendamento pendente aparece — a cadência normal já encerrou.
-    const emCategoriaEspecial = estaNaCategoriaEspecialVerificacaoExt(c.verificacoes_convite || 0, c.status);
-    const podeVerificarAceite = podeRegistrarVerificacaoAceiteExt(c.status) && !emCategoriaEspecial;
+    //
+    // GATE DE DATA (auditoria de 2026-09-03 — bug real corrigido aqui): este
+    // botão só pode aparecer quando verificacaoAceiteDevida(c) é true, ou
+    // seja, quando o `proximo_followup` já chegou (hoje ou vencido) — nunca
+    // por status+teto isolados. Antes desta correção o botão aparecia assim
+    // que o status entrava na família elegível, permitindo consumir uma
+    // etapa da cadência antes da data (cliques cedo/repetidos "adiantavam" a
+    // régua 2+7/7+7). Mesma régua exata do CRM (AtividadesJanelaFixaView.tsx)
+    // e do caminho automático (verificacaoAceiteDevidaExt) — nunca uma
+    // terceira comparação de data divergente.
+    const emCategoriaEspecial = estaNaCategoriaEspecialVerificacaoExt(
+      c.verificacoes_convite || 0,
+      c.status,
+    );
+    const podeVerificarAceite = verificacaoAceiteDevida(c) && !emCategoriaEspecial;
     const rotuloVerificacaoAceite = podeVerificarAceite
       ? getRotuloVerificacaoAceiteComPrazoExt(c.status, c.verificacoes_convite || 0)
       : null;
-    const rotuloReagendar = calcularRotuloReagendar(c.status, podeVerificarAceite, emCategoriaEspecial);
+    const rotuloReagendar = calcularRotuloReagendar(
+      c.status,
+      podeVerificarAceite,
+      emCategoriaEspecial,
+    );
     corpo.innerHTML = `
       ${msgHtml}
       <div class="mineops-crm-titulo">Contato já cadastrado</div>
@@ -2606,7 +2690,11 @@ async function consultarContatoAtual({ background = false } = {}) {
   }
   renderPanel();
 
-  logDiag("BUSCA", "consultando", { url: linkedinUrl, nome: Boolean(dadosExtraidos.nome), empresa: Boolean(dadosExtraidos.empresa) });
+  logDiag("BUSCA", "consultando", {
+    url: linkedinUrl,
+    nome: Boolean(dadosExtraidos.nome),
+    empresa: Boolean(dadosExtraidos.empresa),
+  });
   const resp = await enviarMensagem({
     type: "GET_CONTACT_BY_LINKEDIN",
     linkedinUrl,
@@ -2747,7 +2835,9 @@ async function reresolverContatoAoSelecionarEmpresa(empresaId) {
   // Perfil trocou (navegação) OU o usuário já escolheu outra empresa antes
   // desta resposta voltar — descarta, é resposta velha de qualquer jeito.
   if (minhaGeracaoPerfil !== requestGeneration || minhaGeracaoEmpresa !== empresaResolucaoGeracao) {
-    logDiag("BUSCA", "resposta de re-resolução por empresa descartada — geração mudou", { empresaId });
+    logDiag("BUSCA", "resposta de re-resolução por empresa descartada — geração mudou", {
+      empresaId,
+    });
     return;
   }
 
@@ -2757,7 +2847,11 @@ async function reresolverContatoAoSelecionarEmpresa(empresaId) {
     return;
   }
 
-  const dadosAtuais = { nome: state.extracted.nome, cargo: state.extracted.cargo, empresa: state.extracted.empresa };
+  const dadosAtuais = {
+    nome: state.extracted.nome,
+    cargo: state.extracted.cargo,
+    empresa: state.extracted.empresa,
+  };
   aplicarStatusResolucao(resp, dadosAtuais, linkedinUrl, minhaGeracaoPerfil);
   // aplicarDadosExtraidosParaCadastro (chamada dentro de aplicarStatusResolucao
   // para not_found/possible_match) zera state.empresaEscolha de propósito —
@@ -2865,7 +2959,11 @@ async function tentarCompletarExtracao(minhaGeracao) {
     try {
       dados = extractLinkedinProfileData();
     } catch (err) {
-      logDiag("PANEL", "tentarCompletarExtracao: extractLinkedinProfileData() lançou, tentando de novo", err);
+      logDiag(
+        "PANEL",
+        "tentarCompletarExtracao: extractLinkedinProfileData() lançou, tentando de novo",
+        err,
+      );
       continue;
     }
     if (!dados.nome && !dados.cargo && !dados.empresa) continue;
@@ -3183,9 +3281,10 @@ async function registrarVerificacaoAceiteContatoAtual() {
 
   state.phase = "found";
   state.contact = resp.contact;
-  state.message = resp.resultado && resp.resultado.moverParaCategoriaEspecial
-    ? FEEDBACK.verificacaoAceiteSemAceite
-    : FEEDBACK.verificacaoAceiteConfirmada;
+  state.message =
+    resp.resultado && resp.resultado.moverParaCategoriaEspecial
+      ? FEEDBACK.verificacaoAceiteSemAceite
+      : FEEDBACK.verificacaoAceiteConfirmada;
   renderPanel();
   // Jornada (marcos/verificações/estado) depende de verificacoes_convite —
   // mesmo padrão de "recarregar-jornada": busca de novo em vez de deixar o
@@ -3265,9 +3364,50 @@ function normalizarTextoRelacionamento(texto) {
 const REL_ALIASES_PENDENTE = ["pendente", "pending"];
 const REL_ALIASES_CONECTAR = ["conectar", "connect"];
 const REL_ALIASES_MENSAGEM = ["mensagem", "message"];
-// "1st"/"1º"/"1o"/"1°" isolado (com fronteira de palavra/pontuação nos dois
-// lados) — nunca um número solto em outro contexto (ex.: "500+ conexões").
-const REL_REGEX_GRAU_1 = /(^|[\s•·(,])1\s*(st|º|o|°)(?=$|[\s•·).,])/i;
+
+// Grau de conexão ("1º"/"1st", "2º"/"2nd", "3º"/"3rd") — SEMPRE evidência
+// AUXILIAR na detecção de relacionamento (nunca gate, nunca decide sozinho
+// contra uma ação explícita). Dois padrões, do mais para o menos confiável:
+//
+// 1) REL_PADRAO_GRAU_LEAF — texto ISOLADO de um elemento-folha inteiro (o
+//    caso comum: o LinkedIn normalmente renderiza o grau em um elemento
+//    próprio, separado do nome/botões).
+// 2) REL_REGEX_GRAU_EMBUTIDO — grau embutido dentro do texto do PRÓPRIO
+//    heading do nome (fallback defensivo para variações de marcação que
+//    grudam o grau no nome) — nunca aplicado à section inteira.
+//
+// Nenhum dos dois varre `secao.textContent` (todo o cabeçalho concatenado:
+// localização, contadores de conexões/seguidores, conexões em comum,
+// badges de sugestão) — ver `encontrarGrauConexao` abaixo para a causa-raiz
+// que isso corrige.
+const REL_PADRAO_GRAU_LEAF = /^[•·]?\s*([1-3])\s*(?:st|nd|rd|[ºªo°])\s*[•·]?\s*$/i;
+const REL_REGEX_GRAU_EMBUTIDO = /(^|[\s•·(,])([1-3])\s*(st|nd|rd|º|o|°)(?=$|[\s•·).,])/i;
+
+/**
+ * Grau de conexão observado ("1"|"2"|"3"|null) — NUNCA lido de
+ * `secao.textContent` inteiro (causa-raiz do bug real 2026-09-02: um perfil
+ * "2º + Pendente" deixava de ser reconhecido porque QUALQUER "1º"/"1st"
+ * solto em qualquer lugar da section — conexões em comum, sugestões, outros
+ * badges — contaminava a leitura de grau e o código antigo tratava
+ * grau-contaminado + Pendente como "sinais contraditórios" -> UNKNOWN,
+ * descartando a leitura de Pendente que já estava correta. Corrigido
+ * restringindo a leitura a (1) um elemento-folha cujo texto PRÓPRIO seja
+ * SÓ o grau, ou (2) o texto do heading do nome — nunca mais o resto da
+ * section.
+ */
+function encontrarGrauConexao(secao, headingNome) {
+  for (const el of secao.querySelectorAll("*")) {
+    if (el.children && el.children.length > 0) continue;
+    if (el === headingNome) continue;
+    const texto = limparEspacos(el.textContent);
+    if (!texto) continue;
+    const m = REL_PADRAO_GRAU_LEAF.exec(texto);
+    if (m) return m[1];
+  }
+  const textoHeading = headingNome ? headingNome.textContent || "" : "";
+  const mHeading = REL_REGEX_GRAU_EMBUTIDO.exec(textoHeading);
+  return mHeading ? mHeading[2] : null;
+}
 
 /** Todo elemento clicável (texto OU aria-label) dentro da SECTION do
  * cabeçalho — nunca fora dela (cards laterais, "Pessoas que você talvez
@@ -3291,7 +3431,9 @@ function coletarAcoesRelacionamento(secao) {
 }
 
 function algumaAcaoContem(acoes, aliases) {
-  return acoes.some((a) => aliases.some((alias) => a.texto.includes(alias) || a.ariaLabel.includes(alias)));
+  return acoes.some((a) =>
+    aliases.some((alias) => a.texto.includes(alias) || a.ariaLabel.includes(alias)),
+  );
 }
 
 /**
@@ -3308,41 +3450,58 @@ function perfilProntoParaRelacionamento(secao) {
  * Observação pura da interface — combina evidências independentes, nunca
  * decide por uma classe CSS isolada (as classes do LinkedIn são tokens de
  * build instáveis, mesmo argumento já usado em extractLinkedinProfileData).
- * Sinal FORTE decide sozinho quando inequívoco (grau "1º"/"1st", label
- * "Pendente"/"Pending", botão "Conectar" sem nenhum dos dois anteriores);
- * sinal MÉDIO ("Mensagem" isolado) nunca vira CONFIRMED sozinho.
+ *
+ * HIERARQUIA DE EVIDÊNCIAS (precedência deliberada, endurecida 2026-09-02):
+ *   1. Pendente/Pending — ação explícita, escopo restrito a botão/link/
+ *      [role=button] de verdade (coletarAcoesRelacionamento). O sinal mais
+ *      inequívoco que existe: o LinkedIn só mostra isso quando há convite
+ *      realmente pendente. Decide sozinho, SEMPRE — nenhuma outra evidência
+ *      (grau incluído) pode rebaixá-lo para UNKNOWN.
+ *   2. Grau 1º/1st (agora lido de um elemento-folha isolado ou do heading do
+ *      nome — nunca da section inteira, ver encontrarGrauConexao) + botão
+ *      "Conectar" simultâneos é a única contradição que ainda bloqueia
+ *      (não deveria acontecer de verdade: já conectado E convite oferecido
+ *      não coexistem legitimamente) -> UNKNOWN.
+ *   3. Grau 1º/1st sozinho -> CONNECTED confirmado.
+ *   4. "Conectar"/"Connect" -> CONNECT_AVAILABLE confirmado.
+ *   5. Só "Mensagem"/"Message", sem nenhum dos anteriores -> CONNECTED
+ *      PROBABLE (pode ser conexão real com degree badge ainda não
+ *      renderizado, ou InMail-eligible sem conexão — nunca confirma sozinho).
+ *   6. Nada reconhecível -> UNKNOWN/INDETERMINATE.
+ *
+ * Grau 2º/3º NUNCA aparece nesta hierarquia como sinal decisório — é sempre
+ * auxiliar (registrado em `evidencias` só para diagnóstico/explicabilidade).
  */
 function detectarRelacionamentoLinkedin() {
   const headingNome = acharHeadingDoNome();
-  if (!headingNome) return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias: ["sem_heading_nome"] };
+  if (!headingNome)
+    return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias: ["sem_heading_nome"] };
   const secao = acharSecaoDoCabecalho(headingNome);
   if (!perfilProntoParaRelacionamento(secao)) {
     return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias: ["secao_sem_acoes_ainda"] };
   }
 
   const acoes = coletarAcoesRelacionamento(secao);
-  const temGrau1 = REL_REGEX_GRAU_1.test(secao.textContent || "");
+  const grauConexao = encontrarGrauConexao(secao, headingNome); // "1"|"2"|"3"|null — sempre auxiliar
+  const temGrau1 = grauConexao === "1";
   const temPendente = algumaAcaoContem(acoes, REL_ALIASES_PENDENTE);
   const temConectar = algumaAcaoContem(acoes, REL_ALIASES_CONECTAR);
   const temMensagem = algumaAcaoContem(acoes, REL_ALIASES_MENSAGEM);
 
   const evidencias = [];
-  if (temGrau1) evidencias.push("grau_1o");
+  if (grauConexao) evidencias.push(`grau_${grauConexao}o`);
   if (temPendente) evidencias.push("acao_pendente");
   if (temConectar) evidencias.push("acao_conectar");
   if (temMensagem) evidencias.push("acao_mensagem");
 
-  if (temGrau1 && !temPendente) return { estado: "CONNECTED", confianca: "CONFIRMED", evidencias };
-  if (temPendente && !temGrau1) return { estado: "INVITATION_PENDING", confianca: "CONFIRMED", evidencias };
-  if (temConectar && !temPendente && !temGrau1) return { estado: "CONNECT_AVAILABLE", confianca: "CONFIRMED", evidencias };
-  // Sinal médio isolado (só "Mensagem", sem Conectar/Pendente/grau visível
-  // ainda) — pode ser conexão já feita com o degree badge não renderizado
-  // ainda; nunca confirma sozinho, sempre PROBABLE.
-  if (temMensagem && !temConectar && !temPendente && !temGrau1) {
-    return { estado: "CONNECTED", confianca: "PROBABLE", evidencias };
-  }
-  // Sinais ausentes ou contraditórios (ex.: grau 1º e Pendente juntos — não
-  // deveria acontecer de verdade) — nunca decide arbitrariamente por um dos dois.
+  if (temPendente) return { estado: "INVITATION_PENDING", confianca: "CONFIRMED", evidencias };
+  if (temGrau1 && temConectar) return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias };
+  if (temGrau1) return { estado: "CONNECTED", confianca: "CONFIRMED", evidencias };
+  if (temConectar) return { estado: "CONNECT_AVAILABLE", confianca: "CONFIRMED", evidencias };
+  // Sinal médio isolado (só "Mensagem", sem Conectar/Pendente/grau 1º) — pode
+  // ser conexão já feita com o degree badge não renderizado ainda; nunca
+  // confirma sozinho, sempre PROBABLE.
+  if (temMensagem) return { estado: "CONNECTED", confianca: "PROBABLE", evidencias };
   return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias };
 }
 
@@ -3407,7 +3566,8 @@ async function sincronizarRelacionamentoObservado(contato, resultado, minhaGerac
 
   state.relacionamento.fase = resp.ok ? "sincronizado" : "erro";
   if (!resp.ok) {
-    state.relacionamento.mensagem = "Perfil não pôde ser classificado com segurança — CRM não alterado.";
+    state.relacionamento.mensagem =
+      "Perfil não pôde ser classificado com segurança — CRM não alterado.";
     renderPanel();
     return null;
   }
@@ -3515,10 +3675,18 @@ function iniciarObservacaoRelacionamento(contato, minhaGeracao) {
       return;
     }
     state.relacionamento.fase = "indeterminado";
-    state.relacionamento.mensagem = "Perfil não pôde ser classificado com segurança — CRM não alterado.";
-    logDiag("RELACIONAMENTO", "indeterminado apos a rajada inicial — observação continua em segundo plano", {
-      url: state.currentUrl, detectorVersion: REL_DETECTOR_VERSION, origem, resultado,
-    });
+    state.relacionamento.mensagem =
+      "Perfil não pôde ser classificado com segurança — CRM não alterado.";
+    logDiag(
+      "RELACIONAMENTO",
+      "indeterminado apos a rajada inicial — observação continua em segundo plano",
+      {
+        url: state.currentUrl,
+        detectorVersion: REL_DETECTOR_VERSION,
+        origem,
+        resultado,
+      },
+    );
     renderPanel();
     iniciarPollFallback();
   }
@@ -3537,9 +3705,13 @@ function iniciarObservacaoRelacionamento(contato, minhaGeracao) {
         // andamento) — nunca decide no impulso, prefere indeterminado a um
         // status errado ("Desconhecido é melhor que status errado").
         state.relacionamento.fase = "indeterminado";
-        state.relacionamento.mensagem = "Perfil não pôde ser classificado com segurança — CRM não alterado.";
+        state.relacionamento.mensagem =
+          "Perfil não pôde ser classificado com segurança — CRM não alterado.";
         logDiag("RELACIONAMENTO", "instavel — evidencia oscilando entre estados confirmados", {
-          url: state.currentUrl, detectorVersion: REL_DETECTOR_VERSION, origem, resultado,
+          url: state.currentUrl,
+          detectorVersion: REL_DETECTOR_VERSION,
+          origem,
+          resultado,
         });
         renderPanel();
         candidato = null;
@@ -3556,8 +3728,12 @@ function iniciarObservacaoRelacionamento(contato, minhaGeracao) {
     tentativasEstabilidade = 0;
     state.relacionamento.fase = "confirmado";
     logDiag("RELACIONAMENTO", "estavel", {
-      url: state.currentUrl, detectorVersion: REL_DETECTOR_VERSION, origem,
-      estado: resultado.estado, evidencias: resultado.evidencias, confirmacoes: candidatoContagem,
+      url: state.currentUrl,
+      detectorVersion: REL_DETECTOR_VERSION,
+      origem,
+      estado: resultado.estado,
+      evidencias: resultado.evidencias,
+      confirmacoes: candidatoContagem,
     });
 
     if (resultado.estado === ultimoEstadoSincronizado) {
@@ -3751,9 +3927,16 @@ function onVisibilityChange() {
     return;
   }
 
-  const fasesVerificaveis = ["found", "found_by_name_company", "possible_match", "ambiguous", "not_found"];
+  const fasesVerificaveis = [
+    "found",
+    "found_by_name_company",
+    "possible_match",
+    "ambiguous",
+    "not_found",
+  ];
   if (!fasesVerificaveis.includes(state.phase)) return;
-  const desatualizada = !state.ultimaConsultaEm || Date.now() - state.ultimaConsultaEm > VERIFICACAO_DESATUALIZADA_MS;
+  const desatualizada =
+    !state.ultimaConsultaEm || Date.now() - state.ultimaConsultaEm > VERIFICACAO_DESATUALIZADA_MS;
   if (desatualizada) consultarContatoAtual({ background: true });
 }
 
@@ -3797,7 +3980,13 @@ function estaWidgetMontado() {
 // a partir do clique no ícone da extensão (EC_CRM_OPEN_PANEL). Nunca expõe
 // nada sensível na resposta.
 // ---------------------------------------------------------------------------
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // Defesa em profundidade (achado da auditoria de segurança): sem
+  // `externally_connectable` no manifest, uma página externa já não consegue
+  // alcançar este listener hoje — mas confirmar `sender.id` explicitamente
+  // custa zero e protege contra uma futura mudança de manifest que abra essa
+  // superfície sem que este arquivo seja revisado de novo.
+  if (!sender || sender.id !== chrome.runtime.id) return undefined;
   if (!msg || typeof msg.type !== "string") return undefined;
 
   if (msg.type === "EC_CRM_PING") {

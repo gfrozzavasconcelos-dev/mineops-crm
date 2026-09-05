@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NativeHost, DecodificadorFrames, codificarMensagem } from "./nativeHost";
+import { NativeHost, DecodificadorFrames, codificarMensagem, MAX_FRAME_BYTES } from "./nativeHost";
 import { COMANDOS, EVENTOS, PROTOCOL_VERSION, montarMensagem } from "./protocol";
 import { criarLogger } from "./logger";
 import type { Orquestrador } from "./orchestrator";
@@ -51,6 +51,18 @@ test("DecodificadorFrames: duas mensagens no mesmo chunk são decodificadas as d
   const decod = new DecodificadorFrames();
   const mensagens = decod.alimentar(Buffer.concat([codificarMensagem(m1), codificarMensagem(m2)]));
   assert.equal(mensagens.length, 2);
+});
+
+test("DecodificadorFrames: cabeçalho declarando corpo acima do teto do protocolo nunca acumula o buffer indefinidamente (achado de auditoria — DoS local)", () => {
+  const decod = new DecodificadorFrames();
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(MAX_FRAME_BYTES + 1, 0);
+  // Nunca envia os 64MiB+1 reais de corpo — só o cabeçalho já deve ser
+  // suficiente para o decodificador recusar e descartar, sem esperar o resto.
+  const mensagens = decod.alimentar(header);
+  assert.equal(mensagens.length, 1);
+  assert.equal((mensagens[0] as { __erroParse?: boolean }).__erroParse, true);
+  assert.equal((mensagens[0] as { __erroFrameGigante?: boolean }).__erroFrameGigante, true);
 });
 
 test("NativeHost: PING responde PONG com o mesmo id", async () => {

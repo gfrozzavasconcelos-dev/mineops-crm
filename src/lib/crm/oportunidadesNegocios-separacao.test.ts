@@ -1,17 +1,23 @@
 // ---------------------------------------------------------------------------
 // SEPARAÇÃO entre Contato, Oportunidade e Negócio — invariantes travadas.
 //
-// São três entidades com vocabulários próprios e propósitos diferentes:
+// São três entidades com vocabulários próprios e propósitos diferentes
+// (reestruturação Leads → Oportunidades → Negócios, 2026-08-27):
 //
-//   Contato      status de ABORDAGEM (prospecção: convite, conexão, mensagem)
-//   Oportunidade ETAPA do avanço comercial inicial (apresentação → negociação)
-//   Negócio      STATUS de proposta/negociação avançada
+//   Contato      status de PROSPECÇÃO (convite, conexão, mensagem, agendamento…)
+//   Oportunidade ETAPA da oportunidade comercial CONCRETA (Agendado → Em
+//                proposta → Ganho/Perdido) — nunca prospecção inicial.
+//   Negócio      STATUS do CICLO CONTRATUAL de uma venda já fechada (Ativo/
+//                Em renovação/Encerrado) — nunca pré-venda/negociação.
 //
-// Misturá-los é o erro mais fácil de cometer aqui, porque os três têm valores
-// com nomes parecidos ("Reunião agendada" existe em contato E em oportunidade,
-// "Proposta enviada" existe em oportunidade E em negócio). Cada um significa
-// uma coisa no seu contexto: o do contato descreve a prospecção da PESSOA, o da
-// oportunidade descreve o avanço do NEGÓCIO com a empresa.
+// Misturar os TRÊS continua sendo o erro mais fácil de cometer, mas a partir
+// desta reestruturação a régua de Oportunidade compartilha DE PROPÓSITO as
+// mesmas 4 palavras da cauda da régua de Contato (Agendado/Em proposta/Ganho/
+// Perdido) — pedido explícito de que a tela "converse" com os status de
+// Contato. Isso é uma interseção CONHECIDA e intencional, testada abaixo; o
+// que continua proibido é qualquer sincronização automática entre as tabelas
+// (ver Seção "nenhuma criação automática") e qualquer palavra em comum entre
+// Oportunidade e Negócio (pré-venda vs. pós-venda são conceitos disjuntos).
 //
 // Este arquivo não reimplementa nenhuma regra: lê as listas oficiais e o código
 // real das telas, e falha quando a separação começa a vazar.
@@ -33,34 +39,40 @@ const ler = (...p: string[]) => fs.readFileSync(path.join(RAIZ, ...p), "utf8");
 // ---------------------------------------------------------------------------
 
 test("etapa de oportunidade e status de negócio são listas DISTINTAS", () => {
-  // Oportunidade = avanço comercial inicial; Negócio = proposta/negociação
-  // avançada. Se as listas convergissem, as duas telas passariam a ser a
-  // mesma coisa com dois nomes.
+  // Oportunidade = oportunidade comercial concreta ainda não fechada; Negócio =
+  // ciclo contratual de uma venda já fechada. Se as listas convergissem, as
+  // duas telas passariam a ser a mesma coisa com dois nomes.
   assert.notDeepEqual([...ETAPAS_FUNIL], [...STATUS_NEGOCIO]);
 });
 
-test("status de CONTATO nunca é usado como etapa de oportunidade", () => {
-  // "Reunião agendada" existia nos dois vocabulários até a remoção de status
-  // obsoletos (2026-08-07) — deixou de ser status oficial de contato (a
-  // reunião em si continua existindo, só que exclusivamente no módulo
-  // Oportunidades). O que não pode acontecer é a lista do contato virar a
-  // lista da oportunidade.
+test("status de CONTATO e etapa de Oportunidade — interseção AMPLIADA de propósito (reestruturação Leads → Oportunidades → Negócios, 2026-08-27)", () => {
+  // Continuam sendo LISTAS DIFERENTES (9 status de Contato vs. 4 macroetapas
+  // de Oportunidade) — o que mudou é que, a partir desta reestruturação, as 4
+  // macroetapas de Oportunidade ("Agendado"/"Em proposta"/"Ganho"/"Perdido")
+  // são DELIBERADAMENTE as mesmas 4 palavras da cauda da régua de Contato —
+  // pedido explícito da tarefa ("a visualização precisa 'conversar' com os
+  // status dos Contatos"). Isso NUNCA funde as entidades: Contato e
+  // Oportunidade continuam tabelas/registros distintos, sem sync automático
+  // (ver situacaoEmpresa/getProximaAcaoEmpresa em situacao.ts, que recebem
+  // oportunidades só por compatibilidade de assinatura, nunca leem etapa).
+  // Esta interseção NÃO deve crescer além do array abaixo sem uma decisão
+  // igualmente deliberada — mesmo espírito de guarda do teste anterior.
   assert.notDeepEqual([...ETAPAS_FUNIL], [...STATUS_ABORDAGEM_OFICIAIS]);
   const iguais = ETAPAS_FUNIL.filter((e) =>
     (STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes(e),
   );
-  // A interseção existe, é pequena e é CONHECIDA — se crescer, alguém está
-  // fundindo os vocabulários:
-  //   "Ganho"/"Perdido" — desfecho (positivo/negativo) existe nos dois planos,
-  //               e um não implica o outro: ganhar/perder a oportunidade não
-  //               muda o contato automaticamente (sem acoplamento novo, ver
-  //               Seção 10 da reestruturação de ponta a ponta, 2026-08-08).
-  assert.deepEqual(iguais, ["Ganho", "Perdido"]);
+  assert.deepEqual(iguais, ["Agendado", "Em proposta", "Ganho", "Perdido"]);
 });
 
-test("nenhuma etapa de oportunidade coincide com status de negócio, exceto as conhecidas", () => {
+test("nenhuma etapa de Oportunidade coincide com status de Negócio (reestruturação de 2026-08-27 zerou a interseção)", () => {
+  // Antes desta reestruturação, "Proposta enviada" existia nos dois
+  // vocabulários (Negócio ainda era um segundo pipeline de pré-venda).
+  // Negócio passou a ser só ciclo CONTRATUAL (Ativo/Em renovação/Encerrado) —
+  // nenhuma palavra em comum resta de propósito: se esta lista deixar de
+  // estar vazia, os vocabulários de pré-venda e pós-venda voltaram a se
+  // misturar.
   const iguais = ETAPAS_FUNIL.filter((e) => (STATUS_NEGOCIO as readonly string[]).includes(e));
-  assert.deepEqual(iguais, ["Proposta enviada"]);
+  assert.deepEqual(iguais, []);
 });
 
 // ---------------------------------------------------------------------------
@@ -97,7 +109,11 @@ test("oportunidade e negócio só são criados por submit explícito de formulá
   // O insert precisa continuar atrás de uma mutation disparada por onSubmit —
   // nunca de um efeito, de um watcher ou de uma mudança de status.
   const oportunidades = ler("src", "routes", "oportunidades.tsx");
-  assert.match(oportunidades, /from\("oportunidades"\)\.insert/);
+  // \s* (não só "\.insert" direto): prettier pode quebrar a chamada encadeada
+  // em múltiplas linhas — o que importa é ".insert" ser o próximo método na
+  // MESMA cadeia, nunca a formatação exata numa única linha (mesmo ajuste
+  // feito para "negocios" abaixo).
+  assert.match(oportunidades, /from\("oportunidades"\)\s*\.insert/);
   assert.match(oportunidades, /onSubmit=\{\(\) => editing && saveMut\.mutate\(editing\)\}/);
   // Nenhum useEffect dispara a mutation de salvar.
   assert.ok(
@@ -106,7 +122,12 @@ test("oportunidade e negócio só são criados por submit explícito de formulá
   );
 
   const negocios = ler("src", "routes", "negocios", "index.tsx");
-  assert.match(negocios, /from\("negocios"\)\.insert/);
+  // \s* entre ")" e ".insert" (não só "\.insert" direto): prettier pode
+  // quebrar a chamada encadeada em múltiplas linhas quando ultrapassa a
+  // largura configurada — o que importa é que ".insert" seja o próximo
+  // método na MESMA cadeia after ".from(\"negocios\")", nunca a formatação
+  // exata numa única linha.
+  assert.match(negocios, /from\("negocios"\)\s*\.insert/);
   assert.ok(
     !/useEffect\([^)]*saveMut\.mutate/s.test(negocios),
     "salvar negócio passou a ser disparado por efeito",

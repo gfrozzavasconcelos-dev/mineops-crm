@@ -12,7 +12,7 @@ dist
 dist-ssr
 .output
 .vinxi
-.tanstack/**
+.tanstack/
 .nitro
 *.local
 
@@ -81,9 +81,65 @@ supabase/.temp/
 
 # Handoff gerado para o ChatGPT — material de trabalho local, nao versionado.
 # As analises que EU produzo ficam versionadas (ANALISE_*.md, PROPOSTAS_*.md).
-docs/chatgpt-handoff/CHATGPT_PROJECT_CONTEXT.md
-docs/chatgpt-handoff/CHATGPT_SKILL_SOURCE.md
-docs/chatgpt-handoff/CRM_HANDOFF_MASTER.md
-docs/chatgpt-handoff/REPOSITORY_MAP.md
-docs/chatgpt-handoff/TECHNICAL_BASELINE.json
-docs/chatgpt-handoff/VALIDATION_EVIDENCE.md
+docs/**/chatgpt-handoff/CHATGPT_PROJECT_CONTEXT.md
+docs/**/chatgpt-handoff/CHATGPT_SKILL_SOURCE.md
+docs/**/chatgpt-handoff/CRM_HANDOFF_MASTER.md
+docs/**/chatgpt-handoff/REPOSITORY_MAP.md
+docs/**/chatgpt-handoff/TECHNICAL_BASELINE.json
+docs/**/chatgpt-handoff/VALIDATION_EVIDENCE.md
+docs/chatgpt-handoff/
+
+# Listas exportadas do LinkedIn (nomes + URLs de perfis reais de terceiros).
+# A regra "*.csv" acima não cobre o formato TSV/.txt que a exportação gera —
+# achado da auditoria de saneamento (2026-09-04): "docs/LinkedIn Conexoes
+# Aceitas.txt" (894 registros pessoais) estava sem proteção nenhuma e a um
+# `git add` de distância de virar dado pessoal versionado.
+docs/LinkedIn *.txt
+docs/linkedin-conexoes*.txt
+
+# ---------------------------------------------------------------------------
+# Auditoria de higiene do repositório (2026-09-05)
+# ---------------------------------------------------------------------------
+
+# `.env*` acima ignora tudo que começa com .env — inclusive o TEMPLATE, que é o
+# único arquivo de ambiente que deve ser versionado (e já é). A exceção existe
+# para o template continuar rastreável se algum dia for removido e readicionado.
+!.env.example
+
+# Artefatos de teste/trace/cobertura — todos recriáveis, nenhum é fonte.
+coverage/
+test-results/
+playwright-report/
+blob-report/
+trace/
+*.trace
+*.heapsnapshot
+*.cpuprofile
+
+# Caches de build do Vite/Nitro que aparecem conforme a versão da ferramenta.
+.vite/
+.vite-temp/
+.nitro/
+.cache/
+
+# Sessões de navegador automatizado: storageState e cookies carregam credencial
+# de sessão real. Nunca versionar.
+storage-state.json
+*storage-state*.json
+cookies.json
+*.cookies.json
+
+# Sobras de edição/merge/backup manual — nunca fazem parte do produto.
+*.bak
+*.old
+*.orig
+*.rej
+*.tmp
+*~
+
+# Capturas de tela feitas durante homologação local (a raiz é o lugar onde a
+# ferramenta as escreve por padrão). Assets de produto vivem em `public/` ou
+# `docs/design/`, que não são cobertos por esta regra.
+/*.png
+/*.jpeg
+/*.webm

@@ -1,14 +1,35 @@
 /**
- * Lista oficial de segmentos/tipo de empresa (padronizada — não adicionar
- * valores fora desta lista sem atualizar aqui primeiro). "Indústria
- * Farmacêutica" adicionada nesta tarefa como tipo oficial de empresa — grafia
- * exata, com acentos, sempre persistida assim (ver `normalizarSegmentoEmpresa`
- * abaixo, usada pela importação para reconhecer variações sem acento/caixa na
- * leitura, mas nunca gravar nada diferente da grafia oficial).
+ * FONTE CANÔNICA ÚNICA do setor/segmento de empresa. Toda tela que oferece,
+ * filtra ou valida setor lê daqui — o diálogo de empresa, os filtros de
+ * /empresas, o filtro de Setor dos Indicadores Comerciais e a normalização da
+ * importação. Acrescentar um valor aqui o faz aparecer em TODOS esses lugares
+ * automaticamente; nunca redigitar a lista em outro arquivo.
+ *
+ * Grafia exata, com acentos, é o que fica persistido — `normalizarSegmentoEmpresa`
+ * (abaixo) existe só para RECONHECER variações sem acento/caixa vindas de CSV
+ * de importação, nunca para gravar algo diferente do literal oficial.
+ *
+ * Não há CHECK constraint em `empresas.segmento` no banco (confirmado em
+ * 2026-09-05 via `pg_constraint`), então acrescentar um valor aqui NÃO exige
+ * migration.
+ *
+ * TAXONOMIA PARALELA ELIMINADA (2026-09-05): `config_listas` tem linhas
+ * antigas com `tipo = 'segmento'` (e também 'area' e 'fonte') numa lista
+ * divergente — é de lá que vinha "Farmácia", que nunca existiu no CRM real.
+ * Nenhum fluxo jamais leu essa tabela; ela só era EDITÁVEL em /configuracoes,
+ * o que dava a impressão falsa de configurar o vocabulário. Essa tela agora
+ * exibe SEGMENTOS/AREAS/FONTES em modo somente leitura, direto destas
+ * constantes, sem poder divergir. As linhas antigas foram preservadas (não são
+ * lidas por nada); o guard vive em `taxonomiaCanonica.test.ts`.
+ *
+ * "Indústria de Celulose" acrescentada em 2026-09-05, junto ao grupo
+ * "Indústria*" e antes de Energia/Outros (a lista é curada por afinidade de
+ * setor, não alfabética; "Outros" é sempre o último).
  */
 export const SEGMENTOS = [
   "Mineração","Siderurgia","Fertilizantes","Logística","Infraestrutura",
-  "Portos","Ferrovias","Indústria","Indústria Farmacêutica","Energia","Outros",
+  "Portos","Ferrovias","Indústria","Indústria de Celulose","Indústria Farmacêutica",
+  "Energia","Outros",
 ] as const;
 
 function dobrarAcentos(s: string): string {
@@ -372,16 +393,13 @@ export const TIPOS_INTERACAO_OFICIAIS: { value: string; label: string }[] = [
   { value: "Outro", label: "Outro" },
 ];
 
-/**
- * Opções LEGADAS para os seletores: `value` é o que vai para o banco
- * (canônico), `label` é o que o usuário lê. Mantida só para telas que ainda
- * precisem oferecer o vocabulário antigo completo (compatibilidade de
- * leitura) — o seletor de NOVA interação usa `TIPOS_INTERACAO_OFICIAIS`.
- */
-export const OPCOES_TIPO_INTERACAO: { value: string; label: string; legado?: boolean }[] = [
-  ...TIPOS_EVENTO_COMERCIAL.map((v) => ({ value: v, label: LABEL_EVENTO_COMERCIAL[v] })),
-  ...TIPOS_INTERACAO_GENERICOS.map((v) => ({ value: v, label: `${v} (genérico)`, legado: true })),
-];
+// OPCOES_TIPO_INTERACAO removida na auditoria de saneamento (2026-09-04):
+// lista de opções com o vocabulário LEGADO completo, mantida "para telas que
+// ainda precisem oferecê-lo" — nenhuma tela precisa (zero consumidores, nem em
+// teste). O vocabulário legado continua sendo LIDO normalmente (ver
+// TIPOS_INTERACAO_GENERICOS abaixo, ainda usado na normalização de dado
+// histórico); o que saiu foi só a possibilidade de OFERECÊ-LO num seletor
+// novo, que é justamente o que a migração de vocabulário quis encerrar.
 
 export const RESULTADO_INTERACAO = [
   "Sem resposta","Respondeu","Pediu material","Pediu reunião",
@@ -415,20 +433,23 @@ export const TIPO_TAREFA = [
 export const STATUS_TAREFA = ["Aberta","Em andamento","Concluída","Cancelada","Vencida"] as const;
 
 /**
- * Pipeline de Oportunidades — ordem oficial única (Kanban, listas, seletores,
- * filtros, criação, edição, indicadores, Dashboard — nunca duplicar/reordenar
- * em outro lugar). "Lead identificado" e "Abordagem iniciada" foram removidas
- * por pertencerem à prospecção de Contatos, não ao controle de oportunidade em
- * si. "Apresentação realizada" (nome antigo) foi renomeada para "Apresentação
- * inicial enviada" e reposicionada como 1ª etapa — dado antigo com o nome
- * anterior é normalizado na leitura (nunca alterado no banco), ver
- * `normalizarEtapaOportunidade`/`ETAPA_ALIASES` em oportunidades.ts.
+ * Pipeline de Oportunidades — 4 MACROETAPAS (reestruturação Leads →
+ * Oportunidades → Negócios, 2026-08-27), ordem oficial única (Kanban, listas,
+ * seletores, filtros, criação, edição, indicadores, Dashboard — nunca
+ * duplicar/reordenar em outro lugar). Oportunidade passa a significar
+ * OPORTUNIDADE COMERCIAL CONCRETA (reunião marcada em diante), não mais
+ * prospecção inicial — a régua de 9 etapas anterior (2026-08-08) confundia
+ * prospecção de Contato com oportunidade de venda. As 5 etapas antigas de
+ * pré-reunião/pré-proposta ("Apresentação inicial enviada", "Interesse
+ * confirmado", "Diagnóstico em andamento", "Proposta solicitada",
+ * "Negociação") não têm coluna própria — dado antigo com esses literais é
+ * normalizado na LEITURA para a macroetapa mais próxima (nunca alterado no
+ * banco), ver `normalizarEtapaOportunidade`/`ETAPA_ALIASES` em
+ * oportunidades.ts. Detalhes como "proposta enviada"/"aguardando retorno"
+ * continuam existindo como informação auxiliar dentro de "Em proposta", nunca
+ * como coluna nova do pipeline principal.
  */
-export const ETAPAS_FUNIL = [
-  "Apresentação inicial enviada","Interesse confirmado","Reunião agendada",
-  "Diagnóstico em andamento","Proposta solicitada","Proposta enviada",
-  "Negociação","Ganho","Perdido",
-] as const;
+export const ETAPAS_FUNIL = ["Agendado", "Em proposta", "Ganho", "Perdido"] as const;
 export type Etapa = (typeof ETAPAS_FUNIL)[number];
 
 export const TIPO_MODELO = [
@@ -437,12 +458,20 @@ export const TIPO_MODELO = [
   "Convite para reunião","Pós-reunião",
 ] as const;
 
-/** Status de Negócios/Propostas — distintos do status de abordagem de Contatos. */
-export const STATUS_NEGOCIO = [
-  "Proposta em preparação","Proposta enviada","Em negociação","Aguardando retorno",
-  "Reunião de negociação agendada","Ajuste de proposta solicitado","Aprovada",
-  "Ganha","Perdida","Pausada",
-] as const;
+/**
+ * Status de Negócio — CICLO CONTRATUAL (reestruturação Leads → Oportunidades
+ * → Negócios, 2026-08-27). Negócio deixa de ser um segundo pipeline de
+ * pré-venda (a régua anterior de 10 status — "Proposta em preparação",
+ * "Em negociação", "Aguardando retorno" etc. — era vocabulário de
+ * Oportunidade, não de contrato fechado) e passa a representar só o que foi
+ * efetivamente contratado: vende-se quando a Oportunidade vira "Ganho";
+ * dali em diante o Negócio só entra/sai destes 3 estados. Dado antigo com
+ * literal de status pré-venda é normalizado na LEITURA (nunca alterado no
+ * banco), ver `normalizarStatusNegocio`/`STATUS_NEGOCIO_ALIASES` em
+ * negocios.ts. Distinto do status de abordagem de Contatos (situacao.ts).
+ */
+export const STATUS_NEGOCIO = ["Ativo", "Em renovação", "Encerrado"] as const;
+export type StatusNegocio = (typeof STATUS_NEGOCIO)[number];
 
 export const TIPO_VENDA = [
   "Licença nova","Renovação","Expansão de licenças","Piloto","Treinamento","Consultoria associada",

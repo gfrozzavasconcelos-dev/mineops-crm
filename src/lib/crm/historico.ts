@@ -10,17 +10,35 @@
 // DEPOIS da mutation principal confirmar sucesso.
 // ---------------------------------------------------------------------------
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { CORRECAO_TRANSICAO_STATUS_DISPONIVEL } from "./schemaFlags";
 
 /** De onde partiu a mudança de status — valor livre (não enum no banco) para não exigir migration a cada novo ponto de escrita. */
 export type OrigemAlteracaoStatus =
   | "pagina_contato"
   | "pagina_empresa"
+  | "pagina_leads"
   | "atividades_hoje"
   | "extensao_linkedin"
   | "automacao"
   | "importacao"
   | "manual"
-  | "verificacoes_sem_aceite";
+  | "verificacoes_sem_aceite"
+  | "reconciliacao_linkedin_docs";
+
+/**
+ * Origens cuja `data_transicao` é o momento em que o CRM foi CORRIGIDO, não o
+ * momento em que o evento comercial realmente aconteceu — auditoria de
+ * reconciliação LinkedIn, 2026-09-04. Consumida por `agruparHistoricoPorContato`
+ * (indicadores.ts) para marcar `dataConfiavel: false` nesses eventos: eles
+ * continuam contando como fato histórico real (nunca deixam de "ter
+ * acontecido"), mas nunca atribuem o evento a um período específico — só
+ * aparecem em "Todo o período" (mesmo tratamento de "sem data conhecida" já
+ * usado para inferência Nível C). Fonte única desta lista — nunca duplicar a
+ * checagem de string literal em outro arquivo.
+ */
+export const ORIGENS_SEM_DATA_CONFIAVEL: ReadonlySet<string> = new Set([
+  "reconciliacao_linkedin_docs",
+]);
 
 export type ParametrosRegistrarTransicao = {
   contatoId: string;
@@ -57,7 +75,10 @@ export async function registrarTransicaoStatus(
     // (Vite) quanto nos testes via tsx/Node puro, onde import.meta.env não
     // existe e o acesso lançaria — quebrando o contrato "best-effort, nunca
     // lança" (ver historico.test.ts). Mantido sempre logado, como já era.
-    console.error("[historico_transicoes_status] falha ao registrar transição (não bloqueante)", error);
+    console.error(
+      "[historico_transicoes_status] falha ao registrar transição (não bloqueante)",
+      error,
+    );
   }
 }
 
@@ -106,6 +127,15 @@ export type ParametrosAtualizarContatoComStatus = {
     statusNovo: string;
     empresaId: string | null;
     origemAlteracao: OrigemAlteracaoStatus;
+    /**
+     * Id de uma transição ANTERIOR do mesmo contato que esta transição
+     * corrige (Desfazer imediato / "corrigir para outro destino" marcado
+     * explicitamente pelo usuário no momento da ação) — nunca inferido por
+     * proximidade de tempo. Ver "Histórico comercial efetivo"
+     * (resolverTransicoesEfetivas, indicadores.ts) e
+     * CORRECAO_TRANSICAO_STATUS_DISPONIVEL (schemaFlags.ts).
+     */
+    anulaTransicaoId?: string;
   };
 };
 
@@ -144,11 +174,19 @@ export async function atualizarContatoComTransicaoStatus(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: SupabaseClient<any>,
   { id, patch, transicao }: ParametrosAtualizarContatoComStatus,
-): Promise<void> {
+): Promise<{ historicoId: string | null }> {
   if (!transicao) {
-    const { error } = await supabase.from("contatos").update(patch as never).eq("id", id);
+    const { error } = await supabase
+      .from("contatos")
+      .update(patch as never)
+      .eq("id", id);
     if (error) throw error;
-    return;
+    return { historicoId: null };
+  }
+  if (transicao.anulaTransicaoId && !CORRECAO_TRANSICAO_STATUS_DISPONIVEL) {
+    throw new Error(
+      "Correção de transição ainda não está disponível neste ambiente (migration pendente).",
+    );
   }
   const { data, error } = await supabase.rpc("crm_transicao_status_contato", {
     p_contato_id: id,
@@ -157,14 +195,125 @@ export async function atualizarContatoComTransicaoStatus(
     p_status_novo: transicao.statusNovo,
     p_empresa_id: transicao.empresaId,
     p_origem_alteracao: transicao.origemAlteracao,
+    ...(CORRECAO_TRANSICAO_STATUS_DISPONIVEL
+      ? { p_anula_transicao_id: transicao.anulaTransicaoId ?? null }
+      : {}),
   });
   if (error) {
     if (error.message?.includes("CONCORRENCIA")) {
-      throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+      throw new Error(
+        "Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
+      );
     }
     throw error;
   }
   if (!(data as { ok?: boolean } | null)?.ok) {
-    throw new Error("Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+    throw new Error(
+      "Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
+    );
+  }
+  return { historicoId: (data as { historico_id?: string | null }).historico_id ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// IDEMPOTÊNCIA DE MARCO NA CADÊNCIA — ORÁCULO DE TESTE, nunca chamado por
+// código de produção. A regra REAL vive dentro da RPC
+// `crm_transicao_status_contato` (SQL), APLICADA ao banco vivo: primeiro por
+// 20260904150000_idempotencia_marco_transicao_status.sql (2026-09-04) e desde
+// 2026-09-05 pela versão canônica consolidada
+// (20260905120000_consolidar_crm_transicao_status_contato.sql), que combina
+// idempotência com correção operacional. Esta função simula, em
+// TypeScript puro, exatamente a mesma decisão que a transação SQL toma —
+// "grava uma linha nova de histórico, ou pula porque o marco já existe?" —
+// para qualquer sequência de tentativas de transição, incluindo uma
+// simulação de CRM e extensão disputando o mesmo contato quase ao mesmo
+// tempo (a ordem de chegada decide, exatamente como o `for update`/CAS real
+// decidiria).
+//
+// Etapas sujeitas a marco único: as 6 da cadência ativa (nunca "Não
+// conectado"/"Perdido"/"Ganho" — ver cabeçalho da migration para o porquê).
+// ---------------------------------------------------------------------------
+export const ETAPAS_COM_MARCO_UNICO: readonly string[] = [
+  "Convite enviado",
+  "Conectado",
+  "Em nutrição",
+  "Em agendamento",
+  "Agendado",
+  "Em proposta",
+];
+
+export type TentativaTransicao = { statusAnterior: string | null; statusNovo: string };
+
+export type ResultadoTentativaTransicao = TentativaTransicao & {
+  /** true = esta tentativa teria gravado uma linha NOVA em historico_transicoes_status. */
+  gravouMarco: boolean;
+  /** Motivo de não ter gravado (para leitura humana em teste/relatório) — undefined quando gravouMarco é true. */
+  motivoPulo?: "status_nao_mudou" | "marco_ja_existe_para_esta_etapa";
+};
+
+/**
+ * Simula uma SEQUÊNCIA ORDENADA de tentativas de transição (cada uma como
+ * chegaria à RPC — não importa se a origem é CRM ou extensão, a régua é a
+ * MESMA para as duas, mesmo princípio de "implementar no ponto canônico
+ * compartilhado") e devolve, para cada uma, se um marco novo teria sido
+ * gravado. Nunca reordena — a ordem do array é a ordem de chegada real
+ * (inclusive quando simulando concorrência CRM×extensão: quem está primeiro
+ * no array "chegou primeiro" na transação).
+ */
+export function simularMarcosEfetivos(
+  tentativas: readonly TentativaTransicao[],
+): ResultadoTentativaTransicao[] {
+  const marcosJaGravados = new Set<string>();
+  return tentativas.map((t) => {
+    if (t.statusAnterior === t.statusNovo) {
+      return { ...t, gravouMarco: false, motivoPulo: "status_nao_mudou" };
+    }
+    if (ETAPAS_COM_MARCO_UNICO.includes(t.statusNovo)) {
+      if (marcosJaGravados.has(t.statusNovo)) {
+        return { ...t, gravouMarco: false, motivoPulo: "marco_ja_existe_para_esta_etapa" };
+      }
+      marcosJaGravados.add(t.statusNovo);
+    }
+    return { ...t, gravouMarco: true };
+  });
+}
+
+/**
+ * Correção RETROATIVA de um par contíguo de transições já existentes (Caso 5
+ * — o usuário só percebe depois que uma transição antiga foi um engano).
+ * Não altera `contatos.status` nem insere histórico novo, só marca a
+ * relação entre as duas linhas via `crm_marcar_transicao_como_corretiva`
+ * (migration 20260905120000). A RPC valida contiguidade (nenhuma transição
+ * real entre as duas) e bloqueia com erro claro quando ambíguo — nunca
+ * infere destrutivamente.
+ */
+export async function marcarTransicaoComoCorretiva(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any>,
+  params: { contatoId: string; transicaoCorretivaId: string; transicaoCorrigidaId: string },
+): Promise<void> {
+  if (!CORRECAO_TRANSICAO_STATUS_DISPONIVEL) {
+    throw new Error(
+      "Correção de transição ainda não está disponível neste ambiente (migration pendente).",
+    );
+  }
+  const { data, error } = await supabase.rpc("crm_marcar_transicao_como_corretiva", {
+    p_contato_id: params.contatoId,
+    p_transicao_corretiva_id: params.transicaoCorretivaId,
+    p_transicao_corrigida_id: params.transicaoCorrigidaId,
+  });
+  if (error) {
+    if (error.message?.includes("AMBIGUO")) {
+      throw new Error("Não é possível corrigir: existem mudanças reais entre as duas transições.");
+    }
+    if (error.message?.includes("CORRECAO_INVALIDA")) {
+      throw new Error(
+        "Não é possível corrigir esta transição — verifique se ela já não foi corrigida.",
+      );
+    }
+    throw error;
+  }
+  if (!(data as { ok?: boolean } | null)?.ok) {
+    throw new Error("Não foi possível registrar a correção — tente novamente.");
   }
 }

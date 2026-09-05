@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useExcluirContato } from "@/hooks/useExcluirContato";
+import { useEmpresasMin } from "@/hooks/useEmpresasMin";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
 import { useResizableColumns, ColumnResizeHandle } from "@/hooks/useResizableColumns";
 import { PageShell, PageHeader } from "@/components/PageShell";
@@ -10,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
   Select,
@@ -47,21 +48,16 @@ import {
   InlineMultiSelect,
 } from "@/components/InlineEdit";
 import { ListPagination } from "@/components/ListPagination";
+import { DataTableShell, DataTableScrollArea } from "@/components/DataTableShell";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import { ConflitoEmpresaDialog } from "@/components/ConflitoEmpresaDialog";
+import { useConflitoEmpresaEmAgendamento } from "@/hooks/useConflitoEmpresaEmAgendamento";
 import { BulkActionBar } from "@/components/BulkActionBar";
 import { EmptyState } from "@/components/EmptyState";
 import { ActivityBadge } from "@/components/ActivityBadge";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { toast } from "sonner";
-import {
-  Plus,
-  Copy,
-  AlertTriangle,
-  X,
-  ExternalLink,
-  Filter,
-  Users,
-} from "lucide-react";
+import { Plus, Copy, AlertTriangle, ExternalLink, Filter, Users } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import {
   AREAS,
@@ -77,18 +73,30 @@ import {
 } from "@/lib/crm/constants";
 import { construirClausulaFiltroOrigem } from "@/lib/crm/origemLead";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { classificarSenioridadeContato } from "@/lib/crm/classify";
 import { inferirAreaPorCargo } from "@/lib/crm/areaClassifier";
 import { STATUS_CONVERSA_ATIVA, STATUS_ENCERRADO } from "@/lib/crm/situacao";
 import {
-  protegerPatchPerdaMotivos, comSelectPerdaMotivos,
-  protegerPatchServicosProduto, comSelectServicosProdutos, SERVICOS_PRODUTOS_DISPONIVEL,
-  garantirPatchNaoVazio, comSelectVerificacoesAceite,
+  protegerPatchPerdaMotivos,
+  comSelectPerdaMotivos,
+  protegerPatchServicosProduto,
+  comSelectServicosProdutos,
+  SERVICOS_PRODUTOS_DISPONIVEL,
+  garantirPatchNaoVazio,
+  comSelectVerificacoesAceite,
 } from "@/lib/crm/schemaFlags";
 import { atualizarContatoComTransicaoStatus, registrarTransicaoStatus } from "@/lib/crm/historico";
-import { sanitizeSearchText, escapeIlike, getLinkedinHref, isValidEmail, mensagemErroAmigavel } from "@/lib/crm/format";
+import {
+  sanitizeSearchText,
+  escapeIlike,
+  getLinkedinHref,
+  isValidEmail,
+  mensagemErroAmigavel,
+} from "@/lib/crm/format";
 import {
   STATUS_SEM_ATIVIDADE,
+  STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL,
   hojeISO,
   aplicarRegraFollowupPorStatus,
   getTipoAtividadeContato,
@@ -98,15 +106,16 @@ import {
 } from "@/lib/crm/atividades";
 import { contatoTemFollowupVencido, contatoTemFollowupHoje } from "@/lib/crm/verificacoesAceite";
 import { ContatoDialog } from "./-ContatoDialog";
+import { ContatoRow, type ContatoRowActions } from "./-ContatoRow";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import {
   FilterableColumnHeader,
   SelectFilterList,
   MultiSelectFilterList,
-  ActiveFilterChip,
   ClickableCellValue,
 } from "@/components/FilterableColumnHeader";
+import { ActiveFiltersRow } from "@/components/ActiveFilters";
 import { parseListaFiltro, serializarListaFiltro, alternarValorLista } from "@/lib/crm/filtros";
 import { CONTATOS_VIEWS, type ContatoView } from "@/lib/crm/views";
 import {
@@ -223,6 +232,21 @@ export type Contato = {
 export type Empresa = { id: string; nome: string };
 export type Responsavel = { id: string; nome: string };
 
+// Colunas da listagem de Contatos — compartilhadas pela query paginada server-side
+// e pelo dataset compacto do caminho rápido client-side (ver elegivelParaFastPath
+// em ContatosPage), para as duas NUNCA divergirem sobre quais campos a tabela lê.
+// Colunas condicionais (perda_motivos, servicos_produtos, verificacoes_convite)
+// só entram quando a flag correspondente estiver true (migration já aplicada) —
+// confirmado empiricamente que selecionar uma coluna inexistente derruba a query
+// INTEIRA (Postgrest 42703), não só aquele campo. Ver src/lib/crm/schemaFlags.ts.
+const CONTATOS_SELECT_COLUNAS = comSelectVerificacoesAceite(
+  comSelectServicosProdutos(
+    comSelectPerdaMotivos(
+      "id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,tags,fonte,canais_conversa,motivo_perda",
+    ),
+  ),
+);
+
 const EMPTY: Partial<Contato> = {
   nome: "",
   cargo: "",
@@ -324,7 +348,10 @@ function ContatosPage() {
   const fPrioList = useMemo(() => parseListaFiltro(search.prioridade), [search.prioridade]);
   const fAreaList = useMemo(() => parseListaFiltro(search.area), [search.area]);
   const fRespList = useMemo(() => parseListaFiltro(search.responsavelId), [search.responsavelId]);
-  const fServicoProdutoList = useMemo(() => parseListaFiltro(search.servicoProduto), [search.servicoProduto]);
+  const fServicoProdutoList = useMemo(
+    () => parseListaFiltro(search.servicoProduto),
+    [search.servicoProduto],
+  );
   const fSen = search.nivel ?? "all";
   const fCanal = search.canal ?? "all";
   const fOrigem = search.origem ?? "all";
@@ -357,6 +384,7 @@ function ContatosPage() {
     statusAnterior: string;
     empresaId: string | null;
   } | null>(null);
+  const conflitoEmpresa = useConflitoEmpresaEmAgendamento();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -374,7 +402,12 @@ function ContatosPage() {
   // que não pertencem mais ao recorte visível, sem nenhum aviso na tela.
   useEffect(() => {
     setPage(1);
-    setSelected(new Set());
+    // Bail-out explícito quando já está vazia (achado de performance,
+    // 2026-09-05): `new Set()` é uma referência NOVA mesmo partindo de vazio
+    // para vazio — sem este bail-out, cada mudança de filtro/aba disparava um
+    // commit extra de toda a tabela (React nunca bate objeto por valor),
+    // mesmo quando não havia nenhuma seleção real para limpar.
+    setSelected((atual) => (atual.size === 0 ? atual : new Set()));
   }, [
     buscaDebounced,
     search.empresaId,
@@ -399,32 +432,11 @@ function ContatosPage() {
   // ficam de fora dele de propósito (não é para voltar à página 1 sozinho
   // quando o usuário só está navegando entre páginas do mesmo filtro).
   useEffect(() => {
-    setSelected(new Set());
+    setSelected((atual) => (atual.size === 0 ? atual : new Set()));
   }, [page, pageSize]);
 
-  const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("empresas").select("id,nome").order("nome");
-      if (error) throw error;
-      return data as Empresa[];
-    },
-  });
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () => {
-      // Mesmo select ("id,nome") usado por ~14 outros consumidores da mesma
-      // chave ["responsaveis"] — achado da auditoria global: esta era a única
-      // instância pedindo "ativo" (nunca lido aqui), o que arriscava servir um
-      // shape divergente do cache dependendo de quem populasse primeiro.
-      const { data, error } = await supabase
-        .from("responsaveis")
-        .select("id,nome")
-        .order("nome");
-      if (error) throw error;
-      return data as Responsavel[];
-    },
-  });
+  const { data: empresas = [] } = useEmpresasMin();
+  const { data: responsaveis = [] } = useResponsaveis();
 
   const empresaMap = useMemo(
     () => Object.fromEntries(empresas.map((e) => [e.id, e.nome])),
@@ -432,6 +444,19 @@ function ContatosPage() {
   );
   const respMap = useMemo(
     () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
+    [responsaveis],
+  );
+  // Opções dos InlineSelect de Empresa/Responsável por linha (achado de
+  // performance): antes eram recalculadas com `.map()` DENTRO do loop de
+  // linhas — até 50× por render (uma vez por linha visível), sempre o mesmo
+  // array. Memoizado uma única vez por render e reaproveitado por todas as
+  // linhas.
+  const empresaOptions = useMemo(
+    () => empresas.map((e) => ({ value: e.id, label: e.nome })),
+    [empresas],
+  );
+  const responsavelOptions = useMemo(
+    () => responsaveis.map((r) => ({ value: r.id, label: r.nome })),
     [responsaveis],
   );
   const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
@@ -464,6 +489,32 @@ function ContatosPage() {
     followupDe: search.followupDe ?? null,
     followupAte: search.followupAte ?? null,
   };
+
+  // Caminho rápido client-side: quando o único recorte ativo é busca/Status/
+  // Prioridade (o caso mais comum e mais reclamado de lentidão) e nenhum outro
+  // filtro/aba especial está em jogo, filtra/ordena/pagina em memória sobre um
+  // dataset compacto já carregado, em vez de 2 requests ao servidor a cada
+  // clique (achado da auditoria de performance, 2026-09-03 — medido ao vivo:
+  // overhead de transporte de ~200-900ms por request domina o custo real, mas
+  // o Postgres processa em 43-79ms; carregar os ~4.300 contatos com as mesmas
+  // 27 colunas da página uma única vez custa ~2s, e cada filtro/busca/paginação
+  // local sobre esse dataset custa poucos ms). Qualquer filtro fora desta
+  // lista (empresa, área, senioridade, responsável, serviços/produtos, canal,
+  // origem, LinkedIn, follow-up, ou qualquer view além de "todos") cai de
+  // volta no caminho server-side normal — a lógica desses filtros continua
+  // vivendo só em aplicarFiltrosContatos, nunca duplicada aqui.
+  const elegivelParaFastPath =
+    fEmpresaList.length === 0 &&
+    fAreaList.length === 0 &&
+    fSen === "all" &&
+    fRespList.length === 0 &&
+    fCanal === "all" &&
+    fOrigem === "all" &&
+    fServicoProdutoList.length === 0 &&
+    !fSemEmpresa &&
+    !search.linkedin &&
+    !search.followup &&
+    view === "todos";
 
   // Aplica TODOS os filtros de WHERE (busca, empresa, área, senioridade, responsável,
   // status, prioridade, canal, LinkedIn, follow-up, view) — compartilhado pela query de
@@ -569,8 +620,8 @@ function ContatosPage() {
       case "conversa-ativa":
         q = q.in("status", STATUS_CONVERSA_ATIVA);
         break;
-      case "apresentacao-enviada":
-        q = q.eq("status", "Apresentação enviada");
+      case "sem-proxima-acao":
+        q = q.in("status", STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL).is("proximo_followup", null);
         break;
       case "encerrados":
         q = q.in("status", STATUS_ENCERRADO);
@@ -589,13 +640,28 @@ function ContatosPage() {
   // custo de cada busca/paginação sem necessidade). `head: true` nunca transfere
   // linhas, só o número.
   const {
-    data: totalCount = 0,
+    data: totalCountServer = 0,
     isLoading: totalLoading,
     isError: totalError,
     refetch: refetchTotal,
   } = useQuery({
     queryKey: ["contatos", "total", filtrosSemPagina],
+    // Desligada quando o caminho rápido client-side está ativo (só busca/Status/
+    // Prioridade, view "todos") — o dataset compacto abaixo já cobre o total.
+    enabled: !elegivelParaFastPath,
     placeholderData: keepPreviousData,
+    // staleTime curto (auditoria de performance, 2026-09-03 — medido ao
+    // vivo): cada request paga ~700-900ms de overhead de transporte neste
+    // ambiente, mesmo para uma consulta processada em dezenas de ms no
+    // Postgres (`x-envoy-upstream-service-time` confirmado nos headers).
+    // Sem staleTime, alternar entre os MESMOS filtros (ex.: ligar/desligar
+    // um Status, ou abrir um contato e voltar para a lista) sempre refazia
+    // as 2 requests do zero, mesmo revisitando uma combinação vista há
+    // segundos. 15s é curto o bastante para nunca deixar um resultado
+    // "antigo" de verdade visível (mutations locais já invalidam
+    // explicitamente via invalidarCacheContatos, que nunca é bloqueado por
+    // staleTime), mas evita o retrabalho na oscilação rápida mais comum.
+    staleTime: 15_000,
     queryFn: async ({ signal }) => {
       const q = aplicarFiltrosContatos(
         supabase.from("contatos").select("id", { count: "exact", head: true }).abortSignal(signal),
@@ -609,34 +675,31 @@ function ContatosPage() {
   const queryFiltros = { page, pageSize, ...filtrosSemPagina };
 
   const {
-    data: contatosPage = [],
+    data: contatosPageServer = [],
     isLoading: rowsLoading,
     isError: rowsError,
-    isRefetching: rowsRefetching,
+    isRefetching: rowsRefetchingServer,
     refetch: refetchRows,
   } = useQuery({
     queryKey: ["contatos", "page", queryFiltros],
+    // Mesmo racional acima: dispensa o request server-side quando o caminho
+    // rápido client-side está ativo.
+    enabled: !elegivelParaFastPath,
     placeholderData: keepPreviousData,
+    // Mesmo staleTime curto e mesmo racional da query de total acima.
+    staleTime: 15_000,
     // Extensão Chrome grava direto no Supabase nesta mesma tabela — sem isso,
     // quem mantém esta lista aberta só veria mudanças da extensão após F5
-    // (achado da auditoria de publicação).
+    // (achado da auditoria de publicação). `refetchOnWindowFocus` só refaz a
+    // busca quando os dados já estão "stale" — dentro da janela de 15s acima
+    // do último fetch bem-sucedido, voltar o foco para a aba não dispara uma
+    // request nova (mesmo assim, nunca mais que 15s de atraso possível).
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
       // Colunas explícitas (não select("*")) — mesmo conjunto do tipo `Contato`
       // usado por esta tela, evitando transferir colunas que a listagem não lê.
       let q = aplicarFiltrosContatos(
-        supabase
-          .from("contatos")
-          .select(
-            // "perda_motivos" só entra no select quando PERDA_MOTIVOS_DISPONIVEL virar
-            // true (depois da migration aplicada) — confirmado empiricamente que
-            // selecionar uma coluna inexistente derruba a query INTEIRA (Postgrest
-            // 42703), não só aquele campo. Ver src/lib/crm/schemaFlags.ts.
-            comSelectVerificacoesAceite(comSelectServicosProdutos(comSelectPerdaMotivos(
-              "id,nome,empresa_id,cargo,area,senioridade,linkedin,email,telefone,pais,idioma,prioridade,status,canal_principal,data_primeira_abordagem,data_ultima_interacao,proximo_followup,responsavel_id,observacoes,tags,fonte,canais_conversa,motivo_perda",
-            ))),
-          )
-          .abortSignal(signal),
+        supabase.from("contatos").select(CONTATOS_SELECT_COLUNAS).abortSignal(signal),
       );
 
       const from = (page - 1) * pageSize;
@@ -650,8 +713,94 @@ function ContatosPage() {
     },
   });
 
-  const isLoading = rowsLoading || totalLoading;
-  const isError = rowsError || totalError;
+  // Dataset compacto do caminho rápido — só busca quando elegivelParaFastPath
+  // está ativo (`enabled`), e reaproveita o MESMO conjunto de colunas da query
+  // paginada acima (CONTATOS_SELECT_COLUNAS), nunca select("*") (medido ao vivo:
+  // ~4.298 linhas × 27 colunas ≈ 3,5MB / ~2s). `fetchAllRows` prefixa a chave
+  // com "contatos", então `invalidarCacheContatos` (cacheKeys.ts) já cobre esta
+  // query automaticamente — nenhuma invalidação nova precisa ser adicionada.
+  // staleTime mais longo que a query server-side (2min vs 15s): o custo de
+  // recarregar as ~4.300 linhas é bem maior que o de um total/página, então só
+  // vale a pena refazer com menos frequência; mutations locais continuam
+  // invalidando explicitamente, então isto nunca esconde uma edição do próprio
+  // usuário — só atrasa em até 2min o reflexo de uma escrita externa (ex.:
+  // extensão do LinkedIn), mesma janela de tolerância já aceita em outras
+  // páginas que usam fetchAllRows (Dashboard, Empresas etc.).
+  const {
+    data: contatosCompacto = [],
+    isLoading: compactoLoading,
+    isError: compactoError,
+    isFetching: compactoFetching,
+    refetch: refetchCompacto,
+  } = useQuery({
+    queryKey: ["contatos", "compacto"],
+    enabled: elegivelParaFastPath,
+    staleTime: 2 * 60_000,
+    // `parallelCount` (auditoria de performance transversal, opt-in — ver
+    // fetchAll.ts): única chamada deste repositório que usa a opção — dataset
+    // realmente grande (4.298 linhas/5 páginas hoje), onde isolar a contagem
+    // num HEAD em paralelo com a 1ª página de dados mediu ganho real no mount
+    // frio. Nenhuma outra tela usa esta opção — tabelas pequenas não pagam o
+    // request extra que essa troca introduz.
+    queryFn: () =>
+      fetchAllRows<Contato>("contatos", CONTATOS_SELECT_COLUNAS, undefined, {
+        parallelCount: true,
+      }),
+  });
+
+  // Filtra/ordena em memória sobre o dataset compacto — mesma semântica do
+  // servidor: busca ilike (nome/cargo/email/empresa, case-insensitive e
+  // SENSÍVEL a acento, sem normalização NFD — Postgres ILIKE não faz unaccent
+  // aqui, ver format.ts) e status/prioridade combinando como OU (.in()),
+  // exatamente como aplicarFiltrosContatos. Ordenação nome→id via localeCompare
+  // (mesmo critério visual do .order("nome").order("id") server-side).
+  const buscaLower = buscaSan.toLowerCase();
+  const contatosFastPath = useMemo(() => {
+    if (!elegivelParaFastPath) return null;
+    let rows = contatosCompacto;
+    if (buscaSan) {
+      rows = rows.filter(
+        (c) =>
+          c.nome.toLowerCase().includes(buscaLower) ||
+          (c.cargo ?? "").toLowerCase().includes(buscaLower) ||
+          (c.email ?? "").toLowerCase().includes(buscaLower) ||
+          (c.empresa_id ? empresaIdsDaBusca.includes(c.empresa_id) : false),
+      );
+    }
+    if (fStatusList.length > 0) rows = rows.filter((c) => fStatusList.includes(c.status));
+    if (fPrioList.length > 0) rows = rows.filter((c) => fPrioList.includes(c.prioridade));
+    return [...rows].sort((a, b) => a.nome.localeCompare(b.nome) || a.id.localeCompare(b.id));
+  }, [
+    elegivelParaFastPath,
+    contatosCompacto,
+    buscaSan,
+    buscaLower,
+    empresaIdsDaBusca,
+    fStatusList,
+    fPrioList,
+  ]);
+
+  const contatosPageFastPath = useMemo(() => {
+    if (!contatosFastPath) return [];
+    const from = (page - 1) * pageSize;
+    return contatosFastPath.slice(from, from + pageSize);
+  }, [contatosFastPath, page, pageSize]);
+
+  // Une os dois caminhos — o restante do componente (tabela, paginação,
+  // cabeçalho "X contatos") usa sempre estes nomes, sem saber qual caminho
+  // está ativo.
+  const totalCount = elegivelParaFastPath ? (contatosFastPath?.length ?? 0) : totalCountServer;
+  const contatosPage = elegivelParaFastPath ? contatosPageFastPath : contatosPageServer;
+  const isLoading = elegivelParaFastPath ? compactoLoading : rowsLoading || totalLoading;
+  const isError = elegivelParaFastPath ? compactoError : rowsError || totalError;
+  const rowsRefetching = elegivelParaFastPath ? compactoFetching : rowsRefetchingServer;
+  function refetchListaAtual() {
+    if (elegivelParaFastPath) refetchCompacto();
+    else {
+      refetchRows();
+      refetchTotal();
+    }
+  }
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   // Corrige a página se um filtro reduziu o total abaixo da página atual.
@@ -733,7 +882,8 @@ function ContatosPage() {
       // (em vez de `undefined`/chave omitida) também é o que permite limpar
       // um e-mail já salvo ao editar — omitir a chave manteria o valor antigo.
       const emailNormalizado = payload.email?.trim() || null;
-      if (emailNormalizado && !isValidEmail(emailNormalizado)) throw new Error("E-mail em formato inválido");
+      if (emailNormalizado && !isValidEmail(emailNormalizado))
+        throw new Error("E-mail em formato inválido");
       const cargoNovo = payload.cargo.trim();
       // Área é sugerida automaticamente pelo cargo (preenchimento inicial no
       // ContatoDialog, com botão "Sugerir" para recalcular a qualquer momento),
@@ -748,20 +898,22 @@ function ContatosPage() {
           areaOriginal: area,
           observacoes: payload.observacoes,
         });
-      const clean = protegerPatchServicosProduto(protegerPatchPerdaMotivos({
-        ...payload,
-        nome: payload.nome.trim(),
-        cargo: payload.cargo.trim(),
-        // Mesmo valor já normalizado/validado acima — nunca uma segunda
-        // derivação divergente do que foi checado.
-        email: emailNormalizado,
-        // Mesmo padrão (achado da auditoria global): telefone/observações
-        // digitados e depois apagados viravam "" em vez de null.
-        telefone: payload.telefone || null,
-        observacoes: payload.observacoes || null,
-        area,
-        senioridade,
-      }));
+      const clean = protegerPatchServicosProduto(
+        protegerPatchPerdaMotivos({
+          ...payload,
+          nome: payload.nome.trim(),
+          cargo: payload.cargo.trim(),
+          // Mesmo valor já normalizado/validado acima — nunca uma segunda
+          // derivação divergente do que foi checado.
+          email: emailNormalizado,
+          // Mesmo padrão (achado da auditoria global): telefone/observações
+          // digitados e depois apagados viravam "" em vez de null.
+          telefone: payload.telefone || null,
+          observacoes: payload.observacoes || null,
+          area,
+          senioridade,
+        }),
+      );
       // Cadastro/edição têm muitos outros campos além de Serviço/Produto —
       // nunca bloquear o salvamento inteiro só porque este campo ainda não
       // está disponível (diferente de fieldMut, onde um patch vazio é o
@@ -777,7 +929,9 @@ function ContatosPage() {
         // nunca um `.update()` direto, ou a troca de status feita por aqui
         // nunca aparece no funil/tempo-por-etapa do Controle BI.
         const statusMudou =
-          clean.status !== undefined && statusAnterior !== undefined && clean.status !== statusAnterior;
+          clean.status !== undefined &&
+          statusAnterior !== undefined &&
+          clean.status !== statusAnterior;
         await atualizarContatoComTransicaoStatus(supabase, {
           id: payload.id,
           patch: clean,
@@ -819,26 +973,43 @@ function ContatosPage() {
       invalidarCacheContatos(qc);
       toast.success("Contato salvo");
       if (resultado?.servicosProdutosBloqueado) {
-        toast.warning("Serviço/Produto ainda não pôde ser salvo neste ambiente (migration pendente).");
+        toast.warning(
+          "Serviço/Produto ainda não pôde ser salvo neste ambiente (migration pendente).",
+        );
       }
       setOpenDlg(false);
       setEditing(null);
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar o contato.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível salvar o contato.")),
   });
 
   const fieldMut = useMutation({
-    mutationFn: async ({ id, patch, historicoStatusAnterior, empresaId }: {
-      id: string; patch: Partial<Contato>; historicoStatusAnterior?: string; empresaId?: string | null;
+    mutationFn: async ({
+      id,
+      patch,
+      historicoStatusAnterior,
+      empresaId,
+    }: {
+      id: string;
+      patch: Partial<Contato>;
+      historicoStatusAnterior?: string;
+      empresaId?: string | null;
     }) => {
       const patchProtegido = protegerPatchServicosProduto(protegerPatchPerdaMotivos(patch));
       garantirPatchNaoVazio(patch, patchProtegido);
       await atualizarContatoComTransicaoStatus(supabase, {
         id,
         patch: patchProtegido,
-        transicao: historicoStatusAnterior !== undefined && patch.status
-          ? { statusAnterior: historicoStatusAnterior, statusNovo: patch.status, empresaId: empresaId ?? null, origemAlteracao: "pagina_contato" }
-          : undefined,
+        transicao:
+          historicoStatusAnterior !== undefined && patch.status
+            ? {
+                statusAnterior: historicoStatusAnterior,
+                statusNovo: patch.status,
+                empresaId: empresaId ?? null,
+                origemAlteracao: "pagina_contato",
+              }
+            : undefined,
       });
     },
     // Update OTIMISTA (achado real de performance, 2026-08-22 — pedido
@@ -851,16 +1022,29 @@ function ContatosPage() {
     // corrigir qualquer divergência real (ex.: cadência recalculada no
     // servidor) — nunca finge que o servidor confirmou antes de confirmar,
     // só antecipa a UI enquanto a confirmação real está em voo.
+    // Snapshot/rollback só DESTA linha (bug real corrigido, 2026-08-27 —
+    // auditoria sistêmica): a versão anterior tirava o snapshot do ARRAY
+    // inteiro da página. Como `salvandoCampo` trava por contato+campo (nunca
+    // a página inteira), duas edições em contatos DIFERENTES podem estar em
+    // voo ao mesmo tempo — se a 1ª falhasse e restaurasse a página inteira,
+    // apagaria de volta a atualização otimista (ainda em voo ou já
+    // confirmada) da 2ª. Mesmo padrão já usado em oportunidades.tsx:moveMut.
     onMutate: async ({ id, patch }) => {
       const chavePagina = ["contatos", "page", queryFiltros] as const;
-      const anterior = qc.getQueryData<Contato[]>(chavePagina);
+      const linhaAnterior =
+        qc.getQueryData<Contato[]>(chavePagina)?.find((c) => c.id === id) ?? null;
       qc.setQueryData<Contato[]>(chavePagina, (old) =>
         old?.map((c) => (c.id === id ? { ...c, ...patch } : c)),
       );
-      return { anterior, chavePagina };
+      return { id, linhaAnterior, chavePagina };
     },
     onError: (e: Error, _vars, context) => {
-      if (context?.anterior) qc.setQueryData(context.chavePagina, context.anterior);
+      if (context?.linhaAnterior) {
+        const linhaAnterior = context.linhaAnterior;
+        qc.setQueryData<Contato[]>(context.chavePagina, (old) =>
+          old?.map((c) => (c.id === context.id ? linhaAnterior : c)),
+        );
+      }
       toast.error(mensagemErroAmigavel(e, "Não foi possível salvar a alteração."));
     },
     onSuccess: () => {
@@ -902,7 +1086,8 @@ function ContatosPage() {
       toast.success("Contatos removidos");
       setSelected(new Set());
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir os contatos selecionados.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível excluir os contatos selecionados.")),
   });
 
   const isAtividadesView = view === "atividades-hoje";
@@ -1049,16 +1234,92 @@ function ContatosPage() {
 
   // Colunas redimensionáveis por arraste, estilo Excel (2026-08-22, pedido
   // explícito) — larguras persistidas por navegador (ver useResizableColumns).
-  const { widths: colWidths, registerCol, startResize, onPointerMove: onResizeMove, onPointerUp: onResizeUp } = useResizableColumns("col-widths:contatos", {
-    contato: 190,
+  const {
+    widths: colWidths,
+    registerCol,
+    startResize,
+    onPointerMove: onResizeMove,
+    onPointerUp: onResizeUp,
+    colunaArrastando,
+  } = useResizableColumns("col-widths:contatos", {
+    contato: 180,
     empresa: 220,
     cargo: 260,
     servico: 130,
-    status: 150,
+    status: 140,
     prioridade: 110,
     responsavel: 140,
-    followup: 120,
+    followup: 200,
   });
+
+  // Bundle de ações ESTÁVEL (mesma referência entre renders) para <ContatoRow>
+  // — auditoria de performance, 2026-09-05: sem isto, `memo(ContatoRow)` nunca
+  // bloqueia nada, porque `salvarCampo`/`toggleOne`/`setFiltro`/etc. são
+  // funções recriadas a cada render de ContatosPage, então toda prop de
+  // função "parece" nova. Padrão do ref (mesmo já usado em
+  // DebouncedSearchInput: `onDebouncedChangeRef`) — a referência do objeto
+  // `actions` retornado por `useRef` nunca muda, mas cada método sempre lê a
+  // versão mais recente da lógica real via `latestRef.current`, então nunca
+  // fica com closure velha (ex.: `selected`/`conflitoEmpresa` de 2 renders atrás).
+  const latestRowLogicRef = useRef({
+    toggleOne,
+    salvarCampo,
+    setFiltro,
+    conflitoEmpresa,
+    setPerdaPendente,
+    setEditing,
+    setStatusAoAbrirEdicao,
+    setOpenDlg,
+    setToDelete,
+  });
+  latestRowLogicRef.current = {
+    toggleOne,
+    salvarCampo,
+    setFiltro,
+    conflitoEmpresa,
+    setPerdaPendente,
+    setEditing,
+    setStatusAoAbrirEdicao,
+    setOpenDlg,
+    setToDelete,
+  };
+  const rowActions = useRef<ContatoRowActions>({
+    onToggle: (id) => latestRowLogicRef.current.toggleOne(id),
+    onSalvarCampo: (contatoId, campo, patch, extra) =>
+      latestRowLogicRef.current.salvarCampo(contatoId, campo, patch, extra),
+    onFiltrarEmpresa: (empresaId) => latestRowLogicRef.current.setFiltro({ empresaId }),
+    onFiltrarCargo: (cargo) => latestRowLogicRef.current.setFiltro({ q: cargo || undefined }),
+    onMudarStatus: (c, v) => {
+      const { conflitoEmpresa, setPerdaPendente, salvarCampo } = latestRowLogicRef.current;
+      if (v === "Perdido") {
+        const patch = aplicarRegraFollowupPorStatus(c, v);
+        setPerdaPendente({
+          id: c.id,
+          patch,
+          statusAnterior: c.status,
+          empresaId: c.empresa_id,
+        });
+        return;
+      }
+      conflitoEmpresa.solicitarTransicao(
+        { contatoId: c.id, empresaId: c.empresa_id, novoStatus: v },
+        () => {
+          const patch = aplicarRegraFollowupPorStatus(c, v);
+          salvarCampo(c.id, "status", patch, {
+            historicoStatusAnterior: c.status,
+            empresaId: c.empresa_id,
+          });
+        },
+      );
+    },
+    onEdit: (c) => {
+      const { setEditing, setStatusAoAbrirEdicao, setOpenDlg } = latestRowLogicRef.current;
+      setEditing(c);
+      setStatusAoAbrirEdicao(c.status);
+      setOpenDlg(true);
+    },
+    onDelete: (c) => latestRowLogicRef.current.setToDelete(c),
+  }).current;
 
   return (
     <PageShell>
@@ -1112,7 +1373,8 @@ function ContatosPage() {
                 empresas={empresas}
                 responsaveis={responsaveis}
                 onSubmit={() =>
-                  editing && saveMut.mutate({ payload: editing, statusAnterior: statusAoAbrirEdicao })
+                  editing &&
+                  saveMut.mutate({ payload: editing, statusAnterior: statusAoAbrirEdicao })
                 }
                 saving={saveMut.isPending}
               />
@@ -1121,16 +1383,7 @@ function ContatosPage() {
         }
       />
 
-      {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 mb-3">
-          {chips.map((c) => (
-            <ActiveFilterChip key={c.key} label={c.label} onRemove={c.onRemove} />
-          ))}
-          <Button variant="ghost" size="sm" onClick={limparTodosFiltros}>
-            <X className="h-4 w-4 mr-1" /> Limpar todos
-          </Button>
-        </div>
-      )}
+      <ActiveFiltersRow className="mb-3" filtros={chips} onClearAll={limparTodosFiltros} />
 
       {semEmpresaCount > 0 && (
         <div className="flex flex-wrap gap-2 mb-3">
@@ -1140,8 +1393,8 @@ function ContatosPage() {
             aria-pressed={fSemEmpresa}
             className="flex items-center gap-2 text-xs px-3 py-2 rounded-md bg-warning/15 text-warning-foreground border border-warning/40 hover:bg-warning/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
           >
-            <AlertTriangle className="h-4 w-4" /> {semEmpresaCount} contato(s) sem empresa
-            vinculada — clique para filtrar
+            <AlertTriangle className="h-4 w-4" /> {semEmpresaCount} contato(s) sem empresa vinculada
+            — clique para filtrar
           </button>
         </div>
       )}
@@ -1244,513 +1497,346 @@ function ContatosPage() {
         count={selected.size}
         label="contato"
         onClear={() => setSelected(new Set())}
-        onDeleteConfirmed={(onDone) => bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })}
+        onDeleteConfirmed={(onDone) =>
+          bulkDelMut.mutate(Array.from(selected), { onSuccess: onDone })
+        }
         isPending={bulkDelMut.isPending}
       />
 
-      <Card>
-        <Table className="table-fixed">
-          <colgroup>
-            <col style={{ width: 32 }} />
-            <col ref={registerCol("contato")} style={{ width: colWidths.contato }} />
-            <col ref={registerCol("empresa")} style={{ width: colWidths.empresa }} />
-            <col ref={registerCol("cargo")} style={{ width: colWidths.cargo }} />
-            <col ref={registerCol("servico")} style={{ width: colWidths.servico }} />
-            <col ref={registerCol("status")} style={{ width: colWidths.status }} />
-            {isAtividadesView && <col style={{ width: 140 }} />}
-            <col ref={registerCol("prioridade")} style={{ width: colWidths.prioridade }} />
-            <col ref={registerCol("responsavel")} style={{ width: colWidths.responsavel }} />
-            <col ref={registerCol("followup")} style={{ width: colWidths.followup }} />
-            {isAtividadesView && <col style={{ width: 110 }} />}
-            <col style={{ width: 128 }} />
-          </colgroup>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-8">
-                <Checkbox checked={allPagedSelected} aria-label="Selecionar todos" onCheckedChange={toggleAll} />
-              </TableHead>
-              <TableHead className="relative">
-                <FilterableColumnHeader
-                  label="Contato"
-                  active={Boolean(search.linkedin)}
-                  onClear={() => setFiltro({ linkedin: undefined })}
-                >
-                  {(close) => (
-                    <SelectFilterList
-                      value={search.linkedin ?? "all"}
-                      options={[
-                        { value: "all", label: "Todos" },
-                        { value: "com", label: "Com LinkedIn" },
-                        { value: "sem", label: "Sem LinkedIn" },
-                      ]}
-                      onSelect={(v) => {
-                        setFiltro({ linkedin: v === "all" ? undefined : (v as "com" | "sem") });
-                        close();
-                      }}
-                    />
-                  )}
-                </FilterableColumnHeader>
-                <ColumnResizeHandle
-                  onPointerDown={startResize("contato")}
-                  onPointerMove={onResizeMove}
-                  onPointerUp={onResizeUp}
-                />
-              </TableHead>
-              <TableHead className="relative">
-                <FilterableColumnHeader
-                  label="Empresa"
-                  active={fEmpresaList.length > 0}
-                  onClear={() => setFiltro({ empresaId: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fEmpresaList}
-                      options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
-                      onToggle={(v) => toggleFiltroLista("empresaId", fEmpresaList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-                <ColumnResizeHandle
-                  onPointerDown={startResize("empresa")}
-                  onPointerMove={onResizeMove}
-                  onPointerUp={onResizeUp}
-                />
-              </TableHead>
-              <TableHead className="relative">
-                <FilterableColumnHeader
-                  label="Cargo / Área"
-                  active={fAreaList.length > 0}
-                  onClear={() => setFiltro({ area: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fAreaList}
-                      options={AREA_OPTIONS}
-                      onToggle={(v) => toggleFiltroLista("area", fAreaList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-                <ColumnResizeHandle
-                  onPointerDown={startResize("cargo")}
-                  onPointerMove={onResizeMove}
-                  onPointerUp={onResizeUp}
-                />
-              </TableHead>
-              <TableHead className="relative">
-                <FilterableColumnHeader
-                  label="Serviço/Produto"
-                  active={fServicoProdutoList.length > 0}
-                  onClear={() => setFiltro({ servicoProduto: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fServicoProdutoList}
-                      options={[
-                        { value: "none", label: "Não definido" },
-                        ...SERVICOS_PRODUTOS_CONTATO.map((s) => ({ value: s, label: s })),
-                      ]}
-                      onToggle={(v) => toggleFiltroLista("servicoProduto", fServicoProdutoList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-                <ColumnResizeHandle
-                  onPointerDown={startResize("servico")}
-                  onPointerMove={onResizeMove}
-                  onPointerUp={onResizeUp}
-                />
-              </TableHead>
-              <TableHead className="relative">
-                <FilterableColumnHeader
-                  label="Status"
-                  active={fStatusList.length > 0}
-                  onClear={() => setFiltro({ status: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fStatusList}
-                      options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
-                      onToggle={(v) => toggleFiltroLista("status", fStatusList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-                <ColumnResizeHandle
-                  onPointerDown={startResize("status")}
-                  onPointerMove={onResizeMove}
-                  onPointerUp={onResizeUp}
-                />
-              </TableHead>
-              {isAtividadesView && <TableHead>Atividade</TableHead>}
-              <TableHead className="relative">
-                <FilterableColumnHeader
-                  label="Prioridade"
-                  active={fPrioList.length > 0}
-                  onClear={() => setFiltro({ prioridade: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fPrioList}
-                      options={PRIORIDADE_CONTATO.map((p) => ({ value: p, label: p }))}
-                      onToggle={(v) => toggleFiltroLista("prioridade", fPrioList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-                <ColumnResizeHandle
-                  onPointerDown={startResize("prioridade")}
-                  onPointerMove={onResizeMove}
-                  onPointerUp={onResizeUp}
-                />
-              </TableHead>
-              <TableHead className="relative">
-                <FilterableColumnHeader
-                  label="Responsável"
-                  active={fRespList.length > 0}
-                  onClear={() => setFiltro({ responsavelId: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fRespList}
-                      options={[
-                        { value: "none", label: "Sem responsável" },
-                        ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
-                      ]}
-                      onToggle={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-                <ColumnResizeHandle
-                  onPointerDown={startResize("responsavel")}
-                  onPointerMove={onResizeMove}
-                  onPointerUp={onResizeUp}
-                />
-              </TableHead>
-              <TableHead className="relative">
-                <FilterableColumnHeader
-                  label="Próx. follow-up"
-                  active={Boolean(search.followup)}
-                  onClear={() =>
-                    setFiltro({
-                      followup: undefined,
-                      followupDe: undefined,
-                      followupAte: undefined,
-                    })
-                  }
-                >
-                  {(close) => (
-                    <FollowupFilterContent
-                      value={search.followup}
-                      de={search.followupDe}
-                      ate={search.followupAte}
-                      onSelect={(preset) => {
-                        setFiltro({
-                          followup: preset,
-                          followupDe: undefined,
-                          followupAte: undefined,
-                        });
-                        if (preset !== "personalizado") close();
-                      }}
-                      onCustomRange={(de, ate) => {
-                        setFiltro({ followup: "personalizado", followupDe: de, followupAte: ate });
-                        close();
-                      }}
-                    />
-                  )}
-                </FilterableColumnHeader>
-                <ColumnResizeHandle
-                  onPointerDown={startResize("followup")}
-                  onPointerMove={onResizeMove}
-                  onPointerUp={onResizeUp}
-                />
-              </TableHead>
-              {isAtividadesView && <TableHead>Atraso</TableHead>}
-              <TableHead className="w-32"><span className="sr-only">Ações</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading && (
+      {/* Esta tabela tem colunas redimensionáveis pelo usuário — pode
+          legitimamente ficar mais larga que o viewport, isso é o PROPÓSITO
+          do recurso, não um bug. DataTableShell/DataTableScrollArea (núcleo
+          compartilhado com Empresas/Negócios) contêm a rolagem horizontal E
+          vertical AQUI, nunca na página, e fazem o cabeçalho sticky
+          funcionar de verdade (ver ui/table.tsx). */}
+      <DataTableShell>
+        <DataTableScrollArea>
+          <Table className="table-fixed">
+            <colgroup>
+              {/* Progressive disclosure por largura real do container (redesign
+                "Precision Enterprise", P2 — Contatos em 1366px): Contato,
+                Empresa, Status, Próxima ação e Ações nunca escondem — são o
+                núcleo operacional da grade. Responsável entra a partir de
+                ~1366px (achado real: antes ficava fora da viewport nessa
+                largura, exigindo scroll horizontal só para ver quem é o
+                responsável). Prioridade/Cargo-Área/Serviço-Produto entram
+                progressivamente em containers mais largos — nunca reduzimos
+                fonte para caber (@container em PageShell.tsx, não media query,
+                pois a largura real disponível depende da sidebar, não do
+                viewport). */}
+              <col style={{ width: 32 }} />
+              <col ref={registerCol("contato")} style={{ width: colWidths.contato }} />
+              <col ref={registerCol("empresa")} style={{ width: colWidths.empresa }} />
+              <col
+                ref={registerCol("cargo")}
+                style={{ width: colWidths.cargo }}
+                className="hidden @[1440px]:table-column"
+              />
+              <col
+                ref={registerCol("servico")}
+                style={{ width: colWidths.servico }}
+                className="hidden @[1480px]:table-column"
+              />
+              <col ref={registerCol("status")} style={{ width: colWidths.status }} />
+              {isAtividadesView && <col style={{ width: 140 }} />}
+              <col
+                ref={registerCol("prioridade")}
+                style={{ width: colWidths.prioridade }}
+                className="hidden @[1200px]:table-column"
+              />
+              <col
+                ref={registerCol("responsavel")}
+                style={{ width: colWidths.responsavel }}
+                className="hidden @[1000px]:table-column"
+              />
+              <col ref={registerCol("followup")} style={{ width: colWidths.followup }} />
+              {isAtividadesView && <col style={{ width: 110 }} />}
+              <col style={{ width: 64 }} />
+            </colgroup>
+            <TableHeader>
               <TableRow>
-                <TableCell
-                  colSpan={colSpanTabela}
-                  className="text-center text-muted-foreground py-8"
-                >
-                  Carregando…
-                </TableCell>
-              </TableRow>
-            )}
-            {isError && (
-              <TableRow>
-                <TableCell colSpan={colSpanTabela} className="text-center text-destructive py-8">
-                  Erro ao carregar contatos.{" "}
-                  <button
-                    type="button"
-                    disabled={rowsRefetching}
-                    onClick={() => { refetchRows(); refetchTotal(); }}
-                    className="underline hover:no-underline disabled:opacity-50"
-                  >
-                    {rowsRefetching ? "Tentando…" : "Tentar novamente"}
-                  </button>
-                </TableCell>
-              </TableRow>
-            )}
-            {!isLoading && !isError && totalCount === 0 && (
-              <TableRow>
-                <TableCell colSpan={colSpanTabela}>
-                  <EmptyState
-                    icon={Users}
-                    title="Nenhum contato encontrado."
-                    description="Ajuste os filtros ou cadastre um novo contato."
+                <TableHead className="w-8">
+                  <Checkbox
+                    checked={allPagedSelected}
+                    aria-label="Selecionar todos"
+                    onCheckedChange={toggleAll}
                   />
-                </TableCell>
-              </TableRow>
-            )}
-            {contatosPage.map((c) => {
-              const vencido = contatoTemFollowupVencido(c);
-              const hojeAtividade = contatoTemFollowupHoje(c);
-              return (
-                <TableRow key={c.id} className="group">
-                  <TableCell>
-                    <Checkbox
-                      checked={selected.has(c.id)}
-                      aria-label={`Selecionar ${c.nome}`}
-                      onCheckedChange={() => toggleOne(c.id)}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} observacoes={c.observacoes} fonte={c.fonte} />
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    {/* min-w-0 em TODO ancestral flex até o texto (achado real,
-                        2026-08-22): sem isto, um nome de empresa longo dentro do
-                        <Select> (w-auto, sem largura própria) nunca encolhe — ele
-                        cresce e invade visualmente a coluna seguinte, mesmo com a
-                        célula tendo largura fixa. overflow-hidden na TableCell (ver
-                        table.tsx) só recorta quem já tem onde encolher. */}
-                    <div className="flex items-center gap-1 min-w-0">
-                      <div className="min-w-0 flex-1 overflow-hidden">
-                        <InlineSelect
-                          value={c.empresa_id ?? "none"}
-                          placeholder="Selecionar"
-                          options={[
-                            { value: "none", label: "Sem empresa" },
-                            ...empresas.map((e) => ({ value: e.id, label: e.nome })),
-                          ]}
-                          disabled={salvandoCampo.has(`${c.id}:empresa_id`)}
-                          ariaLabel={`Alterar empresa de ${c.nome}`}
-                          onSave={(v) => salvarCampo(c.id, "empresa_id", { empresa_id: v === "none" ? null : v })}
-                        />
-                      </div>
-                      {c.empresa_id && empresaMap[c.empresa_id] && (
-                        // Discretos por padrão, visíveis no hover da LINHA (nunca só da
-                        // célula — mesmo alvo do usuário) — a empresa (texto/select) é a
-                        // informação principal desta coluna, os 2 ícones são controles
-                        // secundários e só precisam aparecer quando relevantes. Anima só
-                        // opacity (propriedade barata, nunca largura/layout).
-                        <span className="flex items-center gap-1 shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                          <Link
-                            to="/empresas/$id"
-                            params={{ id: c.empresa_id }}
-                            title={`Abrir ${empresaMap[c.empresa_id]}`}
-                            aria-label={`Abrir ${empresaMap[c.empresa_id]}`}
-                            className="text-muted-foreground hover:text-accent shrink-0"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                          </Link>
-                          <button
-                            type="button"
-                            title={`Filtrar contatos de ${empresaMap[c.empresa_id]}`}
-                            aria-label={`Filtrar contatos de ${empresaMap[c.empresa_id]}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setFiltro({ empresaId: c.empresa_id ?? undefined });
-                            }}
-                            className="text-muted-foreground hover:text-accent shrink-0"
-                          >
-                            <Filter className="h-3 w-3" />
-                          </button>
-                        </span>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-sm max-w-60">
-                    <ClickableCellValue
-                      title={`${c.cargo} — clique para buscar por este cargo`}
-                      className="truncate max-w-full"
-                      onClick={() => setFiltro({ q: c.cargo || undefined })}
-                    >
-                      {c.cargo}
-                    </ClickableCellValue>
-                    <div className="flex items-center gap-1 min-w-0 text-xs text-muted-foreground -ml-1.5">
-                      <InlineSelect
-                        value={c.area ?? ""}
-                        placeholder="Área"
+                </TableHead>
+                <TableHead className="relative">
+                  <FilterableColumnHeader
+                    label="Contato"
+                    active={Boolean(search.linkedin)}
+                    onClear={() => setFiltro({ linkedin: undefined })}
+                  >
+                    {(close) => (
+                      <SelectFilterList
+                        value={search.linkedin ?? "all"}
+                        options={[
+                          { value: "all", label: "Todos" },
+                          { value: "com", label: "Com LinkedIn" },
+                          { value: "sem", label: "Sem LinkedIn" },
+                        ]}
+                        onSelect={(v) => {
+                          setFiltro({ linkedin: v === "all" ? undefined : (v as "com" | "sem") });
+                          close();
+                        }}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                  <ColumnResizeHandle
+                    onPointerDown={startResize("contato")}
+                    onPointerMove={onResizeMove}
+                    onPointerUp={onResizeUp}
+                    arrastando={colunaArrastando === "contato"}
+                  />
+                </TableHead>
+                <TableHead className="relative">
+                  <FilterableColumnHeader
+                    label="Empresa"
+                    active={fEmpresaList.length > 0}
+                    onClear={() => setFiltro({ empresaId: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fEmpresaList}
+                        options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
+                        onToggle={(v) => toggleFiltroLista("empresaId", fEmpresaList, v)}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                  <ColumnResizeHandle
+                    onPointerDown={startResize("empresa")}
+                    onPointerMove={onResizeMove}
+                    onPointerUp={onResizeUp}
+                    arrastando={colunaArrastando === "empresa"}
+                  />
+                </TableHead>
+                <TableHead className="relative hidden @[1440px]:table-cell">
+                  <FilterableColumnHeader
+                    label="Cargo / Área"
+                    active={fAreaList.length > 0}
+                    onClear={() => setFiltro({ area: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fAreaList}
                         options={AREA_OPTIONS}
-                        disabled={salvandoCampo.has(`${c.id}:area`)}
-                        ariaLabel={`Alterar área de ${c.nome}`}
-                        onSave={(v) => salvarCampo(c.id, "area", { area: v })}
+                        onToggle={(v) => toggleFiltroLista("area", fAreaList, v)}
                       />
-                      <span>·</span>
-                      <span
-                        title={
-                          c.senioridade
-                            ? undefined
-                            : "Senioridade sugerida automaticamente a partir do cargo — clique para ajustar"
-                        }
-                      >
-                        <InlineSelect
-                          value={
-                            c.senioridade ||
-                            classificarSenioridadeContato({
-                              cargo: c.cargo,
-                              areaOriginal: c.area,
-                              observacoes: c.observacoes,
-                            })
-                          }
-                          placeholder="Senioridade"
-                          options={SENIORIDADE_OPTIONS}
-                          disabled={salvandoCampo.has(`${c.id}:senioridade`)}
-                          ariaLabel={`Alterar senioridade de ${c.nome}`}
-                          onSave={(v) => salvarCampo(c.id, "senioridade", { senioridade: v })}
-                        />
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    <InlineMultiSelect
-                      value={normalizarArrayServicosProduto(c.servicos_produtos)}
-                      options={SERVICOS_PRODUTOS_CONTATO}
-                      emptyLabel="Não definido"
-                      align="start"
-                      disabled={salvandoCampo.has(`${c.id}:servicos_produtos`)}
-                      ariaLabel={`Alterar Serviço/Produto de ${c.nome}`}
-                      onSave={(v) => salvarCampo(c.id, "servicos_produtos", { servicos_produtos: normalizarArrayServicosProduto(v) })}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col gap-1 items-start">
-                      <InlineBadgeSelect
-                        value={c.status}
-                        // getOpcoesStatusComLegado (não STATUS_CONTATO puro): mesmo
-                        // padrão já usado em -ContatoDialog.tsx/contatos/$id.tsx/
-                        // empresas/$id.tsx — se o contato ainda tiver um valor legado
-                        // real gravado (ex.: "Abordado"), o Select precisa listar esse
-                        // valor atual também, ou renderiza em branco (achado da
-                        // auditoria de remoção do status "Abordado", 2026-08-13).
-                        options={getOpcoesStatusComLegado(c.status)}
-                        renderBadge={(v) => <StatusBadge value={v} perdaMotivos={v === c.status ? c.perda_motivos : undefined} />}
-                        disabled={salvandoCampo.has(`${c.id}:status`)}
-                        ariaLabel={`Alterar status de ${c.nome}`}
-                        onSave={(v) => {
-                          const patch = aplicarRegraFollowupPorStatus(c, v);
-                          if (v === "Perdido") setPerdaPendente({ id: c.id, patch, statusAnterior: c.status, empresaId: c.empresa_id });
-                          // GAP 1 corrigido (auditoria de histórico operacional,
-                          // 2026-08-25): faltava o 4º argumento `extra` — sem ele,
-                          // fieldMut nunca monta `transicao` (historico.ts), então
-                          // toda troca de status por este dropdown (a tela mais usada
-                          // do CRM para isso) gravava contatos.status sem CAS e sem
-                          // linha em historico_transicoes_status. Mesmo padrão já
-                          // correto em contatos/$id.tsx, empresas/$id.tsx (mudarStatusContato)
-                          // e AtividadesJanelaFixaView.tsx (mudarStatusCadencia).
-                          else
-                            salvarCampo(c.id, "status", patch, {
-                              historicoStatusAnterior: c.status,
-                              empresaId: c.empresa_id,
-                            });
-                        }}
-                      />
-                      <InlineMultiSelect
-                        value={c.canais_conversa ?? []}
-                        options={CANAIS_CONVERSA}
-                        align="start"
-                        disabled={salvandoCampo.has(`${c.id}:canais_conversa`)}
-                        ariaLabel={`Alterar canais de conversa de ${c.nome}`}
-                        onSave={(v) => salvarCampo(c.id, "canais_conversa", { canais_conversa: v })}
-                      />
-                    </div>
-                  </TableCell>
-                  {isAtividadesView && (
-                    <TableCell className="text-sm max-w-[220px]">
-                      <div>{getDescricaoAtividadeContato(c)}</div>
-                      {getTipoAtividadeContato(c) === "verificar_resposta_apresentacao" &&
-                        contatoTemFollowupVencido(c) &&
-                        (() => {
-                          const proximo = getProximoContatoParaAbordagem(
-                            naoAbordadosPorEmpresa[c.empresa_id ?? ""] ?? [],
-                          );
-                          return proximo ? (
-                            <div className="text-xs text-muted-foreground mt-0.5">
-                              Próximo contato sugerido: {proximo.nome}
-                            </div>
-                          ) : null;
-                        })()}
-                    </TableCell>
-                  )}
-                  <TableCell>
-                    <InlineBadgeSelect
-                      value={c.prioridade}
-                      options={PRIORIDADE_CONTATO}
-                      renderBadge={(v) => <PriorityBadge value={v} />}
-                      disabled={salvandoCampo.has(`${c.id}:prioridade`)}
-                      ariaLabel={`Alterar prioridade de ${c.nome}`}
-                      onSave={(v) => salvarCampo(c.id, "prioridade", { prioridade: v })}
-                    />
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    <InlineSelect
-                      value={c.responsavel_id ?? "none"}
-                      options={[
-                        { value: "none", label: "—" },
-                        ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
-                      ]}
-                      disabled={salvandoCampo.has(`${c.id}:responsavel_id`)}
-                      ariaLabel={`Alterar responsável de ${c.nome}`}
-                      onSave={(v) => salvarCampo(c.id, "responsavel_id", { responsavel_id: v === "none" ? null : v })}
-                    />
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    <div className="flex items-center gap-1.5">
-                      <InlineText
-                        type="date"
-                        value={c.proximo_followup}
-                        valueClassName={vencido ? "text-destructive font-medium" : ""}
-                        disabled={salvandoCampo.has(`${c.id}:proximo_followup`)}
-                        onSave={(v) => salvarCampo(c.id, "proximo_followup", { proximo_followup: v || null })}
-                      />
-                      {!isAtividadesView && (
-                        <ActivityBadge vencido={vencido} hoje={hojeAtividade} />
-                      )}
-                    </div>
-                  </TableCell>
-                  {isAtividadesView && (
-                    <TableCell className="text-sm">
-                      <ActivityBadge
-                        vencido={vencido}
-                        hoje={hojeAtividade}
-                        dias={
-                          vencido && c.proximo_followup
-                            ? diasDeAtraso(c.proximo_followup)
-                            : undefined
+                    )}
+                  </FilterableColumnHeader>
+                  <ColumnResizeHandle
+                    onPointerDown={startResize("cargo")}
+                    onPointerMove={onResizeMove}
+                    onPointerUp={onResizeUp}
+                    arrastando={colunaArrastando === "cargo"}
+                  />
+                </TableHead>
+                <TableHead className="relative hidden @[1480px]:table-cell">
+                  <FilterableColumnHeader
+                    label="Serviço/Produto"
+                    active={fServicoProdutoList.length > 0}
+                    onClear={() => setFiltro({ servicoProduto: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fServicoProdutoList}
+                        options={[
+                          { value: "none", label: "Não definido" },
+                          ...SERVICOS_PRODUTOS_CONTATO.map((s) => ({ value: s, label: s })),
+                        ]}
+                        onToggle={(v) =>
+                          toggleFiltroLista("servicoProduto", fServicoProdutoList, v)
                         }
                       />
-                    </TableCell>
-                  )}
-                  <TableCell>
-                    <div className="flex justify-end">
-                      <RowActionsMenu
-                        label={c.nome}
-                        onEdit={() => {
-                          setEditing(c);
-                          setStatusAoAbrirEdicao(c.status);
-                          setOpenDlg(true);
-                        }}
-                        onDelete={() => setToDelete(c)}
-                        deleteDisabled={delMut.isPending && delMut.variables === c.id}
+                    )}
+                  </FilterableColumnHeader>
+                  <ColumnResizeHandle
+                    onPointerDown={startResize("servico")}
+                    onPointerMove={onResizeMove}
+                    onPointerUp={onResizeUp}
+                    arrastando={colunaArrastando === "servico"}
+                  />
+                </TableHead>
+                <TableHead className="relative">
+                  <FilterableColumnHeader
+                    label="Status"
+                    active={fStatusList.length > 0}
+                    onClear={() => setFiltro({ status: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fStatusList}
+                        options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
+                        onToggle={(v) => toggleFiltroLista("status", fStatusList, v)}
                       />
-                    </div>
+                    )}
+                  </FilterableColumnHeader>
+                  <ColumnResizeHandle
+                    onPointerDown={startResize("status")}
+                    onPointerMove={onResizeMove}
+                    onPointerUp={onResizeUp}
+                    arrastando={colunaArrastando === "status"}
+                  />
+                </TableHead>
+                {isAtividadesView && <TableHead>Atividade</TableHead>}
+                <TableHead className="relative hidden @[1200px]:table-cell">
+                  <FilterableColumnHeader
+                    label="Prioridade"
+                    active={fPrioList.length > 0}
+                    onClear={() => setFiltro({ prioridade: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fPrioList}
+                        options={PRIORIDADE_CONTATO.map((p) => ({ value: p, label: p }))}
+                        onToggle={(v) => toggleFiltroLista("prioridade", fPrioList, v)}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                  <ColumnResizeHandle
+                    onPointerDown={startResize("prioridade")}
+                    onPointerMove={onResizeMove}
+                    onPointerUp={onResizeUp}
+                    arrastando={colunaArrastando === "prioridade"}
+                  />
+                </TableHead>
+                <TableHead className="relative hidden @[1000px]:table-cell">
+                  <FilterableColumnHeader
+                    label="Responsável"
+                    active={fRespList.length > 0}
+                    onClear={() => setFiltro({ responsavelId: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fRespList}
+                        options={[
+                          { value: "none", label: "Sem responsável" },
+                          ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
+                        ]}
+                        onToggle={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                  <ColumnResizeHandle
+                    onPointerDown={startResize("responsavel")}
+                    onPointerMove={onResizeMove}
+                    onPointerUp={onResizeUp}
+                    arrastando={colunaArrastando === "responsavel"}
+                  />
+                </TableHead>
+                <TableHead className="relative">
+                  <FilterableColumnHeader
+                    label="Próx. follow-up"
+                    active={Boolean(search.followup)}
+                    onClear={() =>
+                      setFiltro({
+                        followup: undefined,
+                        followupDe: undefined,
+                        followupAte: undefined,
+                      })
+                    }
+                  >
+                    {(close) => (
+                      <FollowupFilterContent
+                        value={search.followup}
+                        de={search.followupDe}
+                        ate={search.followupAte}
+                        onSelect={(preset) => {
+                          setFiltro({
+                            followup: preset,
+                            followupDe: undefined,
+                            followupAte: undefined,
+                          });
+                          if (preset !== "personalizado") close();
+                        }}
+                        onCustomRange={(de, ate) => {
+                          setFiltro({
+                            followup: "personalizado",
+                            followupDe: de,
+                            followupAte: ate,
+                          });
+                          close();
+                        }}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                  <ColumnResizeHandle
+                    onPointerDown={startResize("followup")}
+                    onPointerMove={onResizeMove}
+                    onPointerUp={onResizeUp}
+                    arrastando={colunaArrastando === "followup"}
+                  />
+                </TableHead>
+                {isAtividadesView && <TableHead>Atraso</TableHead>}
+                <TableHead className="w-16">
+                  <span className="sr-only">Ações</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading && (
+                <TableRow>
+                  <TableCell
+                    colSpan={colSpanTabela}
+                    className="text-center text-muted-foreground py-8"
+                  >
+                    Carregando…
                   </TableCell>
                 </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+              )}
+              {isError && (
+                <TableRow>
+                  <TableCell colSpan={colSpanTabela} className="text-center text-destructive py-8">
+                    Erro ao carregar contatos.{" "}
+                    <button
+                      type="button"
+                      disabled={rowsRefetching}
+                      onClick={() => {
+                        refetchListaAtual();
+                      }}
+                      className="underline hover:no-underline disabled:opacity-50"
+                    >
+                      {rowsRefetching ? "Tentando…" : "Tentar novamente"}
+                    </button>
+                  </TableCell>
+                </TableRow>
+              )}
+              {!isLoading && !isError && totalCount === 0 && (
+                <TableRow>
+                  <TableCell colSpan={colSpanTabela}>
+                    <EmptyState
+                      icon={Users}
+                      title="Nenhum contato encontrado."
+                      description="Ajuste os filtros ou cadastre um novo contato."
+                    />
+                  </TableCell>
+                </TableRow>
+              )}
+              {contatosPage.map((c) => (
+                <ContatoRow
+                  key={c.id}
+                  contato={c}
+                  selected={selected.has(c.id)}
+                  isDeleting={delMut.isPending && delMut.variables === c.id}
+                  isAtividadesView={isAtividadesView}
+                  empresaMap={empresaMap}
+                  empresaOptions={empresaOptions}
+                  responsavelOptions={responsavelOptions}
+                  salvandoCampoHas={salvandoCampo.has}
+                  proximoContatoSugerido={
+                    isAtividadesView
+                      ? getProximoContatoParaAbordagem(
+                          naoAbordadosPorEmpresa[c.empresa_id ?? ""] ?? [],
+                        )
+                      : null
+                  }
+                  actions={rowActions}
+                />
+              ))}
+            </TableBody>
+          </Table>
+        </DataTableScrollArea>
         <ListPagination
           page={page}
           totalPages={totalPages}
@@ -1763,7 +1849,7 @@ function ContatosPage() {
             setPage(1);
           }}
         />
-      </Card>
+      </DataTableShell>
 
       <AlertDialog
         open={!!toDelete}
@@ -1820,6 +1906,14 @@ function ContatosPage() {
             { onSuccess: () => setPerdaPendente(null) },
           );
         }}
+      />
+
+      <ConflitoEmpresaDialog
+        open={conflitoEmpresa.dialogAberto}
+        conflito={conflitoEmpresa.conflitoPendente}
+        novoStatus={conflitoEmpresa.novoStatusPendente}
+        onCancel={conflitoEmpresa.cancelar}
+        onConfirm={conflitoEmpresa.confirmar}
       />
     </PageShell>
   );

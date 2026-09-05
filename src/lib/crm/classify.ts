@@ -200,43 +200,14 @@ const SENIORIDADES_LIDERANCA: SenioridadeOficial[] = [
   "Supervisor",
 ];
 
-/**
- * Fonte de dados da régua de senioridade/prioridade, usada pela classificação
- * do CRM na importação (`prepararContatoImportacao.ts`). Não tem mais espelho
- * na extensão de scraping (`LinkedIn Scr Extension/regra-crm.js`, deletado em
- * 2026-08-20 — a extensão virou extração pura, sem classificação nenhuma).
- *
- * A ORDEM de `senioridadePorPrecedencia` É a ordem oficial de checagem (a
- * primeira que bater vence).
- */
-export function lerFonteDeClassificacao() {
-  return {
-    descartar: [...DESCARTAR_ACRONIMO, ...DESCARTAR_RADICAL],
-    tecnico: [...TECNICO],
-    lideranca: [...SENIORIDADES_LIDERANCA],
-    // Termos que fazem C-Level por serem "presidente", tratados fora da lista
-    // porque "Vice President" contém "president" e precisa virar VP, não C-Level.
-    presidente: ["presidente", "president"],
-    vicePresidenteRegex: VICE_PRESIDENTE_REGEX.source,
-    // "Engineer"/"Engenheiro" no tier Especialista, com fronteira de palavra
-    // explícita (nunca substring — bateria dentro de "Engineering" e quebraria
-    // "Engineering Analyst"). Auditoria de 2026-08-13.
-    especialistaEngenheiroRegex: SENIORIDADE_ENGENHEIRO_REGEX.source,
-    senioridadePorPrecedencia: [
-      { senioridade: "C-Level", termos: [...SENIORIDADE_C_LEVEL] },
-      { senioridade: "VP", termos: [...SENIORIDADE_VP] },
-      { senioridade: "Diretor", termos: [...SENIORIDADE_DIRETOR] },
-      { senioridade: "Head", termos: [...SENIORIDADE_HEAD] },
-      { senioridade: "Superintendente", termos: [...SENIORIDADE_SUPERINTENDENTE] },
-      { senioridade: "Gerente", termos: [...SENIORIDADE_GERENTE] },
-      { senioridade: "Coordenador", termos: [...SENIORIDADE_COORDENADOR] },
-      { senioridade: "Especialista", termos: [...SENIORIDADE_ESPECIALISTA] },
-      { senioridade: "Analista", termos: [...SENIORIDADE_ANALISTA] },
-      { senioridade: "Supervisor", termos: [...SENIORIDADE_SUPERVISOR] },
-      { senioridade: "Técnico", termos: [...SENIORIDADE_TECNICO] },
-    ],
-  };
-}
+// lerFonteDeClassificacao() removida na auditoria de saneamento (2026-09-04):
+// existia só para EXPORTAR esta régua e espelhá-la em
+// `LinkedIn Scr Extension/regra-crm.js`, que foi deletado em 2026-08-20 (a
+// extensão de scraping virou extração pura, sem classificação nenhuma). Sem o
+// espelho, a função ficou sem nenhum consumidor — compatibilidade que já
+// tinha acabado. A régua em si continua viva abaixo, em
+// classificarSenioridadePorTexto, e a ORDEM de checagem continua sendo a
+// ordem oficial (a primeira que bater vence).
 
 function classificarSenioridadePorTexto(texto: string): SenioridadeOficial {
   if (containsAny(texto, SENIORIDADE_C_LEVEL) || isPresidenteChefeExecutivo(texto)) return "C-Level";

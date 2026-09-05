@@ -6,9 +6,10 @@
 
 ## [ATUAL] Status oficiais de abordagem (reestruturação de ponta a ponta, 2026-08-08)
 
-Fonte única: `STATUS_ABORDAGEM_OFICIAIS` em `src/lib/crm/situacao.ts` — 10
-status, com **dois caminhos comerciais** a partir de "Conectado" (nunca
-obrigatoriamente sequenciais entre si):
+Fonte única: `STATUS_ABORDAGEM_OFICIAIS` em `src/lib/crm/situacao.ts` — 9
+status (ver nota de atualização 2026-08-11 abaixo — eram 10 nesta
+reestruturação original), com **dois caminhos comerciais** a partir de
+"Conectado" (nunca obrigatoriamente sequenciais entre si):
 
 ```
 Não conectado → Convite enviado → Conectado
@@ -28,8 +29,10 @@ Não conectado → Convite enviado → Conectado
 para webinar/evento) e "Em agendamento" (abordagem direta, reunião
 proposta) são dois caminhos DIFERENTES: um contato pode ir de "Conectado"
 direto para "Em agendamento" sem nunca passar por "Em nutrição".
-"Apresentação enviada" continua oficial (não foi eliminada) e passa a
-compartilhar a MESMA cadência de "Em agendamento" (7 dias, depois mais 7).
+"Apresentação enviada" era oficial neste diagrama original e compartilhava a
+MESMA cadência de "Em agendamento" (7 dias, depois mais 7) — deixou de ser
+oficial em 2026-08-11 (ver nota abaixo); dado legado continua lido/
+respeitado, só não é mais oferecido como destino de transição nova.
 
 "Sem interesse"/"Sem fit" continuam sendo **motivos estruturados** de
 "Perdido" (`MOTIVOS_PERDA`), não status próprios — decisão de uma tarefa

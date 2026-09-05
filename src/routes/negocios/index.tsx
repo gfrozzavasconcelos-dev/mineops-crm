@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
+import { useEmpresasMin } from "@/hooks/useEmpresasMin";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,14 +12,34 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
+import { DataTableShell, DataTableScrollArea } from "@/components/DataTableShell";
 import { EmptyState } from "@/components/EmptyState";
 import { RowActionsMenu } from "@/components/RowActionsMenu";
 import { toast } from "sonner";
@@ -25,24 +47,53 @@ import { Plus, X, Handshake } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { isPerdaMotivosValido } from "@/lib/crm/situacao";
 import {
-  protegerPatchPerdaMotivos, protegerPatchPrazoNegocios, PRAZO_OPORTUNIDADES_DISPONIVEL,
+  protegerPatchPerdaMotivos,
+  protegerPatchPrazoNegocios,
+  PRAZO_OPORTUNIDADES_DISPONIVEL,
 } from "@/lib/crm/schemaFlags";
 import { STATUS_NEGOCIO, TIPO_VENDA, PERIODO_CONTRATADO, MOEDAS } from "@/lib/crm/constants";
-import { formatDateBR, formatMoeda, sanitizeSearchText, escapeIlike, mensagemErroAmigavel } from "@/lib/crm/format";
+import { invalidarCacheNegocios } from "@/lib/crm/cacheKeys";
 import {
-  NEGOCIO_VIEWS, type NegocioView, isNegocioView,
-  statusPermitidosPorView, calcularStatsNegocios, validarPrazoNegocio,
+  formatDateBR,
+  formatMoeda,
+  sanitizeSearchText,
+  escapeIlike,
+  mensagemErroAmigavel,
+} from "@/lib/crm/format";
+import {
+  NEGOCIO_VIEWS,
+  type NegocioView,
+  isNegocioView,
+  statusPermitidosPorView,
+  calcularStatsNegocios,
+  validarPrazoNegocio,
+  normalizarStatusNegocio,
 } from "@/lib/crm/negocios";
 import {
-  QUERY_KEY_NEGOCIO_CONTATOS, queryKeyNegocioContatosPorPagina, substituirVinculosNegocioContato,
+  QUERY_KEY_NEGOCIO_CONTATOS,
+  queryKeyNegocioContatosPorPagina,
+  substituirVinculosNegocioContato,
 } from "@/lib/crm/negocioContatos";
 import { NegocioDialog } from "./-NegocioDialog";
 import { OptionalFilters } from "@/components/OptionalFilters";
 import { ActiveFilterChip } from "@/components/FilterableColumnHeader";
 
 type NegociosSearch = {
-  view?: NegocioView; empresaId?: string; status?: string; responsavel?: string;
-  tipoVenda?: string; criarNovo?: string;
+  view?: NegocioView;
+  empresaId?: string;
+  status?: string;
+  responsavel?: string;
+  tipoVenda?: string;
+  criarNovo?: string;
+  // Pré-preenchimento vindo de "Registrar Negócio" numa Oportunidade Ganha
+  // (/oportunidades) — nunca um vínculo persistido (schema atual de `negocios`
+  // não tem `oportunidade_id`, ver relatório da reestruturação de Pipeline),
+  // só copia os valores reais da oportunidade de origem para o diálogo de
+  // criação no instante do clique. Nome do parâmetro (nomeSugerido/
+  // valorSugerido) deixa essa natureza explícita — nunca confundir com um
+  // campo do banco.
+  nomeSugerido?: string;
+  valorSugerido?: string;
 };
 
 export const Route = createFileRoute("/negocios/")({
@@ -57,21 +108,41 @@ export const Route = createFileRoute("/negocios/")({
     // TanStack Router faz JSON.parse dos valores, então "1"/"true" viram number/boolean
     // e disparam um redirect de canonicalização — uma palavra não numérica evita isso.
     criarNovo: search.criarNovo === "sim" ? "sim" : undefined,
+    nomeSugerido: typeof search.nomeSugerido === "string" ? search.nomeSugerido : undefined,
+    valorSugerido: typeof search.valorSugerido === "string" ? search.valorSugerido : undefined,
   }),
 });
 
 const PAGE_SIZE = 20;
 
 export type Negocio = {
-  id: string; nome: string; empresa_id: string | null; responsavel_id: string | null;
-  status: string; produto: string; tipo_venda: string | null;
-  quantidade_licencas: number | null; tipo_licenca: string | null;
-  periodo_contratado: string | null; duracao_meses: number | null;
-  valor_licenca: number | null; valor_total: number | null; moeda: string;
-  inclui_suporte: boolean; inclui_treinamento: boolean; inclui_consultoria: boolean;
-  data_envio_proposta: string | null; data_prevista_fechamento: string | null;
-  proximo_followup: string | null; probabilidade: number | null;
-  observacoes: string | null; link_proposta: string | null; motivo_perda: string | null;
+  id: string;
+  nome: string;
+  empresa_id: string | null;
+  responsavel_id: string | null;
+  status: string;
+  produto: string;
+  tipo_venda: string | null;
+  quantidade_licencas: number | null;
+  tipo_licenca: string | null;
+  periodo_contratado: string | null;
+  duracao_meses: number | null;
+  valor_licenca: number | null;
+  valor_total: number | null;
+  moeda: string;
+  inclui_suporte: boolean;
+  inclui_treinamento: boolean;
+  inclui_consultoria: boolean;
+  // data_envio_proposta/data_prevista_fechamento/probabilidade continuam colunas
+  // reais no banco (não removidas — ver relatório da reestruturação de
+  // Pipeline), mas deixaram de ser conceito CENTRAL de Negócio (pré-venda,
+  // hoje pertence só a Oportunidade) — por isso saíram do tipo usado pela UI
+  // de Negócio. `data_envio_proposta`/`data_prevista_fechamento` continuam
+  // lidas por negocios/$id.tsx só como histórico legado, se presentes.
+  proximo_followup: string | null;
+  observacoes: string | null;
+  link_proposta: string | null;
+  motivo_perda: string | null;
   perda_motivos: string[] | null;
   /** Texto da próxima ação e prioridade — migration 20260713110000 aplicada
    * em 2026-07-14. Guardados por PRAZO_OPORTUNIDADES_DISPONIVEL mesmo assim (defensivo). */
@@ -81,11 +152,19 @@ export type Negocio = {
 export type NegocioForm = Partial<Negocio> & { contatoIds?: string[] };
 export type Empresa = { id: string; nome: string };
 export type Responsavel = { id: string; nome: string };
-type NegocioContato = { negocio_id: string; contato: { id: string; nome: string; linkedin: string | null } | null };
+type NegocioContato = {
+  negocio_id: string;
+  contato: { id: string; nome: string; linkedin: string | null } | null;
+};
 
 const EMPTY: NegocioForm = {
-  nome: "", status: "Proposta em preparação", produto: "SIMUL8", moeda: "BRL",
-  probabilidade: 20, inclui_suporte: false, inclui_treinamento: false, inclui_consultoria: false,
+  nome: "",
+  status: "Ativo",
+  produto: "SIMUL8",
+  moeda: "BRL",
+  inclui_suporte: false,
+  inclui_treinamento: false,
+  inclui_consultoria: false,
   contatoIds: [],
   // "Média" por padrão (mesmo default da coluna no banco) — removido pelo
   // protegerPatchPrazoNegocios enquanto a flag for false, sem efeito.
@@ -132,22 +211,34 @@ function NegociosPage() {
   const [buscaDebounced, setBuscaDebounced] = useState("");
   const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
 
-  const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min"],
-    queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
-  });
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
-  });
-  const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
-  const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
+  const { data: empresas = [] } = useEmpresasMin();
+  const { data: responsaveis = [] } = useResponsaveis();
+  const empresaMap = useMemo(
+    () => Object.fromEntries(empresas.map((e) => [e.id, e.nome])),
+    [empresas],
+  );
+  const respMap = useMemo(
+    () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
+    [responsaveis],
+  );
 
-  // Total geral (sem nenhum filtro) — só para o texto "N negócios" do cabeçalho.
+  // Total geral (sem nenhum filtro) — só para o texto "N negócios" do
+  // cabeçalho. Achado real da auditoria sistêmica (2026-08-27, mesmo padrão
+  // já corrigido em empresas/index.tsx): com `view === "todos"` e nenhum
+  // filtro manual ativo, este total é EXATAMENTE igual ao `total` filtrado
+  // (mesma query, mesmo resultado) — buscar os dois repetia a mesma
+  // requisição HEAD duas vezes. Nesses casos a query fica `enabled: false` e
+  // reaproveita `total`; só busca separado quando algum filtro realmente
+  // reduz `total` abaixo do total geral.
+  const semFiltrosAtivos =
+    !buscaSan && fEmpresa === "all" && fResp === "all" && fStatus === "all" && fTipoVenda === "all";
   const { data: totalNegociosCadastrados = 0 } = useQuery({
     queryKey: ["negocios-total-count"],
+    enabled: view === "todos" && !semFiltrosAtivos,
     queryFn: async () => {
-      const { count, error } = await supabase.from("negocios").select("id", { count: "exact", head: true });
+      const { count, error } = await supabase
+        .from("negocios")
+        .select("id", { count: "exact", head: true });
       if (error) throw error;
       return count ?? 0;
     },
@@ -157,16 +248,31 @@ function NegociosPage() {
   // /negocios?criarNovo=sim&empresaId=<id> (link "Novo negócio" a partir da página da empresa).
   useEffect(() => {
     if (search.criarNovo === "sim") {
-      setEditing({ ...EMPTY, empresa_id: search.empresaId });
+      setEditing({
+        ...EMPTY,
+        empresa_id: search.empresaId,
+        // Vindo de "Registrar Negócio" numa Oportunidade Ganha — só prefill,
+        // nunca um vínculo persistido (ver comentário de NegociosSearch acima).
+        ...(search.nomeSugerido ? { nome: search.nomeSugerido } : {}),
+        ...(search.valorSugerido ? { valor_total: Number(search.valorSugerido) || null } : {}),
+      });
       setOpenDlg(true);
-      // Limpa o parâmetro assim que consumido (achado desta auditoria — bug
+      // Limpa os parâmetros assim que consumidos (achado desta auditoria — bug
       // real corrigido): sem isso, fechar o diálogo sem salvar e voltar a
       // esta mesma URL (botão Voltar, link compartilhado, nova aba) reabria
       // o diálogo sozinho, sem nenhuma ação do usuário.
-      navigate({ search: (prev) => ({ ...prev, criarNovo: undefined }), replace: true });
+      navigate({
+        search: (prev) => ({
+          ...prev,
+          criarNovo: undefined,
+          nomeSugerido: undefined,
+          valorSugerido: undefined,
+        }),
+        replace: true,
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.criarNovo, search.empresaId]);
+  }, [search.criarNovo, search.empresaId, search.nomeSugerido, search.valorSugerido]);
 
   // Filtros manuais (busca, empresa, responsável, status, tipo de venda) — aplicados no
   // SERVIDOR tanto na query paginada (+ view) quanto na de stats (sem view, ver abaixo).
@@ -188,9 +294,9 @@ function NegociosPage() {
       // truncava silenciosamente em 1000 linhas (limite padrão do PostgREST) —
       // os totais dos cards (soma/contagem por status) ficariam incorretos sem
       // aviso caso o conjunto filtrado de negócios um dia passe desse volume.
-      const rows = await fetchAllRows<{ status: string; valor_total: number | null; probabilidade: number | null }>(
+      const rows = await fetchAllRows<{ status: string; valor_total: number | null }>(
         "negocios",
-        "status,valor_total,probabilidade",
+        "status,valor_total",
         (q) => {
           if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
           if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
@@ -253,7 +359,7 @@ function NegociosPage() {
         supabase
           .from("negocios")
           .select(
-            "id,nome,empresa_id,responsavel_id,status,produto,tipo_venda,quantidade_licencas,tipo_licenca,periodo_contratado,duracao_meses,valor_licenca,valor_total,moeda,inclui_suporte,inclui_treinamento,inclui_consultoria,data_envio_proposta,data_prevista_fechamento,proximo_followup,probabilidade,observacoes,link_proposta,motivo_perda,perda_motivos,proxima_acao,prioridade,created_at",
+            "id,nome,empresa_id,responsavel_id,status,produto,tipo_venda,quantidade_licencas,tipo_licenca,periodo_contratado,duracao_meses,valor_licenca,valor_total,moeda,inclui_suporte,inclui_treinamento,inclui_consultoria,proximo_followup,observacoes,link_proposta,motivo_perda,perda_motivos,proxima_acao,prioridade,created_at",
           )
           .abortSignal(signal),
       );
@@ -309,15 +415,28 @@ function NegociosPage() {
   const saveMut = useMutation({
     mutationFn: async (payload: NegocioForm) => {
       if (!payload.nome?.trim()) throw new Error("Nome do negócio é obrigatório");
-      if (payload.status === "Perdida" && !isPerdaMotivosValido(payload.perda_motivos)) {
+      // Auditoria de métricas (2026-09-02): comparava só o literal legado
+      // "Perdida" — a régua atual (STATUS_NEGOCIO_ALIASES, negocios.ts) já
+      // normaliza "Perdida" para "Encerrado" e o formulário (getOpcoesStatusNegocioComLegado)
+      // só oferece "Encerrado" como destino novo — salvar um negócio como
+      // "Encerrado" pelo fluxo real nunca disparava esta validação, deixando
+      // um negócio encerrado sem motivo de perda registrado.
+      // normalizarStatusNegocio cobre os dois literais (legado e atual) com
+      // a mesma régua usada no resto do CRM, nunca uma segunda comparação.
+      if (
+        normalizarStatusNegocio(payload.status) === "Encerrado" &&
+        !isPerdaMotivosValido(payload.perda_motivos)
+      ) {
         throw new Error("Selecione ao menos um motivo da perda antes de salvar.");
       }
       // Validação de prazo só roda quando a migration está aplicada — antes disso
       // os campos nem existem no formulário/banco.
       if (PRAZO_OPORTUNIDADES_DISPONIVEL) {
         const erroPrazo = validarPrazoNegocio({
-          status: payload.status ?? "", proxima_acao: payload.proxima_acao,
-          proximo_followup: payload.proximo_followup, prioridade: payload.prioridade,
+          status: payload.status ?? "",
+          proxima_acao: payload.proxima_acao,
+          proximo_followup: payload.proximo_followup,
+          prioridade: payload.prioridade,
         });
         if (erroPrazo) throw new Error(erroPrazo);
       }
@@ -327,14 +446,16 @@ function NegociosPage() {
       // sem isso, string vazia digitada e apagada no diálogo ficava gravada
       // como "" em vez de null (achado da auditoria global). Nunca converte
       // ausência (undefined, campo não tocado) em vazio nem o contrário.
-      const clean = protegerPatchPrazoNegocios(protegerPatchPerdaMotivos({
-        ...rest,
-        nome: rest.nome!.trim(),
-        link_proposta: rest.link_proposta || null,
-        proxima_acao: rest.proxima_acao || null,
-        motivo_perda: rest.motivo_perda || null,
-        observacoes: rest.observacoes || null,
-      }));
+      const clean = protegerPatchPrazoNegocios(
+        protegerPatchPerdaMotivos({
+          ...rest,
+          nome: rest.nome!.trim(),
+          link_proposta: rest.link_proposta || null,
+          proxima_acao: rest.proxima_acao || null,
+          motivo_perda: rest.motivo_perda || null,
+          observacoes: rest.observacoes || null,
+        }),
+      );
       let negocioId = payload.id;
       if (negocioId) {
         // GAP real corrigido (2ª auditoria desta tarefa): este diálogo geral
@@ -345,7 +466,10 @@ function NegociosPage() {
         // o status mudou, separa a transição atômica (RPC) do resto do
         // patch (campos comuns, sem CAS/histórico — nunca foram transição).
         const atual = paged.find((n) => n.id === negocioId);
-        const { status, motivo_perda, perda_motivos, ...camposComuns } = clean as Record<string, unknown> & { status?: string };
+        const { status, motivo_perda, perda_motivos, ...camposComuns } = clean as Record<
+          string,
+          unknown
+        > & { status?: string };
         if (atual && status !== undefined && status !== atual.status) {
           const atualizarPerda = motivo_perda !== undefined || perda_motivos !== undefined;
           const { data, error } = await supabase.rpc("crm_transicao_status_negocio", {
@@ -361,14 +485,22 @@ function NegociosPage() {
           });
           if (error) throw error;
           if (!(data as { ok?: boolean } | null)?.ok) {
-            throw new Error("Este negócio já foi atualizado por outra ação — atualize a tela antes de tentar de novo.");
+            throw new Error(
+              "Este negócio já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
+            );
           }
           if (Object.keys(camposComuns).length > 0) {
-            const { error: erroResto } = await supabase.from("negocios").update(camposComuns as never).eq("id", negocioId);
+            const { error: erroResto } = await supabase
+              .from("negocios")
+              .update(camposComuns as never)
+              .eq("id", negocioId);
             if (erroResto) throw erroResto;
           }
         } else {
-          const { error } = await supabase.from("negocios").update(clean as never).eq("id", negocioId);
+          const { error } = await supabase
+            .from("negocios")
+            .update(clean as never)
+            .eq("id", negocioId);
           if (error) throw error;
         }
       } else {
@@ -377,45 +509,43 @@ function NegociosPage() {
         // nunca registrava o status inicial em historico_transicoes_negocio.
         // Best-effort (nunca bloqueia o cadastro já confirmado): criação não
         // tem CAS-worthy race, então é um INSERT direto, não a RPC.
-        const { data, error } = await supabase.from("negocios").insert(clean as never).select("id").single();
+        const { data, error } = await supabase
+          .from("negocios")
+          .insert(clean as never)
+          .select("id")
+          .single();
         if (error) throw error;
         negocioId = (data as { id: string }).id;
         if (negocioId && (clean as { status?: string }).status) {
-          const { error: erroHistorico } = await supabase.from("historico_transicoes_negocio").insert({
-            negocio_id: negocioId,
-            empresa_id: (clean as { empresa_id?: string | null }).empresa_id ?? null,
-            status_anterior: null,
-            status_novo: (clean as { status: string }).status,
-            responsavel_id: (clean as { responsavel_id?: string | null }).responsavel_id ?? null,
-            origem_alteracao: "pagina_negocio",
-          } as never);
-          if (erroHistorico) console.error("[historico_transicoes_negocio] falha ao registrar status inicial (não bloqueante)", erroHistorico);
+          const { error: erroHistorico } = await supabase
+            .from("historico_transicoes_negocio")
+            .insert({
+              negocio_id: negocioId,
+              empresa_id: (clean as { empresa_id?: string | null }).empresa_id ?? null,
+              status_anterior: null,
+              status_novo: (clean as { status: string }).status,
+              responsavel_id: (clean as { responsavel_id?: string | null }).responsavel_id ?? null,
+              origem_alteracao: "pagina_negocio",
+            } as never);
+          if (erroHistorico)
+            console.error(
+              "[historico_transicoes_negocio] falha ao registrar status inicial (não bloqueante)",
+              erroHistorico,
+            );
         }
       }
       await substituirVinculosNegocioContato(supabase, negocioId, contatoIds ?? []);
     },
-    onSuccess: (_data, payload) => {
-      qc.invalidateQueries({ queryKey: ["negocios"] });
-      qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
-      // Achado desta auditoria: nenhum mutation de negócios invalidava o Dashboard —
-      // "Oportunidades abertas" e "Atividades de hoje/atrasadas" (que somam negocios
-      // em aberto) só refletiam a mudança depois do staleTime (30s) expirar sozinho.
-      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
-      // Prefixo sem id — usado pela página de detalhe da Empresa (achado da auditoria de publicação).
-      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
-      qc.invalidateQueries({ queryKey: ["negocios-stats"] });
-      qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
-      // Salvar aqui pode mudar proxima_acao/proximo_followup/prioridade/status,
-      // que afetam a central de Atividades — chave estreitada (achado da
-      // auditoria de performance) para não refazer contatos/tarefas/oportunidades.
-      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
-      // Edição de negócio existente: sem isso, a página de detalhe (["negocio", id])
-      // mostrava o valor antigo por até 30s (achado do check-up pós-segurança).
-      if (payload.id) qc.invalidateQueries({ queryKey: ["negocio", payload.id] });
+    onSuccess: () => {
+      // Escreve `negocios`, `negocios_contatos` e `historico_transicoes_negocio`
+      // — todos cobertos pelo conjunto único.
+      invalidarCacheNegocios(qc);
       toast.success("Negócio salvo");
-      setOpenDlg(false); setEditing(null);
+      setOpenDlg(false);
+      setEditing(null);
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível salvar o negócio.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível salvar o negócio.")),
   });
 
   const delMut = useMutation({
@@ -423,19 +553,12 @@ function NegociosPage() {
       const { error } = await supabase.from("negocios").delete().eq("id", id);
       if (error) throw error;
     },
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: ["negocios"] });
-      qc.invalidateQueries({ queryKey: ["dashboard", "negocios"] });
-      // Simetria com saveMut acima — excluir também deve limpar estes caches (achado da auditoria de publicação).
-      qc.invalidateQueries({ queryKey: [QUERY_KEY_NEGOCIO_CONTATOS] });
-      qc.invalidateQueries({ queryKey: ["negocios-por-empresa"] });
-      qc.invalidateQueries({ queryKey: ["negocios-stats"] });
-      qc.invalidateQueries({ queryKey: ["negocios-total-count"] });
-      qc.invalidateQueries({ queryKey: ["atividades", "negocios"] });
-      qc.invalidateQueries({ queryKey: ["negocio", id] });
+    onSuccess: () => {
+      invalidarCacheNegocios(qc);
       toast.success("Negócio removido");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível excluir o negócio.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível excluir o negócio.")),
   });
 
   function openEdit(n: Negocio) {
@@ -452,12 +575,20 @@ function NegociosPage() {
             ? "Carregando negócios…"
             : isError
               ? "Erro ao carregar negócios — tente atualizar a página."
-              : `${totalNegociosCadastrados} negócios · ${total} exibidos`
+              : `${semFiltrosAtivos ? total : totalNegociosCadastrados} negócios · ${total} exibidos`
         }
         actions={
-          <Dialog open={openDlg} onOpenChange={(o) => { setOpenDlg(o); if (!o) setEditing(null); }}>
+          <Dialog
+            open={openDlg}
+            onOpenChange={(o) => {
+              setOpenDlg(o);
+              if (!o) setEditing(null);
+            }}
+          >
             <DialogTrigger asChild>
-              <Button onClick={() => setEditing({ ...EMPTY })}><Plus className="h-4 w-4 mr-1" /> Novo negócio</Button>
+              <Button onClick={() => setEditing({ ...EMPTY })}>
+                <Plus className="h-4 w-4 mr-1" /> Novo negócio
+              </Button>
             </DialogTrigger>
             <NegocioDialog
               value={editing}
@@ -479,7 +610,9 @@ function NegociosPage() {
               {[
                 view !== "todos" ? NEGOCIO_VIEWS.find((v) => v.key === view)?.label : null,
                 search.empresaId ? `Empresa: ${empresaMap[search.empresaId] ?? "—"}` : null,
-              ].filter(Boolean).join(" · ")}
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           </span>
           <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={limparFiltros}>
@@ -491,13 +624,34 @@ function NegociosPage() {
       {/* "…" enquanto statsLoading — nunca "0" (achado da auditoria de 2026-08-13:
           "0" ali por 1 frame lê como "nenhum negócio nesta categoria", não como
           "ainda carregando"; mesmo padrão já usado em AbaQualidadeDados). */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 mb-3">
-        <Indicator label="Propostas enviadas" value={statsLoading ? "…" : stats.enviadas.count} hint={statsLoading ? undefined : formatMoeda(stats.enviadas.valor)} view="propostas-enviadas" currentView={view} />
-        <Indicator label="Em negociação" value={statsLoading ? "…" : stats.emNegociacao.count} hint={statsLoading ? undefined : formatMoeda(stats.emNegociacao.valor)} view="em-negociacao" currentView={view} />
-        <Indicator label="Ganhos" value={statsLoading ? "…" : stats.ganhos.count} hint={statsLoading ? undefined : formatMoeda(stats.ganhos.valor)} tone="success" view="ganhos" currentView={view} />
-        <Indicator label="Perdidos" value={statsLoading ? "…" : stats.perdidos.count} hint={statsLoading ? undefined : formatMoeda(stats.perdidos.valor)} tone="destructive" view="perdidos" currentView={view} />
-        <Indicator label="Valor em aberto" value={statsLoading ? "…" : formatMoeda(stats.valorAberto)} view="valor-em-aberto" currentView={view} />
-        <Indicator label="Valor ponderado" value={statsLoading ? "…" : formatMoeda(stats.valorPonderado)} view="valor-ponderado" currentView={view} />
+      <div className="grid grid-cols-2 @lg:grid-cols-4 gap-2 mb-3">
+        <Indicator
+          label="Ativos"
+          value={statsLoading ? "…" : stats.ativos.count}
+          hint={statsLoading ? undefined : formatMoeda(stats.ativos.valor)}
+          tone="success"
+          view="ativos"
+          currentView={view}
+        />
+        <Indicator
+          label="Em renovação"
+          value={statsLoading ? "…" : stats.emRenovacao.count}
+          hint={statsLoading ? undefined : formatMoeda(stats.emRenovacao.valor)}
+          view="em-renovacao"
+          currentView={view}
+        />
+        <Indicator
+          label="Encerrados"
+          value={statsLoading ? "…" : stats.encerrados.count}
+          hint={statsLoading ? undefined : formatMoeda(stats.encerrados.valor)}
+          tone="destructive"
+          view="encerrados"
+          currentView={view}
+        />
+        <Indicator
+          label="Valor contratado"
+          value={statsLoading ? "…" : formatMoeda(stats.valorContratado)}
+        />
       </div>
 
       {/* Empresa/Status/TipoVenda/Responsável não têm equivalente completo nos 6
@@ -540,35 +694,80 @@ function NegociosPage() {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="opt-filtro-empresa-negocio">Empresa</Label>
             <Select value={draftEmpresa} onValueChange={setDraftEmpresa}>
-              <SelectTrigger id="opt-filtro-empresa-negocio"><SelectValue placeholder="Empresa" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todas empresas</SelectItem>{empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}</SelectContent>
+              <SelectTrigger id="opt-filtro-empresa-negocio">
+                <SelectValue placeholder="Empresa" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas empresas</SelectItem>
+                {empresas.map((e) => (
+                  <SelectItem key={e.id} value={e.id}>
+                    {e.nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="opt-filtro-status-negocio">Status</Label>
             <Select value={draftStatus} onValueChange={setDraftStatus}>
-              <SelectTrigger id="opt-filtro-status-negocio"><SelectValue placeholder="Status" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todos status</SelectItem>{STATUS_NEGOCIO.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              <SelectTrigger id="opt-filtro-status-negocio">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos status</SelectItem>
+                {STATUS_NEGOCIO.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="opt-filtro-tipovenda-negocio">Tipo de venda</Label>
             <Select value={draftTipoVenda} onValueChange={setDraftTipoVenda}>
-              <SelectTrigger id="opt-filtro-tipovenda-negocio"><SelectValue placeholder="Tipo de venda" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todos tipos</SelectItem>{TIPO_VENDA.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+              <SelectTrigger id="opt-filtro-tipovenda-negocio">
+                <SelectValue placeholder="Tipo de venda" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos tipos</SelectItem>
+                {TIPO_VENDA.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="opt-filtro-resp-negocio">Responsável</Label>
             <Select value={draftResp} onValueChange={setDraftResp}>
-              <SelectTrigger id="opt-filtro-resp-negocio"><SelectValue placeholder="Responsável" /></SelectTrigger>
-              <SelectContent><SelectItem value="all">Todos responsáveis</SelectItem>{responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}</SelectContent>
+              <SelectTrigger id="opt-filtro-resp-negocio">
+                <SelectValue placeholder="Responsável" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos responsáveis</SelectItem>
+                {responsaveis.map((r) => (
+                  <SelectItem key={r.id} value={r.id}>
+                    {r.nome}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
           </div>
         </OptionalFilters>
-        {fEmpresa !== "all" && <ActiveFilterChip label={`Empresa: ${empresaMap[fEmpresa] ?? "—"}`} onRemove={() => setFEmpresa("all")} />}
-        {fStatus !== "all" && <ActiveFilterChip label={`Status: ${fStatus}`} onRemove={() => setFStatus("all")} />}
-        {fTipoVenda !== "all" && <ActiveFilterChip label={`Tipo: ${fTipoVenda}`} onRemove={() => setFTipoVenda("all")} />}
+        {fEmpresa !== "all" && (
+          <ActiveFilterChip
+            label={`Empresa: ${empresaMap[fEmpresa] ?? "—"}`}
+            onRemove={() => setFEmpresa("all")}
+          />
+        )}
+        {fStatus !== "all" && (
+          <ActiveFilterChip label={`Status: ${fStatus}`} onRemove={() => setFStatus("all")} />
+        )}
+        {fTipoVenda !== "all" && (
+          <ActiveFilterChip label={`Tipo: ${fTipoVenda}`} onRemove={() => setFTipoVenda("all")} />
+        )}
         {fResp !== "all" && (
           <ActiveFilterChip
             label={`Responsável: ${responsaveis.find((r) => r.id === fResp)?.nome ?? "—"}`}
@@ -577,49 +776,78 @@ function NegociosPage() {
         )}
       </div>
 
-      <Card>
+      <DataTableShell>
+        <DataTableScrollArea>
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Negócio</TableHead>
               <TableHead>Empresa</TableHead>
-              <TableHead>Contatos envolvidos</TableHead>
+              {/* Progressive disclosure (achado real, medido com dados
+                  representativos via fixture local de verificação — nunca
+                  gravado no banco): a única coluna que ainda causava scroll
+                  horizontal contido em 1366px era esta, a mais secundária da
+                  grade (metadado de apoio, não decisório como Valor/Status/
+                  Vigência/Próx. follow-up). Mesmo idioma @container de
+                  Contatos/Empresas. */}
+              <TableHead className="hidden @[1150px]:table-cell">Contato(s)</TableHead>
+              <TableHead>Produto</TableHead>
+              <TableHead>Tipo</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Valor</TableHead>
               <TableHead>Licenças</TableHead>
-              <TableHead>Tempo de uso</TableHead>
-              <TableHead>Envio</TableHead>
+              <TableHead>Vigência</TableHead>
               <TableHead>Próx. follow-up</TableHead>
-              <TableHead>Prob.</TableHead>
               <TableHead>Responsável</TableHead>
-              <TableHead className="w-20"><span className="sr-only">Ações</span></TableHead>
+              <TableHead className="w-20">
+                <span className="sr-only">Ações</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {isLoading && (
+              <TableRow>
+                <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
+                  Carregando…
+                </TableCell>
+              </TableRow>
+            )}
             {isError && (
               <TableRow>
                 <TableCell colSpan={12} className="text-center text-destructive py-8">
                   Erro ao carregar negócios.{" "}
-                  <button type="button" disabled={isRefetching} onClick={() => refetch()} className="underline hover:no-underline disabled:opacity-50">
+                  <button
+                    type="button"
+                    disabled={isRefetching}
+                    onClick={() => refetch()}
+                    className="underline hover:no-underline disabled:opacity-50"
+                  >
                     {isRefetching ? "Tentando…" : "Tentar novamente"}
                   </button>
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && !isError && total === 0 && (
-              <TableRow><TableCell colSpan={12}>
-                <EmptyState
-                  icon={Handshake}
-                  title="Nenhum negócio encontrado."
-                  description="Crie um negócio quando houver proposta, negociação ou oportunidade comercial concreta."
-                  action={
-                    <Button size="sm" onClick={() => { setEditing({ ...EMPTY }); setOpenDlg(true); }}>
-                      <Plus className="h-4 w-4 mr-1" /> Novo negócio
-                    </Button>
-                  }
-                />
-              </TableCell></TableRow>
+              <TableRow>
+                <TableCell colSpan={12}>
+                  <EmptyState
+                    icon={Handshake}
+                    title="Nenhum negócio encontrado."
+                    description="Crie um negócio quando uma Oportunidade for ganha — Negócio representa contrato/venda fechada, não pré-venda."
+                    action={
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setEditing({ ...EMPTY });
+                          setOpenDlg(true);
+                        }}
+                      >
+                        <Plus className="h-4 w-4 mr-1" /> Novo negócio
+                      </Button>
+                    }
+                  />
+                </TableCell>
+              </TableRow>
             )}
             {paged.map((n) => {
               const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
@@ -628,33 +856,75 @@ function NegociosPage() {
                 <TableRow key={n.id}>
                   <TableCell>
                     <div className="max-w-[200px] truncate" title={n.nome}>
-                      <Link to="/negocios/$id" params={{ id: n.id }} className="font-medium hover:underline hover:text-accent">{n.nome}</Link>
+                      <Link
+                        to="/negocios/$id"
+                        params={{ id: n.id }}
+                        className="font-medium hover:underline hover:text-accent"
+                      >
+                        {n.nome}
+                      </Link>
                     </div>
-                    {n.tipo_venda && <div className="text-xs text-muted-foreground">{n.tipo_venda}</div>}
                   </TableCell>
                   <TableCell className="text-sm">
-                    {n.empresa_id && empresaMap[n.empresa_id]
-                      ? <Link to="/empresas/$id" params={{ id: n.empresa_id }} className="hover:underline hover:text-accent">{empresaMap[n.empresa_id]}</Link>
-                      : <span className="text-muted-foreground">—</span>}
+                    {n.empresa_id && empresaMap[n.empresa_id] ? (
+                      <Link
+                        to="/empresas/$id"
+                        params={{ id: n.empresa_id }}
+                        className="hover:underline hover:text-accent"
+                      >
+                        {empresaMap[n.empresa_id]}
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
                   </TableCell>
-                  <TableCell className="text-sm max-w-[200px] truncate" title={contatosDoNegocio.map((c) => c.nome).join(", ") || undefined}>
-                    {contatosDoNegocio.length === 0
-                      ? <span className="text-muted-foreground">—</span>
-                      : contatosDoNegocio.map((c, i) => (
-                          <span key={c.id}>
-                            {i > 0 && ", "}
-                            <Link to="/contatos/$id" params={{ id: c.id }} className="hover:underline hover:text-accent">{c.nome}</Link>
-                          </span>
-                        ))}
+                  <TableCell
+                    className="text-sm max-w-[200px] truncate hidden @[1150px]:table-cell"
+                    title={contatosDoNegocio.map((c) => c.nome).join(", ") || undefined}
+                  >
+                    {contatosDoNegocio.length === 0 ? (
+                      <span className="text-muted-foreground">—</span>
+                    ) : (
+                      contatosDoNegocio.map((c, i) => (
+                        <span key={c.id}>
+                          {i > 0 && ", "}
+                          <Link
+                            to="/contatos/$id"
+                            params={{ id: c.id }}
+                            className="hover:underline hover:text-accent"
+                          >
+                            {c.nome}
+                          </Link>
+                        </span>
+                      ))
+                    )}
                   </TableCell>
-                  <TableCell><StatusBadge value={n.status} /></TableCell>
+                  <TableCell className="text-sm">{n.produto || "—"}</TableCell>
+                  <TableCell className="text-sm">{n.tipo_venda || "—"}</TableCell>
+                  <TableCell>
+                    <StatusBadge value={n.status} />
+                  </TableCell>
                   <TableCell className="text-sm">{formatMoeda(n.valor_total, n.moeda)}</TableCell>
-                  <TableCell className="text-sm">{n.quantidade_licencas ?? "—"}{n.tipo_licenca ? ` · ${n.tipo_licenca}` : ""}</TableCell>
-                  <TableCell className="text-sm">{n.duracao_meses ? `${n.duracao_meses} meses` : "—"}{n.periodo_contratado ? ` · ${n.periodo_contratado}` : ""}</TableCell>
-                  <TableCell className="text-sm">{formatDateBR(n.data_envio_proposta)}</TableCell>
-                  <TableCell className={`text-sm ${vencido ? "text-destructive font-medium" : ""}`}>{formatDateBR(n.proximo_followup)}</TableCell>
-                  <TableCell className="text-sm">{n.probabilidade != null ? `${n.probabilidade}%` : "—"}</TableCell>
-                  <TableCell className="text-sm">{respMap[n.responsavel_id ?? ""] ?? "—"}</TableCell>
+                  <TableCell className="text-sm">
+                    {n.quantidade_licencas ?? "—"}
+                    {n.tipo_licenca ? ` · ${n.tipo_licenca}` : ""}
+                  </TableCell>
+                  {/* "Vigência" = duração/período contratados — colunas de data absoluta
+                      (início/vencimento) exigem `data_inicio` em `negocios`, que não
+                      existe no schema atual (gap identificado e documentado no relatório
+                      da reestruturação de Pipeline; migration proposta, não aplicada). */}
+                  <TableCell className="text-sm">
+                    {n.duracao_meses
+                      ? `${n.duracao_meses} ${n.duracao_meses === 1 ? "mês" : "meses"}`
+                      : "—"}
+                    {n.periodo_contratado ? ` · ${n.periodo_contratado}` : ""}
+                  </TableCell>
+                  <TableCell className={`text-sm ${vencido ? "text-destructive font-medium" : ""}`}>
+                    {formatDateBR(n.proximo_followup)}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {respMap[n.responsavel_id ?? ""] ?? "—"}
+                  </TableCell>
                   <TableCell>
                     <div className="flex justify-end">
                       <RowActionsMenu
@@ -670,10 +940,22 @@ function NegociosPage() {
             })}
           </TableBody>
         </Table>
-        <ListPagination page={safePage} totalPages={totalPages} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
-      </Card>
+        </DataTableScrollArea>
+        <ListPagination
+          page={safePage}
+          totalPages={totalPages}
+          totalItems={total}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPage}
+        />
+      </DataTableShell>
 
-      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
+      <AlertDialog
+        open={!!toDelete}
+        onOpenChange={(o) => {
+          if (!o) setToDelete(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remover negócio?</AlertDialogTitle>
@@ -685,7 +967,9 @@ function NegociosPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={delMut.isPending}
-              onClick={() => { if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) }); }}
+              onClick={() => {
+                if (toDelete) delMut.mutate(toDelete.id, { onSuccess: () => setToDelete(null) });
+              }}
             >
               Remover
             </AlertDialogAction>
@@ -696,14 +980,36 @@ function NegociosPage() {
   );
 }
 
-function Indicator({ label, value, hint, tone, view, currentView }: {
-  label: string; value: number | string; hint?: string; tone?: "success" | "destructive";
-  view?: NegocioView; currentView?: NegocioView;
+function Indicator({
+  label,
+  value,
+  hint,
+  tone,
+  view,
+  currentView,
+}: {
+  label: string;
+  value: number | string;
+  hint?: string;
+  tone?: "success" | "destructive";
+  view?: NegocioView;
+  currentView?: NegocioView;
 }) {
-  const toneClass = tone === "success" ? "text-success" : tone === "destructive" ? "text-destructive" : "text-primary";
+  const toneClass =
+    tone === "success"
+      ? "text-success"
+      : tone === "destructive"
+        ? "text-destructive"
+        : "text-primary";
   const ativo = !!view && view === currentView;
   const card = (
-    <Card className={view ? `transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full ${ativo ? "border-accent ring-1 ring-accent/40" : ""}` : "h-full"}>
+    <Card
+      className={
+        view
+          ? `transition-colors hover:border-accent hover:shadow-sm cursor-pointer h-full ${ativo ? "border-accent ring-1 ring-accent/40" : ""}`
+          : "h-full"
+      }
+    >
       <CardContent className="p-3">
         <div className="text-xs uppercase tracking-wide text-muted-foreground">{label}</div>
         <div className={`text-lg font-semibold mt-0.5 ${toneClass}`}>{value}</div>

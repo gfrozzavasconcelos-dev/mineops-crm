@@ -142,11 +142,11 @@ test("detectarIdiomaContatoExt (extensão) produz EXATAMENTE o mesmo idioma que 
 test("caso de referência do produto (Adrien Vlieghe / BESIX) nos 3 idiomas: CRM e extensão concordam no texto exato", () => {
   const esperados: Record<string, string> = {
     Português:
-      "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+      "Olá, Adrien! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na BESIX e gostaria de me conectar.",
     Inglês:
-      "Hello, Adrien! I saw your work at BESIX and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a Minitab simulation software. Simulation helps identify bottlenecks, test scenarios and support decisions. Can we connect?",
+      "Hello, Adrien! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at BESIX and would like to connect.",
     Espanhol:
-      "¡Hola, Adrien! Vi tu trayectoria en BESIX y me gustaría presentarme. Represento a EC Projetos, partner oficial en América Latina de SIMUL8, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectarnos?",
+      "¡Hola, Adrien! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en BESIX y me gustaría conectar.",
   };
   for (const idioma of IDIOMAS_DISPONIVEIS) {
     assert.equal(
@@ -174,9 +174,9 @@ test("(2026-08-20) caso de referência do produto (Adrien Vlieghe / BESIX) para 
     Português:
       "Boa tarde, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da BESIX e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
     Inglês:
-      "Good afternoon, Adrien! Thank you for connecting. I've been following the context of the industry and of BESIX, and I believe we can add value to each other's work over time. I'd like to share a brief material about SIMUL8, the tool we use for process simulation and decision-making support. If this topic makes sense for you, I'm happy to talk further. Talk soon!",
+      "Good afternoon, Adrien! Thank you for connecting. Following the context of the industry and of BESIX, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you.",
     Espanhol:
-      "¡Buenas tardes, Adrien! Gracias por la conexión. He estado siguiendo el contexto del sector y de BESIX, y creo que con el tiempo podemos sumar nuestros conocimientos. Aprovecho para compartir un material breve sobre SIMUL8, la herramienta que utilizamos para simulación de procesos y apoyo a la toma de decisiones. Si el tema tiene sentido para usted, quedo a disposición para conversar. ¡Hasta pronto!",
+      "¡Buenas tardes, Adrien! Gracias por la conexión. Siguiendo el contexto del sector y de BESIX, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   };
   for (const idioma of IDIOMAS_DISPONIVEIS) {
     assert.equal(
@@ -190,14 +190,32 @@ test("(2026-08-20) caso de referência do produto (Adrien Vlieghe / BESIX) para 
   }
 });
 
-test('(2026-08-24) caso de referência do produto (Adrien Vlieghe / BESIX) para o "Convite Reunião", nos 3 idiomas: CRM e extensão concordam no texto exato', () => {
+// Caso EXATO pedido pelo produto (2026-09-02, correção pontual — revisão
+// final) para ABORDAGEM — travado nos dois lados (CRM + extensão).
+test('TESTE EXATO do produto (Diego / Aegea Saneamento / Português) para "Abordagem": CRM e extensão concordam no texto exato', () => {
+  const esperado =
+    "Boa tarde, Diego! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da Aegea Saneamento e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!";
+  assert.equal(
+    gerarMensagemPrimeiroContato({ nome: "Diego", empresa: "Aegea Saneamento" }, "Português"),
+    esperado,
+  );
+  assert.equal(
+    ext.gerarMensagemPrimeiroContatoExt(
+      { nome: "Diego", empresa: "Aegea Saneamento" },
+      "Português",
+    ),
+    esperado,
+  );
+});
+
+test('(2026-09-02) caso de referência do produto (Adrien Vlieghe / BESIX) para o "Convite Reunião", nos 3 idiomas: CRM e extensão concordam no texto exato', () => {
   const esperados: Record<string, string> = {
     Português:
-      "Boa tarde, Adrien! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a BESIX a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar o software e sua aplicação ao seu negócio?",
+      "Boa tarde, Adrien! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a BESIX a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
     Inglês:
-      "Good afternoon, Adrien! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like BESIX assess capacity and support decision-making for project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the software and its application to your business?",
+      "Good morning, Adrien. At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like BESIX assess capacity and support decisions on project implementation, expansion, and resource sizing. We've worked with market players such as Cargill, BAMIN, CBA, and ArcelorMittal. Would you be interested in a brief conversation so I can show you how SIMUL8 could apply to your context?",
     Espanhol:
-      "¡Buenas tardes, Adrien! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas como BESIX a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tendría interés en una breve conversación para que pueda presentarle el software y su aplicación en su negocio?",
+      "Buenos días, Adrien. En EC Projetos, utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas como BESIX a evaluar capacidad y apoyar decisiones en la implantación de proyectos, la expansión y el dimensionamiento de recursos. Trabajamos con players del mercado como Cargill, BAMIN, CBA y ArcelorMittal. ¿Le interesaría una breve conversación para presentarle la utilidad de SIMUL8 en su contexto?",
   };
   for (const idioma of IDIOMAS_DISPONIVEIS) {
     assert.equal(
@@ -209,6 +227,20 @@ test('(2026-08-24) caso de referência do produto (Adrien Vlieghe / BESIX) para 
       esperados[idioma],
     );
   }
+});
+
+// Caso EXATO pedido pelo produto — travado nos dois lados (CRM + extensão).
+test('TESTE EXATO do produto (Diego / Aegea Saneamento / Português) para "Convite Reunião": CRM e extensão concordam no texto exato', () => {
+  const esperado =
+    "Boa tarde, Diego! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a Aegea Saneamento a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?";
+  assert.equal(
+    gerarMensagemConviteReuniao({ nome: "Diego", empresa: "Aegea Saneamento" }, "Português"),
+    esperado,
+  );
+  assert.equal(
+    ext.gerarMensagemConviteReuniaoExt({ nome: "Diego", empresa: "Aegea Saneamento" }, "Português"),
+    esperado,
+  );
 });
 
 test("o bloco gerado em linkedin-utils.js está com o conteúdo em dia (rodar `npm run sync:extension-mensagens` se este teste falhar)", () => {

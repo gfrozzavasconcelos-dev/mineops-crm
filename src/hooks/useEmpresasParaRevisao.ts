@@ -18,9 +18,16 @@ import type { EmpresaDuplicavel } from "@/lib/crm/duplicadosEmpresas";
  * Fica em `src/hooks/` porque é infraestrutura de dados compartilhada entre
  * componentes, não regra de negócio (que vive em `src/lib/crm/`).
  */
-export function useEmpresasParaRevisao() {
+/**
+ * `enabled` (default `true`, opcional): Indicadores Comerciais só precisa
+ * desta consulta quando a aba "Qualidade dos dados" está aberta — `/duplicados`
+ * (que nunca passa este parâmetro) continua buscando sempre, sem mudança de
+ * comportamento.
+ */
+export function useEmpresasParaRevisao(enabled = true) {
   return useQuery({
     queryKey: ["duplicados", "empresas-revisao"],
+    enabled,
     queryFn: () =>
       fetchAllRows<EmpresaDuplicavel>(
         "empresas",

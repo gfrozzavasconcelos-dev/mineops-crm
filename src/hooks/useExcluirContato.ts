@@ -36,18 +36,14 @@ export function criarOpcoesExcluirContato(
       // Fonte única (achado da auditoria global): antes duplicava manualmente
       // o mesmo conjunto de 8 chaves já centralizado em cacheKeys.ts — risco
       // de drift se uma chave nova fosse adicionada só num dos dois lugares.
-      invalidarCacheContatos(qc);
-      // Prefixo (sem o id da empresa/contato específico) — invalida qualquer
-      // página da empresa que esteja montada agora. Específico da exclusão,
-      // não faz parte do conjunto comum de criar/editar.
-      qc.invalidateQueries({ queryKey: ["contatos-por-empresa"] });
-      // REMOVE (não invalida) só o registro que acabou de ser excluído — pega
+      // `contatoExcluidoId` pede ao conjunto único que pule a página de
+      // detalhe DESTE contato (e só dela) — ver a justificativa do erro 406 em
+      // cacheKeys.ts. As páginas de detalhe dos outros contatos continuam
+      // sendo invalidadas normalmente.
+      invalidarCacheContatos(qc, { contatoExcluidoId: id });
+      // REMOVE (não invalida) o registro que acabou de ser excluído — pega
       // ["contato", id] e ["contato", id, "ultima-perda"] pelo mesmo prefixo,
-      // sem afetar o cache de nenhum outro contato. `invalidateQueries` aqui
-      // dispararia um refetch de ["contato", id] enquanto a página de detalhe
-      // ainda está montada (antes do navigate abaixo terminar) — como o
-      // registro já não existe, a consulta usa `.single()` e o Supabase
-      // responde 406 (achado da validação manual desta tarefa).
+      // sem afetar o cache de nenhum outro contato.
       qc.removeQueries({ queryKey: ["contato", id] });
       toast.success("Contato excluído");
       opts?.onSuccess?.(id);

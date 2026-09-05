@@ -397,6 +397,7 @@ export type Database = {
       }
       historico_transicoes_status: {
         Row: {
+          anula_transicao_id: string | null
           contato_id: string
           created_at: string
           data_transicao: string
@@ -409,6 +410,7 @@ export type Database = {
           status_novo: string
         }
         Insert: {
+          anula_transicao_id?: string | null
           contato_id: string
           created_at?: string
           data_transicao?: string
@@ -421,6 +423,7 @@ export type Database = {
           status_novo: string
         }
         Update: {
+          anula_transicao_id?: string | null
           contato_id?: string
           created_at?: string
           data_transicao?: string
@@ -1140,8 +1143,17 @@ export type Database = {
         }
         Returns: Json
       }
+      crm_marcar_transicao_como_corretiva: {
+        Args: {
+          p_contato_id: string
+          p_transicao_corretiva_id: string
+          p_transicao_corrigida_id: string
+        }
+        Returns: Json
+      }
       crm_transicao_status_contato: {
         Args: {
+          p_anula_transicao_id?: string
           p_contato_id: string
           p_empresa_id?: string
           p_observacao?: string
@@ -1201,11 +1213,24 @@ export type Database = {
           p_status_negocio_atividade: string[]
           p_status_tarefa_com_atividade: string[]
           p_status_tarefa_nao_encerrado: string[]
+          p_vencido_ate: string
         }
         Returns: Json
       }
       dashboard_valores_distintos: { Args: never; Returns: Json }
       immutable_unaccent: { Args: { "": string }; Returns: string }
+      leads_contagem_por_status_prioridade: {
+        Args: {
+          p_areas: string[]
+          p_busca_pattern: string | null
+          p_empresa_ids: string[]
+          p_empresa_ids_busca: string[]
+          p_responsavel_ids: string[]
+          p_senioridades: string[]
+          p_status_list: string[]
+        }
+        Returns: Json
+      }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
       unaccent: { Args: { "": string }; Returns: string }

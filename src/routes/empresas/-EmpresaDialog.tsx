@@ -13,6 +13,7 @@ import { SEGMENTOS, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constan
 import { isEmpresaNaoMapeada } from "@/lib/crm/situacao";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErroAmigavel } from "@/lib/crm/format";
+import { invalidarCacheEmpresas } from "@/lib/crm/cacheKeys";
 import type { Empresa, Responsavel } from "./index";
 
 /**
@@ -184,18 +185,10 @@ export function EmpresaFormDialog({
         if (error) throw error;
       }
     },
-    onSuccess: (_data, payload) => {
-      qc.invalidateQueries({ queryKey: ["empresas"] });
-      // Só invalida "empresas" — este formulário só grava na tabela empresas, não em
-      // contatos/tarefas/oportunidades/negocios (ver mesma nota em contatos/index.tsx).
-      qc.invalidateQueries({ queryKey: ["dashboard", "empresas"] });
-      // Criar empresa muda o total geral e o universo de ids (migração server-side).
-      qc.invalidateQueries({ queryKey: ["empresas-total-count"] });
-      qc.invalidateQueries({ queryKey: ["empresas-ids"] });
-      // Edição (payload.id definido): sem isso, abrir a página de detalhe logo
-      // depois de editar na listagem mostrava o valor antigo até o staleTime
-      // expirar (achado do check-up — mesma classe de bug em negócios/tarefas).
-      if (payload.id) qc.invalidateQueries({ queryKey: ["empresa", payload.id] });
+    onSuccess: () => {
+      // Só o conjunto de EMPRESAS — este formulário não grava em
+      // contatos/tarefas/oportunidades/negocios.
+      invalidarCacheEmpresas(qc);
       toast.success("Empresa salva");
       onOpenChange(false);
     },

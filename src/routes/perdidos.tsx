@@ -2,13 +2,28 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useEmpresasMin } from "@/hooks/useEmpresasMin";
+import { useResponsaveis } from "@/hooks/useResponsaveis";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { MultiSelectFilterList, ActiveFilterChip } from "@/components/FilterableColumnHeader";
 import { PriorityBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
@@ -23,12 +38,18 @@ import { isFollowupVencido, isFollowupHoje } from "@/lib/crm/atividades";
 const PAGE_SIZE = 50;
 
 type ContatoPerdido = {
-  id: string; nome: string; empresa_id: string | null; cargo: string;
-  prioridade: string; proximo_followup: string | null; responsavel_id: string | null;
-  linkedin: string | null; motivo_perda: string | null; perda_motivos: string[] | null;
+  id: string;
+  nome: string;
+  empresa_id: string | null;
+  cargo: string;
+  prioridade: string;
+  proximo_followup: string | null;
+  responsavel_id: string | null;
+  linkedin: string | null;
+  motivo_perda: string | null;
+  perda_motivos: string[] | null;
   fonte: string | null;
 };
-type Empresa = { id: string; nome: string };
 type Responsavel = { id: string; nome: string };
 
 type PerdidosSearch = {
@@ -51,7 +72,9 @@ export const Route = createFileRoute("/perdidos")({
 /** "id1,id2,id3" <-> string[] — evita um array vazio virar `motivos=` na URL. */
 function motivosParaArray(csv: string | undefined): MotivoPerda[] {
   if (!csv) return [];
-  return csv.split(",").filter((m): m is MotivoPerda => (MOTIVOS_PERDA as readonly string[]).includes(m));
+  return csv
+    .split(",")
+    .filter((m): m is MotivoPerda => (MOTIVOS_PERDA as readonly string[]).includes(m));
 }
 
 /**
@@ -83,24 +106,34 @@ function PerdidosPage() {
     navigate({ search: (prev) => ({ ...prev, ...patch }) });
   }
 
-  useEffect(() => { setPage(1); }, [
-    buscaDebounced, search.empresaId, search.responsavelId, search.motivos,
-  ]);
+  useEffect(() => {
+    setPage(1);
+  }, [buscaDebounced, search.empresaId, search.responsavelId, search.motivos]);
 
-  const { data: empresas = [] } = useQuery({
-    queryKey: ["empresas-min"],
-    queryFn: async () => (await supabase.from("empresas").select("id,nome").order("nome")).data as Empresa[] ?? [],
-  });
-  const { data: responsaveis = [] } = useQuery({
-    queryKey: ["responsaveis"],
-    queryFn: async () => (await supabase.from("responsaveis").select("id,nome").order("nome")).data as Responsavel[] ?? [],
-  });
-  const empresaMap = useMemo(() => Object.fromEntries(empresas.map((e) => [e.id, e.nome])), [empresas]);
-  const respMap = useMemo(() => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])), [responsaveis]);
+  const { data: empresas = [] } = useEmpresasMin();
+  const { data: responsaveis = [] } = useResponsaveis();
+  const empresaMap = useMemo(
+    () => Object.fromEntries(empresas.map((e) => [e.id, e.nome])),
+    [empresas],
+  );
+  const respMap = useMemo(
+    () => Object.fromEntries(responsaveis.map((r) => [r.id, r.nome])),
+    [responsaveis],
+  );
 
-  const { data: resultado, isLoading, isError, refetch } = useQuery({
+  const {
+    data: resultado,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: [
-      "perdidos", buscaDebounced, search.empresaId, search.responsavelId, search.motivos, page,
+      "perdidos",
+      buscaDebounced,
+      search.empresaId,
+      search.responsavelId,
+      search.motivos,
+      page,
     ],
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
@@ -154,7 +187,8 @@ function PerdidosPage() {
       const porContato: Record<string, string> = {};
       for (const t of data ?? []) {
         // Já ordenado desc — a primeira ocorrência de cada contato é a mais recente.
-        if (!porContato[t.contato_id as string]) porContato[t.contato_id as string] = t.data_transicao as string;
+        if (!porContato[t.contato_id as string])
+          porContato[t.contato_id as string] = t.data_transicao as string;
       }
       return porContato;
     },
@@ -162,14 +196,25 @@ function PerdidosPage() {
 
   const filtrosAtivos: { label: string; onRemove: () => void }[] = [
     ...(search.empresaId && empresaMap[search.empresaId]
-      ? [{ label: `Empresa: ${empresaMap[search.empresaId]}`, onRemove: () => setFiltro({ empresaId: undefined }) }]
+      ? [
+          {
+            label: `Empresa: ${empresaMap[search.empresaId]}`,
+            onRemove: () => setFiltro({ empresaId: undefined }),
+          },
+        ]
       : []),
     ...(search.responsavelId && respMap[search.responsavelId]
-      ? [{ label: `Responsável: ${respMap[search.responsavelId]}`, onRemove: () => setFiltro({ responsavelId: undefined }) }]
+      ? [
+          {
+            label: `Responsável: ${respMap[search.responsavelId]}`,
+            onRemove: () => setFiltro({ responsavelId: undefined }),
+          },
+        ]
       : []),
     ...motivosAtivos.map((m) => ({
       label: `Motivo: ${MOTIVO_PERDA_LABEL[m]}`,
-      onRemove: () => setFiltro({ motivos: motivosAtivos.filter((x) => x !== m).join(",") || undefined }),
+      onRemove: () =>
+        setFiltro({ motivos: motivosAtivos.filter((x) => x !== m).join(",") || undefined }),
     })),
   ];
 
@@ -180,34 +225,59 @@ function PerdidosPage() {
       <PageHeader
         title="Perdidos"
         description={
-          isLoading ? "Carregando…" : isError ? "Erro ao carregar contatos — tente atualizar a página." : `${total} contato${total === 1 ? "" : "s"}`
+          isLoading
+            ? "Carregando…"
+            : isError
+              ? "Erro ao carregar contatos — tente atualizar a página."
+              : `${total} contato${total === 1 ? "" : "s"}`
         }
         actions={<VoltarDashboardButton />}
       />
       <p className="text-sm text-muted-foreground -mt-4 mb-4">
-        Contatos perdidos — consulte, segmente e recupere oportunidades encerradas. "Retornar depois" marca quem
-        o próprio lead pediu para reavaliar mais tarde, com data de follow-up.
+        Contatos perdidos — consulte, segmente e recupere oportunidades encerradas. "Retornar
+        depois" marca quem o próprio lead pediu para reavaliar mais tarde, com data de follow-up.
       </p>
 
       <Card className="p-2.5 mb-3 space-y-2">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
           <DebouncedSearchInput
             value={buscaDebounced}
-            onDebouncedChange={(v) => { setBuscaDebounced(v); setFiltro({ busca: v || undefined }); }}
+            onDebouncedChange={(v) => {
+              setBuscaDebounced(v);
+              setFiltro({ busca: v || undefined });
+            }}
             placeholder="Buscar por nome ou cargo…"
           />
-          <Select value={search.empresaId ?? "all"} onValueChange={(v) => setFiltro({ empresaId: v === "all" ? undefined : v })}>
-            <SelectTrigger aria-label="Filtrar por empresa"><SelectValue placeholder="Empresa" /></SelectTrigger>
+          <Select
+            value={search.empresaId ?? "all"}
+            onValueChange={(v) => setFiltro({ empresaId: v === "all" ? undefined : v })}
+          >
+            <SelectTrigger aria-label="Filtrar por empresa">
+              <SelectValue placeholder="Empresa" />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todas as empresas</SelectItem>
-              {empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}
+              {empresas.map((e) => (
+                <SelectItem key={e.id} value={e.id}>
+                  {e.nome}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
-          <Select value={search.responsavelId ?? "all"} onValueChange={(v) => setFiltro({ responsavelId: v === "all" ? undefined : v })}>
-            <SelectTrigger aria-label="Filtrar por responsável"><SelectValue placeholder="Responsável" /></SelectTrigger>
+          <Select
+            value={search.responsavelId ?? "all"}
+            onValueChange={(v) => setFiltro({ responsavelId: v === "all" ? undefined : v })}
+          >
+            <SelectTrigger aria-label="Filtrar por responsável">
+              <SelectValue placeholder="Responsável" />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos os responsáveis</SelectItem>
-              {responsaveis.map((r) => <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>)}
+              {responsaveis.map((r) => (
+                <SelectItem key={r.id} value={r.id}>
+                  {r.nome}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -244,7 +314,9 @@ function PerdidosPage() {
         </div>
         {filtrosAtivos.length > 0 && (
           <div className="flex flex-wrap gap-1.5 pt-1">
-            {filtrosAtivos.map((f) => <ActiveFilterChip key={f.label} label={f.label} onRemove={f.onRemove} />)}
+            {filtrosAtivos.map((f) => (
+              <ActiveFilterChip key={f.label} label={f.label} onRemove={f.onRemove} />
+            ))}
           </div>
         )}
       </Card>
@@ -263,20 +335,34 @@ function PerdidosPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
+            {isLoading && (
+              <TableRow>
+                <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                  Carregando…
+                </TableCell>
+              </TableRow>
+            )}
             {!isLoading && isError && (
-              <TableRow><TableCell colSpan={7} className="text-center text-destructive py-8">
-                Erro ao carregar contatos — <button type="button" className="underline" onClick={() => refetch()}>tentar novamente</button>.
-              </TableCell></TableRow>
+              <TableRow>
+                <TableCell colSpan={7} className="text-center text-destructive py-8">
+                  Erro ao carregar contatos —{" "}
+                  <button type="button" className="underline" onClick={() => refetch()}>
+                    tentar novamente
+                  </button>
+                  .
+                </TableCell>
+              </TableRow>
             )}
             {!isLoading && !isError && rows.length === 0 && (
-              <TableRow><TableCell colSpan={7}>
-                <EmptyState
-                  icon={RotateCcw}
-                  title="Nenhum contato perdido encontrado."
-                  description="Ajuste os filtros ou remova algum para ver mais resultados."
-                />
-              </TableCell></TableRow>
+              <TableRow>
+                <TableCell colSpan={7}>
+                  <EmptyState
+                    icon={RotateCcw}
+                    title="Nenhum contato perdido encontrado."
+                    description="Ajuste os filtros ou remova algum para ver mais resultados."
+                  />
+                </TableCell>
+              </TableRow>
             )}
             {rows.map((c) => {
               const motivos = c.perda_motivos ?? [];
@@ -285,38 +371,70 @@ function PerdidosPage() {
               return (
                 <TableRow key={c.id}>
                   <TableCell className="text-sm">
-                    <ContatoNomeLinkedin id={c.id} nome={c.nome} linkedin={c.linkedin} fonte={c.fonte} />
+                    <ContatoNomeLinkedin
+                      id={c.id}
+                      nome={c.nome}
+                      linkedin={c.linkedin}
+                      fonte={c.fonte}
+                    />
                   </TableCell>
                   <TableCell className="text-sm">
-                    {c.empresa_id && empresaMap[c.empresa_id]
-                      ? <Link to="/empresas/$id" params={{ id: c.empresa_id }} className="hover:underline hover:text-accent">{empresaMap[c.empresa_id]}</Link>
-                      : "—"}
+                    {c.empresa_id && empresaMap[c.empresa_id] ? (
+                      <Link
+                        to="/empresas/$id"
+                        params={{ id: c.empresa_id }}
+                        className="hover:underline hover:text-accent"
+                      >
+                        {empresaMap[c.empresa_id]}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
                   </TableCell>
                   <TableCell className="text-sm max-w-[220px]">
                     {motivos.length > 0 ? (
                       <span className="inline-flex flex-wrap gap-1">
                         {motivos.map((m) => (
-                          <span key={m} className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground">
+                          <span
+                            key={m}
+                            className="text-xs px-1.5 py-0.5 rounded bg-secondary text-secondary-foreground"
+                          >
                             {MOTIVO_PERDA_LABEL[m as MotivoPerda] ?? m}
                           </span>
                         ))}
                       </span>
                     ) : c.motivo_perda ? (
                       <span className="text-muted-foreground truncate">{c.motivo_perda}</span>
-                    ) : "—"}
+                    ) : (
+                      "—"
+                    )}
                   </TableCell>
-                  <TableCell className={`text-sm ${vencido ? "text-destructive font-medium" : hoje ? "text-warning-foreground font-medium" : ""}`}>
+                  <TableCell
+                    className={`text-sm ${vencido ? "text-destructive font-medium" : hoje ? "text-warning-foreground font-medium" : ""}`}
+                  >
                     {formatDateBR(c.proximo_followup)}
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{formatDateBR(datasPerda[c.id] ?? null)}</TableCell>
-                  <TableCell className="text-sm">{respMap[c.responsavel_id ?? ""] ?? "—"}</TableCell>
-                  <TableCell><PriorityBadge value={c.prioridade} /></TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {formatDateBR(datasPerda[c.id] ?? null)}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {respMap[c.responsavel_id ?? ""] ?? "—"}
+                  </TableCell>
+                  <TableCell>
+                    <PriorityBadge value={c.prioridade} />
+                  </TableCell>
                 </TableRow>
               );
             })}
           </TableBody>
         </Table>
-        <ListPagination page={page} totalPages={totalPages} totalItems={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
+        <ListPagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={total}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPage}
+        />
       </Card>
     </PageShell>
   );

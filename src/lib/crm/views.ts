@@ -56,7 +56,7 @@ export type ContatoView =
   | "convite-enviado"
   | "abordados"
   | "conversa-ativa"
-  | "apresentacao-enviada"
+  | "sem-proxima-acao"
   | "encerrados"
   | "perdidos";
 
@@ -69,7 +69,16 @@ export const CONTATOS_VIEWS: { key: ContatoView; label: string }[] = [
   { key: "convite-enviado", label: "Convite enviado" },
   { key: "abordados", label: "Abordados" },
   { key: "conversa-ativa", label: "Em conversa ativa" },
-  { key: "apresentacao-enviada", label: "Apresentação enviada" },
+  // Drill-down exato de Indicadores Comerciais (Operação, "Contatos sem
+  // próxima ação") — mesma régua de contatoAtivoSemProximaAcao (atividades.ts),
+  // nunca uma segunda régua: filtra pelo domínio de status derivado dela
+  // (STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL) + proximo_followup nulo.
+  { key: "sem-proxima-acao", label: "Sem próxima ação" },
+  // Removida nesta limpeza de legado (2026-08-27): "apresentacao-enviada"
+  // filtrava literalmente `status === "Apresentação enviada"`, valor que
+  // deixou de ser status oficial em 2026-08-11 — a tab só servia para
+  // navegar o backlog legado. Contato com esse literal continua acessível
+  // em "Abordados"/"Em conversa ativa"/busca; nenhum dado foi alterado.
   { key: "encerrados", label: "Encerrados" },
   // Substitui a antiga view "sem-interesse" (status descontinuado nesta tarefa —
   // "Sem interesse" agora é motivo de "Perdido", não status). "Perdidos" filtra

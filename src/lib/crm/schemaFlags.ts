@@ -92,24 +92,18 @@ export function comSelectPrazoNegocios(colunas: string): string {
 /** `contatos.verificacoes_convite`/`verificacao_convite_em` — migration 20260715130000 (aplicada em 2026-07-15). Regra "Verificações sem aceite", ver src/lib/crm/verificacoesAceite.ts. */
 export const VERIFICACOES_ACEITE_DISPONIVEL = true;
 
-/**
- * Remove `verificacoes_convite`/`verificacao_convite_em` de um patch/insert
- * antes de enviar ao Supabase, enquanto VERIFICACOES_ACEITE_DISPONIVEL for
- * `false` — mesmo padrão de protegerPatchPerdaMotivos. Quando a flag virar
- * `true`, devolve o objeto inalterado.
- */
-export function protegerPatchVerificacoesAceite<T extends Record<string, unknown>>(patch: T): T {
-  if (VERIFICACOES_ACEITE_DISPONIVEL) return patch;
-  if (!("verificacoes_convite" in patch) && !("verificacao_convite_em" in patch)) return patch;
-  const resto = { ...patch };
-  delete (resto as Record<string, unknown>).verificacoes_convite;
-  delete (resto as Record<string, unknown>).verificacao_convite_em;
-  return resto as T;
-}
+// protegerPatchVerificacoesAceite() removida na auditoria de saneamento
+// (2026-09-04): era a guarda para quando VERIFICACOES_ACEITE_DISPONIVEL fosse
+// `false`, mas a migration 20260715130000 foi aplicada em 2026-07-15 e a flag
+// é `true` desde então — a função virou um `return patch` incondicional, e
+// nunca teve consumidor nenhum. As outras guardas deste arquivo continuam
+// porque protegem flags que AINDA podem ser `false`.
 
 /** Acrescenta ",verificacoes_convite,verificacao_convite_em" a uma lista de colunas de SELECT de `contatos` só quando as colunas já existirem no banco. */
 export function comSelectVerificacoesAceite(colunas: string): string {
-  return VERIFICACOES_ACEITE_DISPONIVEL ? `${colunas},verificacoes_convite,verificacao_convite_em` : colunas;
+  return VERIFICACOES_ACEITE_DISPONIVEL
+    ? `${colunas},verificacoes_convite,verificacao_convite_em`
+    : colunas;
 }
 
 /**
@@ -153,6 +147,32 @@ export function podeFiltrarServicosProdutos(): boolean {
 }
 
 /**
+ * `historico_transicoes_status.anula_transicao_id` — APLICADA em 2026-09-05
+ * pela migration `20260905120000_consolidar_crm_transicao_status_contato.sql`
+ * (a `20260901120000` original nunca foi aplicada: foi arquivada em
+ * `supabase/migrations_archive/` porque criaria uma sobrecarga de 9 args ao
+ * lado da de 8 e reintroduziria a duplicação de marcos — todo o conteúdo dela
+ * está na consolidação, já combinado com a idempotência).
+ *
+ * Confirmado por leitura direta do banco vivo antes de virar `true`:
+ * `information_schema.columns` tem a coluna, `pg_constraint` tem o check
+ * `historico_transicoes_status_anula_nao_autorreferente`, `pg_indexes` tem o
+ * índice parcial, e `pg_proc` mostra UMA única assinatura de
+ * `crm_transicao_status_contato` (9 args) + `crm_marcar_transicao_como_corretiva`.
+ *
+ * Sustenta a distinção entre histórico BRUTO (nunca apagado) e histórico
+ * comercial EFETIVO (`resolverTransicoesEfetivas` em indicadores.ts): uma
+ * transição com `anula_transicao_id` setado é uma CORREÇÃO OPERACIONAL
+ * explícita da transição referenciada, nunca uma nova passagem comercial real.
+ */
+export const CORRECAO_TRANSICAO_STATUS_DISPONIVEL = true;
+
+/** Acrescenta ",id,anula_transicao_id" a uma lista de colunas de SELECT de `historico_transicoes_status` só quando a coluna já existir no banco. */
+export function comSelectCorrecaoTransicaoStatus(colunas: string): string {
+  return CORRECAO_TRANSICAO_STATUS_DISPONIVEL ? `${colunas},id,anula_transicao_id` : colunas;
+}
+
+/**
  * Lança um erro explícito quando um patch tinha campos, mas ficou
  * COMPLETAMENTE vazio depois de um (ou mais) `protegerPatch*` remover
  * colunas ainda indisponíveis — sem esta checagem, `.update({})` no Supabase
@@ -169,8 +189,13 @@ export function podeFiltrarServicosProdutos(): boolean {
  * indisponível não deve bloquear o resto do salvamento — nesses casos, avisar
  * separadamente (toast complementar), nunca lançar erro.
  */
-export function garantirPatchNaoVazio(original: Record<string, unknown>, filtrado: Record<string, unknown>): void {
+export function garantirPatchNaoVazio(
+  original: Record<string, unknown>,
+  filtrado: Record<string, unknown>,
+): void {
   if (Object.keys(original).length > 0 && Object.keys(filtrado).length === 0) {
-    throw new Error("Este campo ainda não está disponível neste ambiente (migration pendente) — nenhuma alteração foi salva.");
+    throw new Error(
+      "Este campo ainda não está disponível neste ambiente (migration pendente) — nenhuma alteração foi salva.",
+    );
   }
 }

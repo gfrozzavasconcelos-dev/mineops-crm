@@ -2606,7 +2606,13 @@ async function handleMessage(msg) {
   }
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // Defesa em profundidade (achado da auditoria de segurança): sem
+  // `externally_connectable` no manifest, uma página externa já não consegue
+  // alcançar este listener hoje — mas confirmar `sender.id` explicitamente
+  // custa zero e protege contra uma futura mudança de manifest que abra essa
+  // superfície sem que este arquivo seja revisado de novo.
+  if (!sender || sender.id !== chrome.runtime.id) return undefined;
   handleMessage(msg)
     .then(sendResponse)
     .catch((err) => {

@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
+import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
@@ -56,12 +57,16 @@ export function VerificacoesSemAceiteSection() {
   });
 
   function invalidarTudo() {
-    // Nunca invalida o prefixo "dashboard"/"atividades" inteiro à toa — só as
-    // duas consultas que realmente mudam: esta categoria e a lista de
-    // contatos (o Dashboard/badge de atrasadas nunca leram esta categoria,
-    // então não precisam ser invalidados por uma ação feita aqui).
-    qc.invalidateQueries({ queryKey: ["atividades", "verificacoes-sem-aceite"] });
-    qc.invalidateQueries({ queryKey: ["contatos"] });
+    // As duas mutations desta seção gravam em `contatos` — e `conviteAceitoMut`
+    // troca o STATUS (para "Conectado") e grava `historico_transicoes_status`.
+    // Até 2026-09-04 aqui só se invalidava 2 chaves à mão, com a justificativa
+    // de "não invalidar o prefixo dashboard/atividades à toa"; a justificativa
+    // era boa mas a lista era curta demais: funil, Indicadores Comerciais,
+    // /estagio-funil, /leads e os cards de histórico do Dashboard mudam DE FATO
+    // quando um convite é aceito. O conjunto único resolve as duas coisas —
+    // cobre todos os leitores reais de `contatos` e continua sem usar prefixo
+    // genérico.
+    invalidarCacheContatos(qc);
   }
 
   const conviteAceitoMut = useMutation({
@@ -159,7 +164,12 @@ export function VerificacoesSemAceiteSection() {
                       )}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">{c.empresas?.nome ?? "—"}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{c.cargo || "—"}</TableCell>
+                    <TableCell
+                      className="text-sm text-muted-foreground max-w-60 truncate"
+                      title={c.cargo || undefined}
+                    >
+                      {c.cargo || "—"}
+                    </TableCell>
                     <TableCell className="text-sm text-muted-foreground">{c.responsaveis?.nome ?? "—"}</TableCell>
                     <TableCell className="text-sm">
                       {/* Data visível no texto, não só no title (achado da auditoria de

@@ -1,8 +1,11 @@
 // ---------------------------------------------------------------------------
-// Testes de calcularStatsNegocios/statusPermitidosPorView — usadas pela
-// migração server-side de /negocios (cards agregados + filtro de view na
-// query Supabase). Mesmas regras de sempre (matchesNegocioView/STATUS_NEGOCIO_*),
-// só verificando que a extração para função pura não mudou nenhum resultado.
+// Testes de calcularStatsNegocios/statusPermitidosPorView/normalizarStatusNegocio
+// — usadas pela página /negocios (cards agregados + filtro de view na query
+// Supabase) e pelo indicador de situação de negócios de /empresas.
+//
+// REESTRUTURAÇÃO Leads → Oportunidades → Negócios (2026-08-27): Negócio
+// deixa de ser um segundo pipeline de pré-venda (10 status) e passa a
+// representar só o ciclo contratual (3 status: Ativo/Em renovação/Encerrado).
 //
 // Rodar: npx tsx --test src/lib/crm/negocios.test.ts
 // ---------------------------------------------------------------------------
@@ -12,80 +15,122 @@ import {
   calcularStatsNegocios,
   statusPermitidosPorView,
   matchesNegocioView,
-  STATUS_NEGOCIO_PROPOSTA_ENVIADA,
-  STATUS_NEGOCIO_EM_NEGOCIACAO,
+  normalizarStatusNegocio,
+  isStatusNegocioOficial,
+  getOpcoesStatusNegocioComLegado,
+  getSituacaoNegociosEmpresa,
+  STATUS_NEGOCIO_ALIASES,
   STATUS_NEGOCIO_EM_ABERTO,
   isNegocioAtivo, validarPrazoNegocio, proximaAcaoNegocio,
   type NegocioView,
 } from "./negocios";
+import { STATUS_NEGOCIO } from "./constants";
+
+// ---------------------------------------------------------------------------
+// Normalização de status legado (régua de pré-venda) para os 3 status
+// contratuais oficiais.
+// ---------------------------------------------------------------------------
+
+test("STATUS_NEGOCIO são exatamente os 3 status contratuais oficiais, nesta ordem", () => {
+  assert.deepEqual(STATUS_NEGOCIO, ["Ativo", "Em renovação", "Encerrado"]);
+});
+
+test("normalizarStatusNegocio: qualquer status legado de pré-venda (não-Perdida) vira 'Ativo' — nunca esconde negócio real como encerrado", () => {
+  for (const legado of [
+    "Proposta em preparação", "Proposta enviada", "Em negociação", "Aguardando retorno",
+    "Reunião de negociação agendada", "Ajuste de proposta solicitado", "Aprovada", "Pausada", "Ganha",
+  ]) {
+    assert.equal(normalizarStatusNegocio(legado), "Ativo", `"${legado}" deveria virar "Ativo"`);
+  }
+});
+
+test("normalizarStatusNegocio: 'Perdida' (única grafia legada de desfecho negativo) vira 'Encerrado'", () => {
+  assert.equal(normalizarStatusNegocio("Perdida"), "Encerrado");
+});
+
+test("normalizarStatusNegocio: status já oficial mantém-se intacto", () => {
+  for (const oficial of STATUS_NEGOCIO) assert.equal(normalizarStatusNegocio(oficial), oficial);
+});
+
+test("normalizarStatusNegocio nunca lança e cai no fallback 'Ativo' para valor vazio/desconhecido", () => {
+  assert.equal(normalizarStatusNegocio(null), "Ativo");
+  assert.equal(normalizarStatusNegocio("valor nunca visto"), "Ativo");
+});
+
+test("isStatusNegocioOficial aceita só os 3 status oficiais", () => {
+  for (const oficial of STATUS_NEGOCIO) assert.equal(isStatusNegocioOficial(oficial), true);
+  assert.equal(isStatusNegocioOficial("Em negociação"), false);
+  assert.equal(isStatusNegocioOficial("Ganha"), false);
+});
+
+test("getOpcoesStatusNegocioComLegado: sem valor legado, devolve só os 3 oficiais; com legado, acrescenta só o valor atual", () => {
+  assert.deepEqual(getOpcoesStatusNegocioComLegado(null), STATUS_NEGOCIO);
+  assert.deepEqual(getOpcoesStatusNegocioComLegado("Ativo"), STATUS_NEGOCIO);
+  assert.deepEqual(getOpcoesStatusNegocioComLegado("Em negociação"), [...STATUS_NEGOCIO, "Em negociação"]);
+});
+
+// ---------------------------------------------------------------------------
+// calcularStatsNegocios — cards agregados de /negocios.
+// ---------------------------------------------------------------------------
 
 const NEGOCIOS_FIXTURE = [
-  { status: "Proposta em preparação", valor_total: 1000, probabilidade: 10 },
-  { status: "Proposta enviada", valor_total: 5000, probabilidade: 30 },
-  { status: "Em negociação", valor_total: 8000, probabilidade: 50 },
-  { status: "Aguardando retorno", valor_total: 3000, probabilidade: 40 },
-  { status: "Ganha", valor_total: 10000, probabilidade: 100 },
-  { status: "Perdida", valor_total: 2000, probabilidade: 0 },
-  { status: "Pausada", valor_total: 500, probabilidade: 5 },
+  { status: "Proposta em preparação", valor_total: 1000 }, // legado -> Ativo
+  { status: "Em negociação", valor_total: 8000 }, // legado -> Ativo
+  { status: "Ativo", valor_total: 5000 },
+  { status: "Em renovação", valor_total: 3000 },
+  { status: "Ganha", valor_total: 10000 }, // legado -> Ativo
+  { status: "Perdida", valor_total: 2000 }, // legado -> Encerrado
+  { status: "Encerrado", valor_total: 500 },
 ];
 
-test("calcularStatsNegocios: contagem e soma de valor por grupo batem com os status da fixture", () => {
+test("calcularStatsNegocios: contagem e soma de valor por grupo (status normalizado) batem com a fixture", () => {
   const stats = calcularStatsNegocios(NEGOCIOS_FIXTURE);
-  // "propostas enviadas" inclui Proposta enviada, Em negociação, Aguardando
-  // retorno, Ganha, Perdida (ver STATUS_NEGOCIO_PROPOSTA_ENVIADA) — 5 no total.
-  assert.equal(stats.enviadas.count, 5);
-  assert.equal(stats.enviadas.valor, 5000 + 8000 + 3000 + 10000 + 2000);
-  assert.equal(stats.emNegociacao.count, 2); // Em negociação + Aguardando retorno
-  assert.equal(stats.emNegociacao.valor, 8000 + 3000);
-  assert.deepEqual(stats.ganhos, { count: 1, valor: 10000 });
-  assert.deepEqual(stats.perdidos, { count: 1, valor: 2000 });
+  // Ativo: Proposta em preparação, Em negociação, Ativo, Ganha -> 4
+  assert.equal(stats.ativos.count, 4);
+  assert.equal(stats.ativos.valor, 1000 + 8000 + 5000 + 10000);
+  assert.equal(stats.emRenovacao.count, 1);
+  assert.equal(stats.emRenovacao.valor, 3000);
+  // Encerrado: Perdida, Encerrado -> 2
+  assert.equal(stats.encerrados.count, 2);
+  assert.equal(stats.encerrados.valor, 2000 + 500);
 });
 
-test("calcularStatsNegocios: valorAberto soma só os status 'em aberto' (nunca Ganha/Perdida)", () => {
+test("calcularStatsNegocios: valorContratado soma Ativo + Em renovação, nunca Encerrado", () => {
   const stats = calcularStatsNegocios(NEGOCIOS_FIXTURE);
-  // STATUS_NEGOCIO_EM_ABERTO: Proposta em preparação, Proposta enviada, Em negociação,
-  // Aguardando retorno, Reunião de negociação agendada, Ajuste de proposta solicitado, Aprovada, Pausada.
-  const esperado = 1000 + 5000 + 8000 + 3000 + 500;
-  assert.equal(stats.valorAberto, esperado);
-});
-
-test("calcularStatsNegocios: valorPonderado pondera só os 'em aberto' pela probabilidade (0-100 -> fração)", () => {
-  const stats = calcularStatsNegocios(NEGOCIOS_FIXTURE);
-  const esperado = 1000 * 0.1 + 5000 * 0.3 + 8000 * 0.5 + 3000 * 0.4 + 500 * 0.05;
-  assert.ok(Math.abs(stats.valorPonderado - esperado) < 0.001);
+  assert.equal(stats.valorContratado, stats.ativos.valor + stats.emRenovacao.valor);
 });
 
 test("calcularStatsNegocios: lista vazia não lança erro, tudo zerado", () => {
   const stats = calcularStatsNegocios([]);
   assert.deepEqual(stats, {
-    enviadas: { count: 0, valor: 0 },
-    emNegociacao: { count: 0, valor: 0 },
-    ganhos: { count: 0, valor: 0 },
-    perdidos: { count: 0, valor: 0 },
-    valorAberto: 0,
-    valorPonderado: 0,
+    ativos: { count: 0, valor: 0 },
+    emRenovacao: { count: 0, valor: 0 },
+    encerrados: { count: 0, valor: 0 },
+    valorContratado: 0,
   });
 });
 
-test("calcularStatsNegocios: valor_total/probabilidade null contam como 0, nunca NaN", () => {
-  const stats = calcularStatsNegocios([{ status: "Ganha", valor_total: null, probabilidade: null }]);
-  assert.equal(stats.ganhos.valor, 0);
-  assert.ok(!Number.isNaN(stats.ganhos.valor));
+test("calcularStatsNegocios: valor_total null conta como 0, nunca NaN", () => {
+  const stats = calcularStatsNegocios([{ status: "Ativo", valor_total: null }]);
+  assert.equal(stats.ativos.valor, 0);
+  assert.ok(!Number.isNaN(stats.ativos.valor));
 });
 
-const VIEWS: NegocioView[] = [
-  "todos", "propostas-enviadas", "em-negociacao", "ganhos", "perdidos", "valor-em-aberto", "valor-ponderado",
-];
+// ---------------------------------------------------------------------------
+// Views/filtros de /negocios.
+// ---------------------------------------------------------------------------
+
+const VIEWS: NegocioView[] = ["todos", "ativos", "em-renovacao", "encerrados"];
 
 test("statusPermitidosPorView: 'todos' não filtra (null = sem .in() na query)", () => {
   assert.equal(statusPermitidosPorView("todos"), null);
 });
 
-test("statusPermitidosPorView: cada view (exceto 'todos') bate 1:1 com matchesNegocioView para toda a régua oficial de status", () => {
+test("statusPermitidosPorView: cada view (exceto 'todos') bate 1:1 com matchesNegocioView para toda a régua legada + oficial de status", () => {
   const TODOS_STATUS = [
-    "Proposta em preparação", "Proposta enviada", "Em negociação", "Aguardando retorno",
-    "Reunião de negociação agendada", "Ajuste de proposta solicitado", "Aprovada", "Pausada",
-    "Ganha", "Perdida",
+    ...STATUS_NEGOCIO_ALIASES.Ativo,
+    ...STATUS_NEGOCIO_ALIASES["Em renovação"],
+    ...STATUS_NEGOCIO_ALIASES.Encerrado,
   ];
   for (const view of VIEWS) {
     const permitidos = statusPermitidosPorView(view);
@@ -101,19 +146,56 @@ test("statusPermitidosPorView: cada view (exceto 'todos') bate 1:1 com matchesNe
   }
 });
 
-test("statusPermitidosPorView: 'ganhos'/'perdidos' são status únicos e exatos", () => {
-  assert.deepEqual(statusPermitidosPorView("ganhos"), ["Ganha"]);
-  assert.deepEqual(statusPermitidosPorView("perdidos"), ["Perdida"]);
+test("statusPermitidosPorView: 'em-renovacao'/'encerrados' batem com os aliases oficiais", () => {
+  assert.deepEqual(statusPermitidosPorView("em-renovacao"), STATUS_NEGOCIO_ALIASES["Em renovação"]);
+  assert.deepEqual(statusPermitidosPorView("encerrados"), STATUS_NEGOCIO_ALIASES.Encerrado);
 });
 
-test("statusPermitidosPorView: 'valor-em-aberto' e 'valor-ponderado' usam a mesma lista (STATUS_NEGOCIO_EM_ABERTO)", () => {
-  assert.deepEqual(statusPermitidosPorView("valor-em-aberto"), STATUS_NEGOCIO_EM_ABERTO);
-  assert.deepEqual(statusPermitidosPorView("valor-ponderado"), STATUS_NEGOCIO_EM_ABERTO);
+test("STATUS_NEGOCIO_EM_ABERTO é a união de Ativo + Em renovação (nunca Encerrado)", () => {
+  assert.deepEqual(STATUS_NEGOCIO_EM_ABERTO, [
+    ...STATUS_NEGOCIO_ALIASES.Ativo,
+    ...STATUS_NEGOCIO_ALIASES["Em renovação"],
+  ]);
+  assert.ok(!STATUS_NEGOCIO_EM_ABERTO.includes("Encerrado"));
+  assert.ok(!STATUS_NEGOCIO_EM_ABERTO.includes("Perdida"));
 });
 
-test("statusPermitidosPorView: 'propostas-enviadas'/'em-negociacao' batem com as constantes oficiais", () => {
-  assert.deepEqual(statusPermitidosPorView("propostas-enviadas"), STATUS_NEGOCIO_PROPOSTA_ENVIADA);
-  assert.deepEqual(statusPermitidosPorView("em-negociacao"), STATUS_NEGOCIO_EM_NEGOCIACAO);
+// ---------------------------------------------------------------------------
+// getSituacaoNegociosEmpresa — indicador de /empresas.
+// ---------------------------------------------------------------------------
+
+test("getSituacaoNegociosEmpresa: prioridade em_renovacao > ativo > encerrado > sem_negocio", () => {
+  assert.equal(getSituacaoNegociosEmpresa([]).statusResumo, "sem_negocio");
+  assert.equal(getSituacaoNegociosEmpresa([{ status: "Encerrado", valor_total: 100 }]).statusResumo, "encerrado");
+  assert.equal(
+    getSituacaoNegociosEmpresa([
+      { status: "Encerrado", valor_total: 100 },
+      { status: "Ativo", valor_total: 200 },
+    ]).statusResumo,
+    "ativo",
+  );
+  assert.equal(
+    getSituacaoNegociosEmpresa([
+      { status: "Ativo", valor_total: 200 },
+      { status: "Em renovação", valor_total: 300 },
+    ]).statusResumo,
+    "em_renovacao",
+  );
+});
+
+test("getSituacaoNegociosEmpresa: status legado é normalizado antes de classificar", () => {
+  const situacao = getSituacaoNegociosEmpresa([{ status: "Em negociação", valor_total: 500 }]);
+  assert.equal(situacao.statusResumo, "ativo");
+  assert.equal(situacao.qtdAtivo, 1);
+});
+
+test("getSituacaoNegociosEmpresa: valorAtivo soma Ativo + Em renovação, nunca Encerrado", () => {
+  const situacao = getSituacaoNegociosEmpresa([
+    { status: "Ativo", valor_total: 100 },
+    { status: "Em renovação", valor_total: 200 },
+    { status: "Encerrado", valor_total: 9999 },
+  ]);
+  assert.equal(situacao.valorAtivo, 300);
 });
 
 // ---------------------------------------------------------------------------
@@ -121,15 +203,16 @@ test("statusPermitidosPorView: 'propostas-enviadas'/'em-negociacao' batem com as
 // isNegocioAtivo/validarPrazoNegocio/proximaAcaoNegocio.
 // ---------------------------------------------------------------------------
 
-test("isNegocioAtivo: true para todo status 'em aberto' (inclui Pausada), false para Ganha/Perdida", () => {
-  assert.equal(isNegocioAtivo("Proposta em preparação"), true);
-  assert.equal(isNegocioAtivo("Pausada"), true);
-  assert.equal(isNegocioAtivo("Ganha"), false);
+test("isNegocioAtivo: true para 'Ativo'/'Em renovação' (e legado equivalente), false para 'Encerrado'/'Perdida'", () => {
+  assert.equal(isNegocioAtivo("Ativo"), true);
+  assert.equal(isNegocioAtivo("Em renovação"), true);
+  assert.equal(isNegocioAtivo("Proposta em preparação"), true); // legado -> Ativo
+  assert.equal(isNegocioAtivo("Encerrado"), false);
   assert.equal(isNegocioAtivo("Perdida"), false);
 });
 
 test("(5/6/7) validarPrazoNegocio: negócio ATIVO exige próxima ação, data e prioridade — cada campo faltando gera erro específico", () => {
-  const base = { status: "Em negociação" };
+  const base = { status: "Ativo" };
   assert.match(validarPrazoNegocio(base)!, /próxima ação/i);
   assert.match(validarPrazoNegocio({ ...base, proxima_acao: "Enviar contrato" })!, /data/i);
   assert.match(validarPrazoNegocio({ ...base, proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20" })!, /prioridade/i);
@@ -141,13 +224,13 @@ test("(5/6/7) validarPrazoNegocio: negócio ATIVO exige próxima ação, data e 
 
 test("validarPrazoNegocio: prioridade fora da lista oficial é rejeitada", () => {
   const erro = validarPrazoNegocio({
-    status: "Em negociação", proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20", prioridade: "Crítica",
+    status: "Ativo", proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20", prioridade: "Crítica",
   });
   assert.match(erro!, /prioridade/i);
 });
 
-test("(8) validarPrazoNegocio: negócio ENCERRADO (Ganha/Perdida) nunca exige próxima ação/data/prioridade", () => {
-  assert.equal(validarPrazoNegocio({ status: "Ganha" }), null);
+test("(8) validarPrazoNegocio: negócio ENCERRADO nunca exige próxima ação/data/prioridade", () => {
+  assert.equal(validarPrazoNegocio({ status: "Encerrado" }), null);
   assert.equal(validarPrazoNegocio({ status: "Perdida" }), null);
 });
 

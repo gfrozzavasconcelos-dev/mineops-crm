@@ -33,7 +33,9 @@ const CONTATOS_ESPERADAS: [string, string][] = [
   ["convite-enviado", "Convite enviado"],
   ["abordados", "Abordados"],
   ["conversa-ativa", "Em conversa ativa"],
-  ["apresentacao-enviada", "Apresentação enviada"],
+  // Adicionada na auditoria de Indicadores Comerciais (2026-08-31) como
+  // drill-down exato de "Contatos sem próxima ação" — ver STATUS_ATIVO_SEM_PROXIMA_ACAO_ELEGIVEL.
+  ["sem-proxima-acao", "Sem próxima ação"],
   ["encerrados", "Encerrados"],
   // "sem-interesse" foi substituída por "perdidos" nesta tarefa — "Sem interesse"
   // deixou de ser status de contato (agora é motivo estruturado de "Perdido").
@@ -60,7 +62,7 @@ test("isEmpresaView: reconhece toda chave oficial e rejeita valor desconhecido/u
   assert.equal(isEmpresaView(undefined), false);
 });
 
-test("CONTATOS_VIEWS: nenhuma das 11 visões esperadas foi perdida (3 removidas de propósito na remoção de status obsoletos, 2026-08-07: oportunidade-criada, reuniao-agendada, followup-necessario)", () => {
+test("CONTATOS_VIEWS: nenhuma das 11 visões esperadas foi perdida (4 removidas de propósito: oportunidade-criada/reuniao-agendada/followup-necessario em 2026-08-07; apresentacao-enviada em 2026-08-27, limpeza de legado — a tab só navegava o backlog de um status que deixou de ser oficial em 2026-08-11; 'sem-proxima-acao' adicionada em 2026-08-31 como drill-down de Indicadores Comerciais)", () => {
   assert.equal(CONTATOS_VIEWS.length, 11);
   for (const [key, label] of CONTATOS_ESPERADAS) {
     const encontrada = CONTATOS_VIEWS.find((v) => v.key === key);
@@ -71,6 +73,7 @@ test("CONTATOS_VIEWS: nenhuma das 11 visões esperadas foi perdida (3 removidas 
   assert.ok(!chaves.includes("oportunidade-criada"));
   assert.ok(!chaves.includes("reuniao-agendada"));
   assert.ok(!chaves.includes("followup-necessario"));
+  assert.ok(!chaves.includes("apresentacao-enviada"));
 });
 
 test("CONTATOS_VIEWS: nenhuma chave duplicada", () => {

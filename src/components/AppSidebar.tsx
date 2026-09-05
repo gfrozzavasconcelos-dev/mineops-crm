@@ -6,6 +6,7 @@ import {
   Users,
   MessageSquare,
   CheckSquare,
+  Filter,
   Target,
   Briefcase,
   FileText,
@@ -63,6 +64,7 @@ const NAV_GROUPS: { label: string; items: { title: string; url: string; icon: ty
   {
     label: "Pipeline",
     items: [
+      { title: "Leads", url: "/leads", icon: Filter },
       { title: "Oportunidades", url: "/oportunidades", icon: Target },
       { title: "Negócios", url: "/negocios", icon: Briefcase },
     ],

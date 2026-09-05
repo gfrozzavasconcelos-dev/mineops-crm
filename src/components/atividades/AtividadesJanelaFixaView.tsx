@@ -10,16 +10,18 @@ import { ListPagination } from "@/components/ListPagination";
 import { PriorityBadge, StatusBadge } from "@/components/StatusBadge";
 import { InlineBadgeSelect } from "@/components/InlineEdit";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
+import { ConflitoEmpresaDialog } from "@/components/ConflitoEmpresaDialog";
+import { useConflitoEmpresaEmAgendamento } from "@/hooks/useConflitoEmpresaEmAgendamento";
 import { AbrirLinkedinsButton } from "./AbrirLinkedinsButton";
 import { Search, ExternalLink, Copy, Check, CheckCircle2, CalendarClock, UserX, ArrowUp, ArrowDown } from "lucide-react";
 import {
-  isAtividadeAtrasada, isAtividadeHoje, getTransicoesValidasStatus,
+  isAtividadeAtrasada, getTransicoesValidasStatus,
   aplicarRegraFollowupPorStatus, podeReagendarCadencia,
 } from "@/lib/crm/atividades";
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
-import { podeRegistrarVerificacaoAceite, getRotuloVerificacaoAceiteComPrazo, getMaxVerificacoesAceite } from "@/lib/crm/verificacoesAceite";
+import { verificacaoAceiteDevida, getRotuloVerificacaoAceiteComPrazo, getMaxVerificacoesAceite } from "@/lib/crm/verificacoesAceite";
 import { VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
@@ -81,6 +83,7 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   const [fTipo, setFTipo] = useState<"all" | "oportunidade" | "negocio">("all");
   const [page, setPage] = useState(1);
   const [perdaPendente, setPerdaPendente] = useState<{ contatoId: string; statusAtual: string; dataPrimeiraAbordagem: string | null; empresaId: string | null } | null>(null);
+  const conflitoEmpresa = useConflitoEmpresaEmAgendamento();
 
   const {
     isLoading, isError, empresas, responsaveis, empresaMap, respMap,
@@ -101,13 +104,18 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
       setPerdaPendente({ contatoId: a.contatoId, statusAtual: a.statusCadencia, dataPrimeiraAbordagem: a.dataPrimeiraAbordagem, empresaId: a.empresaId });
       return;
     }
-    const chave = `${a.contatoId}:status`;
-    salvandoPorContato.add(chave);
-    alterarStatusCadenciaMut.mutate({
-      id: a.contatoId,
-      patch: aplicarRegraFollowupPorStatus({ status: a.statusCadencia, data_primeira_abordagem: a.dataPrimeiraAbordagem }, novoStatus),
-      historico: { statusAnterior: a.statusCadencia, empresaId: a.empresaId ?? null },
-    }, { onSettled: () => salvandoPorContato.remove(chave) });
+    conflitoEmpresa.solicitarTransicao(
+      { contatoId: a.contatoId, empresaId: a.empresaId, novoStatus },
+      () => {
+        const chave = `${a.contatoId}:status`;
+        salvandoPorContato.add(chave);
+        alterarStatusCadenciaMut.mutate({
+          id: a.contatoId,
+          patch: aplicarRegraFollowupPorStatus({ status: a.statusCadencia, data_primeira_abordagem: a.dataPrimeiraAbordagem }, novoStatus),
+          historico: { statusAnterior: a.statusCadencia, empresaId: a.empresaId ?? null },
+        }, { onSettled: () => salvandoPorContato.remove(chave) });
+      },
+    );
   }
 
   const buscaNorm = useMemo(() => normalizarBusca(busca), [busca]);
@@ -267,10 +275,16 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
       />
 
       <Tabs value={natureza} onValueChange={(v) => setNatureza(v as Natureza)} className="mb-3">
-        <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-          <TabsTrigger value="abordagens">Abordagens ({abordagensExibidas.length})</TabsTrigger>
-          <TabsTrigger value="tarefas">Tarefas comerciais ({tarefasExibidas.length})</TabsTrigger>
-          <TabsTrigger value="oportunidades">Oportunidades e negociações ({oportunidadesExibidas.length})</TabsTrigger>
+        <TabsList variant="segmented" className="flex-wrap">
+          <TabsTrigger variant="segmented" value="abordagens">
+            Abordagens ({abordagensExibidas.length})
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="tarefas">
+            Tarefas comerciais ({tarefasExibidas.length})
+          </TabsTrigger>
+          <TabsTrigger variant="segmented" value="oportunidades">
+            Oportunidades e negociações ({oportunidadesExibidas.length})
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -348,8 +362,12 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
       {natureza === "abordagens" && (
         <>
           <Tabs value={acao} onValueChange={(v) => setAcao(v as AcaoAbordagem)} className="mb-3">
-            <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-              {ACOES_ABORDAGEM.map((a) => <TabsTrigger key={a.key} value={a.key}>{a.label}</TabsTrigger>)}
+            <TabsList variant="filter">
+              {ACOES_ABORDAGEM.map((a) => (
+                <TabsTrigger key={a.key} variant="filter" value={a.key}>
+                  {a.label}
+                </TabsTrigger>
+              ))}
             </TabsList>
           </Tabs>
 
@@ -565,11 +583,17 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                   // enviada), nunca para "Em nutrição", e só quando a flag estiver
                   // ativa (com a flag false, esta condição é sempre false e a linha
                   // se comporta EXATAMENTE como antes desta tarefa: só o botão de
-                  // reagendar simples).
+                  // reagendar simples). `verificacaoAceiteDevida` é a REGRA CENTRAL
+                  // ÚNICA (auditoria de 2026-09-03) — a mesma que a extensão passa
+                  // a usar em todo entrypoint (manual e automático), nunca duas
+                  // réguas de data divergentes.
                   const podeVerificarAceite =
                     VERIFICACOES_ACEITE_DISPONIVEL &&
-                    podeRegistrarVerificacaoAceite(a.statusCadencia) &&
-                    (isAtividadeHoje(a) || isAtividadeAtrasada(a));
+                    verificacaoAceiteDevida({
+                      status: a.statusCadencia,
+                      verificacoes_convite: a.verificacoesConvite,
+                      proximo_followup: a.dataPrevista,
+                    });
                   return (
                     <TableRow key={a.contatoId}>
                       <TableCell className="text-sm">
@@ -767,10 +791,16 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
       {natureza === "oportunidades" && (
         <>
           <Tabs value={fTipo} onValueChange={(v) => setFTipo(v as typeof fTipo)} className="mb-3">
-            <TabsList className="h-auto flex-wrap justify-start gap-1 p-1">
-              <TabsTrigger value="all">Todos os tipos</TabsTrigger>
-              <TabsTrigger value="oportunidade">Oportunidades</TabsTrigger>
-              <TabsTrigger value="negocio">Negociações</TabsTrigger>
+            <TabsList variant="filter">
+              <TabsTrigger variant="filter" value="all">
+                Todos os tipos
+              </TabsTrigger>
+              <TabsTrigger variant="filter" value="oportunidade">
+                Oportunidades
+              </TabsTrigger>
+              <TabsTrigger variant="filter" value="negocio">
+                Negociações
+              </TabsTrigger>
             </TabsList>
           </Tabs>
           {oportunidadesSemData.length > 0 && (
@@ -862,6 +892,14 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
             { onSuccess: () => setPerdaPendente(null) },
           );
         }}
+      />
+
+      <ConflitoEmpresaDialog
+        open={conflitoEmpresa.dialogAberto}
+        conflito={conflitoEmpresa.conflitoPendente}
+        novoStatus={conflitoEmpresa.novoStatusPendente}
+        onCancel={conflitoEmpresa.cancelar}
+        onConfirm={conflitoEmpresa.confirmar}
       />
     </PageShell>
   );
