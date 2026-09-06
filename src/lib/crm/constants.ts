@@ -65,10 +65,18 @@ export const PRIORIDADE_EMPRESA = ["Alta","Média","Baixa"] as const;
  * área por cargo (ver areaClassifier.ts) — mesmo padrão já usado em
  * SENIORIDADES, que também termina em "Outro" como resultado explícito de
  * "nenhum termo bateu com segurança", em vez de forçar um valor arbitrário.
+ *
+ * "Procurement/Suprimentos" acrescentada em 2026-09-05. Antes dela, os termos
+ * de compras/suprimentos/sourcing viviam no dicionário de OPERAÇÕES — não por
+ * engano, mas por falta de área própria (o comentário no areaClassifier.ts
+ * dizia isso explicitamente). O efeito era concentração artificial: "Coordenador
+ * Suprimentos CAPEX" e "Sourcing | Contratos | Compras" caíam em Operações.
+ * Com a área criada, esses termos MIGRARAM para cá — nenhum termo novo foi
+ * inventado para Operações, e nenhum de logística/manutenção saiu de lá.
  */
 export const AREAS = [
   "Operações","Planejamento","Engenharia","Projetos","TI/Inovação",
-  "Melhoria Contínua/Excelência Operacional","Outro",
+  "Melhoria Contínua/Excelência Operacional","Procurement/Suprimentos","Outro",
 ] as const;
 export type AreaOficial = (typeof AREAS)[number];
 

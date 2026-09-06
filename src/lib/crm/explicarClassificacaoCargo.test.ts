@@ -81,7 +81,8 @@ test("multilíngue: inglês e espanhol classificam igual ao português", () => {
     ["Gerente de Operaciones", "Operações"],
     ["Maintenance Manager", "Operações"],
     ["Process Engineer", "Engenharia"],
-    ["Supply Chain Director", "Operações"],
+    // Migrou junto com a criação de Procurement/Suprimentos (2026-09-05).
+    ["Supply Chain Director", "Procurement/Suprimentos"],
     ["Continuous Improvement Manager", "Melhoria Contínua/Excelência Operacional"],
   ];
   for (const [cargo, esperado] of casos) {

@@ -216,7 +216,11 @@ test("siglas fortes e inequívocas (PMO/S&OP/LSS/SCM/CAPEX/PCP) nunca caem em Ou
     ["PMO Manager", "Projetos"],
     ["S&OP Analyst", "Planejamento"],
     ["LSS Black Belt", "Melhoria Contínua/Excelência Operacional"],
-    ["SCM Manager", "Operações"],
+    // SCM = Supply Chain Management. Migrou de Operações para
+    // Procurement/Suprimentos em 2026-09-05, quando a área própria passou a
+    // existir — antes disso supply chain morava em Operações por falta de
+    // destino, não por decisão de negócio.
+    ["SCM Manager", "Procurement/Suprimentos"],
     ["CAPEX Manager", "Projetos"],
     ["Analista de PCP", "Planejamento"],
   ];

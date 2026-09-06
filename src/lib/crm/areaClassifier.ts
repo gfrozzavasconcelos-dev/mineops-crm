@@ -93,19 +93,27 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     // correto na taxonomia vigente é Operações.
     // PT
     "manutenção", "manutencao", "confiabilidade", "logística", "logistica",
-    "suprimentos", "cadeia de suprimentos", "serviços técnicos", "servicos tecnicos",
-    // "supply" e "compras" isolados aparecem muito em cargo real brasileiro
-    // ("Coordenador de Supply", "Coordenador de Compras") e caíam em "Outro",
-    // mesmo com "suprimentos"/"supply chain"/"procurement" já na lista.
-    "compras", "supply",
+    "serviços técnicos", "servicos tecnicos",
+    // MIGRADO EM 2026-09-05: "suprimentos", "cadeia de suprimentos", "compras"
+    // e "supply" saíram daqui para a área própria Procurement/Suprimentos.
+    // Logística/manutenção/confiabilidade PERMANECEM em Operações — a
+    // taxonomia continua sem área própria para elas, e "Logística" isolada num
+    // headline não caracteriza função de compras.
+    // Âncoras compostas de logística: o CARGO PRINCIPAL pesa mais que um termo
+    // solto no fim do headline ("Coordenador de Logística e Operações |
+    // Supply Chain" é função de operação/logística, não de compras).
+    "coordenador de logística", "coordenador de logistica",
+    "coordenadora de logística", "coordenadora de logistica",
+    "gerente de logística", "gerente de logistica",
+    "logística e operações", "logistica e operacoes",
+    "logistics and operations",
     "gerente de produção", "gerente de producao", "coordenador de manutenção",
     "coordenador de manutencao", "coordenadora de manutenção", "coordenadora de manutencao",
     // ES
-    "mantenimiento", "confiabilidad", "logística de", "abastecimiento",
-    "cadena de suministro", "servicios técnicos", "servicios tecnicos",
+    "mantenimiento", "confiabilidad", "logística de",
+    "servicios técnicos", "servicios tecnicos",
     // EN
-    "maintenance", "reliability", "logistics", "supply chain", "procurement",
-    "technical services",
+    "maintenance", "reliability", "logistics", "technical services",
     // Auditoria de 2026-08-13 (Seção 4 do pedido — Operações/Produção e Supply
     // Chain/Logística, que a taxonomia oficial não separa em área própria e
     // por isso convergem para Operações, já era a convenção deste dicionário
@@ -114,8 +122,69 @@ const DICIONARIO: Record<AreaOficial, string[]> = {
     "operational", "manufacturing", "mine operations", "industrial operations",
     "reliability engineering", "reliability engineer", "asset management",
     "asset integrity", "maintenance planning", "distribution", "transportation",
-    "warehousing", "materials management", "scm", "head of operations",
+    "warehousing", "head of operations",
     "maintenance coordinator", "maintenance manager",
+    // Âncoras compostas de operação de mina/planta: garantem que um título
+    // como "Superintendent of Mine Operations" vença mesmo quando o texto
+    // também cita compras (peso por nº de palavras — ver pesoPorTamanho).
+    "superintendent of mine operations", "mine operations manager",
+    "mine operations supervisor", "open pit operations", "operations supervisor",
+    "superintendente de operações", "superintendente de operacoes",
+  ],
+  // -------------------------------------------------------------------------
+  // PROCUREMENT/SUPRIMENTOS (área criada em 2026-09-05)
+  //
+  // Antes desta área, todos estes termos viviam em Operações por falta de
+  // destino próprio, o que concentrava artificialmente perfis de compras lá.
+  //
+  // Critério de conflito: o peso vem do nº de palavras do termo
+  // (`pesoPorTamanho`), então âncoras compostas ("gerente de suprimentos",
+  // "strategic sourcing manager") vencem termos isolados que apareçam de
+  // passagem num headline. Por isso NÃO entram aqui palavras ambíguas soltas:
+  //   - "contratos" sozinho (pode ser jurídico/contratual, não compras) —
+  //     só entra composto com compras/suprimentos/procurement;
+  //   - "materiais" sozinho (colide com "engenharia de materiais") —
+  //     só como "gestão/administração de materiais";
+  //   - "logística" NÃO entra: permanece em Operações.
+  // "supply chain"/"cadeia de suprimentos" entram, mas como termo de 2-3
+  // palavras: um título majoritariamente operacional que apenas cite supply
+  // chain continua vencendo por acúmulo de sinais de Operações.
+  // -------------------------------------------------------------------------
+  "Procurement/Suprimentos": [
+    // PT — âncoras compostas (sinal forte)
+    "gerente de suprimentos", "gerente de compras", "coordenador de suprimentos",
+    "coordenadora de suprimentos", "coordenador de compras", "coordenadora de compras",
+    "diretor de suprimentos", "diretora de suprimentos", "supervisor de compras",
+    "analista de suprimentos", "analista de compras", "especialista em compras",
+    "compras e contratos", "contratos e compras", "suprimentos e contratos",
+    // Variantes SEM preposição — padrão real de título brasileiro
+    // ("Coordenador Suprimentos CAPEX"). Sem elas, "suprimentos" (1 palavra)
+    // empatava com "capex" (1 palavra, de Projetos) e o desempate pela ordem
+    // de AREAS mandava o contato para Projetos.
+    "coordenador suprimentos", "coordenadora suprimentos", "gerente suprimentos",
+    "analista suprimentos", "supervisor suprimentos", "coordenador compras",
+    "gerente compras", "analista compras",
+    "gestão de fornecedores", "gestao de fornecedores",
+    "desenvolvimento de fornecedores", "gestão de materiais", "gestao de materiais",
+    "administração de materiais", "administracao de materiais",
+    "cadeia de suprimentos", "sourcing estratégico", "sourcing estrategico",
+    // PT — termos gerais
+    "suprimentos", "compras", "comprador", "compradora", "aquisição", "aquisicao",
+    "aquisições", "aquisicoes",
+    // ES
+    "jefe de abastecimiento", "jefe de adquisiciones", "jefa de adquisiciones",
+    "gerente de abastecimiento", "gestión de proveedores", "gestion de proveedores",
+    "cadena de suministro", "abastecimiento", "adquisiciones", "aprovisionamiento",
+    "suministros",
+    // EN — âncoras compostas
+    "strategic sourcing manager", "strategic sourcing", "procurement manager",
+    "procurement specialist", "procurement director", "purchasing manager",
+    "category manager", "category management", "senior buyer", "strategic buyer",
+    "supply management", "supplier management", "supplier development",
+    "materials management", "contracts & procurement", "procurement & contracts",
+    "contracts and procurement", "supply chain manager", "head of procurement",
+    // EN — termos gerais
+    "procurement", "purchasing", "sourcing", "buyer", "supply chain", "supply", "scm",
   ],
   Planejamento: [
     // PT
