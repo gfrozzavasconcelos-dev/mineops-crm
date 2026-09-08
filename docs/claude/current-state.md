@@ -187,26 +187,15 @@ anterior (mesma data). 3 migrations aplicadas e confirmadas
   também no CI), `typecheck`/`build`/`npm audit --omit=dev` (root e
   `linkedin-worker`) limpos.
 
-## [ATUAL] Detecção automática de relacionamento LinkedIn (convite/aceite) na Profile Extension (2026-08-19)
+## [OBSOLETO] Detecção automática de relacionamento LinkedIn na Profile Extension (2026-08-19 → removida em 2026-09-08)
 
-Detalhe completo em `docs/claude/extensao-linkedin.md`. Resumo: a extensão
-passa a observar o cabeçalho do perfil (nunca clica/envia nada) e sincroniza
-sozinha "Não conectado→Convite enviado" e "Convite enviado/Não
-aceitou→Conectado" quando a confiança é suficiente, e registra "ainda sem
-retorno" só quando a verificação de cadência já está devida — sempre pelas
-mesmas regras/CAS já existentes (`verificacoesAceite.ts`, `atividades.ts`,
-`historico.ts`), nunca uma terceira régua. Funciona em abas em background
-(MutationObserver, nunca `tabs.onActivated`/foco). Botão manual "Atualizar
-verificação"/"Ainda não aceitou" preservado como fallback. Nenhuma
-permissão nova, nenhuma migration. **Homologação visual real contra o
-LinkedIn autenticado não foi executada nesta tarefa** (heurísticas escritas
-a partir da estrutura conhecida do cabeçalho, cobertas por fixtures
-sintéticas — 391 testes na extensão, incluindo 17 de detecção pura contra
-mini-DOM e 10 do handler real do background — mas nunca verificadas contra
-o DOM real ao vivo). Testes: `test:linkedin-extension` 391/391 (era 355),
-`test:crm` 1342/1343 (mesma falha pré-existente isolada, +4 testes novos de
-paridade de transição), `test:scr-extension` 115/115 (inalterado),
-`typecheck`/`build` limpos.
+Removida por decisão de produto: a confirmação de aceite passou a ser
+exclusivamente manual. A automação lia o DOM do perfil e, quando a
+verificação já estava devida por data, consumia uma etapa da cadência sem
+nenhuma ação do usuário — abrir/voltar em um perfil com convite pendente
+esgotava o teto e jogava o contato em "Sem aceite após 2 verificações".
+Detalhe completo, símbolos removidos e o que ficou no lugar:
+`docs/claude/extensao-linkedin.md` ("Confirmação de aceite é MANUAL").
 
 ## [ATUAL] Worker local (Playwright) para a LinkedIn Scr Extension + Profile Extension identity-first (2026-08-18)
 

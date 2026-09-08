@@ -353,13 +353,15 @@ aplicada; `VERIFICACOES_ACEITE_DISPONIVEL = true` em `schemaFlags.ts` —
 nenhuma migration nova em nenhuma das redefinições (mesma coluna
 reaproveitada).
 
-**[ATUAL] Detecção automática (2026-08-19)** — o botão manual acima
-continua existindo como fallback, mas deixou de ser o caminho normal: a
-`LinkedIn Profile Extension` observa a interface do perfil (convite
-pendente/conexão aceita) e, quando a confiança é suficiente, ela mesma
-dispara a mesma transição/verificação — nunca uma regra nova, sempre pelas
-funções já descritas nesta seção. Ver `docs/claude/extensao-linkedin.md`
-("Detecção automática de relacionamento").
+**[ATUAL] Confirmação manual, sempre (2026-09-08)** — a detecção automática
+de relacionamento que existia na `LinkedIn Profile Extension` entre
+2026-08-19 e 2026-09-08 foi REMOVIDA: ela lia a interface do perfil e podia
+consumir uma etapa da cadência só porque o perfil foi aberto. Hoje o botão
+manual descrito acima é o ÚNICO gatilho de verificação de aceite na extensão
+(e o controle de status do painel, o único gatilho de "aceitou"). A régua
+continua sendo exatamente a desta seção — `verificacoesAceite.ts` é a fonte
+única, sem segunda comparação de data. Ver
+`docs/claude/extensao-linkedin.md` ("Confirmação de aceite é MANUAL").
 
 ## [ATUAL] Integração com a extensão
 

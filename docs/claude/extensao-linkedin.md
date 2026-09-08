@@ -3,51 +3,117 @@
 > Referenciado por `CLAUDE.md`. Documentação detalhada já existe no README da
 > extensão — este arquivo só resume e evita duplicação.
 
-## [ATUAL] Detecção automática de relacionamento (convite/aceite) (2026-08-19)
+## [ATUAL] Confirmação de aceite é MANUAL (2026-09-08)
 
-Profile Extension (`content.js`) passa a **observar** (nunca automatizar
-clique/convite/mensagem) o cabeçalho do perfil e sincronizar sozinha com o
-CRM quando a confiança é suficiente — sem depender de a aba estar ativa/em
-foco (MutationObserver + verificação imediata, nunca `tabs.onActivated`).
+Na Profile Extension, **nenhum caminho automático decide aceite**. Abrir um
+perfil, voltar para ele, recarregar, navegar (SPA/back/forward), retomar o
+foco da aba ou o LinkedIn mutar o DOM nunca registram verificação de aceite
+nem transicionam status.
 
-- **Observação** (`detectarRelacionamentoLinkedin`, `content.js`): combina
-  evidências independentes restritas à mesma `<section>` do cabeçalho já
-  usada por `extractLinkedinProfileData` (nunca cards laterais/recomendados)
-  — grau de conexão "1º"/"1st", rótulo "Pendente"/"Pending", botão
-  "Conectar"/"Connect", PT-BR e inglês. Produz um ESTADO
-  (`CONNECTED`/`INVITATION_PENDING`/`CONNECT_AVAILABLE`/`UNKNOWN`) + UMA
-  confiança (`CONFIRMED`/`PROBABLE`/`INDETERMINATE`) — só `CONFIRMED` chega a
-  gerar uma ação comercial; ausência de evidência (DOM incompleto) nunca é
-  tratada como "não aceitou". `PROFILE_READY` é objetivo (section do
-  cabeçalho com ao menos uma ação reconhecível), nunca "página 100%
-  carregada". Retry limitado (`REL_MAX_TENTATIVAS`/`REL_ESPERA_MAX_MS`) —
-  nunca trava em loop, nunca converte indeterminação em decisão comercial.
-- **Regra comercial** (`background.js`, `handleSyncRelationshipObservation` +
-  `handleTransicaoRelacionamento`): só duas transições são aceitas —
-  "Não conectado"→"Convite enviado" e ("Convite enviado"|"Não
-  aceitou")→"Conectado" — espelho de `getTransicoesValidasStatus`
-  (`atividades.ts`), travado por `src/lib/crm/atividadesTransicoesLinkedinExt.test.ts`.
-  A família "cadência de agendamento" (Em agendamento/Apresentação enviada)
-  nunca entra — já está conectada no LinkedIn por definição. Convite ainda
-  pendente só conta como "ainda sem retorno" quando a verificação
-  (`verificacoesAceite.ts`) já está DEVIDA (vencida ou hoje) — nunca por
-  frequência de observação, para não queimar as verificações permitidas só
-  por reabrir a mesma aba várias vezes. Toda escrita usa compare-and-swap
-  (`status=eq.<anterior>` ou `verificacoes_convite=eq.<atual>`, mesmo padrão
-  de `historico_transicoes_status`/`handleRegistrarVerificacaoAceite`) — CAS
-  perdido nunca é erro, é `sem_alteracao`. `registrarTransicaoStatusExt` já
-  gravava `origem_alteracao:"extensao_linkedin"` — nenhuma migration/coluna
-  nova precisou ser criada.
-- **Observabilidade do lote**: badge do ícone da extensão
-  (`chrome.action.setBadgeText`, "concluídos/total") — contador leve em
-  memória, nunca persistido, reinicia após um período sem observação nova.
-  Feedback por perfil no próprio painel (nunca toast por mutação de DOM).
-- **Não implementado**: nenhum clique/convite/mensagem automatizado — a
-  extensão só interpreta o que já está na tela depois de uma ação manual do
-  usuário. Homologação visual real (contra o LinkedIn autenticado de
-  verdade) continua pendente — os seletores foram escritos a partir da
-  estrutura conhecida, nunca verificados ao vivo nesta tarefa (ver
-  `docs/claude/current-state.md`).
+Continua automático o que é só leitura: detecção do perfil, resolução de
+identidade (`GET_CONTACT_BY_LINKEDIN`, identity-first por slug), render do
+painel e resposta à navegação SPA.
+
+Os dois gatilhos de aceite são ações explícitas do usuário no painel — ambos
+já existiam, nada novo foi criado:
+
+- **"aceitou"** → controle de status do painel → `atualizarStatusContatoAtual`
+  → `UPDATE_CONTACT_STATUS` → RPC `crm_transicao_status_contato` (validação e
+  histórico no servidor, numa transação).
+- **"não aceitou"** → botão "Ainda não aceitou"/"Ainda sem confirmação" →
+  `registrarVerificacaoAceiteContatoAtual` → `REGISTRAR_VERIFICACAO_ACEITE` →
+  RPC `crm_registrar_verificacao_aceite_contato` (CAS em
+  `verificacoes_convite`).
+
+O modelo de cadência (1ª/2ª verificação, teto por família) **não mudou**:
+`src/lib/crm/verificacoesAceite.ts` continua a fonte única, espelhada em
+`linkedin-utils.js` (`verificacaoAceiteDevida`) com paridade travada por
+`src/lib/crm/modeloComercialSync.test.ts`. O que mudou foi só QUEM consome
+uma etapa: o usuário, nunca a tela.
+
+Dois endurecimentos entraram com a remoção:
+
+- **Gate de data no caminho de escrita** (`registrarVerificacaoAceiteContatoAtual`):
+  antes a régua de data existia só no render (o botão só é montado quando
+  `verificacaoAceiteDevida` é true) e o background valida status + CAS, mas
+  nunca a data — um painel desatualizado ainda podia consumir uma etapa antes
+  da hora. Agora a mesma função central bloqueia a escrita, com mensagem
+  explícita.
+- **Guard de instância única na FRONTEIRA DE INJEÇÃO** (`EC_CRM_MARCA_INSTANCIA`
+  em `content.js` + `instanciaJaAtivaNestaAba` em `background.js`): a injeção
+  declarativa (`content_scripts`, `document_idle`) corre contra a programática
+  de fallback (`ensureLinkedInContentScript`, disparada por
+  `tabs.onUpdated`/`onActivated`/`onInstalled`/`onStartup` e pelo clique no
+  ícone). A homologação de navegador real (2026-09-08) mostrou o efeito
+  concreto de uma 2ª injeção: `SyntaxError: Identifier ... has already been
+  declared` **no console da página** — as duas injeções compartilham o escopo
+  lexical global do mundo isolado, e o erro acontece na instanciação do script,
+  antes de qualquer statement. Ou seja, um guard dentro do arquivo nunca chega
+  a rodar numa 2ª cópia.
+
+  Por isso o guard vive em dois lugares:
+  1. `content.js` grava a marca `__ecCrmProfileInstanciaAtiva` na **primeira
+     linha executável** do arquivo (travado por teste) — cedo o suficiente
+     para valer mesmo se a inicialização falhar depois;
+  2. `ensureLinkedInContentScript` lê essa marca (via `executeScript` com
+     `func`) **antes de injetar**, quando o PING não responde. O PING sozinho
+     não bastava: o listener de mensagem é registrado no FIM de `content.js`,
+     então existe uma janela em que o arquivo já declarou tudo e ainda não
+     responde. Falha na sonda é tratada como "não sei" e nunca bloqueia a 1ª
+     injeção.
+
+  O boot no fim de `content.js` continua como segunda linha de defesa (não
+  registra listener, não instala popstate/visibilitychange, não cria um 2º
+  poll de SPA), para o caso de o arquivo um dia deixar de depender de escopo
+  lexical compartilhado.
+
+Cobertura automatizada: `sem-deteccao-relacionamento.test.mjs` (fixtures de DOM
+que antes decidiam, hoje provam que nada acontece), seção de ciclo de vida em
+`content.test.mjs`, seção de ausência + guard de injeção em
+`background.test.mjs` e `src/lib/crm/atividadesTransicoesLinkedinExt.test.ts`
+(a extensão não pode voltar a ter tabela de transição própria). O único caminho
+de escrita que o ciclo de vida ainda dispara sozinho é
+`autoCorrigirLinkedinSeSeguro` (cura de identidade no Nível 2, grava só
+`linkedin_normalizado`/`linkedin`) — a forma do patch está travada por teste,
+justamente para nunca crescer para campo comercial.
+
+Homologação de navegador real: `npm run homolog:profile-extension`
+(`scripts/homologar-profile-extension.mjs`). Chromium real com a extensão
+descompactada, perfil temporário descartado no fim, LinkedIn servido por
+interceptação de rota e Supabase **com estado** — o contato é guardado e a RPC
+de verificação é aplicada de verdade, então "contador inalterado" é medido no
+registro, não inferido da ausência de request. 13 cenários automáticos (abrir,
+permanecer, abrir painel, A→B, voltar, A→B→A, back, forward, refresh, troca de
+aba, poll tardio, mutação visual de aceite, fallback de injeção) + controle
+positivo com clique duplo. Nenhuma credencial: a sessão semeada é literal.
+
+## [OBSOLETO] Detecção automática de relacionamento (convite/aceite) (2026-08-19 → removida em 2026-09-08)
+
+Existia um detector (`detectarRelacionamentoLinkedin`, `content.js`) que lia
+grau de conexão e botões ("Conectar"/"Pendente"/"Mensagem") na `<section>` do
+cabeçalho, um MutationObserver + poll de segurança para reagir a mudanças ao
+vivo, e um handler no service worker (`handleSyncRelationshipObservation`)
+que transicionava status e, quando a verificação já estava devida por data,
+chamava `handleRegistrarVerificacaoAceite` — a MESMA escrita do botão manual.
+
+**Por que foi removida (bug real relatado):** abrir um perfil passou a ter
+efeito comercial. Um contato com convite pendente cujo `proximo_followup` já
+tinha chegado perdia uma verificação só por ser visitado; duas visitas em
+janelas devidas esgotavam o teto e o contato caía em "Sem aceite após 2
+verificações — fora da cadência" sem nenhuma ação do usuário. Além do bug,
+a automação fazia regra de negócio depender de rótulos de interface e do DOM
+instável do LinkedIn.
+
+Símbolos removidos: `detectarRelacionamentoLinkedin`,
+`coletarAcoesRelacionamento`, `encontrarGrauConexao`,
+`perfilProntoParaRelacionamento`, `iniciarObservacaoRelacionamento`,
+`pararObservacaoRelacionamento`, `sincronizarRelacionamentoObservado`,
+`renderFeedbackRelacionamento` (content.js);
+`handleSyncRelationshipObservation`, `handleTransicaoRelacionamento`,
+`relRegistrarResultado`, `relAtualizarBadge` e o lote/badge (background.js);
+`verificacaoAceiteDevidaExt`, `transicaoRelacionamentoValidaExt`,
+`REL_ORIGEM_VALIDA_*` (linkedin-utils.js). `verificacaoAceiteDevida` (sem
+`Ext`) FICOU — é a régua central compartilhada com o CRM web.
 
 ## [ATUAL] Worker local (Playwright) + Profile Extension identity-first (2026-08-18)
 

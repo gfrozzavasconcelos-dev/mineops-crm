@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test:linkedin-extension": "node --test \"LinkedIn Profile Extension/*.test.mjs\"",
+    "homolog:profile-extension": "node scripts/homologar-profile-extension.mjs",
     "test:scr-extension": "node --test \"LinkedIn Scr Extension/*.test.mjs\"",
     "test:crm": "tsx --test --experimental-test-module-mocks src/lib/crm/*.test.ts src/lib/auth/*.test.ts src/hooks/*.test.ts",
     "test:linkedin-worker": "npm test --prefix linkedin-worker",
