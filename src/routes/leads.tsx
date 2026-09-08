@@ -28,10 +28,11 @@ import { MultiSelectFilterList } from "@/components/FilterableColumnHeader";
 import { ActiveFiltersRow } from "@/components/ActiveFilters";
 import { PriorityBadge } from "@/components/StatusBadge";
 import { ContatosDedicatedView } from "@/components/contatos/ContatosDedicatedView";
+import { getLinkedinHref } from "@/lib/crm/format";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { ConflitoEmpresaDialog } from "@/components/ConflitoEmpresaDialog";
 import { useConflitoEmpresaEmAgendamento } from "@/hooks/useConflitoEmpresaEmAgendamento";
-import { ChevronDown, ChevronRight, Filter, LayoutGrid, List, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Filter, LayoutGrid, Linkedin, List, X } from "lucide-react";
 import { STATUS_ABORDAGEM_OFICIAIS } from "@/lib/crm/situacao";
 import {
   SERVICOS_PRODUTOS_CONTATO,
@@ -1002,6 +1003,9 @@ function LeadCard({
   const produtos = (
     contato.servicos_produtos ? normalizarArrayServicosProduto(contato.servicos_produtos) : []
   ).join(", ");
+  // Validação canônica da URL (format.ts) — mesma usada por Contatos/Empresas.
+  // Cálculo trivial e por card já existente: string -> URL, sem estado nem rede.
+  const hrefLinkedin = getLinkedinHref(contato.linkedin);
   const proximaAcao = getProximaAcaoContato(contato);
   const semProximaAcao = proximaAcao === "Sem próxima ação.";
   const ultimaInteracaoTexto = haDiasTexto(ultimaInteracaoEm);
@@ -1044,6 +1048,28 @@ function LeadCard({
           {contato.nome}
         </Link>
         <div className="flex items-center gap-1 shrink-0">
+          {/* Atalho de alta frequência: abre o perfil sem sair do board. Só
+              aparece quando há URL VÁLIDA (getLinkedinHref valida protocolo e
+              host — nunca `javascript:`/`data:` nem domínio fora do LinkedIn);
+              sem link válido nada é renderizado, em vez de um botão morto.
+              A URL já vem em `LeadCardRow.linkedin`, então não há requisição
+              nem estado por card. Mesmo tratamento discreto do "⋯" ao lado:
+              invisível até hover/foco, e sempre visível ao teclado. */}
+          {hrefLinkedin && (
+            <a
+              href={hrefLinkedin}
+              target="_blank"
+              rel="noopener noreferrer"
+              draggable={false}
+              onClick={(e) => e.stopPropagation()}
+              onDragStart={(e) => e.stopPropagation()}
+              className="rounded p-0.5 text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:opacity-100"
+              aria-label={`Abrir LinkedIn de ${contato.nome} em nova aba`}
+              title={`Abrir LinkedIn de ${contato.nome}`}
+            >
+              <Linkedin className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          )}
           <PriorityBadge value={contato.prioridade} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
