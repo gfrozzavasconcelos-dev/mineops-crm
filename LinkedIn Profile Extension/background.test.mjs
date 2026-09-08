@@ -39,7 +39,12 @@ const SESSAO_VALIDA_TESTE = {
   email: "teste@ecprojetos.com.br",
 };
 
-function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated, onRuntimeMessage } = {}) {
+function carregarSandbox({
+  onActionClicked,
+  onTabsUpdated,
+  onTabsActivated,
+  onRuntimeMessage,
+} = {}) {
   // onActionClicked/onTabsUpdated/onTabsActivated (opcionais): capturam a
   // função registrada pelo respectivo chrome.*.addListener no momento em que
   // background.js carrega — precisa ser passado ANTES de vm.runInContext
@@ -109,9 +114,7 @@ function carregarSandbox({ onActionClicked, onTabsUpdated, onTabsActivated, onRu
       "this.handleRegistrarInteracao = handleRegistrarInteracao;" +
       "this.EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL = EXTENSAO_REGISTRA_INTERACAO_DISPONIVEL;" +
       "this.supabaseRequest = supabaseRequest;" +
-      "this.handleSyncRelationshipObservation = handleSyncRelationshipObservation;" +
-      "this.getRelLote = () => relLote;" +
-      "this.getRelPerfisNoLote = () => relPerfisNoLote;",
+      "this.handleMessage = handleMessage;",
     sandbox,
   );
   return sandbox;
@@ -1325,13 +1328,130 @@ test("ensureLinkedInContentScript: injeta panel.css via chrome.scripting.insertC
     cssInjetado = files;
     assert.equal(target.tabId, 1);
   };
-  sandbox.chrome.scripting.executeScript = async () => {
+  sandbox.chrome.scripting.executeScript = async ({ files }) => {
+    // `func:` sem `files` é a SONDA de marca de instância
+    // (instanciaJaAtivaNestaAba), não a injeção do content script — ela roda
+    // antes do CSS de propósito, para nem chegar a injetar numa aba que já
+    // tem instância.
+    if (!files) return [{ result: false }];
     if (cssInjetado === null) jsInjetadoAntesDoCss = true;
     return [];
   };
   await sandbox.ensureLinkedInContentScript(1, "https://www.linkedin.com/in/joao-silva/");
   assert.deepEqual([...cssInjetado], ["panel.css"]);
   assert.equal(jsInjetadoAntesDoCss, false, "CSS deveria ser injetado antes do JS");
+});
+
+test("ensureLinkedInContentScript: aba com a MARCA de instância nunca é injetada de novo, mesmo sem resposta ao PING (corrida com document_idle)", async () => {
+  // Achado da homologação de navegador real (2026-09-08): o PING sozinho não
+  // prova que a aba está limpa — o listener é registrado no FIM de
+  // content.js, então existe uma janela em que o arquivo já executou suas
+  // declarações de topo e ainda não responde. Injetar nessa janela quebra com
+  // "Identifier ... has already been declared" no console da página.
+  const sandbox = carregarSandbox();
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => cb(undefined); // PING sem resposta
+  const chamadas = [];
+  sandbox.chrome.scripting.executeScript = async ({ files }) => {
+    chamadas.push(files ? { files } : { sonda: true });
+    // A sonda encontra a marca: a 1ª cópia já declarou tudo nesta aba.
+    if (!files) return [{ result: true }];
+    return [];
+  };
+  let cssInjetado = false;
+  sandbox.chrome.scripting.insertCSS = async () => {
+    cssInjetado = true;
+  };
+
+  const resultado = await sandbox.ensureLinkedInContentScript(
+    1,
+    "https://www.linkedin.com/in/joao-silva/",
+  );
+
+  assert.equal(resultado.ok, true);
+  assert.equal(resultado.jaAtivo, true);
+  assert.equal(
+    resultado.viaMarca,
+    true,
+    "o sucesso deveria ter vindo da marca, não de uma injeção",
+  );
+  assert.deepEqual(
+    chamadas,
+    [{ sonda: true }],
+    "só a sonda pode rodar; nenhum arquivo pode ser injetado numa aba já marcada",
+  );
+  assert.equal(cssInjetado, false, "nem o CSS precisa ser reinjetado numa aba já marcada");
+});
+
+test("ensureLinkedInContentScript: aba SEM a marca e sem PING é injetada normalmente (o guard não pode impedir a 1ª injeção)", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasPing = 0;
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => {
+    chamadasPing++;
+    if (chamadasPing === 1) cb(undefined);
+    else cb({ ok: true, widgetMounted: true });
+  };
+  let arquivos = null;
+  sandbox.chrome.scripting.executeScript = async ({ files }) => {
+    if (!files) return [{ result: false }]; // sonda: aba limpa
+    arquivos = files;
+    return [];
+  };
+  sandbox.chrome.scripting.insertCSS = async () => {};
+
+  const resultado = await sandbox.ensureLinkedInContentScript(
+    1,
+    "https://www.linkedin.com/in/joao-silva/",
+  );
+
+  assert.equal(resultado.ok, true);
+  assert.equal(resultado.injetado, true);
+  assert.deepEqual([...arquivos], ["linkedin-utils.js", "content.js"]);
+});
+
+test("ensureLinkedInContentScript: sonda de marca que lança (aba fechada/navegando) nunca bloqueia a injeção", async () => {
+  const sandbox = carregarSandbox();
+  let chamadasPing = 0;
+  sandbox.chrome.tabs.sendMessage = (_tabId, _msg, cb) => {
+    chamadasPing++;
+    if (chamadasPing === 1) cb(undefined);
+    else cb({ ok: true, widgetMounted: true });
+  };
+  let arquivos = null;
+  sandbox.chrome.scripting.executeScript = async ({ files }) => {
+    if (!files) throw new Error("Frame with ID 0 was removed");
+    arquivos = files;
+    return [];
+  };
+  sandbox.chrome.scripting.insertCSS = async () => {};
+
+  const resultado = await sandbox.ensureLinkedInContentScript(
+    1,
+    "https://www.linkedin.com/in/joao-silva/",
+  );
+
+  assert.equal(resultado.ok, true, "falha na sonda é 'não sei' — segue o comportamento anterior");
+  assert.deepEqual([...arquivos], ["linkedin-utils.js", "content.js"]);
+});
+
+test("a marca de instância é gravada na PRIMEIRA linha executável de content.js (antes de qualquer declaração que possa colidir)", () => {
+  const contentSource = readFileSync(path.join(__dirname, "content.js"), "utf8");
+  const executaveis = contentSource
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("//") && !l.startsWith("*") && !l.startsWith("/*"));
+
+  assert.match(
+    executaveis[0],
+    /^const EC_CRM_MARCA_INSTANCIA = "__ecCrmProfileInstanciaAtiva";$/,
+    `a marca precisa ser a 1ª linha executável; veio: ${executaveis[0]}`,
+  );
+  // E o nome tem de ser exatamente o que a sonda do background procura.
+  assert.ok(
+    readFileSync(path.join(__dirname, "background.js"), "utf8").includes(
+      "globalThis.__ecCrmProfileInstanciaAtiva",
+    ),
+    "a sonda do background precisa ler a MESMA marca",
+  );
 });
 
 test("ensureLinkedInContentScript: falha ao injetar panel.css (insertCSS lança) não impede a injeção do JS nem o sucesso final", async () => {
@@ -1745,6 +1865,89 @@ test("handleGetContact: nível 2 — linkedin_normalizado vazio, mas campo linke
   }
 });
 
+test("o ÚNICO caminho de escrita AUTOMÁTICO da extensão (auto-correção de linkedin, nível 2) nunca toca campo comercial", async () => {
+  // Reauditoria de 2026-09-08: depois da remoção da detecção de
+  // relacionamento, `autoCorrigirLinkedinSeSeguro` é a única escrita que o
+  // ciclo de vida dispara sem clique do usuário (abrir um perfil basta). É
+  // legítima — cura a identidade do contato (linkedin_normalizado vazio) —
+  // mas o corpo do PATCH precisa ficar travado: se um dia ela passar a
+  // carregar status/contador/prazo, a extensão volta a ter escrita comercial
+  // automática por outro nome. Este teste falha nesse instante.
+  const sandbox = carregarSandbox();
+  const fetchMock = fetchContatosMock([
+    [], // nível 1: nada com esse slug
+    [
+      {
+        ...CONTATO_FIXTURE,
+        linkedin_normalizado: null,
+        linkedin: "https://www.linkedin.com/in/perfil-teste?trk=abc",
+        status: "Convite enviado",
+        verificacoes_convite: 1,
+        verificacao_convite_em: "2026-09-01T10:00:00.000Z",
+        proximo_followup: "2026-09-08",
+      },
+    ], // nível 2: bate pelo campo bruto
+    [
+      {
+        ...CONTATO_FIXTURE,
+        linkedin_normalizado: "perfil-teste",
+        linkedin: "https://www.linkedin.com/in/perfil-teste",
+        status: "Convite enviado",
+        verificacoes_convite: 1,
+      },
+    ], // resposta do PATCH
+  ]);
+
+  const escritas = [];
+  sandbox.fetch = async (url, options) => {
+    const metodo = (options && options.method) || "GET";
+    if (metodo !== "GET") {
+      escritas.push({
+        metodo,
+        url: String(url),
+        corpo: options && options.body ? JSON.parse(options.body) : null,
+      });
+    }
+    return fetchMock(url, options);
+  };
+
+  const resp = await sandbox.handleGetContact({
+    linkedinUrl: "https://www.linkedin.com/in/perfil-teste/",
+    somenteSlug: true,
+  });
+  assert.equal(resp.ok, true);
+  assert.equal(resp.status, "linkedin_original_match");
+
+  assert.equal(escritas.length, 1, "abrir um perfil pode gerar no máximo ESTA escrita");
+  const [escrita] = escritas;
+  assert.equal(escrita.metodo, "PATCH");
+  assert.deepEqual(
+    Object.keys(escrita.corpo).sort(),
+    ["linkedin", "linkedin_normalizado"],
+    `o patch automático só pode carregar campos de identidade; veio: ${JSON.stringify(escrita.corpo)}`,
+  );
+  for (const campoComercial of [
+    "status",
+    "verificacoes_convite",
+    "verificacao_convite_em",
+    "proximo_followup",
+    "data_primeira_abordagem",
+    "prioridade",
+    "responsavel_id",
+    "empresa_id",
+    "area",
+    "observacoes",
+  ]) {
+    assert.ok(
+      !(campoComercial in escrita.corpo),
+      `campo comercial "${campoComercial}" nunca pode entrar num patch automático`,
+    );
+  }
+  // E nunca uma RPC: as RPCs de transição/verificação são exclusivas dos
+  // gatilhos manuais.
+  assert.ok(!escrita.url.includes("/rpc/"), "nenhuma RPC pode ser chamada por caminho automático");
+});
+
 test("handleGetContact: somenteSlug:true resolve pelo Nível 1 sem nunca ler nome/empresa (identificação automática, sem DOM)", async () => {
   const sandbox = carregarSandbox();
   let chamadas = 0;
@@ -1878,9 +2081,16 @@ test("handleGetContact: empresaId sozinho (sem texto de empresa extraído do DOM
   sandbox.fetch = async (url) => {
     const path = String(url);
     urls.push(path);
-    if (path.includes("linkedin_normalizado=eq.")) return { ok: true, status: 200, json: async () => [] };
+    if (path.includes("linkedin_normalizado=eq."))
+      return { ok: true, status: 200, json: async () => [] };
     if (path.includes("linkedin=ilike")) return { ok: true, status: 200, json: async () => [] };
-    return { ok: true, status: 200, json: async () => [{ ...CONTATO_FIXTURE, empresas: undefined, linkedin: null, linkedin_normalizado: null }] };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [
+        { ...CONTATO_FIXTURE, empresas: undefined, linkedin: null, linkedin_normalizado: null },
+      ],
+    };
   };
   const resp = await sandbox.handleGetContact({
     linkedinUrl: "https://www.linkedin.com/in/perfil-teste/",
@@ -1892,7 +2102,11 @@ test("handleGetContact: empresaId sozinho (sem texto de empresa extraído do DOM
   assert.equal(resp.status, "exact_name_and_company");
   assert.equal(resp.contact.id, "id-perfil-teste");
   const urlNivel3 = urls[urls.length - 1];
-  assert.match(urlNivel3, /empresa_id=eq\.emp-1/, "Nível 3 precisa usar empresa_id=eq., a query mais precisa, quando empresaId vem preenchido");
+  assert.match(
+    urlNivel3,
+    /empresa_id=eq\.emp-1/,
+    "Nível 3 precisa usar empresa_id=eq., a query mais precisa, quando empresaId vem preenchido",
+  );
 });
 
 test("handleGetContact: empresaId (seleção explícita) tem prioridade sobre o texto extraído do DOM — usa empresa_id=eq., nunca nome_normalizado, quando os dois vêm preenchidos", async () => {
@@ -1901,9 +2115,16 @@ test("handleGetContact: empresaId (seleção explícita) tem prioridade sobre o 
   sandbox.fetch = async (url) => {
     const path = String(url);
     urls.push(path);
-    if (path.includes("linkedin_normalizado=eq.")) return { ok: true, status: 200, json: async () => [] };
+    if (path.includes("linkedin_normalizado=eq."))
+      return { ok: true, status: 200, json: async () => [] };
     if (path.includes("linkedin=ilike")) return { ok: true, status: 200, json: async () => [] };
-    return { ok: true, status: 200, json: async () => [{ ...CONTATO_FIXTURE, empresas: undefined, linkedin: null, linkedin_normalizado: null }] };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [
+        { ...CONTATO_FIXTURE, empresas: undefined, linkedin: null, linkedin_normalizado: null },
+      ],
+    };
   };
   await sandbox.handleGetContact({
     linkedinUrl: "https://www.linkedin.com/in/perfil-teste/",
@@ -1912,7 +2133,11 @@ test("handleGetContact: empresaId (seleção explícita) tem prioridade sobre o 
     empresaId: "emp-2",
   });
   const urlNivel3 = urls[urls.length - 1];
-  assert.doesNotMatch(urlNivel3, /nome_normalizado/, "com empresaId presente, nunca deveria cair no caminho de texto");
+  assert.doesNotMatch(
+    urlNivel3,
+    /nome_normalizado/,
+    "com empresaId presente, nunca deveria cair no caminho de texto",
+  );
   assert.match(urlNivel3, /empresa_id=eq\.emp-2/);
 });
 
@@ -1922,7 +2147,13 @@ test("handleGetContact: empresaId com exatamente 1 candidato -> reconhece automa
     const path = String(url);
     if (path.includes("linkedin_normalizado=eq.") || path.includes("linkedin=ilike"))
       return { ok: true, status: 200, json: async () => [] };
-    return { ok: true, status: 200, json: async () => [{ ...CONTATO_FIXTURE, empresas: undefined, linkedin: null, linkedin_normalizado: null }] };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [
+        { ...CONTATO_FIXTURE, empresas: undefined, linkedin: null, linkedin_normalizado: null },
+      ],
+    };
   };
   const resp = await sandbox.handleGetContact({
     linkedinUrl: "https://www.linkedin.com/in/perfil-teste/",
@@ -1959,8 +2190,20 @@ test("handleGetContact: empresaId com 2+ candidatos -> status:'ambiguous', nunca
       ok: true,
       status: 200,
       json: async () => [
-        { id: "dup-1", nome: "Carlos Souza", empresa_id: "emp-3", linkedin: null, status: "Não abordado" },
-        { id: "dup-2", nome: "Carlos Souza", empresa_id: "emp-3", linkedin: null, status: "Não abordado" },
+        {
+          id: "dup-1",
+          nome: "Carlos Souza",
+          empresa_id: "emp-3",
+          linkedin: null,
+          status: "Não abordado",
+        },
+        {
+          id: "dup-2",
+          nome: "Carlos Souza",
+          empresa_id: "emp-3",
+          linkedin: null,
+          status: "Não abordado",
+        },
       ],
     };
   };
@@ -1986,7 +2229,9 @@ test("handleGetContact: LinkedIn exato (Nível 1) mantém precedência sobre emp
     return {
       ok: true,
       status: 200,
-      json: async () => [{ id: "id-nivel-1", nome: "Contato Já Vinculado", linkedin_normalizado: "perfil-teste" }],
+      json: async () => [
+        { id: "id-nivel-1", nome: "Contato Já Vinculado", linkedin_normalizado: "perfil-teste" },
+      ],
     };
   };
   const resp = await sandbox.handleGetContact({
@@ -1996,7 +2241,11 @@ test("handleGetContact: LinkedIn exato (Nível 1) mantém precedência sobre emp
   });
   assert.equal(resp.status, "exact_linkedin");
   assert.equal(resp.contact.id, "id-nivel-1");
-  assert.equal(chamadas, 1, "Nível 1 resolveu sozinho — nenhuma chamada extra para os níveis seguintes");
+  assert.equal(
+    chamadas,
+    1,
+    "Nível 1 resolveu sozinho — nenhuma chamada extra para os níveis seguintes",
+  );
 });
 
 test("handleGetContact: somenteSlug:true ignora empresaId também (mesma defesa já existente para nome/empresa/cargo — checagem automática de troca de perfil nunca tem seleção manual)", async () => {
@@ -3160,7 +3409,12 @@ test("GET_MODELOS_MENSAGEM_OVERRIDES: consulta só os 3 tipos reservados, devolv
       ok: true,
       status: 200,
       json: async () => [
-        { id: "m1", tipo: "conexao_padrao", idioma: "Português", texto: "Olá {NOME}, personalizado!" },
+        {
+          id: "m1",
+          tipo: "conexao_padrao",
+          idioma: "Português",
+          texto: "Olá {NOME}, personalizado!",
+        },
       ],
     };
   };
@@ -3176,7 +3430,11 @@ test("SAVE_MODELO_MENSAGEM_OVERRIDE: tipo desconhecido é rejeitado sem tocar a 
   sandbox.fetch = async () => {
     throw new Error("não deveria chamar a rede para um tipo inválido");
   };
-  const resp = await sandbox.handleSaveModeloMensagemOverride({ tipo: "tipo_inventado", idioma: "Português", texto: "x" });
+  const resp = await sandbox.handleSaveModeloMensagemOverride({
+    tipo: "tipo_inventado",
+    idioma: "Português",
+    texto: "x",
+  });
   assert.equal(resp.ok, false);
   assert.equal(resp.code, "INVALID_PAYLOAD");
 });
@@ -3186,14 +3444,22 @@ test("SAVE_MODELO_MENSAGEM_OVERRIDE: idioma desconhecido é rejeitado sem tocar 
   sandbox.fetch = async () => {
     throw new Error("não deveria chamar a rede para um idioma inválido");
   };
-  const resp = await sandbox.handleSaveModeloMensagemOverride({ tipo: "conexao_padrao", idioma: "Alemão", texto: "x" });
+  const resp = await sandbox.handleSaveModeloMensagemOverride({
+    tipo: "conexao_padrao",
+    idioma: "Alemão",
+    texto: "x",
+  });
   assert.equal(resp.ok, false);
   assert.equal(resp.code, "INVALID_PAYLOAD");
 });
 
 test("SAVE_MODELO_MENSAGEM_OVERRIDE: texto vazio (ou só espaço) é rejeitado — nunca salva um botão que copiaria string vazia", async () => {
   const sandbox = carregarSandbox();
-  const resp = await sandbox.handleSaveModeloMensagemOverride({ tipo: "conexao_padrao", idioma: "Português", texto: "   " });
+  const resp = await sandbox.handleSaveModeloMensagemOverride({
+    tipo: "conexao_padrao",
+    idioma: "Português",
+    texto: "   ",
+  });
   assert.equal(resp.ok, false);
   assert.equal(resp.code, "INVALID_PAYLOAD");
 });
@@ -3202,9 +3468,17 @@ test("SAVE_MODELO_MENSAGEM_OVERRIDE: (tipo,idioma) SEM linha existente -> INSERT
   const chamadas = [];
   const sandbox = carregarSandbox();
   sandbox.fetch = async (url, opts) => {
-    chamadas.push({ url: String(url), method: (opts && opts.method) || "GET", body: opts && opts.body ? JSON.parse(opts.body) : null });
+    chamadas.push({
+      url: String(url),
+      method: (opts && opts.method) || "GET",
+      body: opts && opts.body ? JSON.parse(opts.body) : null,
+    });
     if ((opts && opts.method) === "POST") {
-      return { ok: true, status: 201, json: async () => [{ id: "novo-id", ...JSON.parse(opts.body) }] };
+      return {
+        ok: true,
+        status: 201,
+        json: async () => [{ id: "novo-id", ...JSON.parse(opts.body) }],
+      };
     }
     return { ok: true, status: 200, json: async () => [] }; // consulta "já existe?" -> não existe
   };
@@ -3230,9 +3504,18 @@ test("SAVE_MODELO_MENSAGEM_OVERRIDE: (tipo,idioma) COM linha já existente -> PA
   sandbox.fetch = async (url, opts) => {
     const method = (opts && opts.method) || "GET";
     chamadas.push({ url: String(url), method });
-    if (method === "GET") return { ok: true, status: 200, json: async () => [{ id: "existente-id" }] };
-    assert.equal(method, "PATCH", "com linha já existente, precisa ser PATCH, nunca POST (evitaria duplicar)");
-    return { ok: true, status: 200, json: async () => [{ id: "existente-id", texto: JSON.parse(opts.body).texto }] };
+    if (method === "GET")
+      return { ok: true, status: 200, json: async () => [{ id: "existente-id" }] };
+    assert.equal(
+      method,
+      "PATCH",
+      "com linha já existente, precisa ser PATCH, nunca POST (evitaria duplicar)",
+    );
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{ id: "existente-id", texto: JSON.parse(opts.body).texto }],
+    };
   };
   const resp = await sandbox.handleSaveModeloMensagemOverride({
     tipo: "conexao_padrao",
@@ -3242,7 +3525,10 @@ test("SAVE_MODELO_MENSAGEM_OVERRIDE: (tipo,idioma) COM linha já existente -> PA
   assert.equal(resp.ok, true);
   assert.equal(resp.id, "existente-id");
   assert.ok(chamadas.some((c) => c.method === "PATCH" && c.url.includes("id=eq.existente-id")));
-  assert.ok(!chamadas.some((c) => c.method === "POST"), "nunca um INSERT quando já existe linha para o par");
+  assert.ok(
+    !chamadas.some((c) => c.method === "POST"),
+    "nunca um INSERT quando já existe linha para o par",
+  );
 });
 
 test("RESTORE_MODELO_MENSAGEM_PADRAO: apaga a linha do override — DELETE filtrado por tipo+idioma", async () => {
@@ -3252,7 +3538,10 @@ test("RESTORE_MODELO_MENSAGEM_PADRAO: apaga a linha do override — DELETE filtr
     chamadas.push({ url: String(url), method: (opts && opts.method) || "GET" });
     return { ok: true, status: 200, json: async () => [] };
   };
-  const resp = await sandbox.handleRestoreModeloMensagemPadrao({ tipo: "primeiro_contato", idioma: "Inglês" });
+  const resp = await sandbox.handleRestoreModeloMensagemPadrao({
+    tipo: "primeiro_contato",
+    idioma: "Inglês",
+  });
   assert.equal(resp.ok, true);
   const del = chamadas.find((c) => c.method === "DELETE");
   assert.ok(del, "precisa ter feito um DELETE");
@@ -3265,7 +3554,10 @@ test("RESTORE_MODELO_MENSAGEM_PADRAO: tipo/idioma inválidos são rejeitados sem
   sandbox.fetch = async () => {
     throw new Error("não deveria chamar a rede");
   };
-  const resp = await sandbox.handleRestoreModeloMensagemPadrao({ tipo: "invalido", idioma: "Português" });
+  const resp = await sandbox.handleRestoreModeloMensagemPadrao({
+    tipo: "invalido",
+    idioma: "Português",
+  });
   assert.equal(resp.ok, false);
   assert.equal(resp.code, "INVALID_PAYLOAD");
 });
@@ -3410,240 +3702,226 @@ test("o painel ja trata SUPABASE_UNAUTHORIZED como erro de permissao", () => {
 });
 
 // ---------------------------------------------------------------------------
-// handleSyncRelationshipObservation — detecção automática de relacionamento
-// (convite/aceite). A REGRA comercial (quais transições, cadência, teto de
-// verificação) já é testada em atividadesTransicoesLinkedinExt.test.ts e nos
-// testes existentes de handleRegistrarVerificacaoAceite; aqui o foco é a
-// integração: CAS real por HTTP, idempotência, exclusão de família, no-op
-// nunca tratado como erro.
+// AUSÊNCIA DE VERIFICAÇÃO AUTOMÁTICA DE ACEITE (decisão de produto, 2026-09-08)
+//
+// Substitui a antiga seção de handleSyncRelationshipObservation. O ponto não é
+// mais "a observação de DOM decide certo", é "NENHUM caminho automático do
+// service worker consegue registrar verificação de aceite ou transicionar
+// status". Aceite/não-aceite passou a ser exclusivamente ação explícita do
+// usuário no painel (UPDATE_CONTACT_STATUS / REGISTRAR_VERIFICACAO_ACEITE).
 // ---------------------------------------------------------------------------
 
-function diasAtras(n) {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-function diasNoFuturo(n) {
-  return diasAtras(-n);
-}
+const ESCRITAS_DE_ACEITE = ["REGISTRAR_VERIFICACAO_ACEITE", "UPDATE_CONTACT_STATUS"];
 
-test("handleSyncRelationshipObservation: 'Não conectado' + INVITATION_PENDING confirmado -> transição real para 'Convite enviado' via RPC atômica (CAS por p_status_anterior)", async () => {
+test("dispatcher: SYNC_RELATIONSHIP_OBSERVATION deixou de existir — resposta é INVALID_PAYLOAD e nenhuma chamada de rede acontece", async () => {
   const sandbox = carregarSandbox();
-  let urlChamada = null;
-  sandbox.fetch = async (url, options) => {
-    urlChamada = String(url);
-    assert.equal(options.method, "POST");
-    assert.match(urlChamada, /rpc\/crm_transicao_status_contato/);
-    const body = JSON.parse(options.body);
-    assert.equal(body.p_status_anterior, "Não conectado");
-    assert.equal(body.p_status_novo, "Convite enviado");
-    assert.equal(body.p_patch.status, "Convite enviado");
-    assert.equal(body.p_patch.proximo_followup, diasNoFuturo(2)); // DIAS_1A_VERIFICACAO_ACEITE
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        ok: true,
-        contato: { id: "c1", status: "Convite enviado", empresa_id: "e1" },
-      }),
-    };
+  let chamadasDeRede = 0;
+  sandbox.fetch = async () => {
+    chamadasDeRede++;
+    return { ok: true, status: 200, json: async () => [] };
   };
-  const resp = await sandbox.handleSyncRelationshipObservation({
-    id: "c1",
-    statusAtual: "Não conectado",
-    observado: "INVITATION_PENDING",
-    verificacoesConvite: 0,
-    proximoFollowup: null,
-  });
-  assert.equal(resp.ok, true);
-  assert.equal(resp.acao, "transicao_convite_enviado");
-  assert.ok(urlChamada);
-});
 
-test("handleSyncRelationshipObservation: 'Convite enviado' + CONNECTED confirmado -> transição real para 'Conectado' via RPC atômica", async () => {
-  const sandbox = carregarSandbox();
-  sandbox.fetch = async (url, options) => {
-    assert.match(String(url), /rpc\/crm_transicao_status_contato/);
-    const body = JSON.parse(options.body);
-    assert.equal(body.p_status_anterior, "Convite enviado");
-    assert.equal(body.p_status_novo, "Conectado");
-    assert.equal(body.p_patch.status, "Conectado");
-    // Regra de 2026-08-20: "Conectado" agenda a primeira mensagem para +2 dias
-    // (antes: nunca entrava na cadência automática, proximo_followup ficava null).
-    assert.equal(
-      body.p_patch.proximo_followup,
-      sandbox.calcularProximoFollowupPorStatus("Conectado", sandbox.hojeISO()),
-    );
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        ok: true,
-        contato: { id: "c1", status: "Conectado", empresa_id: "e1" },
-      }),
-    };
-  };
-  const resp = await sandbox.handleSyncRelationshipObservation({
+  const resp = await sandbox.handleMessage({
+    type: "SYNC_RELATIONSHIP_OBSERVATION",
     id: "c1",
     statusAtual: "Convite enviado",
     observado: "CONNECTED",
-    verificacoesConvite: 1,
-    proximoFollowup: diasNoFuturo(5),
-  });
-  assert.equal(resp.ok, true);
-  assert.equal(resp.acao, "transicao_conectado");
-});
-
-test("handleSyncRelationshipObservation: contato já 'Conectado' + CONNECTED observado de novo -> sem_alteracao, NENHUMA chamada de rede (idempotência real)", async () => {
-  const sandbox = carregarSandbox();
-  let chamadasFetch = 0;
-  sandbox.fetch = async () => {
-    chamadasFetch++;
-    throw new Error("não deveria chamar a rede — já é Conectado");
-  };
-  const resp = await sandbox.handleSyncRelationshipObservation({
-    id: "c1",
-    statusAtual: "Conectado",
-    observado: "CONNECTED",
     verificacoesConvite: 0,
     proximoFollowup: null,
   });
-  assert.equal(resp.ok, true);
-  assert.equal(resp.acao, "sem_alteracao");
-  assert.equal(chamadasFetch, 0);
-});
 
-test("handleSyncRelationshipObservation: família 'Em agendamento' + CONNECTED -> sem_alteracao (já conectada no LinkedIn por definição, nunca reinterpreta)", async () => {
-  const sandbox = carregarSandbox();
-  sandbox.fetch = async () => {
-    throw new Error("não deveria chamar a rede — fora do universo desta detecção");
-  };
-  const resp = await sandbox.handleSyncRelationshipObservation({
-    id: "c1",
-    statusAtual: "Em agendamento",
-    observado: "CONNECTED",
-    verificacoesConvite: 0,
-    proximoFollowup: null,
-  });
-  assert.equal(resp.ok, true);
-  assert.equal(resp.acao, "sem_alteracao");
-});
-
-test("handleSyncRelationshipObservation: CAS perde a corrida na RPC (erro CONCORRENCIA) -> sem_alteracao, NUNCA erro (concorrência segura, não sobrescreve — diferente de handleUpdateStatus, que trata a mesma CONCORRENCIA como erro real)", async () => {
-  const sandbox = carregarSandbox();
-  sandbox.fetch = async () => ({
-    ok: false,
-    status: 400,
-    json: async () => ({
-      code: "P0001",
-      message: "CONCORRENCIA: contato c1 já foi atualizado por outra ação",
-    }),
-  });
-  const resp = await sandbox.handleSyncRelationshipObservation({
-    id: "c1",
-    statusAtual: "Não conectado",
-    observado: "INVITATION_PENDING",
-    verificacoesConvite: 0,
-    proximoFollowup: null,
-  });
-  assert.equal(resp.ok, true);
-  assert.equal(resp.acao, "sem_alteracao");
-});
-
-test("handleSyncRelationshipObservation: 'Convite enviado' + INVITATION_PENDING mas verificação NÃO devida ainda -> sem_alteracao, NENHUMA chamada de rede (nunca por frequência de observação)", async () => {
-  const sandbox = carregarSandbox();
-  let chamadasFetch = 0;
-  sandbox.fetch = async () => {
-    chamadasFetch++;
-    throw new Error("não deveria chamar a rede — verificação ainda não é devida");
-  };
-  const resp = await sandbox.handleSyncRelationshipObservation({
-    id: "c1",
-    statusAtual: "Convite enviado",
-    observado: "INVITATION_PENDING",
-    verificacoesConvite: 0,
-    proximoFollowup: diasNoFuturo(1), // ainda no futuro — 1ª verificação não chegou
-  });
-  assert.equal(resp.ok, true);
-  assert.equal(resp.acao, "sem_alteracao");
-  assert.equal(chamadasFetch, 0);
-});
-
-test("handleSyncRelationshipObservation: 'Convite enviado' + INVITATION_PENDING com verificação VENCIDA -> registra 'ainda sem retorno' via RPC atômica (mesmo CAS de handleRegistrarVerificacaoAceite)", async () => {
-  const sandbox = carregarSandbox();
-  sandbox.fetch = async (url, options) => {
-    assert.match(String(url), /rpc\/crm_registrar_verificacao_aceite_contato/);
-    const body = JSON.parse(options.body);
-    assert.equal(body.p_contagem_atual, 0);
-    assert.equal(body.p_nova_contagem, 1);
-    assert.equal(body.p_novo_proximo_followup, diasNoFuturo(7)); // DIAS_2A_VERIFICACAO_ACEITE
-    assert.equal(
-      body.p_prazo_anterior,
-      diasAtras(1),
-      "detecção automática também captura o prazo anterior",
-    );
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        ok: true,
-        contato: { id: "c1", status: "Convite enviado", verificacoes_convite: 1 },
-      }),
-    };
-  };
-  const resp = await sandbox.handleSyncRelationshipObservation({
-    id: "c1",
-    statusAtual: "Convite enviado",
-    observado: "INVITATION_PENDING",
-    verificacoesConvite: 0,
-    proximoFollowup: diasAtras(1), // vencida
-  });
-  assert.equal(resp.ok, true);
-  assert.equal(resp.acao, "verificacao_registrada");
-});
-
-test("handleSyncRelationshipObservation: já esgotou o teto de verificações ('Verificações sem aceite') -> sem_alteracao, nunca reabre a cadência", async () => {
-  const sandbox = carregarSandbox();
-  sandbox.fetch = async () => {
-    throw new Error("não deveria chamar a rede — cadência já encerrada");
-  };
-  const resp = await sandbox.handleSyncRelationshipObservation({
-    id: "c1",
-    statusAtual: "Convite enviado",
-    observado: "INVITATION_PENDING",
-    verificacoesConvite: 2, // == MAX_VERIFICACOES_ACEITE_CONVITE
-    proximoFollowup: diasAtras(1),
-  });
-  assert.equal(resp.ok, true);
-  assert.equal(resp.acao, "sem_alteracao");
-});
-
-test("handleSyncRelationshipObservation: payload sem id -> INVALID_PAYLOAD, nunca chama a rede", async () => {
-  const sandbox = carregarSandbox();
-  sandbox.fetch = async () => {
-    throw new Error("não deveria chamar a rede");
-  };
-  const resp = await sandbox.handleSyncRelationshipObservation({
-    statusAtual: "Não conectado",
-    observado: "INVITATION_PENDING",
-  });
   assert.equal(resp.ok, false);
   assert.equal(resp.code, "INVALID_PAYLOAD");
+  assert.match(resp.message, /desconhecido/i);
+  assert.equal(chamadasDeRede, 0, "um tipo desconhecido nunca pode tocar a rede");
 });
 
-test("handleSyncRelationshipObservation: lote atualiza o badge do ícone (concluídos/total)", async () => {
-  const sandbox = carregarSandbox();
-  sandbox.fetch = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => [{ id: "c1", status: "Conectado" }],
+test("background.js: nenhum símbolo do pipeline automático de relacionamento sobrou no fonte", () => {
+  for (const simbolo of [
+    "handleSyncRelationshipObservation",
+    "handleTransicaoRelacionamento",
+    "relRegistrarResultado",
+    "relAtualizarBadge",
+    "verificacaoAceiteDevidaExt",
+    "transicaoRelacionamentoValidaExt",
+    "REL_ORIGEM_VALIDA",
+    "REL_LOTE_INATIVIDADE_MS",
+  ]) {
+    // Comentários explicando a remoção são permitidos; código, não.
+    const linhasComSimbolo = backgroundSource
+      .split("\n")
+      .filter((linha) => linha.includes(simbolo))
+      .filter((linha) => !linha.trim().startsWith("//") && !linha.trim().startsWith("*"));
+    assert.deepEqual(
+      linhasComSimbolo,
+      [],
+      `${simbolo} deveria existir no máximo em comentário, nunca em código`,
+    );
+  }
+});
+
+test("handleRegistrarVerificacaoAceite tem UM único ponto de entrada no background: o case REGISTRAR_VERIFICACAO_ACEITE", () => {
+  const chamadas = backgroundSource
+    .split("\n")
+    .map((linha, i) => ({ linha: linha.trim(), n: i + 1 }))
+    .filter(({ linha }) => /\bhandleRegistrarVerificacaoAceite\s*\(/.test(linha))
+    .filter(({ linha }) => !linha.startsWith("//") && !linha.startsWith("*"))
+    // A própria declaração da função não é um ponto de entrada.
+    .filter(({ linha }) => !linha.startsWith("async function"));
+
+  assert.equal(
+    chamadas.length,
+    1,
+    `só o dispatcher pode chamar handleRegistrarVerificacaoAceite; encontrado em: ${chamadas
+      .map((c) => `linha ${c.n}: ${c.linha}`)
+      .join(" | ")}`,
+  );
+  assert.match(chamadas[0].linha, /^return handleRegistrarVerificacaoAceite\(msg\);$/);
+
+  // E o case imediatamente acima dessa chamada é o do gatilho manual.
+  const linhas = backgroundSource.split("\n");
+  assert.match(linhas[chamadas[0].n - 2].trim(), /^case "REGISTRAR_VERIFICACAO_ACEITE":$/);
+});
+
+test("nenhuma escrita de aceite é alcançável por timer no background (setInterval/setTimeout nunca as chamam)", () => {
+  // Varredura textual do corpo de cada setInterval/setTimeout do arquivo: se
+  // algum dia um agendador voltar a chamar transição/verificação, este teste
+  // quebra antes de chegar ao usuário.
+  const regexTimer = /\b(setInterval|setTimeout)\s*\(/g;
+  let m;
+  let encontrados = 0;
+  while ((m = regexTimer.exec(backgroundSource))) {
+    encontrados++;
+    const corpo = backgroundSource.slice(m.index, m.index + 1200);
+    for (const proibido of [
+      "handleRegistrarVerificacaoAceite",
+      "crm_registrar_verificacao_aceite_contato",
+      "crm_transicao_status_contato",
+    ]) {
+      assert.ok(
+        !corpo.includes(proibido),
+        `timer em ${m[1]} (offset ${m.index}) não pode alcançar ${proibido}`,
+      );
+    }
+  }
+  assert.ok(encontrados > 0, "o arquivo deveria ter ao menos um timer (sanidade da varredura)");
+});
+
+test("ciclo de vida de abas (onUpdated 'complete') em um perfil real: garante o content script, mas NUNCA escreve no CRM", async () => {
+  let listenerOnUpdated = null;
+  const sandbox = carregarSandbox({
+    onTabsUpdated: (fn) => {
+      listenerOnUpdated = fn;
+    },
   });
-  await sandbox.handleSyncRelationshipObservation({
-    id: "c1",
-    statusAtual: "Convite enviado",
-    observado: "CONNECTED",
-    verificacoesConvite: 0,
-    proximoFollowup: null,
+  const mensagensEnviadas = [];
+  let chamadasDeRede = 0;
+  sandbox.chrome.tabs.sendMessage = (_tabId, msg, cb) => {
+    mensagensEnviadas.push(msg);
+    // Responde ao PING como um content script já ativo faria.
+    if (cb) cb(msg && msg.type === "EC_CRM_PING" ? { ok: true, widgetMounted: true } : undefined);
+  };
+  sandbox.fetch = async () => {
+    chamadasDeRede++;
+    return { ok: true, status: 200, json: async () => [] };
+  };
+
+  await listenerOnUpdated(
+    7,
+    { status: "complete" },
+    { id: 7, url: "https://www.linkedin.com/in/joao-silva/" },
+  );
+
+  assert.equal(chamadasDeRede, 0, "abrir/recarregar um perfil nunca pode falar com o Supabase");
+  assert.deepEqual(
+    mensagensEnviadas.map((m) => m.type),
+    ["EC_CRM_PING"],
+    "o único efeito de onUpdated é confirmar o content script",
+  );
+});
+
+test("ciclo de vida de abas (onActivated — voltar para a aba do perfil) NUNCA escreve no CRM", async () => {
+  let listenerOnActivated = null;
+  const sandbox = carregarSandbox({
+    onTabsActivated: (fn) => {
+      listenerOnActivated = fn;
+    },
   });
-  assert.equal(sandbox.__ultimoBadgeTexto, "1/1");
+  sandbox.chrome.tabs.get = async () => ({
+    id: 7,
+    url: "https://www.linkedin.com/in/joao-silva/",
+  });
+  const mensagensEnviadas = [];
+  let chamadasDeRede = 0;
+  sandbox.chrome.tabs.sendMessage = (_tabId, msg, cb) => {
+    mensagensEnviadas.push(msg);
+    if (cb) cb({ ok: true, widgetMounted: true });
+  };
+  sandbox.fetch = async () => {
+    chamadasDeRede++;
+    return { ok: true, status: 200, json: async () => [] };
+  };
+
+  await listenerOnActivated({ tabId: 7 });
+
+  assert.equal(chamadasDeRede, 0);
+  assert.deepEqual(
+    mensagensEnviadas.filter((m) => ESCRITAS_DE_ACEITE.includes(m.type)),
+    [],
+  );
+});
+
+test("clique no ícone da extensão sobre um perfil: só pede abertura do painel, nunca registra aceite", async () => {
+  let listenerRegistrado = null;
+  const sandbox = carregarSandbox({
+    onActionClicked: (fn) => {
+      listenerRegistrado = fn;
+    },
+  });
+  const mensagensEnviadas = [];
+  let chamadasDeRede = 0;
+  sandbox.chrome.tabs.sendMessage = (_tabId, msg, cb) => {
+    mensagensEnviadas.push(msg);
+    if (cb) cb({ ok: true, widgetMounted: true });
+  };
+  sandbox.fetch = async () => {
+    chamadasDeRede++;
+    return { ok: true, status: 200, json: async () => [] };
+  };
+
+  await listenerRegistrado({ id: 7, url: "https://www.linkedin.com/in/joao-silva/" });
+
+  assert.equal(chamadasDeRede, 0);
+  assert.deepEqual(
+    mensagensEnviadas.map((m) => m.type),
+    ["EC_CRM_PING", "EC_CRM_OPEN_PANEL"],
+  );
+});
+
+test("protocolo content -> background: todo tipo de mensagem que o painel envia tem case no dispatcher", () => {
+  const contentSource = readFileSync(path.join(__dirname, "content.js"), "utf8");
+  // Tipos que o content script envia via enviarMensagem({ type: "..." }).
+  const tiposEnviados = new Set(
+    Array.from(contentSource.matchAll(/\btype:\s*"([A-Z_]+)"/g)).map((m) => m[1]),
+  );
+  // Mensagens que vão na direção contrária (background -> content) não passam
+  // pelo dispatcher e por isso não entram nesta conferência.
+  for (const recebida of ["EC_CRM_PING", "EC_CRM_OPEN_PANEL", "LISTAS_ATUALIZADAS"]) {
+    tiposEnviados.delete(recebida);
+  }
+  const casesDoDispatcher = new Set(
+    Array.from(backgroundSource.matchAll(/case "([A-Z_]+)":/g)).map((m) => m[1]),
+  );
+
+  const semHandler = [...tiposEnviados].filter((t) => !casesDoDispatcher.has(t)).sort();
+  assert.deepEqual(semHandler, [], `tipos enviados pelo painel sem handler: ${semHandler}`);
+
+  assert.ok(
+    !casesDoDispatcher.has("SYNC_RELATIONSHIP_OBSERVATION"),
+    "o dispatcher não pode voltar a aceitar a observação automática",
+  );
+  assert.ok(
+    !tiposEnviados.has("SYNC_RELATIONSHIP_OBSERVATION"),
+    "o painel não pode voltar a enviar a observação automática",
+  );
 });

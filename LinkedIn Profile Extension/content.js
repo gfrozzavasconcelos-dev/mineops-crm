@@ -5,6 +5,37 @@
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
+// MARCA DE INSTÂNCIA — primeira coisa que este arquivo faz.
+//
+// Uma aba pode receber este arquivo por dois caminhos: a injeção declarativa
+// do manifest (`content_scripts`, run_at document_idle) e a injeção
+// programática de fallback do service worker (ensureLinkedInContentScript).
+// As duas compartilham UM escopo lexical global (mundo isolado da extensão),
+// então uma 2ª execução na mesma aba nem começa: quebra com
+// "Identifier ... has already been declared" na instanciação do script —
+// antes de qualquer statement, guard nenhum roda, e o erro aparece no console
+// da página (comprovado na homologação de navegador real).
+//
+// A marca abaixo é o que o background consulta ANTES de injetar
+// (instanciaJaAtivaNestaAba, background.js): com ela, a 2ª injeção não
+// acontece, em vez de acontecer e falhar. Fica no topo de propósito — se
+// ficasse no fim, uma 1ª cópia interrompida no meio deixaria a marca ausente
+// com as declarações já no escopo, exatamente o caso que provoca o erro.
+//
+// EC_CRM_JA_HAVIA_INSTANCIA guarda o valor ANTERIOR: é o que permite ao fim
+// do arquivo decidir se este é o primeiro boot desta aba.
+// ---------------------------------------------------------------------------
+const EC_CRM_MARCA_INSTANCIA = "__ecCrmProfileInstanciaAtiva";
+const EC_CRM_JA_HAVIA_INSTANCIA = Boolean(globalThis[EC_CRM_MARCA_INSTANCIA]);
+try {
+  globalThis[EC_CRM_MARCA_INSTANCIA] = true;
+} catch {
+  /* Nunca deixa a marca impedir a extensão de funcionar: sem ela o pior caso
+     é voltar ao comportamento anterior (o background tenta injetar de novo).
+     Sem binding no catch de propósito — logDiag ainda não existe aqui. */
+}
+
+// ---------------------------------------------------------------------------
 // Diagnóstico (restauração do launcher/painel — "extensão não aparece em
 // nenhum perfil do LinkedIn") — desligar (DIAGNOSTICO = false) antes de
 // distribuir/publicar a extensão. Fica ligado em desenvolvimento de
@@ -55,6 +86,8 @@ const FEEDBACK = {
   verificacaoAceiteConfirmada: "Verificação registrada — follow-up reagendado e confirmado no CRM.",
   verificacaoAceiteSemAceite:
     'Última verificação registrada — contato movido para "Verificações sem aceite" no CRM.',
+  verificacaoAceiteForaDoPrazo:
+    "Nenhuma verificação devida agora — o próximo contato já está reagendado no CRM.",
   campoConfirmado: "Contato atualizado e confirmado no CRM.",
   observacoesSalvas: "Observações salvas e confirmadas no CRM.",
   // 403 do Supabase. Desde que a RLS passou a exigir autenticação
@@ -153,12 +186,6 @@ const state = {
   observacoesEditadas: null,
   observacoesEstado: "salvo", // salvo | alterado | salvando | erro
   observacoesErro: null, // mensagem inline, não troca de fase (preserva o textarea)
-  // Detecção automática de relacionamento (convite/aceite) — nunca persistida
-  // além do próprio ciclo de vida do content script (reset em toda troca de
-  // perfil, ver resetarEstadoParaNovoPerfil). `mensagem` é o feedback curto
-  // exibido no painel ("Conectado detectado — CRM sincronizado" etc.), nunca
-  // um estado que bloqueia o resto do painel.
-  relacionamento: { fase: "ocioso", mensagem: null },
   // Observações — formulário de cadastro (contato inexistente).
   observacoesNovoContato: "",
   // 2+ candidatos que a busca não conseguiu desambiguar sozinha (colisão real
@@ -253,22 +280,6 @@ let widgetRoot = null;
 // depois: se mudou, o usuário trocou de perfil enquanto a resposta estava a
 // caminho, e ela é descartada — nunca aplicada ao perfil errado.
 let requestGeneration = 0;
-
-// MutationObserver ativo da detecção de relacionamento (convite/aceite) —
-// no máximo um por vez; sempre desconectado antes de criar outro (troca de
-// perfil, ou status deixou de pertencer ao universo elegível). Nunca em
-// `state` — são handles de runtime, não dado exibível.
-//
-// `relacionamentoGeracaoAtiva` guarda a geração (ver requestGeneration) cujo
-// ciclo de observação está rodando agora — idempotência sem depender da FASE
-// da detecção (achado real desta auditoria, ver nota grande abaixo de
-// `iniciarObservacaoRelacionamento`: a fase "confirmado"/"sincronizado" NÃO
-// significa mais "pode desligar o observer", então não serve mais de guarda
-// de reentrância).
-let observadorRelacionamento = null;
-let timeoutRelacionamento = null;
-let pollFallbackRelacionamento = null;
-let relacionamentoGeracaoAtiva = null;
 
 // ---------------------------------------------------------------------------
 // Mensageria com o background
@@ -1010,23 +1021,6 @@ function onPanelBodyClick(evento) {
   if (state.busy) return;
 
   if (acao === "consultar-novamente") {
-    // Bug real corrigido nesta tarefa: uma vez que a detecção de
-    // relacionamento (convite/aceite) desistia ("indeterminado", teto de
-    // tentativas/tempo atingido, ou "erro") para o perfil ATUAL,
-    // `iniciarObservacaoRelacionamento` recusava reabrir (guard de fase
-    // terminal) mesmo que o usuário clicasse "Atualizar verificação" — só
-    // sair do perfil e voltar reiniciava. Resetar aqui para "ocioso" antes de
-    // consultar de novo permite que o clique manual force uma nova
-    // observação sem precisar navegar para outro perfil e voltar. Nunca
-    // reseta "confirmado"/"sincronizado" (já teve sucesso) nem "aguardando"
-    // (observação já em andamento).
-    if (
-      state.relacionamento &&
-      (state.relacionamento.fase === "indeterminado" || state.relacionamento.fase === "erro")
-    ) {
-      pararObservacaoRelacionamento();
-      state.relacionamento = { fase: "ocioso", mensagem: null };
-    }
     consultarContatoAtual();
     return;
   }
@@ -1536,19 +1530,6 @@ function renderMetaCriterio() {
     <div class="mineops-crm-campo"><span>Critério</span><strong>${escapeHtml(ROTULO_CRITERIO[state.criterio] || state.criterio || "—")}</strong></div>
     <div class="mineops-crm-campo"><span>Última verificação</span><strong>${escapeHtml(formatarHorario(state.verificadoEm))}</strong></div>
   `;
-}
-
-/**
- * Feedback discreto da detecção automática de relacionamento — nunca spam
- * visual (uma linha só, nunca um toast por mutação do DOM), nunca aparece
- * enquanto ainda está "aguardando"/"ocioso" (evita ruído em todo perfil
- * fora do universo elegível). Vazio quando não há nada a dizer.
- */
-function renderFeedbackRelacionamento() {
-  const r = state.relacionamento;
-  if (!r || !r.mensagem) return "";
-  const classeAviso = r.fase === "indeterminado" ? "mineops-crm-aviso" : "mineops-crm-feedback";
-  return `<div class="${classeAviso}">${escapeHtml(r.mensagem)}</div>`;
 }
 
 function renderSincronizarPendente() {
@@ -2451,8 +2432,9 @@ function renderPanel() {
     // que o status entrava na família elegível, permitindo consumir uma
     // etapa da cadência antes da data (cliques cedo/repetidos "adiantavam" a
     // régua 2+7/7+7). Mesma régua exata do CRM (AtividadesJanelaFixaView.tsx)
-    // e do caminho automático (verificacaoAceiteDevidaExt) — nunca uma
-    // terceira comparação de data divergente.
+    // — nunca uma segunda comparação de data divergente. Hoje este botão é o
+    // ÚNICO gatilho de verificação de aceite na extensão: nenhuma leitura de
+    // DOM, timer ou navegação consome uma etapa da cadência.
     const emCategoriaEspecial = estaNaCategoriaEspecialVerificacaoExt(
       c.verificacoes_convite || 0,
       c.status,
@@ -2472,7 +2454,6 @@ function renderPanel() {
       <div class="mineops-crm-campo"><span>Nome</span><strong>${escapeHtml(c.nome)}</strong></div>
       <div class="mineops-crm-campo"><span>Cargo</span><strong>${escapeHtml(c.cargo) || "—"}</strong></div>
       ${renderMetaCriterio()}
-      ${renderFeedbackRelacionamento()}
       ${renderJornada(c)}
       <label class="mineops-crm-label">Área</label>
       ${renderSelectArea("mineops-crm-area-editar", isAreaOficial(c.area) ? c.area : sugerirAreaPorCargo(c.cargo), state.busy)}
@@ -2552,10 +2533,6 @@ function aplicarContatoEncontrado(resp) {
   state.jornada = null;
   state.jornadaErro = null;
   carregarJornada();
-  // Detecção automática de relacionamento (convite/aceite) — só entra no
-  // universo elegível (ver REL_STATUS_ELEGIVEIS); fora dele, é sempre no-op
-  // sem nenhum observer criado.
-  iniciarObservacaoRelacionamento(resp.contact, requestGeneration);
 }
 
 /**
@@ -3250,6 +3227,20 @@ async function reagendarFollowupContatoAtual() {
 async function registrarVerificacaoAceiteContatoAtual() {
   if (state.busy || !state.contact) return;
 
+  // GATE DE DATA NO PRÓPRIO CAMINHO DE ESCRITA (auditoria de 2026-09-08).
+  // Até aqui a régua de data existia SÓ no render (o botão só é montado
+  // quando verificacaoAceiteDevida(c) é true) e o background valida status +
+  // CAS do contador, mas nunca a data. Ou seja: qualquer clique que chegasse
+  // com o painel desatualizado — botão renderizado quando a etapa era devida
+  // e clicado depois de a cadência já ter sido reagendada — ainda consumia
+  // uma etapa antes da hora. Mesma função central do render e do CRM web
+  // (verificacaoAceiteDevida), nunca uma segunda comparação de data.
+  if (!verificacaoAceiteDevida(state.contact)) {
+    state.message = FEEDBACK.verificacaoAceiteForaDoPrazo;
+    renderPanel();
+    return;
+  }
+
   const minhaGeracao = requestGeneration;
   const contagemAtual = state.contact.verificacoes_convite || 0;
   state.busy = true;
@@ -3339,483 +3330,29 @@ async function salvarObservacoesContatoAtual() {
 }
 
 // ---------------------------------------------------------------------------
-// DETECÇÃO AUTOMÁTICA DE RELACIONAMENTO (convite enviado / aceite) —
-// observa a interface, nunca decide regra comercial. A extensão NUNCA clica
-// em Conectar, nunca envia convite/mensagem: só interpreta o que já está na
-// tela depois de uma ação manual do usuário (ou de uma visita normal a um
-// perfil já conectado).
+// A OBSERVAÇÃO AUTOMÁTICA DE RELACIONAMENTO FOI REMOVIDA (decisão de produto,
+// 2026-09-08).
 //
-// Separação obrigatória: esta seção só produz um ESTADO OBSERVADO (CONNECTED
-// | INVITATION_PENDING | CONNECT_AVAILABLE | UNKNOWN) + confiança (CONFIRMED
-// | PROBABLE | INDETERMINATE). A decisão de QUE TRANSIÇÃO DE STATUS/CADÊNCIA
-// isso implica pertence só ao background.js (que por sua vez só chama as
-// mesmas funções mirroradas de src/lib/crm — nunca uma segunda regra aqui).
+// O que existia aqui: um MutationObserver sobre o cabeçalho do perfil, um
+// poll de segurança de 5s e um detector que lia badge de grau de conexão e
+// botões (Conectar / Pendente / Mensagem) para inferir se o convite estava
+// pendente ou já tinha sido aceito. O resultado ia ao background em
+// `SYNC_RELATIONSHIP_OBSERVATION`, que transicionava status e podia consumir
+// uma verificação de aceite — sem nenhuma ação do usuário.
+//
+// Por que saiu: abrir um perfil passou a ter efeito comercial. Um contato com
+// convite pendente e follow-up vencido perdia uma verificação só por ser
+// visitado, e duas visitas em janelas devidas o jogavam em "Sem aceite após 2
+// verificações — fora da cadência". A automação também dependia de rótulos e
+// do DOM instável do LinkedIn para decidir regra de negócio.
+//
+// O que ficou no lugar (ambos já existiam, nada novo foi criado):
+//   - "aceitou"     -> controle de status do painel -> atualizarStatusContatoAtual
+//   - "não aceitou" -> botão "Ainda não aceitou"    -> registrarVerificacaoAceiteContatoAtual
+//
+// Detecção de perfil, lookup do contato e re-render do painel continuam
+// automáticos: o que deixou de ser automático é a DECISÃO sobre aceite.
 // ---------------------------------------------------------------------------
-
-function normalizarTextoRelacionamento(texto) {
-  return (texto || "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-const REL_ALIASES_PENDENTE = ["pendente", "pending"];
-const REL_ALIASES_CONECTAR = ["conectar", "connect"];
-const REL_ALIASES_MENSAGEM = ["mensagem", "message"];
-
-// Grau de conexão ("1º"/"1st", "2º"/"2nd", "3º"/"3rd") — SEMPRE evidência
-// AUXILIAR na detecção de relacionamento (nunca gate, nunca decide sozinho
-// contra uma ação explícita). Dois padrões, do mais para o menos confiável:
-//
-// 1) REL_PADRAO_GRAU_LEAF — texto ISOLADO de um elemento-folha inteiro (o
-//    caso comum: o LinkedIn normalmente renderiza o grau em um elemento
-//    próprio, separado do nome/botões).
-// 2) REL_REGEX_GRAU_EMBUTIDO — grau embutido dentro do texto do PRÓPRIO
-//    heading do nome (fallback defensivo para variações de marcação que
-//    grudam o grau no nome) — nunca aplicado à section inteira.
-//
-// Nenhum dos dois varre `secao.textContent` (todo o cabeçalho concatenado:
-// localização, contadores de conexões/seguidores, conexões em comum,
-// badges de sugestão) — ver `encontrarGrauConexao` abaixo para a causa-raiz
-// que isso corrige.
-const REL_PADRAO_GRAU_LEAF = /^[•·]?\s*([1-3])\s*(?:st|nd|rd|[ºªo°])\s*[•·]?\s*$/i;
-const REL_REGEX_GRAU_EMBUTIDO = /(^|[\s•·(,])([1-3])\s*(st|nd|rd|º|o|°)(?=$|[\s•·).,])/i;
-
-/**
- * Grau de conexão observado ("1"|"2"|"3"|null) — NUNCA lido de
- * `secao.textContent` inteiro (causa-raiz do bug real 2026-09-02: um perfil
- * "2º + Pendente" deixava de ser reconhecido porque QUALQUER "1º"/"1st"
- * solto em qualquer lugar da section — conexões em comum, sugestões, outros
- * badges — contaminava a leitura de grau e o código antigo tratava
- * grau-contaminado + Pendente como "sinais contraditórios" -> UNKNOWN,
- * descartando a leitura de Pendente que já estava correta. Corrigido
- * restringindo a leitura a (1) um elemento-folha cujo texto PRÓPRIO seja
- * SÓ o grau, ou (2) o texto do heading do nome — nunca mais o resto da
- * section.
- */
-function encontrarGrauConexao(secao, headingNome) {
-  for (const el of secao.querySelectorAll("*")) {
-    if (el.children && el.children.length > 0) continue;
-    if (el === headingNome) continue;
-    const texto = limparEspacos(el.textContent);
-    if (!texto) continue;
-    const m = REL_PADRAO_GRAU_LEAF.exec(texto);
-    if (m) return m[1];
-  }
-  const textoHeading = headingNome ? headingNome.textContent || "" : "";
-  const mHeading = REL_REGEX_GRAU_EMBUTIDO.exec(textoHeading);
-  return mHeading ? mHeading[2] : null;
-}
-
-/** Todo elemento clicável (texto OU aria-label) dentro da SECTION do
- * cabeçalho — nunca fora dela (cards laterais, "Pessoas que você talvez
- * conheça", anúncios). Inclui `[role="button"]` além de `<button>/<a>`
- * (endurecimento desta auditoria: nunca validado ao vivo contra o LinkedIn
- * real — várias ações de UI de apps React/Ember modernos, LinkedIn incluso,
- * são `<div role="button">`/componente customizado em vez de `<button>`
- * nativo; excluir esse caso faria `perfilProntoParaRelacionamento` nunca
- * ficar `true` e a observação nunca confirmar nada, mesmo com o cabeçalho
- * carregado). */
-function coletarAcoesRelacionamento(secao) {
-  const nodos = secao.querySelectorAll('button, a, [role="button"]');
-  const acoes = [];
-  for (const nodo of nodos) {
-    const texto = normalizarTextoRelacionamento(nodo.textContent);
-    const ariaLabel = normalizarTextoRelacionamento(nodo.getAttribute("aria-label"));
-    if (!texto && !ariaLabel) continue;
-    acoes.push({ texto, ariaLabel });
-  }
-  return acoes;
-}
-
-function algumaAcaoContem(acoes, aliases) {
-  return acoes.some((a) =>
-    aliases.some((alias) => a.texto.includes(alias) || a.ariaLabel.includes(alias)),
-  );
-}
-
-/**
- * PROFILE_READY (nunca "navegação terminou"): a section do cabeçalho existe
- * E contém ao menos um elemento de ação reconhecível — nunca classifica
- * durante o esqueleto de carregamento (sem nenhum botão/aria-label ainda).
- * Ausência de elemento aqui é "ainda não sei", nunca "não aceitou".
- */
-function perfilProntoParaRelacionamento(secao) {
-  return Boolean(secao) && coletarAcoesRelacionamento(secao).length > 0;
-}
-
-/**
- * Observação pura da interface — combina evidências independentes, nunca
- * decide por uma classe CSS isolada (as classes do LinkedIn são tokens de
- * build instáveis, mesmo argumento já usado em extractLinkedinProfileData).
- *
- * HIERARQUIA DE EVIDÊNCIAS (precedência deliberada, endurecida 2026-09-02):
- *   1. Pendente/Pending — ação explícita, escopo restrito a botão/link/
- *      [role=button] de verdade (coletarAcoesRelacionamento). O sinal mais
- *      inequívoco que existe: o LinkedIn só mostra isso quando há convite
- *      realmente pendente. Decide sozinho, SEMPRE — nenhuma outra evidência
- *      (grau incluído) pode rebaixá-lo para UNKNOWN.
- *   2. Grau 1º/1st (agora lido de um elemento-folha isolado ou do heading do
- *      nome — nunca da section inteira, ver encontrarGrauConexao) + botão
- *      "Conectar" simultâneos é a única contradição que ainda bloqueia
- *      (não deveria acontecer de verdade: já conectado E convite oferecido
- *      não coexistem legitimamente) -> UNKNOWN.
- *   3. Grau 1º/1st sozinho -> CONNECTED confirmado.
- *   4. "Conectar"/"Connect" -> CONNECT_AVAILABLE confirmado.
- *   5. Só "Mensagem"/"Message", sem nenhum dos anteriores -> CONNECTED
- *      PROBABLE (pode ser conexão real com degree badge ainda não
- *      renderizado, ou InMail-eligible sem conexão — nunca confirma sozinho).
- *   6. Nada reconhecível -> UNKNOWN/INDETERMINATE.
- *
- * Grau 2º/3º NUNCA aparece nesta hierarquia como sinal decisório — é sempre
- * auxiliar (registrado em `evidencias` só para diagnóstico/explicabilidade).
- */
-function detectarRelacionamentoLinkedin() {
-  const headingNome = acharHeadingDoNome();
-  if (!headingNome)
-    return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias: ["sem_heading_nome"] };
-  const secao = acharSecaoDoCabecalho(headingNome);
-  if (!perfilProntoParaRelacionamento(secao)) {
-    return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias: ["secao_sem_acoes_ainda"] };
-  }
-
-  const acoes = coletarAcoesRelacionamento(secao);
-  const grauConexao = encontrarGrauConexao(secao, headingNome); // "1"|"2"|"3"|null — sempre auxiliar
-  const temGrau1 = grauConexao === "1";
-  const temPendente = algumaAcaoContem(acoes, REL_ALIASES_PENDENTE);
-  const temConectar = algumaAcaoContem(acoes, REL_ALIASES_CONECTAR);
-  const temMensagem = algumaAcaoContem(acoes, REL_ALIASES_MENSAGEM);
-
-  const evidencias = [];
-  if (grauConexao) evidencias.push(`grau_${grauConexao}o`);
-  if (temPendente) evidencias.push("acao_pendente");
-  if (temConectar) evidencias.push("acao_conectar");
-  if (temMensagem) evidencias.push("acao_mensagem");
-
-  if (temPendente) return { estado: "INVITATION_PENDING", confianca: "CONFIRMED", evidencias };
-  if (temGrau1 && temConectar) return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias };
-  if (temGrau1) return { estado: "CONNECTED", confianca: "CONFIRMED", evidencias };
-  if (temConectar) return { estado: "CONNECT_AVAILABLE", confianca: "CONFIRMED", evidencias };
-  // Sinal médio isolado (só "Mensagem", sem Conectar/Pendente/grau 1º) — pode
-  // ser conexão já feita com o degree badge não renderizado ainda; nunca
-  // confirma sozinho, sempre PROBABLE.
-  if (temMensagem) return { estado: "CONNECTED", confianca: "PROBABLE", evidencias };
-  return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias };
-}
-
-const REL_MAX_TENTATIVAS = 20;
-const REL_ESPERA_MAX_MS = 8000;
-const REL_DEBOUNCE_MS = 150;
-// CAUSA-RAIZ REAL (auditoria 2026-08-25, motivada por relatos recorrentes de
-// "a extensão não percebe o convite que acabei de enviar, só depois de sair
-// e voltar no perfil"): a versão anterior desligava o MutationObserver para
-// sempre assim que a PRIMEIRA leitura CONFIRMED aparecia — inclusive uma
-// leitura sem nenhuma ação real a tomar (CONNECT_AVAILABLE, "sem_alteracao"
-// no background). Um perfil "Não conectado" quase sempre confirma
-// CONNECT_AVAILABLE no primeiro scan (o botão "Conectar" já está lá), então
-// o observer morria em ~150ms e nunca mais via nada — inclusive o próprio
-// "Conectar" virando "Pendente" segundos depois, na MESMA aba, por ação do
-// usuário. O ciclo agora só termina quando o status deixa de pertencer a
-// REL_STATUS_ELEGIVEIS (ex.: acabou de confirmar "Conectado" — nada mais a
-// observar) ou o perfil muda — nunca só por ter classificado uma vez.
-const REL_ESTABILIDADE_MIN_LEITURAS = 2;
-const REL_CONFIRMACAO_DELAY_MS = 250;
-const REL_ESTABILIDADE_MAX_TENTATIVAS = 4;
-const REL_POLL_FALLBACK_MS = 5000;
-const REL_DETECTOR_VERSION = "2026-08-25.1";
-
-function pararObservacaoRelacionamento() {
-  if (observadorRelacionamento) {
-    observadorRelacionamento.disconnect();
-    observadorRelacionamento = null;
-  }
-  if (timeoutRelacionamento) {
-    clearTimeout(timeoutRelacionamento);
-    timeoutRelacionamento = null;
-  }
-  if (pollFallbackRelacionamento) {
-    clearInterval(pollFallbackRelacionamento);
-    pollFallbackRelacionamento = null;
-  }
-  relacionamentoGeracaoAtiva = null;
-}
-
-/**
- * Envia a observação CONFIRMADA E ESTÁVEL ao background — só ele decide a
- * regra comercial (transição de status, cadência, idempotência, CAS). Nunca
- * reimplementa isso aqui. Devolve o contato ATUALIZADO (ou `null` se a
- * sincronização falhou/o perfil já trocou) para o chamador decidir se o
- * ciclo de observação continua — a próxima chamada de CAS precisa do
- * `statusAtual` fresco, não do valor com que o ciclo começou.
- */
-async function sincronizarRelacionamentoObservado(contato, resultado, minhaGeracao) {
-  const resp = await enviarMensagem({
-    type: "SYNC_RELATIONSHIP_OBSERVATION",
-    id: contato.id,
-    statusAtual: contato.status,
-    verificacoesConvite: contato.verificacoes_convite || 0,
-    proximoFollowup: contato.proximo_followup || null,
-    dataPrimeiraAbordagem: contato.data_primeira_abordagem || null,
-    observado: resultado.estado,
-    empresaId: contato.empresa_id || null,
-    responsavelId: contato.responsavel_id || null,
-  });
-  if (minhaGeracao !== requestGeneration) return null; // perfil trocou enquanto a sincronização estava em voo
-
-  state.relacionamento.fase = resp.ok ? "sincronizado" : "erro";
-  if (!resp.ok) {
-    state.relacionamento.mensagem =
-      "Perfil não pôde ser classificado com segurança — CRM não alterado.";
-    renderPanel();
-    return null;
-  }
-  let contatoAtualizado = contato;
-  if (resp.acao === "transicao_convite_enviado") {
-    state.relacionamento.mensagem = "Convite enviado detectado — CRM sincronizado.";
-    contatoAtualizado = resp.contact || contato;
-  } else if (resp.acao === "transicao_conectado") {
-    state.relacionamento.mensagem = "Conectado detectado — CRM sincronizado.";
-    contatoAtualizado = resp.contact || contato;
-  } else if (resp.acao === "verificacao_registrada") {
-    state.relacionamento.mensagem = "Convite ainda pendente — verificação de aceite registrada.";
-    contatoAtualizado = resp.contact || contato;
-  } else {
-    // sem_alteracao: NO-OP (já sincronizado, verificação ainda não devida, ou
-    // status atual fora do universo desta detecção) — nunca tratado como erro.
-    state.relacionamento.mensagem = "Convite continua pendente — nenhuma alteração.";
-  }
-  if (state.contact && state.contact.id === contato.id) state.contact = contatoAtualizado;
-  renderPanel();
-  return contatoAtualizado;
-}
-
-/**
- * Ponto de entrada — chamado depois de um contato ser encontrado (Níveis
- * 1-4), só quando o status atual pertence ao universo que uma observação de
- * LinkedIn pode legitimamente afetar (família convite: "Não conectado",
- * "Convite enviado", "Não aceitou" — nunca a família agendamento, que já
- * está conectada no LinkedIn por definição).
- *
- * Idempotência via `relacionamentoGeracaoAtiva` (nunca mais via "fase
- * terminal" — ver nota grande acima das constantes REL_*): evita 2 ciclos
- * concorrentes para o MESMO perfil sem impedir que o ciclo já em andamento
- * continue vivo entre uma sincronização e a próxima.
- *
- * Arquitetura do ciclo (uma chamada = um perfil = uma geração):
- *   leitura -> CONFIRMED? -> estável em N leituras seguidas? -> sincroniza
- *   -> status ainda elegível? -> continua observando : encerra
- * Nunca decide nada sozinho: só produz um ESTADO OBSERVADO estável e manda
- * para o background, que já mirrora a regra central de src/lib/crm.
- */
-function iniciarObservacaoRelacionamento(contato, minhaGeracao) {
-  if (minhaGeracao !== requestGeneration) return; // geração já obsoleta — perfil trocou antes mesmo de começar
-  if (relacionamentoGeracaoAtiva === minhaGeracao) return; // já observando este mesmo perfil, nunca duplica
-  pararObservacaoRelacionamento();
-  if (!REL_STATUS_ELEGIVEIS.includes(contato.status)) return;
-  relacionamentoGeracaoAtiva = minhaGeracao;
-
-  // Bookkeeping do CICLO — fechado sobre esta chamada, nunca em `state` (é
-  // controle interno do detector, não algo que a UI renderiza). `contatoAtual`
-  // é atualizado a cada sincronização bem-sucedida para que uma 2ª transição
-  // na mesma aba (ex.: Convite enviado -> Conectado) use o `statusAtual`
-  // fresco no CAS, nunca o valor com que o ciclo começou.
-  let contatoAtual = contato;
-  let tentativa = 0;
-  let candidato = null;
-  let candidatoContagem = 0;
-  let tentativasEstabilidade = 0;
-  let ultimoEstadoSincronizado = null;
-  // Serialização por contato (achado real desta auditoria): sem isto, uma
-  // mutação real chegando enquanto a sincronização anterior ainda está em
-  // voo (o round-trip até o background/Supabase nunca é instantâneo) podia
-  // disparar uma 2ª chamada concorrente para o MESMO contato. O CAS do
-  // background já impede corrupção (só uma das duas escritas vence), mas
-  // nunca deveria nem tentar a 2ª — aqui ela é coalescida: só a leitura mais
-  // recente sobrevive, reavaliada assim que a 1ª terminar.
-  let sincronizacaoEmVoo = false;
-  let reavaliarAoTerminar = null;
-
-  function ativo() {
-    return minhaGeracao === requestGeneration && relacionamentoGeracaoAtiva === minhaGeracao;
-  }
-
-  function agendar(fn, ms) {
-    if (timeoutRelacionamento) clearTimeout(timeoutRelacionamento);
-    timeoutRelacionamento = setTimeout(fn, ms);
-  }
-
-  function iniciarPollFallback() {
-    if (pollFallbackRelacionamento) return;
-    // Rede de segurança LEVE — nunca a estratégia primária. O MutationObserver
-    // já ativo cobre praticamente toda mudança real (childList/subtree/
-    // characterData); isto só existe para o caso patológico de uma
-    // atualização que não dispare nenhuma mutação observável.
-    pollFallbackRelacionamento = setInterval(() => {
-      if (!ativo()) {
-        clearInterval(pollFallbackRelacionamento);
-        pollFallbackRelacionamento = null;
-        return;
-      }
-      rodar("fallback-poll");
-    }, REL_POLL_FALLBACK_MS);
-  }
-
-  function registrarEvidenciaFraca(origem, resultado) {
-    candidato = null;
-    candidatoContagem = 0;
-    tentativasEstabilidade = 0;
-    if (tentativa < REL_MAX_TENTATIVAS) {
-      state.relacionamento.fase = "aguardando";
-      // Nunca depende só de mutação real: um cabeçalho incompleto pode parar
-      // de mutar antes de ter evidência suficiente. Mesmo orçamento de tempo
-      // do comportamento anterior (REL_ESPERA_MAX_MS / REL_MAX_TENTATIVAS).
-      agendar(() => rodar("retry-inicial"), REL_ESPERA_MAX_MS / REL_MAX_TENTATIVAS);
-      return;
-    }
-    state.relacionamento.fase = "indeterminado";
-    state.relacionamento.mensagem =
-      "Perfil não pôde ser classificado com segurança — CRM não alterado.";
-    logDiag(
-      "RELACIONAMENTO",
-      "indeterminado apos a rajada inicial — observação continua em segundo plano",
-      {
-        url: state.currentUrl,
-        detectorVersion: REL_DETECTOR_VERSION,
-        origem,
-        resultado,
-      },
-    );
-    renderPanel();
-    iniciarPollFallback();
-  }
-
-  function processarConfirmado(origem, resultado) {
-    if (candidato && candidato.estado === resultado.estado) candidatoContagem++;
-    else {
-      candidato = resultado;
-      candidatoContagem = 1;
-    }
-
-    if (candidatoContagem < REL_ESTABILIDADE_MIN_LEITURAS) {
-      tentativasEstabilidade++;
-      if (tentativasEstabilidade >= REL_ESTABILIDADE_MAX_TENTATIVAS) {
-        // Evidência oscilando entre classificações diferentes (rerender em
-        // andamento) — nunca decide no impulso, prefere indeterminado a um
-        // status errado ("Desconhecido é melhor que status errado").
-        state.relacionamento.fase = "indeterminado";
-        state.relacionamento.mensagem =
-          "Perfil não pôde ser classificado com segurança — CRM não alterado.";
-        logDiag("RELACIONAMENTO", "instavel — evidencia oscilando entre estados confirmados", {
-          url: state.currentUrl,
-          detectorVersion: REL_DETECTOR_VERSION,
-          origem,
-          resultado,
-        });
-        renderPanel();
-        candidato = null;
-        candidatoContagem = 0;
-        tentativasEstabilidade = 0;
-        iniciarPollFallback();
-        return;
-      }
-      state.relacionamento.fase = "aguardando";
-      agendar(() => rodar("confirmacao"), REL_CONFIRMACAO_DELAY_MS);
-      return;
-    }
-
-    tentativasEstabilidade = 0;
-    state.relacionamento.fase = "confirmado";
-    logDiag("RELACIONAMENTO", "estavel", {
-      url: state.currentUrl,
-      detectorVersion: REL_DETECTOR_VERSION,
-      origem,
-      estado: resultado.estado,
-      evidencias: resultado.evidencias,
-      confirmacoes: candidatoContagem,
-    });
-
-    if (resultado.estado === ultimoEstadoSincronizado) {
-      // Já em dia — NO-OP, mas continua observando (nunca desliga só porque
-      // esta leitura não mudou nada; o próximo evento real pode mudar).
-      candidato = null;
-      candidatoContagem = 0;
-      renderPanel();
-      return;
-    }
-
-    despacharSincronizacao(origem, resultado);
-  }
-
-  /**
-   * Único ponto de disparo de SYNC_RELATIONSHIP_OBSERVATION — nunca duas
-   * chamadas em voo ao mesmo tempo para este ciclo/contato. Se uma leitura
-   * estável nova chegar enquanto a anterior ainda não voltou, fica só a mais
-   * recente (`reavaliarAoTerminar`), processada assim que a atual terminar.
-   */
-  function despacharSincronizacao(origem, resultado) {
-    if (sincronizacaoEmVoo) {
-      reavaliarAoTerminar = { origem, resultado };
-      return;
-    }
-    sincronizacaoEmVoo = true;
-    sincronizarRelacionamentoObservado(contatoAtual, resultado, minhaGeracao).then((atualizado) => {
-      sincronizacaoEmVoo = false;
-      if (!ativo()) return;
-      ultimoEstadoSincronizado = resultado.estado;
-      candidato = null;
-      candidatoContagem = 0;
-      if (atualizado) contatoAtual = atualizado;
-      // Só encerra quando o status deixou de ser elegível DE VERDADE (ex.:
-      // acabou de confirmar "Conectado") — "Convite enviado" continua
-      // elegível para um futuro aceite observado na mesma aba.
-      if (!atualizado || !REL_STATUS_ELEGIVEIS.includes(contatoAtual.status)) {
-        pararObservacaoRelacionamento();
-        return;
-      }
-      if (reavaliarAoTerminar) {
-        const pendente = reavaliarAoTerminar;
-        reavaliarAoTerminar = null;
-        if (pendente.resultado.estado !== ultimoEstadoSincronizado) {
-          despacharSincronizacao(pendente.origem, pendente.resultado);
-        }
-      }
-    });
-  }
-
-  function rodar(origem) {
-    if (!ativo()) return;
-    tentativa++;
-    const resultado = detectarRelacionamentoLinkedin();
-    // Reconfere DEPOIS da leitura (defensivo): a leitura em si é síncrona e
-    // pura (nunca navega sozinha), mas nunca custa garantir que o resultado
-    // de um perfil não seja processado em nome de outro.
-    if (!ativo()) return;
-    if (resultado.confianca === "CONFIRMED") processarConfirmado(origem, resultado);
-    else registrarEvidenciaFraca(origem, resultado);
-  }
-
-  function rodarComDebounce() {
-    agendar(() => rodar("mutation"), REL_DEBOUNCE_MS);
-  }
-
-  rodar("initial"); // tentativa imediata — o cabeçalho pode já estar pronto
-  if (!ativo()) return;
-
-  observadorRelacionamento = new MutationObserver(rodarComDebounce);
-  observadorRelacionamento.observe(document.querySelector("main") || document.body, {
-    childList: true,
-    subtree: true,
-    characterData: true,
-  });
-}
-
-/** Família convite — único universo em que um sinal de LinkedIn (conexão/
- * pendência) tem algo a dizer sobre a cadência. Espelha
- * REL_ORIGEM_VALIDA_CONVITE_ENVIADO ∪ REL_ORIGEM_VALIDA_CONECTADO
- * (linkedin-utils.js) mais o próprio "Não conectado" (origem do 1º envio). */
-const REL_STATUS_ELEGIVEIS = ["Não conectado", "Convite enviado", "Não aceitou"];
 
 // ---------------------------------------------------------------------------
 // Detecção de perfil + navegação SPA do LinkedIn (sem reload completo)
@@ -3855,8 +3392,6 @@ function resetarEstadoParaNovoPerfil() {
   state.idiomaConviteEscolha = null;
   state.idiomaAbordagemEscolha = null;
   state.idiomaConviteReuniaoEscolha = null;
-  state.relacionamento = { fase: "ocioso", mensagem: null };
-  pararObservacaoRelacionamento();
 }
 
 function atualizarVisibilidadeBotao(ehPerfilValido) {
@@ -3980,7 +3515,11 @@ function estaWidgetMontado() {
 // a partir do clique no ícone da extensão (EC_CRM_OPEN_PANEL). Nunca expõe
 // nada sensível na resposta.
 // ---------------------------------------------------------------------------
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+function registrarCanalDeMensagens() {
+  chrome.runtime.onMessage.addListener(onMensagemDoBackground);
+}
+
+function onMensagemDoBackground(msg, sender, sendResponse) {
   // Defesa em profundidade (achado da auditoria de segurança): sem
   // `externally_connectable` no manifest, uma página externa já não consegue
   // alcançar este listener hoje — mas confirmar `sender.id` explicitamente
@@ -4037,7 +3576,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   return undefined;
-});
+}
 
 function iniciarComDiagnostico() {
   logDiag("BOOT", "iniciar(): chamando");
@@ -4049,10 +3588,27 @@ function iniciarComDiagnostico() {
   }
 }
 
-if (document.readyState === "loading") {
-  logDiag("BOOT", "document.readyState = loading — aguardando DOMContentLoaded");
-  document.addEventListener("DOMContentLoaded", iniciarComDiagnostico);
+// ---------------------------------------------------------------------------
+// BOOT — uma inicialização por aba.
+//
+// A marca de instância é gravada no TOPO deste arquivo (ver
+// EC_CRM_MARCA_INSTANCIA lá); aqui só se usa o valor ANTERIOR dela. Duas
+// cópias nesta aba significariam dois `state` independentes, dois pollers de
+// 800ms, dois listeners de popstate/visibilitychange e duas identificações
+// automáticas por navegação — a receita para "aconteceram duas coisas quase
+// juntas". A defesa principal é o background não injetar de novo (ele
+// consulta a marca antes); esta é a segunda linha, para o caso de o arquivo
+// um dia deixar de depender de escopo lexical compartilhado.
+// ---------------------------------------------------------------------------
+if (EC_CRM_JA_HAVIA_INSTANCIA) {
+  logDiag("BOOT", "instância já ativa nesta aba — 2ª cópia do content script não inicializa");
 } else {
-  logDiag("BOOT", "document.readyState =", document.readyState, "— iniciando imediatamente");
-  iniciarComDiagnostico();
+  registrarCanalDeMensagens();
+  if (document.readyState === "loading") {
+    logDiag("BOOT", "document.readyState = loading — aguardando DOMContentLoaded");
+    document.addEventListener("DOMContentLoaded", iniciarComDiagnostico);
+  } else {
+    logDiag("BOOT", "document.readyState =", document.readyState, "— iniciando imediatamente");
+    iniciarComDiagnostico();
+  }
 }

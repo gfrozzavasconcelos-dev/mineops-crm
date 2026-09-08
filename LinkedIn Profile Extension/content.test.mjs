@@ -73,6 +73,11 @@ function carregarSandbox({
   appendChildImpl,
   onRuntimeMessage, // captura o listener de chrome.runtime.onMessage.addListener (PING/OPEN_PANEL)
   clipboardWriteTextImpl, // botão "Copiar convite" — navigator.clipboard.writeText
+  windowAddEventListenerImpl, // captura o listener de popstate (back/forward)
+  setIntervalImpl, // captura o poll de 800ms da navegação SPA (iniciarObservacaoSpa)
+  visibilityState = "visible", // document.visibilityState (onVisibilityChange)
+  globaisIniciais, // globais JÁ presentes na aba antes do arquivo carregar
+  MutationObserverImpl, // permite contar quantos observers o arquivo cria
 } = {}) {
   // Registro simples de elementos anexados a document.body, por id — permite
   // que getElementById reflita de verdade o que foi (ou não) anexado, sem
@@ -87,6 +92,7 @@ function carregarSandbox({
     location: { href },
     document: {
       readyState,
+      visibilityState,
       addEventListener: addEventListenerImpl || (() => {}),
       createElement: () => elementoFake(registroPorId),
       getElementById: (id) => registroPorId.get(id) || null,
@@ -101,7 +107,7 @@ function carregarSandbox({
       querySelector: () => null, // extração sem override: comportamento seguro (nada encontrado)
     },
     __contadores: contadores,
-    window: { addEventListener: () => {} },
+    window: { addEventListener: windowAddEventListenerImpl || (() => {}) },
     chrome: {
       runtime: {
         sendMessage:
@@ -128,23 +134,29 @@ function carregarSandbox({
         writeText: clipboardWriteTextImpl || (() => Promise.resolve()),
       },
     },
-    // Nunca invoca a callback de verdade (nenhum teste depende de tempo real
-    // decorrendo) — só precisa devolver um handle verdadeiro (nunca `0`,
-    // falsy) para que o guard `if (pollFallbackRelacionamento)` do detector
-    // de relacionamento funcione igual ao Chrome real.
-    setInterval: (() => {
-      let proximoId = 1;
-      return () => proximoId++;
-    })(),
+    // Nunca invoca a callback de verdade por conta própria (nenhum teste
+    // depende de tempo real decorrendo) — só devolve um handle verdadeiro
+    // (nunca `0`, falsy). Com `setIntervalImpl`, o teste captura a callback e
+    // decide quando ela roda: é assim que o poll de navegação SPA de 800ms é
+    // exercitado sem esperar de verdade.
+    setInterval:
+      setIntervalImpl ||
+      (() => {
+        let proximoId = 1;
+        return () => proximoId++;
+      })(),
     clearInterval: () => {},
-    // Fake — a detecção de relacionamento cria um MutationObserver quando a
-    // 1ª tentativa não é suficiente; nunca dispara de verdade nestes testes
-    // (o loop/timeout de segurança já cobre o retry sem precisar de mutação
-    // real simulada).
-    MutationObserver: class {
-      observe() {}
-      disconnect() {}
-    },
+    // O content script NÃO cria nenhum MutationObserver desde a remoção da
+    // detecção automática de relacionamento (2026-09-08). O fake continua
+    // aqui para que um `new MutationObserver` reintroduzido por engano falhe
+    // num teste (ver "nenhum MutationObserver") em vez de explodir com
+    // ReferenceError e virar um erro difícil de ler.
+    MutationObserver:
+      MutationObserverImpl ||
+      class {
+        observe() {}
+        disconnect() {}
+      },
     // Resolve na hora (sem esperar de verdade) — os testes de retry de
     // extração não precisam de tempo real, só da lógica de tentativas/parada.
     setTimeout: (fn) => {
@@ -156,6 +168,11 @@ function carregarSandbox({
       vm.runInContext(linkedinUtilsSource, sandbox, { filename: "linkedin-utils.js" });
     },
   };
+  // Globais que a ABA já tinha antes do arquivo rodar — é assim que o guard
+  // de instância única (EC_CRM_MARCA_INSTANCIA em content.js) é exercitado
+  // sem precisar rodar o mesmo source 2x no mesmo contexto (impossível: os
+  // `const` de topo não podem ser redeclarados).
+  if (globaisIniciais) Object.assign(sandbox, globaisIniciais);
   vm.createContext(sandbox);
   // content.js não usa importScripts (só background.js usa) — carrega
   // linkedin-utils.js primeiro, no MESMO contexto, replicando a ordem real
@@ -164,12 +181,8 @@ function carregarSandbox({
   vm.runInContext(contentSource, sandbox, { filename: "content.js" });
   vm.runInContext(
     "this.state = state; this.getRequestGeneration = () => requestGeneration;" +
-      "this.getRelacionamentoHandles = () => ({" +
-      "  observador: observadorRelacionamento," +
-      "  timeout: timeoutRelacionamento," +
-      "  pollFallback: pollFallbackRelacionamento," +
-      "  geracaoAtiva: relacionamentoGeracaoAtiva," +
-      "});",
+      "this.EC_CRM_MARCA_INSTANCIA = EC_CRM_MARCA_INSTANCIA;" +
+      "this.EC_CRM_JA_HAVIA_INSTANCIA = EC_CRM_JA_HAVIA_INSTANCIA;",
     sandbox,
   );
   return sandbox;
@@ -1573,7 +1586,15 @@ test("registrarVerificacaoAceiteContatoAtual: envia status/contagemAtual (mesmo 
       });
     },
   });
-  sandbox.state.contact = { id: "c1", status: "Convite enviado", verificacoes_convite: 0 };
+  // proximo_followup vencendo HOJE: sem ele o gate de data adicionado em
+  // registrarVerificacaoAceiteContatoAtual (auditoria de 2026-09-08) recusa a
+  // escrita — nenhuma etapa é devida quando não existe prazo nenhum.
+  sandbox.state.contact = {
+    id: "c1",
+    status: "Convite enviado",
+    verificacoes_convite: 0,
+    proximo_followup: hojeMaisDias(0),
+  };
   await sandbox.registrarVerificacaoAceiteContatoAtual();
 
   const msgRecebida = ultimaMensagemDoTipo(mensagens, "REGISTRAR_VERIFICACAO_ACEITE");
@@ -1600,7 +1621,14 @@ test("registrarVerificacaoAceiteContatoAtual: contato sem verificacoes_convite a
       });
     },
   });
-  sandbox.state.contact = { id: "c1", status: "Convite enviado" };
+  // proximo_followup vencendo HOJE: sem ele o gate de data adicionado em
+  // registrarVerificacaoAceiteContatoAtual (auditoria de 2026-09-08) recusa a
+  // escrita — nenhuma etapa é devida quando não existe prazo nenhum.
+  sandbox.state.contact = {
+    id: "c1",
+    status: "Convite enviado",
+    proximo_followup: hojeMaisDias(0),
+  };
   await sandbox.registrarVerificacaoAceiteContatoAtual();
   assert.equal(ultimaMensagemDoTipo(mensagens, "REGISTRAR_VERIFICACAO_ACEITE").contagemAtual, 0);
 });
@@ -1614,7 +1642,15 @@ test('registrarVerificacaoAceiteContatoAtual: última verificação (moverParaCa
         resultado: { novaContagem: 2, exigeNovaData: false, moverParaCategoriaEspecial: true },
       }),
   });
-  sandbox.state.contact = { id: "c1", status: "Convite enviado", verificacoes_convite: 1 };
+  // proximo_followup vencendo HOJE: sem ele o gate de data adicionado em
+  // registrarVerificacaoAceiteContatoAtual (auditoria de 2026-09-08) recusa a
+  // escrita — nenhuma etapa é devida quando não existe prazo nenhum.
+  sandbox.state.contact = {
+    id: "c1",
+    status: "Convite enviado",
+    verificacoes_convite: 1,
+    proximo_followup: hojeMaisDias(0),
+  };
   await sandbox.registrarVerificacaoAceiteContatoAtual();
   assert.match(sandbox.state.message, /Verificações sem aceite/);
 });
@@ -1628,7 +1664,15 @@ test("registrarVerificacaoAceiteContatoAtual: erro (ex.: concorrência) aplica o
         message: "Este contato já foi atualizado por outra ação.",
       }),
   });
-  sandbox.state.contact = { id: "c1", status: "Convite enviado", verificacoes_convite: 0 };
+  // proximo_followup vencendo HOJE: sem ele o gate de data adicionado em
+  // registrarVerificacaoAceiteContatoAtual (auditoria de 2026-09-08) recusa a
+  // escrita — nenhuma etapa é devida quando não existe prazo nenhum.
+  sandbox.state.contact = {
+    id: "c1",
+    status: "Convite enviado",
+    verificacoes_convite: 0,
+    proximo_followup: hojeMaisDias(0),
+  };
   await sandbox.registrarVerificacaoAceiteContatoAtual();
   assert.equal(sandbox.state.phase, "error");
   assert.equal(sandbox.state.errorCode, "CONCORRENCIA");
@@ -1646,7 +1690,15 @@ test("registrarVerificacaoAceiteContatoAtual: clique duplo imediato gera só 1 R
       });
     },
   });
-  sandbox.state.contact = { id: "c1", status: "Convite enviado", verificacoes_convite: 0 };
+  // proximo_followup vencendo HOJE: sem ele o gate de data adicionado em
+  // registrarVerificacaoAceiteContatoAtual (auditoria de 2026-09-08) recusa a
+  // escrita — nenhuma etapa é devida quando não existe prazo nenhum.
+  sandbox.state.contact = {
+    id: "c1",
+    status: "Convite enviado",
+    verificacoes_convite: 0,
+    proximo_followup: hojeMaisDias(0),
+  };
 
   const p1 = sandbox.registrarVerificacaoAceiteContatoAtual();
   const p2 = sandbox.registrarVerificacaoAceiteContatoAtual();
@@ -2346,53 +2398,6 @@ test("consultarContatoAtual: 'Atualizar verificação' (consultar-novamente) sem
   );
 });
 
-test("onPanelBodyClick 'consultar-novamente' reabre a detecção de relacionamento mesmo já tendo desistido antes (bug real corrigido — 'indeterminado' bloqueava reabrir até uma troca de perfil)", async () => {
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (msg, cb) => {
-      if (msg.type === "GET_CONTACT_BY_LINKEDIN") {
-        cb({
-          ok: true,
-          status: "exact_linkedin",
-          contact: { id: "c1", nome: "Fulano", status: "Não conectado" },
-        });
-      } else if (msg.type === "SYNC_RELATIONSHIP_OBSERVATION") {
-        cb({
-          ok: true,
-          acao: "transicao_convite_enviado",
-          contact: { id: "c1", nome: "Fulano", status: "Convite enviado" },
-        });
-      } else {
-        cb({ ok: true });
-      }
-    },
-  });
-  sandbox.state.currentUrl = sandbox.normalizeLinkedinUrl(sandbox.location.href);
-  // Simula um ciclo anterior (mesmo perfil, mesma geração) que já desistiu.
-  sandbox.state.relacionamento = {
-    fase: "indeterminado",
-    mensagem: "Perfil não pôde ser classificado com segurança — CRM não alterado.",
-  };
-  // Força o detector a confirmar de cara na próxima chamada — não é o
-  // detector em si que este teste cobre (isso é relacionamento-fixtures.test.mjs).
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "INVITATION_PENDING",
-    confianca: "CONFIRMED",
-    evidencias: ["forcado_teste"],
-  });
-
-  sandbox.onPanelBodyClick({
-    target: { closest: () => ({ getAttribute: () => "consultar-novamente" }) },
-  });
-  await new Promise((r) => setTimeout(r, 0));
-  await new Promise((r) => setTimeout(r, 0));
-
-  assert.equal(
-    sandbox.state.relacionamento.fase,
-    "sincronizado",
-    "deveria ter reaberto e concluído a observação, não ficado preso em 'indeterminado'",
-  );
-});
-
 test("consultarContatoAtual({background:true}): reverificação por foco de aba mantém o contato já exibido e mostra 'Verificação desatualizada' até a resposta chegar", async () => {
   let resolverResposta;
   const promessaResposta = new Promise((r) => {
@@ -2841,727 +2846,456 @@ test("onLocationChange: não repete a identificação automática se a URL não 
 });
 
 // ---------------------------------------------------------------------------
-// Orquestração da detecção de relacionamento (convite/aceite) — o detector
-// em si (detectarRelacionamentoLinkedin, contra DOM real) é testado em
-// relacionamento-fixtures.test.mjs; aqui o foco é o CICLO: elegibilidade,
-// idempotência, retry limitado, geração/SPA e o envio da observação.
-// ---------------------------------------------------------------------------
-
-test("iniciarObservacaoRelacionamento: status fora do universo elegível nunca observa nem envia nada ao background", () => {
-  const sandbox = carregarSandbox({
-    sendMessageImpl: () => {
-      throw new Error("nunca deveria enviar mensagem");
-    },
-  });
-  sandbox.detectarRelacionamentoLinkedin = () => {
-    throw new Error("nunca deveria nem tentar detectar");
-  };
-  sandbox.iniciarObservacaoRelacionamento(
-    { id: "c1", status: "Conectado" },
-    sandbox.getRequestGeneration(),
-  );
-  assert.equal(sandbox.state.relacionamento.fase, "ocioso");
-});
-
-test("iniciarObservacaoRelacionamento: detecção CONFIRMED imediata dispara SYNC_RELATIONSHIP_OBSERVATION com os campos certos", async () => {
-  let msgRecebida = null;
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (msg, cb) => {
-      if (msg.type === "SYNC_RELATIONSHIP_OBSERVATION") msgRecebida = msg;
-      cb({
-        ok: true,
-        acao: "transicao_convite_enviado",
-        contact: { id: "c1", status: "Convite enviado" },
-      });
-    },
-  });
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "INVITATION_PENDING",
-    confianca: "CONFIRMED",
-    evidencias: ["acao_pendente"],
-  });
-  const contato = {
-    id: "c1",
-    status: "Não conectado",
-    verificacoes_convite: 0,
-    proximo_followup: null,
-    data_primeira_abordagem: null,
-  };
-  sandbox.iniciarObservacaoRelacionamento(contato, sandbox.getRequestGeneration());
-  await new Promise((r) => setTimeout(r, 0));
-
-  assert.ok(msgRecebida, "deveria ter enviado SYNC_RELATIONSHIP_OBSERVATION");
-  assert.equal(msgRecebida.id, "c1");
-  assert.equal(msgRecebida.statusAtual, "Não conectado");
-  assert.equal(msgRecebida.observado, "INVITATION_PENDING");
-  assert.equal(sandbox.state.relacionamento.fase, "sincronizado");
-  assert.equal(
-    sandbox.state.relacionamento.mensagem,
-    "Convite enviado detectado — CRM sincronizado.",
-  );
-});
-
-test("iniciarObservacaoRelacionamento: resultado 'transicao_conectado' gera a mensagem de feedback certa", async () => {
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (_msg, cb) =>
-      cb({ ok: true, acao: "transicao_conectado", contact: { id: "c1", status: "Conectado" } }),
-  });
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "CONNECTED",
-    confianca: "CONFIRMED",
-    evidencias: ["grau_1o"],
-  });
-  sandbox.iniciarObservacaoRelacionamento(
-    { id: "c1", status: "Convite enviado" },
-    sandbox.getRequestGeneration(),
-  );
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(sandbox.state.relacionamento.mensagem, "Conectado detectado — CRM sincronizado.");
-});
-
-test("iniciarObservacaoRelacionamento: resultado 'sem_alteracao' nunca é tratado como erro", async () => {
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (_msg, cb) => cb({ ok: true, acao: "sem_alteracao" }),
-  });
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "INVITATION_PENDING",
-    confianca: "CONFIRMED",
-    evidencias: [],
-  });
-  sandbox.iniciarObservacaoRelacionamento(
-    { id: "c1", status: "Convite enviado" },
-    sandbox.getRequestGeneration(),
-  );
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(sandbox.state.relacionamento.fase, "sincronizado");
-  assert.equal(
-    sandbox.state.relacionamento.mensagem,
-    "Convite continua pendente — nenhuma alteração.",
-  );
-});
-
-test("iniciarObservacaoRelacionamento: falha técnica no background nunca altera o CRM silenciosamente — mensagem explícita", async () => {
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (_msg, cb) => cb({ ok: false, code: "NETWORK_ERROR", message: "falhou" }),
-  });
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "INVITATION_PENDING",
-    confianca: "CONFIRMED",
-    evidencias: [],
-  });
-  sandbox.iniciarObservacaoRelacionamento(
-    { id: "c1", status: "Convite enviado" },
-    sandbox.getRequestGeneration(),
-  );
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(sandbox.state.relacionamento.fase, "erro");
-  assert.equal(
-    sandbox.state.relacionamento.mensagem,
-    "Perfil não pôde ser classificado com segurança — CRM não alterado.",
-  );
-});
-
-test("iniciarObservacaoRelacionamento: retry limitado — INDETERMINATE repetido atinge o teto e nunca trava em loop infinito", () => {
-  const sandbox = carregarSandbox({
-    sendMessageImpl: () => {
-      throw new Error("nunca deveria sincronizar sem confirmação");
-    },
-  });
-  let chamadasDetector = 0;
-  sandbox.detectarRelacionamentoLinkedin = () => {
-    chamadasDetector++;
-    return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias: [] };
-  };
-  const geracao = sandbox.getRequestGeneration();
-  const contato = { id: "c1", status: "Convite enviado" };
-  // setTimeout do sandbox roda a callback na hora (sem esperar de verdade) —
-  // uma única chamada já percorre toda a rajada de novas tentativas
-  // encadeadas (nunca precisa simular o MutationObserver chamando de novo à
-  // mão). Deve parar sozinho no teto (REL_MAX_TENTATIVAS), nunca continuar
-  // para sempre nem virar "não aceitou".
-  sandbox.iniciarObservacaoRelacionamento(contato, geracao);
-  assert.equal(
-    chamadasDetector,
-    20,
-    "deveria ter tentado exatamente REL_MAX_TENTATIVAS vezes, nunca mais",
-  );
-  assert.equal(sandbox.state.relacionamento.fase, "indeterminado");
-  assert.equal(
-    sandbox.state.relacionamento.mensagem,
-    "Perfil não pôde ser classificado com segurança — CRM não alterado.",
-  );
-});
-
-test("iniciarObservacaoRelacionamento: mesmo após 'indeterminado' no teto da rajada inicial, continua observando em segundo plano (nunca desliga de vez)", () => {
-  const sandbox = carregarSandbox({
-    sendMessageImpl: () => {
-      throw new Error("nunca deveria sincronizar sem confirmação");
-    },
-  });
-  const geracao = sandbox.getRequestGeneration();
-  const contato = { id: "c1", status: "Convite enviado" };
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "UNKNOWN",
-    confianca: "INDETERMINATE",
-    evidencias: [],
-  });
-  sandbox.iniciarObservacaoRelacionamento(contato, geracao);
-  assert.equal(sandbox.state.relacionamento.fase, "indeterminado");
-  // Achado real corrigido nesta auditoria: a versão anterior desligava tudo
-  // (observer + timeout) ao bater o teto da rajada inicial — "indeterminado"
-  // virava um beco sem saída até o usuário navegar para outro perfil e
-  // voltar. Agora o MutationObserver permanece conectado E uma rede de
-  // segurança leve (poll fallback) é armada — nunca um ciclo abandonado.
-  const handles = sandbox.getRelacionamentoHandles();
-  assert.ok(
-    handles.observador,
-    "o MutationObserver deveria continuar conectado após 'indeterminado'",
-  );
-  assert.ok(handles.pollFallback, "o poll fallback deveria ter sido armado como rede de segurança");
-  assert.equal(
-    handles.geracaoAtiva,
-    geracao,
-    "o ciclo continua marcado como ativo para esta geração",
-  );
-});
-
-test("iniciarObservacaoRelacionamento: chamado duas vezes para o mesmo ciclo depois de já confirmado nunca reenvia (idempotência)", async () => {
-  let chamadas = 0;
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (msg, cb) => {
-      if (msg.type === "SYNC_RELATIONSHIP_OBSERVATION") chamadas++;
-      cb({ ok: true, acao: "transicao_conectado" });
-    },
-  });
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "CONNECTED",
-    confianca: "CONFIRMED",
-    evidencias: ["grau_1o"],
-  });
-  const geracao = sandbox.getRequestGeneration();
-  const contato = { id: "c1", status: "Convite enviado" };
-  sandbox.iniciarObservacaoRelacionamento(contato, geracao);
-  await new Promise((r) => setTimeout(r, 0));
-  sandbox.iniciarObservacaoRelacionamento(contato, geracao); // mesmo perfil, mesma geração — já terminal
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(chamadas, 1, "a 2ª chamada não deveria ter reenviado a observação");
-});
-
-test("iniciarObservacaoRelacionamento: geração desatualizada (perfil já trocou antes de começar) nunca inicia ciclo nem envia nada", () => {
-  const sandbox = carregarSandbox({
-    sendMessageImpl: () => {
-      throw new Error("nunca deveria enviar — geração velha");
-    },
-  });
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "INVITATION_PENDING",
-    confianca: "CONFIRMED",
-    evidencias: [],
-  });
-  const geracaoAntiga = sandbox.getRequestGeneration();
-  sandbox.resetarEstadoParaNovoPerfil(); // simula troca de perfil (SPA) — nova geração
-  assert.doesNotThrow(() =>
-    sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Convite enviado" }, geracaoAntiga),
-  );
-  const handles = sandbox.getRelacionamentoHandles();
-  assert.equal(
-    handles.observador,
-    null,
-    "nunca deveria criar um observer para uma geração já obsoleta",
-  );
-  assert.equal(handles.geracaoAtiva, null, "nunca deveria marcar a geração velha como ciclo ativo");
-});
-
-test("avaliarRelacionamentoAgora (via iniciarObservacaoRelacionamento): perfil troca DURANTE a rajada inicial nunca continua o ciclo antigo", () => {
-  let sincronizacoesEnviadas = 0;
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (msg, cb) => {
-      if (msg.type === "SYNC_RELATIONSHIP_OBSERVATION") sincronizacoesEnviadas++;
-      cb({ ok: true, acao: "sem_alteracao" });
-    },
-  });
-  let chamadas = 0;
-  sandbox.detectarRelacionamentoLinkedin = () => {
-    chamadas++;
-    // Na 2ª leitura (ainda dentro do retry síncrono da rajada inicial),
-    // simula o LinkedIn navegando para outro perfil no meio do ciclo.
-    if (chamadas === 2) sandbox.resetarEstadoParaNovoPerfil();
-    return { estado: "UNKNOWN", confianca: "INDETERMINATE", evidencias: [] };
-  };
-  const geracao = sandbox.getRequestGeneration();
-  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Convite enviado" }, geracao);
-  // A partir da mudança de geração, nenhuma leitura adicional deveria
-  // acontecer para o ciclo antigo (nunca "continua para sempre" nem
-  // sincroniza algo do perfil errado).
-  assert.equal(chamadas, 2, "o ciclo antigo deveria ter parado assim que a geração mudou");
-  assert.equal(sincronizacoesEnviadas, 0);
-  // O ciclo antigo também não pode vazar estado por cima do reset que
-  // resetarEstadoParaNovoPerfil já aplicou (achado real desta auditoria: sem
-  // a reconferência pós-leitura em `rodar`, o ciclo obsoleto sobrescrevia
-  // "ocioso" de volta para "aguardando" antes de finalmente se perceber
-  // obsoleto na tentativa seguinte).
-  assert.equal(sandbox.state.relacionamento.fase, "ocioso");
-});
-
-test("pararObservacaoRelacionamento: resetarEstadoParaNovoPerfil sempre volta o relacionamento para 'ocioso'", () => {
-  const sandbox = carregarSandbox();
-  sandbox.state.relacionamento = { fase: "confirmado", mensagem: "x" };
-  sandbox.resetarEstadoParaNovoPerfil();
-  assert.equal(sandbox.state.relacionamento.fase, "ocioso");
-  assert.equal(sandbox.state.relacionamento.mensagem, null);
-});
-
-// ---------------------------------------------------------------------------
-// DETECÇÃO AO VIVO (MutationObserver de verdade) — auditoria 2026-08-25.
+// NENHUM CAMINHO AUTOMÁTICO REGISTRA ACEITE (decisão de produto, 2026-09-08)
 //
-// Todos os testes acima (e a suíte antiga) usam o MutationObserver FAKE
-// padrão do sandbox (observe()/disconnect() no-op, nunca dispara a
-// callback), que é suficiente para testar o retry síncrono da rajada
-// inicial mas NUNCA exercitava o caminho real que o LinkedIn usa para avisar
-// de uma mudança: uma mutação de verdade, depois do ciclo já ter se
-// acomodado. Esta seção usa um MutationObserver CONTROLÁVEL — guarda a
-// callback recebida e permite "disparar" uma mutação sob demanda — para
-// provar os 3 cenários reais do pedido (A: perfil aberto já com estado
-// pronto; B: Conectar -> Pendente ao vivo; C: Pendente -> Conectado ao
-// vivo), exatamente a causa-raiz corrigida nesta auditoria: a versão
-// anterior desligava o observer para sempre na primeira leitura CONFIRMED,
-// então nunca via a mutação que o próprio usuário provocava depois.
+// Substitui três seções antigas: a orquestração da detecção de relacionamento,
+// os cenários "ao vivo" de MutationObserver e a cadência conduzida por
+// SYNC_RELATIONSHIP_OBSERVATION. O invariante mudou de "a observação de DOM
+// decide certo" para "abrir, voltar, recarregar, navegar ou mutar o DOM NUNCA
+// consome uma etapa da cadência nem transiciona status".
+//
+// Os testes abaixo dirigem o ciclo de vida REAL do arquivo (boot com
+// readyState "complete", poll de 800ms de iniciarObservacaoSpa, popstate,
+// visibilitychange) contra um contato cuja verificação está DEVIDA HOJE —
+// exatamente a situação em que o bug relatado consumia verificações sozinho.
 // ---------------------------------------------------------------------------
 
-function criarMutationObserverControlavel() {
-  const instancias = [];
-  const Classe = class {
-    constructor(callback) {
-      this.callback = callback;
-      this.observando = false;
-      instancias.push(this);
-    }
-    observe() {
-      this.observando = true;
-    }
-    disconnect() {
-      this.observando = false;
-    }
-  };
+/** Mensagens que alteram a leitura comercial de aceite/status no CRM. */
+const MENSAGENS_DE_ACEITE = [
+  "REGISTRAR_VERIFICACAO_ACEITE",
+  "UPDATE_CONTACT_STATUS",
+  "SYNC_RELATIONSHIP_OBSERVATION",
+];
+
+/** Pior caso para a automação removida: convite pendente E prazo vencendo
+ * hoje, ou seja, verificacaoAceiteDevida(c) === true no instante da visita. */
+function contatoComVerificacaoDevidaHoje(extra = {}) {
   return {
-    Classe,
-    instancias,
-    // Simula uma mutação real: só entrega a callback para observers ainda
-    // conectados — mesma semântica do MutationObserver real (nunca dispara
-    // depois de disconnect()).
-    disparar() {
-      for (const i of instancias) if (i.observando) i.callback([]);
-    },
-  };
-}
-
-test("cenário B (caso real do pedido) — Conectar vira Pendente AO VIVO, sem reload nem reabrir o perfil: MutationObserver reage e sincroniza", async () => {
-  const observerFake = criarMutationObserverControlavel();
-  const sincronizacoes = [];
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (msg, cb) => {
-      if (msg.type !== "SYNC_RELATIONSHIP_OBSERVATION") return cb({ ok: true });
-      sincronizacoes.push(msg.observado);
-      cb({ ok: true, acao: "sem_alteracao" });
-    },
-  });
-  sandbox.MutationObserver = observerFake.Classe;
-  let estadoDom = "CONNECT_AVAILABLE"; // perfil "Não conectado", botão "Conectar" visível
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: estadoDom,
-    confianca: "CONFIRMED",
-    evidencias: [],
-  });
-  const geracao = sandbox.getRequestGeneration();
-
-  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Não conectado" }, geracao);
-  await new Promise((r) => setTimeout(r, 0)); // deixa a sincronização (async) da 1ª leitura terminar
-  assert.deepEqual(
-    sincronizacoes,
-    ["CONNECT_AVAILABLE"],
-    "estado inicial observado e sincronizado (sem_alteracao)",
-  );
-  assert.equal(observerFake.instancias.length, 1, "exatamente 1 MutationObserver criado");
-  assert.ok(
-    observerFake.instancias[0].observando,
-    "o observer real precisa continuar conectado — bug real corrigido era desligar aqui",
-  );
-
-  // O USUÁRIO clica manualmente em "Conectar" (a extensão nunca faz isso) —
-  // o LinkedIn re-renderiza o botão para "Pendente". Simula a mutação real
-  // que o LinkedIn dispararia, via a callback capturada pelo observer.
-  estadoDom = "INVITATION_PENDING";
-  observerFake.disparar();
-  await new Promise((r) => setTimeout(r, 0)); // deixa a sincronização (async) da 2ª leitura terminar
-  assert.deepEqual(
-    sincronizacoes,
-    ["CONNECT_AVAILABLE", "INVITATION_PENDING"],
-    "convite enviado detectado ao vivo, sem reload, sem reabrir o perfil",
-  );
-});
-
-test("cenário C — Pendente vira Conectado AO VIVO: MutationObserver reage, sincroniza, e encerra o ciclo (nada mais a observar)", async () => {
-  const observerFake = criarMutationObserverControlavel();
-  const sincronizacoes = [];
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (msg, cb) => {
-      if (msg.type !== "SYNC_RELATIONSHIP_OBSERVATION") return cb({ ok: true });
-      sincronizacoes.push(msg.observado);
-      if (msg.observado === "CONNECTED") {
-        cb({ ok: true, acao: "transicao_conectado", contact: { id: "c1", status: "Conectado" } });
-      } else {
-        cb({ ok: true, acao: "sem_alteracao" });
-      }
-    },
-  });
-  sandbox.MutationObserver = observerFake.Classe;
-  let estadoDom = "INVITATION_PENDING";
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: estadoDom,
-    confianca: "CONFIRMED",
-    evidencias: [],
-  });
-  const geracao = sandbox.getRequestGeneration();
-
-  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Convite enviado" }, geracao);
-  await new Promise((r) => setTimeout(r, 0)); // deixa a sincronização (async) da 1ª leitura terminar
-  assert.deepEqual(sincronizacoes, ["INVITATION_PENDING"]);
-  let handles = sandbox.getRelacionamentoHandles();
-  assert.ok(
-    handles.observador,
-    "'Convite enviado' continua elegível para um futuro aceite — observer não pode desligar aqui",
-  );
-
-  // A pessoa aceita a conexão enquanto a aba continua aberta.
-  estadoDom = "CONNECTED";
-  observerFake.disparar();
-  await new Promise((r) => setTimeout(r, 0)); // deixa a sincronização (async) da 2ª leitura terminar
-  assert.deepEqual(
-    sincronizacoes,
-    ["INVITATION_PENDING", "CONNECTED"],
-    "aceite detectado ao vivo, sem reabrir o perfil",
-  );
-
-  handles = sandbox.getRelacionamentoHandles();
-  assert.equal(
-    handles.observador,
-    null,
-    "depois de Conectado não há mais nada a observar — o ciclo deveria encerrar",
-  );
-  assert.equal(handles.geracaoAtiva, null);
-});
-
-test("estabilidade — uma leitura isolada e diferente no meio do caminho nunca sincroniza sozinha (exige confirmação estável)", () => {
-  const sincronizacoes = [];
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (msg, cb) => {
-      sincronizacoes.push(msg.observado);
-      cb({ ok: true, acao: "sem_alteracao" });
-    },
-  });
-  // Simula um rerender do LinkedIn no meio do caminho: Pendente -> (frame
-  // incompleto, sem evidência) -> Pendente de novo. Nunca pode virar uma
-  // sincronização "no impulso" da 1ª leitura isolada.
-  const leituras = ["INVITATION_PENDING", "UNKNOWN", "INVITATION_PENDING", "INVITATION_PENDING"];
-  let i = 0;
-  sandbox.detectarRelacionamentoLinkedin = () => {
-    const estado = leituras[Math.min(i, leituras.length - 1)];
-    i++;
-    return estado === "UNKNOWN"
-      ? { estado, confianca: "INDETERMINATE", evidencias: [] }
-      : { estado, confianca: "CONFIRMED", evidencias: [] };
-  };
-  const geracao = sandbox.getRequestGeneration();
-  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Convite enviado" }, geracao);
-  assert.deepEqual(sincronizacoes, ["INVITATION_PENDING"]);
-});
-
-test("iniciarObservacaoRelacionamento chamado 2x para o MESMO perfil, ciclo ainda em observação — nunca cria um 2º MutationObserver", () => {
-  const observerFake = criarMutationObserverControlavel();
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (_msg, cb) => cb({ ok: true, acao: "sem_alteracao" }),
-  });
-  sandbox.MutationObserver = observerFake.Classe;
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "UNKNOWN",
-    confianca: "INDETERMINATE",
-    evidencias: [],
-  });
-  const geracao = sandbox.getRequestGeneration();
-  const contato = { id: "c1", status: "Convite enviado" };
-  sandbox.iniciarObservacaoRelacionamento(contato, geracao);
-  sandbox.iniciarObservacaoRelacionamento(contato, geracao); // resposta de identidade reprocessada, por exemplo
-  assert.equal(
-    observerFake.instancias.length,
-    1,
-    "nunca cria um 2º observer para o mesmo ciclo de vida",
-  );
-});
-
-test("serialização por contato — 2 mutações reais em sequência rápida nunca disparam 2 SYNC_RELATIONSHIP_OBSERVATION concorrentes para o mesmo contato", async () => {
-  const observerFake = criarMutationObserverControlavel();
-  let chamadasSimultaneas = 0;
-  let picoDeConcorrencia = 0;
-  const sincronizacoes = [];
-  const sandbox = carregarSandbox({
-    sendMessageImpl: (msg, cb) => {
-      if (msg.type !== "SYNC_RELATIONSHIP_OBSERVATION") return cb({ ok: true });
-      chamadasSimultaneas++;
-      picoDeConcorrencia = Math.max(picoDeConcorrencia, chamadasSimultaneas);
-      sincronizacoes.push(msg.observado);
-      // Resposta assíncrona de verdade (setTimeout real, não a versão
-      // síncrona do sandbox) — dá tempo de uma 2ª mutação chegar ANTES desta
-      // responder, exatamente a janela onde a race poderia acontecer.
-      setTimeout(() => {
-        chamadasSimultaneas--;
-        cb({ ok: true, acao: "sem_alteracao" });
-      }, 5);
-    },
-  });
-  sandbox.MutationObserver = observerFake.Classe;
-  let estadoDom = "CONNECT_AVAILABLE";
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: estadoDom,
-    confianca: "CONFIRMED",
-    evidencias: [],
-  });
-  const geracao = sandbox.getRequestGeneration();
-
-  sandbox.iniciarObservacaoRelacionamento({ id: "c1", status: "Não conectado" }, geracao);
-  // Ainda com a 1ª sincronização em voo (resposta chega só depois de 5ms
-  // reais), duas mutações reais chegam em sequência rápida — nunca podem
-  // virar 2 requisições concorrentes para o mesmo contato.
-  estadoDom = "INVITATION_PENDING";
-  observerFake.disparar();
-  observerFake.disparar();
-  await new Promise((r) => setTimeout(r, 20)); // deixa todas as respostas assíncronas reais chegarem
-  assert.equal(
-    picoDeConcorrencia,
-    1,
-    "nunca mais de 1 SYNC_RELATIONSHIP_OBSERVATION em voo ao mesmo tempo para o mesmo contato",
-  );
-  assert.deepEqual(sincronizacoes, ["CONNECT_AVAILABLE", "INVITATION_PENDING"]);
-});
-
-// ---------------------------------------------------------------------------
-// Cadência de verificação de aceite — reentrada NUNCA consome uma verificação
-// extra (auditoria: "Atualizar verificação" repetido / reload / navegar e
-// voltar não pode adiantar o relógio da cadência). `fakeBackgroundVerificacao`
-// replica FIELMENTE handleSyncRelationshipObservation + handleRegistrarVerificacaoAceite
-// (background.js) usando as MESMAS funções centrais já carregadas no sandbox
-// (verificacaoAceiteDevidaExt/registrarVerificacaoAceiteExt/
-// transicaoRelacionamentoValidaExt, de linkedin-utils.js) e um CAS real sobre
-// verificacoes_convite (só grava se o contador enviado bater com o "banco";
-// senão devolve CONCORRENCIA sem `contact`, exatamente como o Postgres real
-// via crm_registrar_verificacao_aceite_contato) — nunca um resultado
-// pré-fabricado por teste, que mascararia justamente esta classe de bug.
-// ---------------------------------------------------------------------------
-
-function fakeBackgroundVerificacao(sandbox, contatoInicial) {
-  const db = { ...contatoInicial };
-  const eventos = [];
-  const sendMessageImpl = (msg, cb) => {
-    if (msg.type !== "SYNC_RELATIONSHIP_OBSERVATION") {
-      cb({ ok: true });
-      return;
-    }
-    const statusAtual = db.status;
-    if (msg.observado === "CONNECTED") {
-      if (sandbox.transicaoRelacionamentoValidaExt(statusAtual, "Conectado")) {
-        db.status = "Conectado";
-        eventos.push({ tipo: "TRANSICAO", para: "Conectado" });
-        cb({ ok: true, acao: "transicao_conectado", contact: { ...db } });
-        return;
-      }
-      cb({ ok: true, acao: "sem_alteracao" });
-      return;
-    }
-    if (msg.observado === "INVITATION_PENDING") {
-      if (sandbox.transicaoRelacionamentoValidaExt(statusAtual, "Convite enviado")) {
-        db.status = "Convite enviado";
-        eventos.push({ tipo: "TRANSICAO", para: "Convite enviado" });
-        cb({ ok: true, acao: "transicao_convite_enviado", contact: { ...db } });
-        return;
-      }
-      const contatoParaChecagem = {
-        status: statusAtual,
-        verificacoes_convite: db.verificacoes_convite,
-        proximo_followup: db.proximo_followup,
-      };
-      if (sandbox.verificacaoAceiteDevidaExt(contatoParaChecagem)) {
-        // CAS real: só grava se o contador que o content.js enviou (o mesmo
-        // que ele tinha em mãos no momento da leitura) ainda bater com o
-        // "banco" — nunca confia cegamente no que o cliente mandou.
-        if (Number(msg.verificacoesConvite) !== db.verificacoes_convite) {
-          eventos.push({ tipo: "CAS_FALHOU", enviado: msg.verificacoesConvite, atual: db.verificacoes_convite });
-          cb({ ok: false, code: "CONCORRENCIA", message: "CONCORRENCIA: contato já foi atualizado" });
-          return;
-        }
-        const montado = sandbox.registrarVerificacaoAceiteExt(db.verificacoes_convite, statusAtual, new Date().toISOString());
-        db.verificacoes_convite = montado.resultado.novaContagem;
-        db.proximo_followup = Object.prototype.hasOwnProperty.call(montado.patch, "proximo_followup")
-          ? montado.patch.proximo_followup
-          : db.proximo_followup;
-        eventos.push({ tipo: "VERIFICACAO_GRAVADA", novaContagem: db.verificacoes_convite, proximoFollowup: db.proximo_followup });
-        cb({ ok: true, acao: "verificacao_registrada", contact: { ...db }, resultado: montado.resultado });
-        return;
-      }
-      eventos.push({ tipo: "SEM_ALTERACAO" });
-      cb({ ok: true, acao: "sem_alteracao" });
-      return;
-    }
-    cb({ ok: true, acao: "sem_alteracao" });
-  };
-  return { sendMessageImpl, db, eventos };
-}
-
-test("cadência de verificação: 'Atualizar verificação' clicado várias vezes ANTES do prazo nunca consome uma 2ª verificação (idempotência via reentrada na mesma geração)", async () => {
-  const contatoInicial = {
     id: "c1",
+    nome: "Fulano de Teste",
     status: "Convite enviado",
     verificacoes_convite: 0,
-    proximo_followup: hojeMaisDias(0), // 1ª verificação devida HOJE
-    data_primeira_abordagem: hojeMaisDias(0),
+    proximo_followup: hojeMaisDias(0),
+    data_primeira_abordagem: hojeMaisDias(-2),
+    linkedin_normalizado: "linkedin.com/in/joao-silva",
     empresa_id: null,
     responsavel_id: null,
+    ...extra,
   };
-  const sandbox = carregarSandbox();
-  const fake = fakeBackgroundVerificacao(sandbox, contatoInicial);
-  sandbox.chrome.runtime.sendMessage = fake.sendMessageImpl;
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "INVITATION_PENDING",
-    confianca: "CONFIRMED",
-    evidencias: ["repro"],
+}
+
+function respostaPadraoDoBackground(msg, contato) {
+  switch (msg.type) {
+    case "GET_CONTACT_BY_LINKEDIN":
+      return { ok: true, status: "exact_linkedin", contact: contato };
+    case "GET_CONTACT_JOURNEY":
+      // A jornada tem forma própria e não é o objeto deste teste; devolver um
+      // erro de negócio deixa state.jornada = null (caminho já tratado por
+      // renderJornada) sem inventar um payload que possa divergir do real.
+      return { ok: false, message: "jornada fora do escopo deste teste" };
+    case "LIST_EMPRESAS":
+      return { ok: true, empresas: [] };
+    case "LIST_RESPONSAVEIS":
+      return { ok: true, responsaveis: [] };
+    default:
+      return { ok: true };
+  }
+}
+
+/** Sandbox com o ciclo de vida inteiro instrumentado: boot real, poll de SPA
+ * capturado, popstate/visibilitychange capturados e todas as mensagens
+ * enviadas ao background registradas em ordem. */
+function carregarSandboxCicloDeVida({
+  contato = contatoComVerificacaoDevidaHoje(),
+  href = "https://www.linkedin.com/in/joao-silva",
+  globaisIniciais,
+} = {}) {
+  const enviadas = [];
+  const pollsSpa = [];
+  const listenersWindow = [];
+  const listenersDocument = [];
+  let observersCriados = 0;
+  const sandbox = carregarSandbox({
+    href,
+    // Caminho real do manifest (run_at: document_idle sempre roda depois do
+    // DOMContentLoaded) — aqui iniciar() acontece de verdade.
+    readyState: "complete",
+    sendMessageImpl: (msg, cb) => {
+      enviadas.push(msg);
+      cb(respostaPadraoDoBackground(msg, contato));
+    },
+    windowAddEventListenerImpl: (tipo, fn) => listenersWindow.push({ tipo, fn }),
+    addEventListenerImpl: (tipo, fn) => listenersDocument.push({ tipo, fn }),
+    setIntervalImpl: (fn, ms) => {
+      pollsSpa.push({ fn, ms });
+      return pollsSpa.length;
+    },
+    MutationObserverImpl: class {
+      constructor() {
+        observersCriados++;
+      }
+      observe() {}
+      disconnect() {}
+    },
+    globaisIniciais,
   });
+  return {
+    sandbox,
+    enviadas,
+    pollsSpa,
+    listenersWindow,
+    listenersDocument,
+    contarObservers: () => observersCriados,
+    tipos: () => enviadas.map((m) => m.type),
+    acoesDeAceite: () => enviadas.filter((m) => MENSAGENS_DE_ACEITE.includes(m.type)),
+    contarTipo: (tipo) => enviadas.filter((m) => m.type === tipo).length,
+  };
+}
 
-  const geracao = sandbox.getRequestGeneration();
-  // Ciclo 1: abre o perfil — 1ª verificação está devida hoje, é consumida.
-  sandbox.iniciarObservacaoRelacionamento({ ...contatoInicial }, geracao);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(fake.db.verificacoes_convite, 1, "1ª verificação consumida");
-  const proximoFollowupAposCiclo1 = fake.db.proximo_followup;
-  assert.notEqual(proximoFollowupAposCiclo1, contatoInicial.proximo_followup, "próxima data deveria ter avançado (+7 dias)");
-
-  // "Atualizar verificação" (consultar-novamente) 3x seguidas, MESMA geração
-  // (sem navegação) — exatamente o clique repetido descrito no bug: nenhuma
-  // delas pode consumir uma 2ª verificação nem tocar proximo_followup de novo.
-  for (let i = 0; i < 3; i++) {
-    sandbox.iniciarObservacaoRelacionamento({ ...fake.db }, sandbox.getRequestGeneration());
+/** Deixa as promessas do boot/consulta resolverem — nenhum tempo real passa
+ * (o setTimeout do sandbox é imediato). */
+async function drenarPendencias(vezes = 10) {
+  for (let i = 0; i < vezes; i++) {
+    await Promise.resolve();
     await new Promise((r) => setTimeout(r, 0));
   }
+}
 
-  assert.equal(fake.db.verificacoes_convite, 1, "cliques repetidos em 'Atualizar verificação' NUNCA consomem a 2ª verificação antes do prazo");
-  assert.equal(fake.db.proximo_followup, proximoFollowupAposCiclo1, "proximo_followup nunca é recalculado por uma reentrada");
+function ouvinte(listeners, tipo) {
+  const achado = listeners.find((l) => l.tipo === tipo);
+  assert.ok(achado, `nenhum listener de ${tipo} foi registrado`);
+  return achado.fn;
+}
+
+test("abrir um perfil cuja verificação de aceite está DEVIDA HOJE nunca consome verificação nem transiciona status", async () => {
+  const ciclo = carregarSandboxCicloDeVida();
+  await drenarPendencias();
+
+  assert.equal(ciclo.sandbox.state.phase, "found", "a identificação automática deve continuar");
+  assert.equal(ciclo.sandbox.state.contact.id, "c1");
+  assert.deepEqual(
+    ciclo.acoesDeAceite(),
+    [],
+    "só abrir o perfil não pode registrar verificação nem mudar status",
+  );
+  assert.equal(ciclo.sandbox.state.contact.verificacoes_convite, 0);
+});
+
+test("2ª cópia do content script na mesma aba não inicializa: nenhum painel, listener ou poll duplicado", async () => {
+  const ciclo = carregarSandboxCicloDeVida({
+    // A aba já tem a marca do guard — é o que a 1ª cópia deixa para trás.
+    globaisIniciais: { __ecCrmProfileInstanciaAtiva: true },
+  });
+  await drenarPendencias();
+
+  assert.equal(ciclo.sandbox.__contadores.appendsBody, 0, "não pode montar um 2º painel");
+  assert.deepEqual(ciclo.listenersWindow, [], "não pode registrar um 2º popstate");
+  assert.deepEqual(ciclo.listenersDocument, [], "não pode registrar um 2º visibilitychange");
+  assert.deepEqual(ciclo.pollsSpa, [], "não pode criar um 2º poll de navegação SPA");
+  assert.deepEqual(ciclo.enviadas, [], "não pode disparar uma 2ª identificação automática");
   assert.equal(
-    fake.eventos.filter((e) => e.tipo === "VERIFICACAO_GRAVADA").length,
-    1,
-    "só 1 escrita real de verificação no total, mesmo com múltiplas reentradas",
+    ciclo.sandbox.EC_CRM_JA_HAVIA_INSTANCIA,
+    true,
+    "a 2ª cópia tem de ver a marca deixada pela 1ª",
+  );
+  // E a marca continua de pé para o background poder consultá-la.
+  assert.equal(ciclo.sandbox[ciclo.sandbox.EC_CRM_MARCA_INSTANCIA], true);
+});
+
+test("1ª cópia numa aba limpa inicializa exatamente uma vez (painel único, um popstate, um poll)", async () => {
+  const ciclo = carregarSandboxCicloDeVida();
+  await drenarPendencias();
+
+  assert.equal(ciclo.sandbox.__contadores.appendsBody, 1);
+  assert.equal(ciclo.listenersWindow.filter((l) => l.tipo === "popstate").length, 1);
+  assert.equal(ciclo.listenersDocument.filter((l) => l.tipo === "visibilitychange").length, 1);
+  assert.equal(ciclo.pollsSpa.length, 1);
+  assert.equal(ciclo.pollsSpa[0].ms, 800);
+  assert.equal(ciclo.sandbox[ciclo.sandbox.EC_CRM_MARCA_INSTANCIA], true);
+  assert.equal(
+    ciclo.sandbox.EC_CRM_JA_HAVIA_INSTANCIA,
+    false,
+    "numa aba limpa o valor ANTERIOR da marca tem de ser false",
   );
 });
 
-test("cadência de verificação: reload completo (nova geração, novo ciclo) com o prazo AINDA não vencido também não consome — só uma leitura fresca do estado já correto", async () => {
-  const contatoInicial = {
-    id: "c1",
-    status: "Convite enviado",
-    verificacoes_convite: 1,
-    proximo_followup: hojeMaisDias(7), // 2ª verificação só devida daqui a 7 dias
-    data_primeira_abordagem: hojeMaisDias(-2),
-    empresa_id: null,
-    responsavel_id: null,
-  };
-  const sandbox = carregarSandbox();
-  const fake = fakeBackgroundVerificacao(sandbox, contatoInicial);
-  sandbox.chrome.runtime.sendMessage = fake.sendMessageImpl;
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "INVITATION_PENDING",
-    confianca: "CONFIRMED",
-    evidencias: ["repro-reload"],
-  });
-
-  // Simula reload/reentrada por navegação SPA: content script novo, nova
-  // geração — mas lê o MESMO contato (ainda não vencido).
-  const geracao = sandbox.getRequestGeneration();
-  sandbox.iniciarObservacaoRelacionamento({ ...fake.db }, geracao);
-  await new Promise((r) => setTimeout(r, 0));
-
-  assert.equal(fake.db.verificacoes_convite, 1, "reload antes do prazo nunca consome a verificação seguinte");
-  assert.equal(fake.eventos.filter((e) => e.tipo === "VERIFICACAO_GRAVADA").length, 0);
-});
-
-test("cadência de verificação: quando a 2ª verificação REALMENTE vence, é consumida exatamente 1 vez e aplica o teto (nunca cria uma 3ª)", async () => {
-  const contatoInicial = {
-    id: "c1",
-    status: "Convite enviado",
-    verificacoes_convite: 1,
-    proximo_followup: hojeMaisDias(0), // 2ª verificação devida HOJE
-    data_primeira_abordagem: hojeMaisDias(-9),
-    empresa_id: null,
-    responsavel_id: null,
-  };
-  const sandbox = carregarSandbox();
-  const fake = fakeBackgroundVerificacao(sandbox, contatoInicial);
-  sandbox.chrome.runtime.sendMessage = fake.sendMessageImpl;
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "INVITATION_PENDING",
-    confianca: "CONFIRMED",
-    evidencias: ["repro-2a"],
-  });
-
-  const geracao = sandbox.getRequestGeneration();
-  sandbox.iniciarObservacaoRelacionamento({ ...contatoInicial }, geracao);
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(fake.db.verificacoes_convite, 2, "2ª verificação consumida quando genuinamente devida");
-
-  // Repetir imediatamente (reentrada/"Atualizar verificação" de novo) nunca
-  // cria uma 3ª verificação — o teto (categoria especial "sem aceite") já
-  // bloqueia via estaNaCategoriaEspecialVerificacaoExt dentro de
-  // verificacaoAceiteDevidaExt.
-  for (let i = 0; i < 2; i++) {
-    sandbox.iniciarObservacaoRelacionamento({ ...fake.db }, sandbox.getRequestGeneration());
-    await new Promise((r) => setTimeout(r, 0));
+test("refresh do perfil (F5 = instância nova em cima do MESMO contato devido) nunca consome verificação", async () => {
+  // Cada carregamento de página é um content script novo, com state novo. O
+  // risco que este teste fecha: "o contador reinicia a contagem de proteção,
+  // então a 1ª ação de cada carregamento escapa de qualquer guard".
+  const contato = contatoComVerificacaoDevidaHoje();
+  const escritasPorCarregamento = [];
+  for (let carregamento = 0; carregamento < 3; carregamento++) {
+    const ciclo = carregarSandboxCicloDeVida({ contato });
+    await drenarPendencias();
+    assert.equal(ciclo.sandbox.state.phase, "found", `carregamento ${carregamento + 1}`);
+    // O painel continua exibindo o contador que veio do servidor, intacto.
+    assert.equal(ciclo.sandbox.state.contact.verificacoes_convite, 0);
+    assert.equal(ciclo.sandbox.state.contact.proximo_followup, contato.proximo_followup);
+    escritasPorCarregamento.push(ciclo.acoesDeAceite().length);
   }
-  assert.equal(fake.db.verificacoes_convite, 2, "nunca ultrapassa o teto de 2 verificações");
-  assert.equal(fake.eventos.filter((e) => e.tipo === "VERIFICACAO_GRAVADA").length, 1, "só a 2ª escrita — nunca uma 3ª");
+  assert.deepEqual(escritasPorCarregamento, [0, 0, 0], "nenhum refresh pode escrever");
 });
 
-test("cadência de verificação: aceite detectado (CONNECTED) sempre transiciona para 'Conectado', mesmo com a proteção de cadência ativa", async () => {
-  const contatoInicial = {
-    id: "c1",
-    status: "Convite enviado",
-    verificacoes_convite: 1,
-    proximo_followup: hojeMaisDias(7), // verificação ainda não devida
-    data_primeira_abordagem: hojeMaisDias(-2),
-    empresa_id: null,
-    responsavel_id: null,
-  };
-  const sandbox = carregarSandbox();
-  const fake = fakeBackgroundVerificacao(sandbox, contatoInicial);
-  sandbox.chrome.runtime.sendMessage = fake.sendMessageImpl;
-  sandbox.detectarRelacionamentoLinkedin = () => ({
-    estado: "CONNECTED",
-    confianca: "CONFIRMED",
-    evidencias: ["grau_1o"],
+test("sair do perfil e voltar (A -> B -> A) reidentifica o contato e NUNCA consome verificação", async () => {
+  const ciclo = carregarSandboxCicloDeVida();
+  await drenarPendencias();
+  const poll = ciclo.pollsSpa[0].fn;
+
+  // Navegação SPA para outro perfil (o LinkedIn usa pushState; quem percebe é
+  // o poll de 800ms, exatamente como no Chrome).
+  ciclo.sandbox.location.href = "https://www.linkedin.com/in/maria-souza";
+  poll();
+  await drenarPendencias();
+
+  // E de volta para o primeiro — o caso exato do bug relatado.
+  ciclo.sandbox.location.href = "https://www.linkedin.com/in/joao-silva";
+  poll();
+  await drenarPendencias();
+
+  assert.equal(
+    ciclo.contarTipo("GET_CONTACT_BY_LINKEDIN"),
+    3,
+    "cada perfil visitado deve ter a própria identificação (3 visitas)",
+  );
+  assert.deepEqual(
+    ciclo.acoesDeAceite(),
+    [],
+    "ir e voltar é navegação, nunca uma confirmação de aceite",
+  );
+});
+
+test("poll de navegação SPA rodando com a URL inalterada não reconsulta nem verifica nada", async () => {
+  const ciclo = carregarSandboxCicloDeVida();
+  await drenarPendencias();
+  const poll = ciclo.pollsSpa[0].fn;
+  const consultasDepoisDoBoot = ciclo.contarTipo("GET_CONTACT_BY_LINKEDIN");
+
+  for (let i = 0; i < 12; i++) poll(); // ~10 segundos de poll real
+  await drenarPendencias();
+
+  assert.equal(ciclo.contarTipo("GET_CONTACT_BY_LINKEDIN"), consultasDepoisDoBoot);
+  assert.deepEqual(ciclo.acoesDeAceite(), []);
+});
+
+test("back/forward do navegador (popstate) nunca consome verificação", async () => {
+  const ciclo = carregarSandboxCicloDeVida();
+  await drenarPendencias();
+  const onPopstate = ouvinte(ciclo.listenersWindow, "popstate");
+
+  ciclo.sandbox.location.href = "https://www.linkedin.com/in/maria-souza";
+  onPopstate(); // "voltar"
+  await drenarPendencias();
+  ciclo.sandbox.location.href = "https://www.linkedin.com/in/joao-silva";
+  onPopstate(); // "avançar"
+  await drenarPendencias();
+
+  assert.deepEqual(ciclo.acoesDeAceite(), []);
+});
+
+test("popstate e poll de SPA percebendo a MESMA navegação não duplicam nada (dedup por state.currentUrl)", async () => {
+  const ciclo = carregarSandboxCicloDeVida();
+  await drenarPendencias();
+  const onPopstate = ouvinte(ciclo.listenersWindow, "popstate");
+  const poll = ciclo.pollsSpa[0].fn;
+  const antes = ciclo.contarTipo("GET_CONTACT_BY_LINKEDIN");
+
+  ciclo.sandbox.location.href = "https://www.linkedin.com/in/maria-souza";
+  onPopstate();
+  poll(); // o poll vê a mesma URL nova logo depois
+  await drenarPendencias();
+
+  assert.equal(
+    ciclo.contarTipo("GET_CONTACT_BY_LINKEDIN") - antes,
+    1,
+    "dois detectores para uma navegação só podem gerar UMA identificação",
+  );
+  assert.deepEqual(ciclo.acoesDeAceite(), []);
+});
+
+test("voltar o foco para a aba (visibilitychange) pode reconsultar, mas nunca registra aceite", async () => {
+  const ciclo = carregarSandboxCicloDeVida();
+  await drenarPendencias();
+  const onVisibilityChange = ouvinte(ciclo.listenersDocument, "visibilitychange");
+  const antes = ciclo.contarTipo("GET_CONTACT_BY_LINKEDIN");
+
+  // Painel aberto e última consulta velha: é o caminho que REALMENTE
+  // reconsulta (ver VERIFICACAO_DESATUALIZADA_MS em content.js).
+  ciclo.sandbox.state.panelOpen = true;
+  ciclo.sandbox.state.ultimaConsultaEm = Date.now() - 10 * 60 * 1000;
+  onVisibilityChange();
+  await drenarPendencias();
+
+  assert.ok(
+    ciclo.contarTipo("GET_CONTACT_BY_LINKEDIN") >= antes,
+    "reconsultar ao retomar o foco continua permitido",
+  );
+  assert.deepEqual(
+    ciclo.acoesDeAceite(),
+    [],
+    "retomar o foco da aba não é uma confirmação de aceite",
+  );
+});
+
+test("o content script não cria nenhum MutationObserver — nenhuma mutação de DOM pode decidir aceite", async () => {
+  const ciclo = carregarSandboxCicloDeVida();
+  await drenarPendencias();
+  const poll = ciclo.pollsSpa[0].fn;
+  ciclo.sandbox.location.href = "https://www.linkedin.com/in/maria-souza";
+  poll();
+  await drenarPendencias();
+
+  assert.equal(
+    ciclo.contarObservers(),
+    0,
+    "nenhum caminho do ciclo de vida pode observar mutações do LinkedIn",
+  );
+  assert.ok(
+    !/new\s+MutationObserver/.test(contentSource),
+    "content.js não pode voltar a instanciar MutationObserver",
+  );
+});
+
+test("nenhum timer do content script alcança uma escrita de aceite", () => {
+  // Varredura do corpo de cada agendador: o poll de SPA existe e é legítimo
+  // (só compara URL e chama onLocationChange), mas nenhum agendador pode
+  // alcançar as escritas de aceite.
+  const regexTimer = /\b(setInterval|setTimeout)\s*\(/g;
+  let m;
+  let encontrados = 0;
+  while ((m = regexTimer.exec(contentSource))) {
+    encontrados++;
+    const corpo = contentSource.slice(m.index, m.index + 1200);
+    for (const proibido of [
+      "REGISTRAR_VERIFICACAO_ACEITE",
+      "UPDATE_CONTACT_STATUS",
+      "registrarVerificacaoAceiteContatoAtual",
+      "atualizarStatusContatoAtual",
+    ]) {
+      assert.ok(
+        !corpo.includes(proibido),
+        `timer em ${m[1]} (offset ${m.index}) não pode alcançar ${proibido}`,
+      );
+    }
+  }
+  assert.ok(encontrados > 0, "o arquivo deveria ter ao menos um agendador (sanidade)");
+});
+
+test("as três escritas comerciais do painel só têm chamador dentro de onPanelBodyClick (nenhuma leitura visual decide)", () => {
+  const linhas = contentSource.split("\n");
+  // Faixa de onPanelBodyClick: da declaração até a declaração seguinte de
+  // topo de arquivo (tolerante a refactor de linha, nunca a número fixo).
+  const inicioClick = linhas.findIndex((l) => l.startsWith("function onPanelBodyClick("));
+  assert.ok(inicioClick >= 0, "onPanelBodyClick deveria existir");
+  const fimClick =
+    inicioClick + 1 + linhas.slice(inicioClick + 1).findIndex((l) => /^(async )?function /.test(l));
+
+  for (const fn of [
+    "registrarVerificacaoAceiteContatoAtual",
+    "atualizarStatusContatoAtual",
+    "confirmarPerdaContatoAtual",
+  ]) {
+    const chamadas = linhas
+      .map((linha, i) => ({ linha: linha.trim(), n: i }))
+      .filter(({ linha }) => linha.startsWith(`${fn}(`))
+      .filter(({ linha }) => !linha.startsWith("//"));
+    assert.equal(
+      chamadas.length,
+      1,
+      `${fn} deveria ter exatamente 1 chamador; tem ${chamadas.length}`,
+    );
+    assert.ok(
+      chamadas[0].n > inicioClick && chamadas[0].n < fimClick,
+      `${fn} é chamada fora de onPanelBodyClick (linha ${chamadas[0].n + 1}) — só clique do usuário pode acioná-la`,
+    );
+  }
+});
+
+test("manual 'ainda não aceitou': cliques repetidos/concorrentes consomem no MÁXIMO uma verificação", async () => {
+  const enviadas = [];
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      enviadas.push(msg);
+      if (msg.type === "REGISTRAR_VERIFICACAO_ACEITE") {
+        cb({
+          ok: true,
+          // Contato como o background devolve DEPOIS da escrita: contador
+          // incrementado e prazo já empurrado para a 2ª verificação (+7).
+          contact: {
+            ...contatoComVerificacaoDevidaHoje(),
+            verificacoes_convite: 1,
+            proximo_followup: hojeMaisDias(7),
+          },
+          resultado: { novaContagem: 1, exigeNovaData: true, moverParaCategoriaEspecial: false },
+        });
+        return;
+      }
+      cb({ ok: true });
+    },
   });
+  sandbox.state.contact = contatoComVerificacaoDevidaHoje();
 
-  const geracao = sandbox.getRequestGeneration();
-  sandbox.iniciarObservacaoRelacionamento({ ...contatoInicial }, geracao);
-  await new Promise((r) => setTimeout(r, 0));
+  // Dois cliques na mesma rajada, sem esperar o primeiro terminar.
+  const clique = (a) =>
+    sandbox.onPanelBodyClick({ target: { closest: () => ({ getAttribute: () => a }) } });
+  clique("verificar-aceite");
+  clique("verificar-aceite");
+  await drenarPendencias();
+  // E um terceiro clique depois de a resposta já ter chegado: agora o prazo
+  // foi reagendado pelo próprio background, então nada mais é devido.
+  clique("verificar-aceite");
+  await drenarPendencias();
 
-  assert.equal(fake.db.status, "Conectado", "aceite real nunca é bloqueado pela proteção de cadência");
+  assert.equal(
+    enviadas.filter((m) => m.type === "REGISTRAR_VERIFICACAO_ACEITE").length,
+    1,
+    "state.busy (rajada) + gate de data (prazo já reagendado) devem impedir a 2ª escrita",
+  );
+  assert.equal(sandbox.state.contact.verificacoes_convite, 1);
+  assert.equal(
+    sandbox.state.message,
+    "Nenhuma verificação devida agora — o próximo contato já está reagendado no CRM.",
+    "o 3º clique precisa ser um no-op explicado, nunca uma escrita silenciosa",
+  );
 });
 
-/**
- * Data local "YYYY-MM-DD" deslocada em `offsetDias` — MESMA régua de `hojeISO()`
- * (linkedin-utils.js), que monta a data a partir de getFullYear/getMonth/getDate
- * no fuso LOCAL.
- *
- * Corrigido em 2026-09-05: usava `toISOString()`, que devolve a data em UTC.
- * Em fuso negativo (BRT = UTC-3) isso diverge do código sob teste todo dia
- * entre 21:00 e 00:00 local — a fixture dizia "vence HOJE" com a data de
- * amanhã em UTC, a extensão comparava com hoje local, a verificação não era
- * considerada devida e os testes de cadência falhavam. Falha real dependente de
- * relógio (não flake aleatório): reproduzia todo fim de noite e passava de dia.
- */
+test("manual 'aceitou': transiciona para 'Conectado' uma única vez, mesmo com clique repetido", async () => {
+  const enviadas = [];
+  const sandbox = carregarSandbox({
+    sendMessageImpl: (msg, cb) => {
+      enviadas.push(msg);
+      if (msg.type === "UPDATE_CONTACT_STATUS") {
+        cb({
+          ok: true,
+          contact: { ...contatoComVerificacaoDevidaHoje(), status: "Conectado" },
+        });
+        return;
+      }
+      cb({ ok: true });
+    },
+  });
+  sandbox.state.contact = contatoComVerificacaoDevidaHoje();
+
+  const clique = (a) =>
+    sandbox.onPanelBodyClick({ target: { closest: () => ({ getAttribute: () => a }) } });
+  clique("status:Conectado");
+  clique("status:Conectado");
+  await drenarPendencias();
+  clique("status:Conectado"); // já é "Conectado": no-op explícito
+  await drenarPendencias();
+
+  const transicoes = enviadas.filter((m) => m.type === "UPDATE_CONTACT_STATUS");
+  assert.equal(transicoes.length, 1);
+  assert.equal(transicoes[0].status, "Conectado");
+  assert.equal(transicoes[0].statusAnterior, "Convite enviado");
+  assert.equal(sandbox.state.contact.status, "Conectado");
+  assert.equal(
+    enviadas.filter((m) => m.type === "REGISTRAR_VERIFICACAO_ACEITE").length,
+    0,
+    "confirmar aceite nunca consome verificação",
+  );
+});
+
 function hojeMaisDias(offsetDias) {
   const d = new Date();
   d.setDate(d.getDate() + offsetDias);
@@ -3623,7 +3357,7 @@ test("mensagemConexaoAtual: Adrien Vlieghe + BESIX -> texto EXATAMENTE igual ao 
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   assert.equal(
     sandbox.mensagemConexaoAtual(),
-    "Olá, Adrien! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na BESIX e gostaria de me conectar.",
+    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   );
 });
 
@@ -3632,7 +3366,7 @@ test("mensagemConexaoAtual: empresa não resolvida (contato sem empresas vincula
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: null };
   assert.equal(
     sandbox.mensagemConexaoAtual(),
-    "Olá, Adrien! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
+    "Olá, Adrien! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   );
 });
 
@@ -3669,7 +3403,7 @@ test("onCopiarConviteClick: copia exatamente a mensagem do perfil atual, nunca e
   await sandbox.onCopiarConviteClick();
   assert.equal(
     textoCopiado,
-    "Olá, Adrien! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na BESIX e gostaria de me conectar.",
+    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   );
   assert.equal(
     chamadasBackground,
@@ -3867,7 +3601,7 @@ test("mensagemAbordagemAtual: Adrien Vlieghe + BESIX -> texto EXATAMENTE igual a
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   assert.equal(
     sandbox.mensagemAbordagemAtual(),
-    "Boa tarde, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da BESIX e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+    "Boa tarde, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   );
 });
 

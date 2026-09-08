@@ -2095,36 +2095,6 @@ function aplicarRegraFollowupPorStatus(statusAnterior, novoStatus, dataBaseISO) 
   return undefined;
 }
 
-// ---------------------------------------------------------------------------
-// Detecção automática de relacionamento LinkedIn (convite/aceite) — espelho
-// de duas transições específicas de getTransicoesValidasStatus
-// (src/lib/crm/atividades.ts). Nunca a tabela completa de transições — só as
-// duas que a observação de DOM pode legitimamente disparar. Paridade travada
-// por src/lib/crm/atividadesTransicoesLinkedinExt.test.ts (lê este arquivo e
-// confere contra a função real).
-//
-// "Em agendamento"/"Apresentação enviada" (família cadência de agendamento)
-// NUNCA entram aqui: esses contatos já estão conectados no LinkedIn por
-// definição — um sinal de DOM de conexão/pendência não diz nada de novo
-// sobre a etapa deles (a pendência ali é resposta a uma mensagem, não aceite
-// de convite). Ver STATUS_ELEGIVEIS_VERIFICACAO_ACEITE/VA_STATUS_ELEGIVEIS —
-// a observação de relacionamento só atua no subconjunto "família convite".
-// ---------------------------------------------------------------------------
-
-/** Único status de origem que pode avançar para "Convite enviado" (getTransicoesValidasStatus("Não conectado") = ["Convite enviado"]). */
-const REL_ORIGEM_VALIDA_CONVITE_ENVIADO = ["Não conectado"];
-
-/** Status de origem que podem avançar para "Conectado" SÓ pela família convite (getTransicoesValidasStatus("Convite enviado"|"Não aceitou") inclui "Conectado"; a família agendamento não). */
-const REL_ORIGEM_VALIDA_CONECTADO = ["Convite enviado", "Não aceitou"];
-
-/** true quando currentStatus->novoStatus é uma das duas transições que a observação de LinkedIn pode legitimamente propor — nunca rebaixa nem inventa outro destino. */
-function transicaoRelacionamentoValidaExt(statusAtual, novoStatus) {
-  if (novoStatus === "Convite enviado")
-    return REL_ORIGEM_VALIDA_CONVITE_ENVIADO.indexOf(statusAtual) !== -1;
-  if (novoStatus === "Conectado") return REL_ORIGEM_VALIDA_CONECTADO.indexOf(statusAtual) !== -1;
-  return false;
-}
-
 /**
  * REGRA CENTRAL ÚNICA de "existe uma etapa de verificação devida AGORA"
  * (auditoria de 2026-09-03) — espelho exato de verificacaoAceiteDevida
@@ -2134,12 +2104,10 @@ function transicaoRelacionamentoValidaExt(statusAtual, novoStatus) {
  * cliques repetidos no mesmo dia devolvem o MESMO resultado. Paridade travada
  * por modeloComercialSync.test.ts.
  *
- * Usada tanto pelo botão manual ("Ainda não aceitou"/"Ainda sem confirmação",
- * content.js) quanto — via verificacaoAceiteDevidaExt abaixo — pela detecção
- * automática de relacionamento: a ÚNICA diferença permitida entre os dois é o
- * gatilho, nunca a régua de elegibilidade. Antes desta função, o botão manual
- * não checava data nenhuma (só status + teto), permitindo consumir uma etapa
- * antes da hora só por clicar cedo — bug real corrigido nesta auditoria.
+ * Usada pelo botão manual ("Ainda não aceitou"/"Ainda sem confirmação",
+ * content.js) — hoje o ÚNICO gatilho de verificação na extensão. Antes desta
+ * função, o botão não checava data nenhuma (só status + teto), permitindo
+ * consumir uma etapa antes da hora só por clicar cedo.
  */
 function verificacaoAceiteDevida(contato, hoje) {
   const hojeEfetivo = hoje || hojeISO();
@@ -2149,20 +2117,6 @@ function verificacaoAceiteDevida(contato, hoje) {
   const followup = contato.proximo_followup;
   if (!followup) return false;
   return String(followup).slice(0, 10) <= hojeEfetivo;
-}
-
-/**
- * "Existe verificação de aceite devida (hoje ou vencida) agora" E a origem é
- * uma das duas transições que a observação de DOM pode legitimamente propor
- * (REL_ORIGEM_VALIDA_CONECTADO — nunca conta verificação de agendamento por
- * sinal de DOM, "Em agendamento"/"Apresentação enviada" não são observáveis
- * no LinkedIn). Composição do gate de família (só aqui, específico do
- * caminho automático) com a regra central verificacaoAceiteDevida acima —
- * nunca uma segunda comparação de data isolada.
- */
-function verificacaoAceiteDevidaExt(contato) {
-  if (!contato || REL_ORIGEM_VALIDA_CONECTADO.indexOf(contato.status) === -1) return false;
-  return verificacaoAceiteDevida(contato);
 }
 
 /**

@@ -787,7 +787,12 @@ async function autoCorrigirLinkedinSeSeguro(contato, slug, urlCanonica) {
   const path = `contatos?id=eq.${encodeURIComponent(contato.id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
   const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
   if (!patchResp.ok) {
-    logDiag("SYNC", "auto-correção de linkedin_normalizado falhou (best-effort, contato continua 'encontrado')", contato.id, patchResp.code);
+    logDiag(
+      "SYNC",
+      "auto-correção de linkedin_normalizado falhou (best-effort, contato continua 'encontrado')",
+      contato.id,
+      patchResp.code,
+    );
     await logExtensionEvent({
       action: "AUTO_CORRECAO_LINKEDIN",
       linkedin_normalizado: slug,
@@ -993,16 +998,23 @@ async function handleGetContact(msg) {
   // já resolvem só com o slug da URL — nenhuma extração é necessária para
   // reconhecer um contato que já tem LinkedIn vinculado.
   const somenteSlug = Boolean(msg.somenteSlug);
-  const nome = !somenteSlug && typeof msg.nome === "string" && msg.nome.trim() ? msg.nome.trim() : null;
-  const empresa = !somenteSlug && typeof msg.empresa === "string" && msg.empresa.trim() ? msg.empresa.trim() : null;
-  const cargo = !somenteSlug && typeof msg.cargo === "string" && msg.cargo.trim() ? msg.cargo.trim() : null;
+  const nome =
+    !somenteSlug && typeof msg.nome === "string" && msg.nome.trim() ? msg.nome.trim() : null;
+  const empresa =
+    !somenteSlug && typeof msg.empresa === "string" && msg.empresa.trim()
+      ? msg.empresa.trim()
+      : null;
+  const cargo =
+    !somenteSlug && typeof msg.cargo === "string" && msg.cargo.trim() ? msg.cargo.trim() : null;
   // Empresa ESCOLHIDA pelo usuário no seletor do painel (não confundir com
   // `empresa`, o texto extraído do DOM) — quando presente, participa do
   // Nível 3 com prioridade sobre o texto do DOM (buscarContatosPorNomeEmpresa
   // já prefere empresaId a empresaTexto). Nunca em somenteSlug: a checagem
   // automática por troca de perfil não tem seleção manual nenhuma ainda.
   const empresaId =
-    !somenteSlug && typeof msg.empresaId === "string" && msg.empresaId.trim() ? msg.empresaId.trim() : null;
+    !somenteSlug && typeof msg.empresaId === "string" && msg.empresaId.trim()
+      ? msg.empresaId.trim()
+      : null;
 
   // O que foi OBSERVADO na pagina. E o mesmo objeto em todos os niveis: o
   // resolvedor precisa ver o perfil inteiro para pesar evidencia contra
@@ -1014,7 +1026,12 @@ async function handleGetContact(msg) {
   if (!porNormalizado.ok) return porNormalizado;
   if (porNormalizado.found && !porNormalizado.duplicate) {
     return registrarResultado(
-      decidirComResolvedor(perfilObservado, [porNormalizado.contact], "exact_linkedin", "LINKEDIN_DUPLICADO"),
+      decidirComResolvedor(
+        perfilObservado,
+        [porNormalizado.contact],
+        "exact_linkedin",
+        "LINKEDIN_DUPLICADO",
+      ),
       slug,
     );
   }
@@ -1023,7 +1040,12 @@ async function handleGetContact(msg) {
     // EXATAMENTE igual desempatava; agora e-mail, telefone, empresa e
     // similaridade tambem entram, e o empate continua virando "ambiguous".
     return registrarResultado(
-      decidirComResolvedor(perfilObservado, porNormalizado.contacts, "linkedin_and_name", "LINKEDIN_DUPLICADO"),
+      decidirComResolvedor(
+        perfilObservado,
+        porNormalizado.contacts,
+        "linkedin_and_name",
+        "LINKEDIN_DUPLICADO",
+      ),
       slug,
     );
   }
@@ -1053,7 +1075,12 @@ async function handleGetContact(msg) {
   }
   if (porBruto.duplicate) {
     return registrarResultado(
-      decidirComResolvedor(perfilObservado, porBruto.contacts, "linkedin_and_name", "LINKEDIN_DUPLICADO"),
+      decidirComResolvedor(
+        perfilObservado,
+        porBruto.contacts,
+        "linkedin_and_name",
+        "LINKEDIN_DUPLICADO",
+      ),
       slug,
     );
   }
@@ -1064,7 +1091,10 @@ async function handleGetContact(msg) {
   // basta para satisfazer a exigência de "empresa" deste nível; nunca precisa
   // dos dois ao mesmo tempo.
   if (nome && (empresaId || empresa)) {
-    const porNomeEmpresa = await buscarContatosPorNomeEmpresa(nome, { empresaId, empresaTexto: empresa });
+    const porNomeEmpresa = await buscarContatosPorNomeEmpresa(nome, {
+      empresaId,
+      empresaTexto: empresa,
+    });
     if (!porNomeEmpresa.ok) return porNomeEmpresa;
     if (porNomeEmpresa.matches.length > 0) {
       // Nome+empresa nunca alcanca vinculo automatico no resolvedor (score
@@ -1094,12 +1124,20 @@ async function handleGetContact(msg) {
     if (porNomeSomente.matches.length > 0) {
       // Nivel mais fraco: nome sem empresa. Nunca confirma sozinho — sem
       // evidencia de LinkedIn o resolvedor no maximo devolve possible_match.
-      const decisao = decidirComResolvedor(perfilObservado, porNomeSomente.matches, "possible_match", "NOME_AMBIGUO");
+      const decisao = decidirComResolvedor(
+        perfilObservado,
+        porNomeSomente.matches,
+        "possible_match",
+        "NOME_AMBIGUO",
+      );
       if (decisao.status !== "not_found") return registrarResultado(decisao, slug);
     }
   }
 
-  return registrarResultado(montarResultadoTipado({ status: "not_found", confianca: "baixa" }), slug);
+  return registrarResultado(
+    montarResultadoTipado({ status: "not_found", confianca: "baixa" }),
+    slug,
+  );
 }
 
 /**
@@ -1341,7 +1379,8 @@ async function handleCreateContactPayload(msg, normalized, slug) {
   // que outros clientes poderiam chamar), recalcula a partir do cargo em vez
   // de gravar o valor inválido ou descartar silenciosamente.
   const area = isAreaOficial(msg.area) ? msg.area : sugerirAreaPorCargo(cargo);
-  const responsavelId = typeof msg.responsavelId === "string" && msg.responsavelId ? msg.responsavelId : null;
+  const responsavelId =
+    typeof msg.responsavelId === "string" && msg.responsavelId ? msg.responsavelId : null;
   const proximoFollowup =
     typeof msg.proximoFollowup === "string" && /^\d{4}-\d{2}-\d{2}$/.test(msg.proximoFollowup)
       ? msg.proximoFollowup
@@ -1575,7 +1614,10 @@ async function registrarTransicaoStatusExt({ contatoId, empresaId, statusAnterio
     },
   });
   if (!resp.ok) {
-    console.error("[historico_transicoes_status] falha ao registrar transição (não bloqueante)", resp);
+    console.error(
+      "[historico_transicoes_status] falha ao registrar transição (não bloqueante)",
+      resp,
+    );
   }
 }
 
@@ -1623,12 +1665,19 @@ async function handleUpdateStatus(msg) {
   // mesmo lado do CRM (content.js só chama isto depois de validar 1+ motivo
   // marcado; aqui é a 2ª camada de defesa, nunca confia só na UI).
   if (status === "Perdido") {
-    const motivos = Array.isArray(msg.perdaMotivos) ? msg.perdaMotivos.filter((m) => MOTIVOS_PERDA.includes(m)) : [];
+    const motivos = Array.isArray(msg.perdaMotivos)
+      ? msg.perdaMotivos.filter((m) => MOTIVOS_PERDA.includes(m))
+      : [];
     if (motivos.length === 0) {
-      return { ok: false, code: "INVALID_PAYLOAD", message: "Selecione ao menos um motivo da perda." };
+      return {
+        ok: false,
+        code: "INVALID_PAYLOAD",
+        message: "Selecione ao menos um motivo da perda.",
+      };
     }
     if (PERDA_MOTIVOS_DISPONIVEL) patch.perda_motivos = motivos;
-    if (typeof msg.motivoPerda === "string" && msg.motivoPerda.trim()) patch.motivo_perda = msg.motivoPerda.trim();
+    if (typeof msg.motivoPerda === "string" && msg.motivoPerda.trim())
+      patch.motivo_perda = msg.motivoPerda.trim();
   }
 
   // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
@@ -1638,7 +1687,8 @@ async function handleUpdateStatus(msg) {
   // PATCH(sem CAS nenhuma antes!)+POST(historico_transicoes_status)
   // best-effort anterior — achado real desta auditoria: esta função nunca
   // teve nenhuma trava de concorrência, ao contrário de
-  // handleTransicaoRelacionamento (que já usava CAS via query string).
+  // a detecção automática de relacionamento, removida em 2026-09-08 (que já
+  // usava CAS via query string).
   const rpcResp = await supabaseRequest("rpc/crm_transicao_status_contato", {
     method: "POST",
     body: {
@@ -1664,7 +1714,8 @@ async function handleUpdateStatus(msg) {
       return {
         ok: false,
         code: "CONCORRENCIA",
-        message: "Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
+        message:
+          "Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
       };
     }
     return rpcResp;
@@ -1803,7 +1854,8 @@ async function handleReagendarFollowup(msg) {
       return {
         ok: false,
         code: "CONCORRENCIA",
-        message: "Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
+        message:
+          "Este contato já foi atualizado por outra ação — atualize a tela antes de tentar de novo.",
       };
     }
     return rpcResp;
@@ -1910,7 +1962,8 @@ async function handleGetContactJourney(msg) {
     return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
   }
 
-  const colunas = "id,contato_id,tipo,data,canal,responsavel_id,resultado,proxima_acao,proximo_followup";
+  const colunas =
+    "id,contato_id,tipo,data,canal,responsavel_id,resultado,proxima_acao,proximo_followup";
   const path =
     `interacoes?contato_id=eq.${encodeURIComponent(id)}` +
     `&select=${encodeURIComponent(colunas)}&order=data.asc&limit=${LIMITE_LINHAS_JORNADA}`;
@@ -1976,7 +2029,9 @@ async function handleRegistrarVerificacaoAceite(msg) {
       // auditoria — bug real corrigido): antes era um texto hardcoded que
       // omitia "Não aceitou", apesar da validação já aceitar esse status —
       // nunca mais dessincroniza da lista real.
-      message: `Só ${VA_STATUS_ELEGIVEIS.map((s) => `"${s}"`).join(", ").replace(/, ([^,]*)$/, " e $1")} aceitam registrar verificação.`,
+      message: `Só ${VA_STATUS_ELEGIVEIS.map((s) => `"${s}"`)
+        .join(", ")
+        .replace(/, ([^,]*)$/, " e $1")} aceitam registrar verificação.`,
     };
   }
 
@@ -1989,7 +2044,10 @@ async function handleRegistrarVerificacaoAceite(msg) {
   // decidido aqui (JS puro, testável sem rede) — a RPC abaixo só executa
   // atomicamente o que já foi decidido.
   const montado = registrarVerificacaoAceiteExt(contagemAtual, status, agora);
-  const atualizarProximoFollowup = Object.prototype.hasOwnProperty.call(montado.patch, "proximo_followup");
+  const atualizarProximoFollowup = Object.prototype.hasOwnProperty.call(
+    montado.patch,
+    "proximo_followup",
+  );
 
   // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
   // operacional): CAS em verificacoes_convite + INSERT em interacoes viram
@@ -2030,7 +2088,8 @@ async function handleRegistrarVerificacaoAceite(msg) {
       return {
         ok: false,
         code: "CONCORRENCIA",
-        message: "Este contato já foi atualizado por outra ação — atualize a verificação antes de tentar de novo.",
+        message:
+          "Este contato já foi atualizado por outra ação — atualize a verificação antes de tentar de novo.",
       };
     }
     return rpcResp;
@@ -2104,10 +2163,13 @@ async function handleSaveModeloMensagemOverride(msg) {
   if (!existenteResp.ok) return existenteResp;
   const existente = Array.isArray(existenteResp.data) ? existenteResp.data[0] : null;
   if (existente) {
-    const patchResp = await supabaseRequest(`modelos_mensagem?id=eq.${encodeURIComponent(existente.id)}`, {
-      method: "PATCH",
-      body: { texto },
-    });
+    const patchResp = await supabaseRequest(
+      `modelos_mensagem?id=eq.${encodeURIComponent(existente.id)}`,
+      {
+        method: "PATCH",
+        body: { texto },
+      },
+    );
     if (!patchResp.ok) return patchResp;
     return { ok: true, id: existente.id };
   }
@@ -2164,173 +2226,27 @@ async function handleRestoreModeloMensagemPadrao(msg) {
  */
 
 // ---------------------------------------------------------------------------
-// DETECÇÃO AUTOMÁTICA DE RELACIONAMENTO (convite/aceite) — regra comercial
-// vive só aqui (content.js só observa a interface e manda o ESTADO
-// OBSERVADO). Reaproveita: transicaoRelacionamentoValidaExt/
-// verificacaoAceiteDevidaExt (linkedin-utils.js, espelho de atividades.ts/
-// verificacoesAceite.ts), aplicarRegraFollowupPorStatus, e delega a
-// transição em si à mesma RPC atômica crm_transicao_status_contato usada
-// por handleUpdateStatus (migration 20260825220000) — nunca mais o par
-// PATCH+POST best-effort de registrarTransicaoStatusExt.
+// A DETECÇÃO AUTOMÁTICA DE RELACIONAMENTO FOI REMOVIDA (decisão de produto,
+// 2026-09-08).
+//
+// Existia aqui um handler `SYNC_RELATIONSHIP_OBSERVATION` que recebia do
+// content script o "estado observado" na interface do LinkedIn (badge de grau
+// de conexão e botões Conectar/Pendente/Mensagem) e, a partir disso, decidia
+// regra comercial sozinho: transição de status e — quando havia verificação
+// devida por data — chamava `handleRegistrarVerificacaoAceite`, exatamente a
+// mesma escrita do botão manual.
+//
+// CONSEQUÊNCIA REAL (bug relatado): abrir um perfil com convite pendente cuja
+// data de follow-up já tinha chegado CONSUMIA uma verificação sem nenhuma ação
+// do usuário. Duas aberturas em janelas devidas esgotavam o teto e o contato
+// caía em "Sem aceite após 2 verificações — fora da cadência" só por ter sido
+// visitado.
+//
+// Agora aceite/não-aceite é SEMPRE ação explícita do usuário:
+//   - "aceitou"      -> controle de status do painel (UPDATE_STATUS);
+//   - "não aceitou"  -> botão "Ainda não aceitou" (REGISTRAR_VERIFICACAO_ACEITE).
+// Ambos já existiam; nenhum mecanismo novo foi criado.
 // ---------------------------------------------------------------------------
-
-/** Observabilidade do LOTE (~10 perfis) — contador leve em memória, nunca
- * persistido; reinicia depois de um período sem nenhuma observação nova.
- * Badge do ícone é visível em qualquer aba, independente de foco. */
-const REL_LOTE_INATIVIDADE_MS = 2 * 60 * 1000;
-let relLote = { desde: 0, sincronizados: 0, semAlteracao: 0, indeterminados: 0, erros: 0 };
-const relPerfisNoLote = new Set();
-
-function relAtualizarBadge() {
-  const total = relPerfisNoLote.size;
-  const concluidos = relLote.sincronizados + relLote.semAlteracao + relLote.indeterminados + relLote.erros;
-  try {
-    if (!chrome.action || total === 0) {
-      if (chrome.action) chrome.action.setBadgeText({ text: "" });
-      return;
-    }
-    chrome.action.setBadgeText({ text: `${concluidos}/${total}` });
-    chrome.action.setBadgeBackgroundColor({ color: concluidos >= total ? "#1a7f37" : "#2b5cb8" });
-  } catch {
-    // chrome.action pode não existir no sandbox de teste — nunca lança.
-  }
-}
-
-/** categoria: "sincronizados" | "semAlteracao" | "indeterminados" | "erros". */
-function relRegistrarResultado(contatoId, categoria) {
-  const agora = Date.now();
-  if (agora - relLote.desde > REL_LOTE_INATIVIDADE_MS) {
-    relLote = { desde: agora, sincronizados: 0, semAlteracao: 0, indeterminados: 0, erros: 0 };
-    relPerfisNoLote.clear();
-  }
-  relLote.desde = agora;
-  relPerfisNoLote.add(contatoId);
-  relLote[categoria] = (relLote[categoria] || 0) + 1;
-  relAtualizarBadge();
-}
-
-/**
- * Transição de status protegida por compare-and-swap (mesmo padrão
- * documentado em src/lib/crm/historico.ts:atualizarContatoComTransicaoStatus
- * — PATCH condicionado a `status=eq.<statusAnterior>`, 0 linhas devolvidas =
- * outra ação já mudou o contato entre a leitura e agora, nunca sobrescreve).
- * Só chamada depois de transicaoRelacionamentoValidaExt confirmar que a
- * transição é uma das duas que esta detecção pode legitimamente propor.
- */
-async function handleTransicaoRelacionamento(id, statusAnterior, novoStatus, dataPrimeiraAbordagemAnterior, empresaId, responsavelId) {
-  const patch = { status: novoStatus };
-  const followup = aplicarRegraFollowupPorStatus(statusAnterior, novoStatus, hojeISO());
-  if (followup !== undefined) patch.proximo_followup = followup;
-  if (!dataPrimeiraAbordagemAnterior && statusIndicaAbordagem(novoStatus)) {
-    patch.data_primeira_abordagem = hojeISO();
-  }
-
-  // ATÔMICO desde 2026-08-25 (fechamento definitivo do histórico
-  // operacional): CAS + histórico viram UMA transação Postgres via
-  // crm_transicao_status_contato (migration 20260825220000, homologada
-  // contra o banco real). Substitui o par PATCH(CAS via query string)+POST
-  // best-effort anterior.
-  const rpcResp = await supabaseRequest("rpc/crm_transicao_status_contato", {
-    method: "POST",
-    body: {
-      p_contato_id: id,
-      p_patch: patch,
-      p_status_anterior: statusAnterior,
-      p_status_novo: novoStatus,
-      p_empresa_id: empresaId ?? null,
-      p_origem_alteracao: "extensao_linkedin",
-      p_responsavel_id: responsavelId ?? null,
-    },
-  });
-  if (!rpcResp.ok) {
-    const ehConcorrencia = /CONCORRENCIA/.test(String(rpcResp.message || ""));
-    if (ehConcorrencia) {
-      // CAS perdeu a corrida — outra ação (manual ou outra aba) já mudou o
-      // status entre a leitura e agora. Nunca é erro técnico nem sobrescreve;
-      // é exatamente o comportamento esperado de concorrência segura.
-      await logExtensionEvent({ action: "SYNC_RELATIONSHIP_OBSERVATION", result: "not_confirmed", code: "CONCORRENCIA" });
-      relRegistrarResultado(id, "semAlteracao");
-      return { ok: true, acao: "sem_alteracao" };
-    }
-    await logExtensionEvent({ action: "SYNC_RELATIONSHIP_OBSERVATION", result: "error", code: rpcResp.code });
-    relRegistrarResultado(id, "erros");
-    return rpcResp;
-  }
-  const confirmado = rpcResp.data.contato;
-
-  await logExtensionEvent({
-    action: "SYNC_RELATIONSHIP_OBSERVATION",
-    result: "updated",
-    code: novoStatus === "Conectado" ? "TRANSICAO_CONECTADO" : "TRANSICAO_CONVITE_ENVIADO",
-  });
-  relRegistrarResultado(id, "sincronizados");
-  return {
-    ok: true,
-    acao: novoStatus === "Conectado" ? "transicao_conectado" : "transicao_convite_enviado",
-    contact: confirmado,
-  };
-}
-
-/**
- * Ponto de entrada — recebe só o ESTADO OBSERVADO pelo content script
- * (CONNECTED | INVITATION_PENDING; CONNECT_AVAILABLE/UNKNOWN nunca chegam
- * aqui, o content script só envia depois de confiança CONFIRMED). Decide
- * QUE regra comercial se aplica — nunca o contrário.
- */
-async function handleSyncRelationshipObservation(msg) {
-  const id = msg && msg.id;
-  if (!id || typeof id !== "string") {
-    return { ok: false, code: "INVALID_PAYLOAD", message: "Contato inválido." };
-  }
-  const statusAtual = typeof msg.statusAtual === "string" ? msg.statusAtual : "";
-  const observado = msg.observado;
-  const verificacoesConvite = Number(msg.verificacoesConvite) || 0;
-  const proximoFollowup = typeof msg.proximoFollowup === "string" ? msg.proximoFollowup : null;
-  const dataPrimeiraAbordagemAnterior = typeof msg.dataPrimeiraAbordagem === "string" ? msg.dataPrimeiraAbordagem : null;
-  const empresaId = msg.empresaId ?? null;
-  const responsavelId = msg.responsavelId ?? null;
-
-  if (observado === "CONNECTED") {
-    if (transicaoRelacionamentoValidaExt(statusAtual, "Conectado")) {
-      return handleTransicaoRelacionamento(id, statusAtual, "Conectado", dataPrimeiraAbordagemAnterior, empresaId, responsavelId);
-    }
-    // Fora do universo (já Conectado, já avançou mais, ou família
-    // agendamento) — NO-OP, nunca rebaixa nem reconfirma o que já é fato.
-    relRegistrarResultado(id, "semAlteracao");
-    return { ok: true, acao: "sem_alteracao" };
-  }
-
-  if (observado === "INVITATION_PENDING") {
-    if (transicaoRelacionamentoValidaExt(statusAtual, "Convite enviado")) {
-      return handleTransicaoRelacionamento(id, statusAtual, "Convite enviado", dataPrimeiraAbordagemAnterior, empresaId, responsavelId);
-    }
-    // Já está na família convite ("Convite enviado"/"Não aceitou") — só
-    // registra "ainda sem retorno" se a verificação estiver REALMENTE devida
-    // (nunca por frequência de observação — abrir a mesma aba 5x no mesmo
-    // dia não pode queimar as 2 verificações permitidas).
-    const contatoParaChecagem = { status: statusAtual, verificacoes_convite: verificacoesConvite, proximo_followup: proximoFollowup };
-    if (verificacaoAceiteDevidaExt(contatoParaChecagem)) {
-      const resultado = await handleRegistrarVerificacaoAceite({
-        id,
-        status: statusAtual,
-        contagemAtual: verificacoesConvite,
-        // Mesmo proximo_followup já lido acima (linha 2191) — a detecção
-        // automática também precisa do "prazo anterior" para o registro
-        // histórico, sem 2ª consulta.
-        proximoFollowupAtual: proximoFollowup,
-        empresaId,
-        responsavelId,
-      });
-      relRegistrarResultado(id, resultado.ok ? "sincronizados" : "erros");
-      return resultado.ok ? { ...resultado, acao: "verificacao_registrada" } : resultado;
-    }
-    relRegistrarResultado(id, "semAlteracao");
-    return { ok: true, acao: "sem_alteracao" };
-  }
-
-  relRegistrarResultado(id, "semAlteracao");
-  return { ok: true, acao: "sem_alteracao" };
-}
 
 async function handleRegistrarInteracao(msg) {
   const preparado = prepararRegistroInteracaoExt({
@@ -2388,18 +2304,30 @@ async function handleUpdateContactFields(msg) {
   if (msg.responsavelId !== undefined) patch.responsavel_id = msg.responsavelId || null;
   if (msg.proximoFollowup !== undefined) {
     if (msg.proximoFollowup && !/^\d{4}-\d{2}-\d{2}$/.test(msg.proximoFollowup)) {
-      return { ok: false, code: "INVALID_PAYLOAD", message: "Data de follow-up inválida (formato esperado: AAAA-MM-DD)." };
+      return {
+        ok: false,
+        code: "INVALID_PAYLOAD",
+        message: "Data de follow-up inválida (formato esperado: AAAA-MM-DD).",
+      };
     }
     patch.proximo_followup = msg.proximoFollowup || null;
   }
   if (Object.keys(patch).length === 0) {
-    return { ok: false, code: "INVALID_PAYLOAD", message: "Nenhum campo reconhecido para atualizar." };
+    return {
+      ok: false,
+      code: "INVALID_PAYLOAD",
+      message: "Nenhum campo reconhecido para atualizar.",
+    };
   }
 
   const path = `contatos?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(CONTATOS_SELECT)}`;
   const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
   if (!patchResp.ok) {
-    await logExtensionEvent({ action: "UPDATE_CONTACT_FIELDS", result: "error", code: patchResp.code });
+    await logExtensionEvent({
+      action: "UPDATE_CONTACT_FIELDS",
+      result: "error",
+      code: patchResp.code,
+    });
     return patchResp;
   }
   const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
@@ -2416,7 +2344,11 @@ async function handleUpdateContactFields(msg) {
     };
   }
 
-  await logExtensionEvent({ action: "UPDATE_CONTACT_FIELDS", result: "updated", code: "CONTACT_UPDATED" });
+  await logExtensionEvent({
+    action: "UPDATE_CONTACT_FIELDS",
+    result: "updated",
+    code: "CONTACT_UPDATED",
+  });
   return {
     ok: true,
     contact: confirmado,
@@ -2488,16 +2420,37 @@ async function handleSyncLinkedin(msg) {
 
   const patchResp = await supabaseRequest(path, { method: "PATCH", body: patch });
   if (!patchResp.ok) {
-    await logExtensionEvent({ action: "SYNC_LINKEDIN_AND_OPEN", result: "error", code: patchResp.code });
+    await logExtensionEvent({
+      action: "SYNC_LINKEDIN_AND_OPEN",
+      result: "error",
+      code: patchResp.code,
+    });
     return patchResp;
   }
   const confirmado = Array.isArray(patchResp.data) ? patchResp.data[0] : null;
   if (!confirmado) {
-    await logExtensionEvent({ action: "SYNC_LINKEDIN_AND_OPEN", result: "not_confirmed", code: "UPDATE_NOT_CONFIRMED" });
-    return { ok: false, code: "UPDATE_NOT_CONFIRMED", message: "A sincronização não foi confirmada pelo CRM." };
+    await logExtensionEvent({
+      action: "SYNC_LINKEDIN_AND_OPEN",
+      result: "not_confirmed",
+      code: "UPDATE_NOT_CONFIRMED",
+    });
+    return {
+      ok: false,
+      code: "UPDATE_NOT_CONFIRMED",
+      message: "A sincronização não foi confirmada pelo CRM.",
+    };
   }
-  await logExtensionEvent({ action: "SYNC_LINKEDIN_AND_OPEN", result: "updated", code: "LINKEDIN_SYNCED" });
-  return { ok: true, contact: confirmado, code: "LINKEDIN_SYNCED", message: "LinkedIn sincronizado no CRM." };
+  await logExtensionEvent({
+    action: "SYNC_LINKEDIN_AND_OPEN",
+    result: "updated",
+    code: "LINKEDIN_SYNCED",
+  });
+  return {
+    ok: true,
+    contact: confirmado,
+    code: "LINKEDIN_SYNCED",
+    message: "LinkedIn sincronizado no CRM.",
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2568,8 +2521,6 @@ async function handleMessage(msg) {
       return handleSaveModeloMensagemOverride(msg);
     case "RESTORE_MODELO_MENSAGEM_PADRAO":
       return handleRestoreModeloMensagemPadrao(msg);
-    case "SYNC_RELATIONSHIP_OBSERVATION":
-      return handleSyncRelationshipObservation(msg);
     case "REGISTRAR_INTERACAO":
       return handleRegistrarInteracao(msg);
     case "UPDATE_CONTACT_FIELDS":
@@ -2654,6 +2605,33 @@ function pingTab(tabId) {
 }
 
 /**
+ * Lê a marca que content.js grava na sua primeira linha
+ * (`__ecCrmProfileInstanciaAtiva`) no mundo isolado da aba. É a única
+ * pergunta confiável antes de injetar: diferente do PING, ela não depende de
+ * o arquivo ter chegado até o fim, e por isso cobre a janela de corrida com a
+ * injeção declarativa (document_idle). Nunca lança — aba fechada, sem
+ * permissão ou navegando resolve `false`, e o pior caso volta a ser o
+ * comportamento anterior (tenta injetar).
+ */
+async function instanciaJaAtivaNestaAba(tabId) {
+  try {
+    const resultados = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => Boolean(globalThis.__ecCrmProfileInstanciaAtiva),
+    });
+    return Boolean(resultados && resultados[0] && resultados[0].result);
+  } catch (err) {
+    logDiag(
+      "BACKGROUND",
+      "não foi possível ler a marca de instância da aba",
+      tabId,
+      err && err.message,
+    );
+    return false;
+  }
+}
+
+/**
  * Garante que o content script da MineOps está ativo na aba `tabId` (URL já
  * confirmada como perfil de pessoa do LinkedIn) — PING primeiro; só injeta
  * programaticamente (chrome.scripting) se não houver resposta. A injeção
@@ -2679,13 +2657,34 @@ async function ensureLinkedInContentScript(tabId, url) {
     return { ok: true, jaAtivo: true };
   }
 
-  logDiag("BACKGROUND", "sem resposta ao PING — injetando programaticamente", tabId);
+  // PING sem resposta NÃO prova que a aba está limpa (achado da homologação
+  // de navegador real, 2026-09-08): o listener de mensagem é registrado no
+  // FIM de content.js, então existe uma janela em que o arquivo já executou
+  // suas declarações de topo e ainda não responde ao PING — e injetar nessa
+  // janela quebra com "Identifier ... has already been declared" no console da
+  // página, porque as duas injeções compartilham o escopo lexical global do
+  // mundo isolado. A marca de instância é gravada na PRIMEIRA linha de
+  // content.js exatamente para fechar essa janela.
+  if (await instanciaJaAtivaNestaAba(tabId)) {
+    logDiag(
+      "BACKGROUND",
+      "aba já tem instância do content script (marca presente) — nunca injeta de novo",
+      tabId,
+    );
+    return { ok: true, jaAtivo: true, viaMarca: true };
+  }
+
+  logDiag("BACKGROUND", "sem resposta ao PING e sem marca — injetando programaticamente", tabId);
   try {
     await chrome.scripting.insertCSS({ target: { tabId }, files: ["panel.css"] });
   } catch (err) {
     // Nunca bloqueia a injeção do JS por isto — sem CSS o botão ainda aparece
     // (só sem estilo), o que já é infinitamente melhor que não aparecer.
-    logDiag("BACKGROUND", "falha ao injetar panel.css via chrome.scripting.insertCSS (seguindo sem CSS)", err && err.message);
+    logDiag(
+      "BACKGROUND",
+      "falha ao injetar panel.css via chrome.scripting.insertCSS (seguindo sem CSS)",
+      err && err.message,
+    );
   }
   try {
     await chrome.scripting.executeScript({
@@ -2693,8 +2692,16 @@ async function ensureLinkedInContentScript(tabId, url) {
       files: ["linkedin-utils.js", "content.js"],
     });
   } catch (err) {
-    logDiag("BACKGROUND", "falha ao injetar via chrome.scripting.executeScript", err && err.message);
-    return { ok: false, code: "INJECT_FAILED", message: String(err && err.message ? err.message : err) };
+    logDiag(
+      "BACKGROUND",
+      "falha ao injetar via chrome.scripting.executeScript",
+      err && err.message,
+    );
+    return {
+      ok: false,
+      code: "INJECT_FAILED",
+      message: String(err && err.message ? err.message : err),
+    };
   }
 
   const segundoPing = await pingTab(tabId);
@@ -2772,7 +2779,11 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
   chrome.tabs.sendMessage(tab.id, { type: "EC_CRM_OPEN_PANEL" }, () => {
     if (chrome.runtime.lastError) {
-      logDiag("BACKGROUND", "clique no ícone: falha ao pedir abertura do painel", chrome.runtime.lastError.message);
+      logDiag(
+        "BACKGROUND",
+        "clique no ícone: falha ao pedir abertura do painel",
+        chrome.runtime.lastError.message,
+      );
     }
   });
 });
