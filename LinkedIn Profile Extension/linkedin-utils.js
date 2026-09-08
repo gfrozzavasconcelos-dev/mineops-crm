@@ -253,32 +253,32 @@ const MSG_IDIOMAS = [
   "Inglês"
 ];
 const MSG_TEMPLATE_CONEXAO_PADRAO = {
-  "Português": "Olá, {NOME}! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na {EMPRESA} e gostaria de me conectar.",
+  "Português": "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   "Espanhol": "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en {EMPRESA} y me gustaría conectar.",
   "Inglês": "Hello, {NOME}! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at {EMPRESA} and would like to connect."
 };
 const MSG_TEMPLATE_CONEXAO_SEM_EMPRESA = {
-  "Português": "Olá, {NOME}! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
+  "Português": "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   "Espanhol": "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
   "Inglês": "Hello, {NOME}! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your professional work and would like to connect."
 };
 const MSG_TEMPLATE_CONEXAO_SEM_NOME = {
-  "Português": "Olá! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
+  "Português": "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   "Espanhol": "¡Hola! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
   "Inglês": "Hello! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your professional work and would like to connect."
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO = {
-  "Português": "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da {EMPRESA} e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+  "Português": "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   "Espanhol": "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector y de {EMPRESA}, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   "Inglês": "Good afternoon, {NOME}! Thank you for connecting. Following the context of the industry and of {EMPRESA}, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you."
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_EMPRESA = {
-  "Português": "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+  "Português": "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   "Espanhol": "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   "Inglês": "Good afternoon, {NOME}! Thank you for connecting. Following the context of the industry, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you."
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_NOME = {
-  "Português": "Boa tarde! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+  "Português": "Boa tarde! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   "Espanhol": "¡Buenas tardes! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   "Inglês": "Good afternoon! Thank you for connecting. Following the context of the industry, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you."
 };

@@ -1,0 +1,109 @@
+// ---------------------------------------------------------------------------
+// TEXTOS OFICIAIS de CONVITE e ABORDAGEM (revisão de produto, 2026-09-05).
+//
+// Trava o conteúdo aprovado pelo usuário em PT, o funcionamento dos
+// placeholders e o limite de 300 caracteres da nota de conexão do LinkedIn.
+//
+// EN/ES continuam sendo a adaptação comercial anterior — não fizeram parte
+// desta revisão, seguindo a mesma convenção registrada na correção de
+// 2026-09-02 ("PT é o CONTEÚDO DEFINIDO PELO USUÁRIO [...] EN/ES NÃO fazem
+// parte desta correção").
+//
+// Rodar: npx tsx --test src/lib/crm/mensagensOficiais.test.ts
+// ---------------------------------------------------------------------------
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  TEMPLATE_MENSAGEM_CONEXAO_PADRAO,
+  TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO,
+  TEMPLATE_MENSAGEM_CONVITE_REUNIAO,
+  gerarMensagemConexaoPadrao,
+  gerarMensagemPrimeiroContato,
+  cabeNaNotaDeConexao,
+  LIMITE_NOTA_CONEXAO_LINKEDIN,
+} from "./mensagens";
+
+const CONVITE_OFICIAL =
+  "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?";
+
+const ABORDAGEM_OFICIAL =
+  "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.";
+
+test("CONVITE: texto oficial em português, literal", () => {
+  assert.equal(TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português, CONVITE_OFICIAL);
+});
+
+test("ABORDAGEM: texto oficial em português, literal", () => {
+  assert.equal(TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO.Português, ABORDAGEM_OFICIAL);
+});
+
+test("placeholders {NOME} e {EMPRESA} são substituídos nos dois textos", () => {
+  const convite = gerarMensagemConexaoPadrao({ nome: "Ana Souza", empresa: "Vale" });
+  assert.ok(convite);
+  assert.ok(convite.startsWith("Olá, Ana! Vi sua atuação na Vale e"));
+  assert.ok(!convite.includes("{NOME}") && !convite.includes("{EMPRESA}"));
+
+  const abordagem = gerarMensagemPrimeiroContato({ nome: "Diego Lima", empresa: "Aegea" });
+  assert.ok(abordagem);
+  assert.ok(abordagem.startsWith("Boa tarde, Diego! Obrigado pela conexão."));
+  assert.ok(abordagem.includes("contexto da Aegea"));
+  assert.ok(!abordagem.includes("{NOME}") && !abordagem.includes("{EMPRESA}"));
+});
+
+test("sem empresa: nunca deixa '{EMPRESA}' nem 'na ' órfão no texto", () => {
+  const convite = gerarMensagemConexaoPadrao({ nome: "Ana", empresa: null });
+  assert.ok(convite);
+  assert.ok(convite.includes("Vi sua atuação profissional"));
+  assert.ok(!convite.includes("{EMPRESA}"));
+});
+
+// --- LIMITE DE 300 DA NOTA DE CONEXÃO --------------------------------------
+
+test("o template de convite cabe no limite do LinkedIn", () => {
+  assert.equal(LIMITE_NOTA_CONEXAO_LINKEDIN, 300);
+  assert.ok(cabeNaNotaDeConexao(CONVITE_OFICIAL), `template tem ${CONVITE_OFICIAL.length}`);
+});
+
+test("nome e empresa reais não estouram o limite — e nada é truncado", () => {
+  const casos: [string, string][] = [
+    ["Ana", "Vale"],
+    ["Guilherme", "Companhia Brasileira de Alumínio"],
+    ["Maria Fernanda", "Mineração Usiminas"],
+  ];
+  for (const [nome, empresa] of casos) {
+    const m = gerarMensagemConexaoPadrao({ nome, empresa });
+    assert.ok(m, `${nome}/${empresa}`);
+    assert.ok(cabeNaNotaDeConexao(m), `${nome}/${empresa} => ${m.length} caracteres`);
+    // nunca truncado: termina na pontuação real do template
+    assert.ok(m.endsWith("Podemos nos conectar?"), m.slice(-40));
+  }
+});
+
+test("empresa absurdamente longa: cai na variante canônica SEM empresa, nunca em texto cortado", () => {
+  const empresa =
+    "Companhia Siderúrgica Nacional do Vale do Rio Doce e Participações Industriais Reunidas S.A.";
+  const m = gerarMensagemConexaoPadrao({ nome: "Guilherme", empresa });
+  assert.ok(m);
+  assert.ok(cabeNaNotaDeConexao(m), `${m.length} caracteres`);
+  assert.ok(!m.includes(empresa), "não pode citar a empresa que estourava o limite");
+  assert.ok(m.includes("Vi sua atuação profissional"), "usa a variante canônica SEM_EMPRESA");
+  assert.ok(m.endsWith("Podemos nos conectar?"), "texto íntegro, nunca truncado");
+});
+
+// --- O QUE NÃO PODE TER MUDADO ---------------------------------------------
+
+test("CONVITE REUNIÃO permanece exatamente como estava — fora do escopo da revisão", () => {
+  assert.equal(
+    TEMPLATE_MENSAGEM_CONVITE_REUNIAO.Português,
+    "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a {EMPRESA} a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
+  );
+});
+
+test("nenhum template antigo continua ativo", () => {
+  const todos = [
+    TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português,
+    TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO.Português,
+  ].join(" ");
+  assert.ok(!todos.includes("Usamos simulação operacional para apoiar decisões"));
+  assert.ok(!todos.includes("agregar nossos conhecimentos ao longo do tempo"));
+});

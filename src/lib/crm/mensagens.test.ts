@@ -90,7 +90,7 @@ test("gerarMensagensSugeridasContato: sem idiomaForcado, detecta automaticamente
   assert.equal(msg.idioma, "Português");
   assert.equal(
     msg.mensagemConexao,
-    "Olá, João! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na Vale e gostaria de me conectar.",
+    "Olá, João! Vi sua atuação na Vale e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   );
 });
 
@@ -112,7 +112,7 @@ test("gerarMensagensSugeridasContato: sem nome, usa a saudação genérica sem q
   const msg = gerarMensagensSugeridasContato({ nome: null, empresa: "Vale" }, "Português");
   assert.equal(
     msg.mensagemConexao,
-    "Olá! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
+    "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   );
 });
 
@@ -163,7 +163,7 @@ test("gerarMensagemConexaoPadrao: Adrien Vlieghe + BESIX + Português -> texto E
   const msg = gerarMensagemConexaoPadrao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Português");
   assert.equal(
     msg,
-    "Olá, Adrien! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na BESIX e gostaria de me conectar.",
+    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   );
 });
 
@@ -198,7 +198,7 @@ test("gerarMensagemConexaoPadrao: preserva acentos/caracteres internacionais no 
   );
   assert.equal(
     msg,
-    "Olá, José! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na Mineração São João e gostaria de me conectar.",
+    "Olá, José! Vi sua atuação na Mineração São João e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   );
 });
 
@@ -241,7 +241,7 @@ test("gerarMensagemPrimeiroContato: Adrien Vlieghe + BESIX + Português -> texto
   );
   assert.equal(
     msg,
-    "Boa tarde, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da BESIX e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+    "Boa tarde, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   );
 });
 
@@ -254,7 +254,7 @@ test("gerarMensagemPrimeiroContato: TESTE EXATO do produto — Diego / Aegea San
   );
   assert.equal(
     msg,
-    "Boa tarde, Diego! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da Aegea Saneamento e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+    "Boa tarde, Diego! Obrigado pela conexão. Tenho acompanhado o contexto da Aegea Saneamento e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   );
 });
 

@@ -188,7 +188,7 @@ export function primeiroNome(nome?: string | null): string {
  */
 export const TEMPLATE_MENSAGEM_CONEXAO_PADRAO: Record<Idioma, string> = {
   Português:
-    "Olá, {NOME}! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação na {EMPRESA} e gostaria de me conectar.",
+    "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   Espanhol:
     "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en {EMPRESA} y me gustaría conectar.",
   Inglês:
@@ -198,7 +198,7 @@ export const TEMPLATE_MENSAGEM_CONEXAO_PADRAO: Record<Idioma, string> = {
 /** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (nunca inventa um nome de empresa nem deixa "na {EMPRESA}" em branco). */
 export const TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA: Record<Idioma, string> = {
   Português:
-    "Olá, {NOME}! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
+    "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   Espanhol:
     "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
   Inglês:
@@ -208,7 +208,7 @@ export const TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA: Record<Idioma, string> = {
 /** Mesmo texto por idioma, sem nome NEM empresa — fallback defensivo (contato sem nome não deveria existir na prática; `contatos.nome` é obrigatório). Nunca usado por `gerarMensagemConexaoPadrao` (que devolve `null` neste caso) — só por `gerarMensagensSugeridasContato`, cujo contrato de retorno exige uma `string`. Exportado para sincronizar com a extensão (mesmo padrão dos demais templates). */
 export const TEMPLATE_MENSAGEM_CONEXAO_SEM_NOME: Record<Idioma, string> = {
   Português:
-    "Olá! Sou da EC Projetos, parceira do SIMUL8 na América Latina. Usamos simulação operacional para apoiar decisões de capacidade, implantação e expansão — vi sua atuação profissional e gostaria de me conectar.",
+    "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
   Espanhol:
     "¡Hola! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
   Inglês:
@@ -242,6 +242,18 @@ export function interpolarTemplateSimples(
  * nesse caso (ex.: desabilitar o botão de copiar), em vez de produzir uma
  * mensagem com saudação vazia/quebrada.
  */
+/**
+ * Limite da NOTA DE CONEXÃO do LinkedIn. Até 2026-09-05 esse número só existia
+ * em comentário — nada no código o verificava, então um nome/empresa longos
+ * podiam gerar silenciosamente uma nota que a plataforma recusa.
+ */
+export const LIMITE_NOTA_CONEXAO_LINKEDIN = 300;
+
+/** A nota cabe no limite do LinkedIn? Função pura — útil para UI e teste. */
+export function cabeNaNotaDeConexao(texto: string): boolean {
+  return texto.length <= LIMITE_NOTA_CONEXAO_LINKEDIN;
+}
+
 export function gerarMensagemConexaoPadrao(
   dados: { nome?: string | null; empresa?: string | null },
   idioma: Idioma = "Português",
@@ -252,7 +264,21 @@ export function gerarMensagemConexaoPadrao(
   const template = empresa
     ? TEMPLATE_MENSAGEM_CONEXAO_PADRAO[idioma]
     : TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA[idioma];
-  return interpolarTemplateSimples(template, { NOME: nome, EMPRESA: empresa });
+  const comEmpresa = interpolarTemplateSimples(template, { NOME: nome, EMPRESA: empresa });
+  if (cabeNaNotaDeConexao(comEmpresa)) return comEmpresa;
+
+  // ESTOUROU O LIMITE — nunca truncar. Truncar cortaria a mensagem no meio de
+  // uma frase (ou pior, no meio do nome da empresa). O caminho não-destrutivo
+  // é cair na variante canônica SEM_EMPRESA, que já existe para o caso de
+  // empresa ausente e é sempre mais curta: a mensagem continua íntegra e
+  // gramatical, só deixa de citar a empresa. Se ainda assim não couber (nome
+  // absurdamente longo), devolve mesmo assim — quem chama decide, e é melhor
+  // mostrar o texto real do que um pedaço dele.
+  const semEmpresa = interpolarTemplateSimples(TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA[idioma], {
+    NOME: nome,
+    EMPRESA: "",
+  });
+  return cabeNaNotaDeConexao(semEmpresa) ? semEmpresa : comEmpresa;
 }
 
 /**
@@ -270,7 +296,7 @@ export function gerarMensagemConexaoPadrao(
  */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO: Record<Idioma, string> = {
   Português:
-    "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e da {EMPRESA} e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+    "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   Espanhol:
     "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector y de {EMPRESA}, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   Inglês:
@@ -280,7 +306,7 @@ export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO: Record<Idioma, string> = {
 /** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (mesmo tratamento de TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA). */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA: Record<Idioma, string> = {
   Português:
-    "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+    "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   Espanhol:
     "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   Inglês:
@@ -290,7 +316,7 @@ export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA: Record<Idioma, stri
 /** Mesmo texto por idioma, sem nome NEM empresa — fallback defensivo (mesmo tratamento de TEMPLATE_MENSAGEM_CONEXAO_SEM_NOME, nunca usado por gerarMensagemPrimeiroContato, só por gerarMensagensSugeridasContato). */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_NOME: Record<Idioma, string> = {
   Português:
-    "Boa tarde! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para deixar um material breve sobre o SIMUL8, ferramenta que utilizamos para simulação de processos e apoio à tomada de decisão. Caso o tema faça sentido para você, fico à disposição para conversar. Até mais!",
+    "Boa tarde! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
   Espanhol:
     "¡Buenas tardes! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   Inglês:
