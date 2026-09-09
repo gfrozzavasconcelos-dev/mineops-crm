@@ -16,6 +16,38 @@ Ao receber uma tarefa:
 
 Não transforme desenvolvimento normal em sequência de pedidos de autorização.
 
+### Karpathy Guidelines — sempre ativas
+
+A skill `karpathy-guidelines` (`.claude/skills/karpathy-guidelines/`, MIT, de
+`multica-ai/andrej-karpathy-skills`) vale para TODO trabalho neste repositório,
+não só quando invocada. Quatro princípios:
+
+1. **Pensar antes de codar** — declarar premissas; apresentar as interpretações
+   quando houver mais de uma, em vez de escolher em silêncio; dizer quando
+   existe caminho mais simples, mesmo contrariando o pedido.
+2. **Simplicidade primeiro** — o mínimo de código que resolve. Nada
+   especulativo: sem feature não pedida, sem abstração de uso único, sem
+   "flexibilidade" não solicitada, sem tratar cenário impossível.
+3. **Mudança cirúrgica** — tocar só o necessário. Não "melhorar" código
+   adjacente, não reformatar de passagem, seguir o estilo existente. Código
+   morto pré-existente se menciona, não se apaga. Órfãos criados PELA própria
+   mudança, sim, se removem. Teste: toda linha alterada tem de rastrear
+   diretamente ao pedido.
+4. **Execução por objetivo** — transformar a tarefa em critério verificável
+   ("corrigir o bug" → "teste que reproduz, depois faz passar") e iterar até
+   verificar.
+
+**Como isso se combina com o item 6 acima** (`interrompa apenas por bloqueio
+real`): os dois tratam de coisas diferentes e não se contradizem. Não parar
+vale para AUTORIZAÇÃO de trabalho local seguro — isso segue em frente sozinho.
+Declarar premissa e expor interpretações vale para AMBIGUIDADE DE REQUISITO —
+nesse caso o certo é dizer a premissa adotada e seguir, perguntando apenas
+quando qualquer suposição tornaria o trabalho inútil ou inseguro se errada.
+
+O restante da skill não é recopiado aqui: sobreposições com este arquivo
+(menor mudança coerente, reúso, teste no mesmo ciclo, economia de contexto)
+já estão nas seções 1, 9, 12 e 13 — a regra é uma só, escrita num lugar só.
+
 ## 2. Início rápido de sessão
 
 Sempre comece com:
