@@ -127,6 +127,7 @@ const EMPTY: Partial<Tarefa> = {
   tipo: "Fazer follow-up",
   prioridade: "Média",
   status: "Aberta",
+  empresa_id: null,
   contatos: [],
 };
 // Ordem de importância comercial (não alfabética) para ordenar as colunas
@@ -136,9 +137,17 @@ const PRIORIDADE_RANK: Record<string, number> = Object.fromEntries(
 );
 const STATUS_RANK: Record<string, number> = Object.fromEntries(STATUS_TAREFA.map((s, i) => [s, i]));
 
-type TarefaView = "todas" | "hoje-atrasadas" | "atrasadas" | "hoje" | "futuras" | "concluidas";
+// Reorganização do modelo mental da página (Parte 2 da tarefa): a visão padrão
+// passa a ser "trabalho em ABERTO" (aberta/vencida/hoje/futura/sem data — nunca
+// só "hoje e atrasadas", que escondia tarefa futura da entrada da página — bug
+// real reproduzido: card "Total" mostrava 1 tarefa, a tela dizia "Nenhuma
+// tarefa pendente"). "aberto" delega a classificação a tarefaPertenceView/
+// classificarTarefaPorData (atividades.ts) via flags.aberta — fonte única,
+// nunca duplicada aqui. "Todas" preservada: é a única aba que mostra tarefas
+// "Cancelada" (nunca aparecem em "Em aberto" nem em "Concluídas").
+type TarefaView = "todas" | "aberto" | "atrasadas" | "hoje" | "futuras" | "concluidas";
 const VIEWS: { key: TarefaView; label: string }[] = [
-  { key: "hoje-atrasadas", label: "Hoje e atrasadas" },
+  { key: "aberto", label: "Em aberto" },
   { key: "atrasadas", label: "Atrasadas" },
   { key: "hoje", label: "Hoje" },
   { key: "futuras", label: "Futuras" },
@@ -146,6 +155,26 @@ const VIEWS: { key: TarefaView; label: string }[] = [
   { key: "todas", label: "Todas" },
 ];
 const VIEW_KEYS: string[] = VIEWS.map((v) => v.key);
+const VIEW_PADRAO: TarefaView = "aberto";
+
+/** Mensagem de estado vazio ESPECÍFICA da aba ativa — nunca a mesma frase
+ * genérica para todas (bug real: "Nenhuma tarefa pendente" aparecia mesmo
+ * quando só a aba "Hoje" estava vazia e havia tarefas futuras abertas). */
+const EMPTY_STATE_TITULO_POR_VIEW: Record<TarefaView, string> = {
+  aberto: "Nenhuma tarefa em aberto.",
+  atrasadas: "Nenhuma tarefa atrasada.",
+  hoje: "Nenhuma tarefa vence hoje.",
+  futuras: "Nenhuma tarefa futura.",
+  concluidas: "Nenhuma tarefa concluída ainda.",
+  todas: "Nenhuma tarefa cadastrada.",
+};
+
+/** Sentinel de UI para "Sem empresa" nos seletores de Empresa desta página —
+ * agrupamento VIRTUAL, nunca persistido. `empresa_id` no banco continua sendo
+ * `null` para um contato/tarefa sem empresa; este valor nunca chega ao
+ * Supabase (sempre traduzido de volta para `null`/removido do filtro antes de
+ * montar o payload ou a query). */
+const SEM_EMPRESA = "__sem-empresa__";
 
 function TarefasPage() {
   const qc = useQueryClient();
@@ -154,14 +183,12 @@ function TarefasPage() {
   const [editing, setEditing] = useState<Partial<Tarefa> | null>(null);
   const [toDelete, setToDelete] = useState<Tarefa | null>(null);
   const [view, setView] = useState<TarefaView>(() =>
-    search.view && VIEW_KEYS.includes(search.view) ? (search.view as TarefaView) : "hoje-atrasadas",
+    search.view && VIEW_KEYS.includes(search.view) ? (search.view as TarefaView) : VIEW_PADRAO,
   );
 
   useEffect(() => {
     const next: TarefaView =
-      search.view && VIEW_KEYS.includes(search.view)
-        ? (search.view as TarefaView)
-        : "hoje-atrasadas";
+      search.view && VIEW_KEYS.includes(search.view) ? (search.view as TarefaView) : VIEW_PADRAO;
     setView((prev) => (prev === next ? prev : next));
   }, [search.view]);
 
@@ -207,45 +234,63 @@ function TarefasPage() {
   // `data_vencimento <= vencidoAte` (nunca `< hoje`) e "hoje" é
   // `data_vencimento > vencidoAte E <= hoje` (nunca só `= hoje`, senão uma
   // tarefa prevista para sábado/domingo nunca aparecia em nenhuma das duas
-  // views). "hoje-atrasadas" (união das duas) continua `<= hoje` — a união
-  // não depende do fim de semana, só o limite ENTRE as duas categorias.
+  // categorias).
   const vencidoAte = limiteVencidoAte(hoje);
+  const NAO_CONCLUIDA_OU_CANCELADA = '("Concluída","Cancelada")';
 
-  // Chips de métrica (Total/Para hoje/Atrasadas/Concluídas) são SEMPRE globais —
-  // nunca refletem fEmpresa/fPrioridade/fResp nem a aba (view) ativa (mesmo
-  // comportamento de antes). Cada um é 1 count:"exact"+head:true — nunca
-  // transfere linhas, só o número.
+  // Chips de métrica (Abertas/Atrasadas/Hoje/Futuras/Concluídas) são SEMPRE
+  // globais — nunca refletem fEmpresa/fPrioridade/fResp nem a aba (view) ativa
+  // (mesmo comportamento de antes). Cada um é 1 count:"exact"+head:true —
+  // nunca transfere linhas, só o número.
+  //
+  // Semântica de cada card (Parte 2 da tarefa — "Total" era ambíguo, misturava
+  // status encerrado com em aberto sem dizer isso): "Abertas" é TODO trabalho
+  // não encerrado, independente de ter data (mesma regra de tarefaPertenceView
+  // "aberto"/flags.aberta, atividades.ts — nunca duplicada aqui). "Atrasadas"/
+  // "Hoje"/"Futuras" são subconjuntos MUTUAMENTE EXCLUSIVOS de "Abertas"
+  // (nunca somados a ela) — junto com "abertas sem data_vencimento" (não tem
+  // card próprio, mas está incluído em "Abertas"), as 3 primeiras + as sem
+  // data fecham exatamente a população de "Abertas".
   const {
-    data: metricas = { total: 0, hoje: 0, atrasadas: 0, concluidas: 0 },
+    data: metricas = { abertas: 0, hoje: 0, atrasadas: 0, futuras: 0, concluidas: 0 },
     isLoading: metricasLoading,
   } = useQuery({
     queryKey: ["tarefas-metricas", hoje],
     queryFn: async () => {
-      const naoConcluidaOuCancelada = '("Concluída","Cancelada")';
-      const [total, porHoje, atrasadas, concluidas] = await Promise.all([
-        supabase.from("tarefas").select("id", { count: "exact", head: true }),
+      const [abertas, porHoje, atrasadas, futuras, concluidas] = await Promise.all([
         supabase
           .from("tarefas")
           .select("id", { count: "exact", head: true })
-          .not("status", "in", naoConcluidaOuCancelada)
+          .not("status", "in", NAO_CONCLUIDA_OU_CANCELADA),
+        supabase
+          .from("tarefas")
+          .select("id", { count: "exact", head: true })
+          .not("status", "in", NAO_CONCLUIDA_OU_CANCELADA)
           .gt("data_vencimento", vencidoAte)
           .lte("data_vencimento", hoje),
         supabase
           .from("tarefas")
           .select("id", { count: "exact", head: true })
-          .not("status", "in", naoConcluidaOuCancelada)
+          .not("status", "in", NAO_CONCLUIDA_OU_CANCELADA)
           .not("data_vencimento", "is", null)
           .lte("data_vencimento", vencidoAte),
         supabase
           .from("tarefas")
           .select("id", { count: "exact", head: true })
+          .not("status", "in", NAO_CONCLUIDA_OU_CANCELADA)
+          .gt("data_vencimento", hoje),
+        supabase
+          .from("tarefas")
+          .select("id", { count: "exact", head: true })
           .eq("status", "Concluída"),
       ]);
-      for (const r of [total, porHoje, atrasadas, concluidas]) if (r.error) throw r.error;
+      for (const r of [abertas, porHoje, atrasadas, futuras, concluidas])
+        if (r.error) throw r.error;
       return {
-        total: total.count ?? 0,
+        abertas: abertas.count ?? 0,
         hoje: porHoje.count ?? 0,
         atrasadas: atrasadas.count ?? 0,
+        futuras: futuras.count ?? 0,
         concluidas: concluidas.count ?? 0,
       };
     },
@@ -253,35 +298,35 @@ function TarefasPage() {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function aplicarFiltrosTarefas(q: any) {
-    const naoConcluidaOuCancelada = '("Concluída","Cancelada")';
     switch (view) {
-      case "hoje-atrasadas":
-        q = q
-          .not("status", "in", naoConcluidaOuCancelada)
-          .not("data_vencimento", "is", null)
-          .lte("data_vencimento", hoje);
+      // "aberto": mesma população do card "Abertas" acima — nenhum filtro de
+      // data (nunca esconde tarefa futura ou sem data_vencimento da entrada
+      // da página — bug real corrigido nesta tarefa).
+      case "aberto":
+        q = q.not("status", "in", NAO_CONCLUIDA_OU_CANCELADA);
         break;
       case "atrasadas":
         q = q
-          .not("status", "in", naoConcluidaOuCancelada)
+          .not("status", "in", NAO_CONCLUIDA_OU_CANCELADA)
           .not("data_vencimento", "is", null)
           .lte("data_vencimento", vencidoAte);
         break;
       case "hoje":
         q = q
-          .not("status", "in", naoConcluidaOuCancelada)
+          .not("status", "in", NAO_CONCLUIDA_OU_CANCELADA)
           .gt("data_vencimento", vencidoAte)
           .lte("data_vencimento", hoje);
         break;
       case "futuras":
-        q = q.not("status", "in", naoConcluidaOuCancelada).gt("data_vencimento", hoje);
+        q = q.not("status", "in", NAO_CONCLUIDA_OU_CANCELADA).gt("data_vencimento", hoje);
         break;
       case "concluidas":
         q = q.eq("status", "Concluída");
         break;
       // "todas": nenhum filtro de view.
     }
-    if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+    if (fEmpresa === SEM_EMPRESA) q = q.is("empresa_id", null);
+    else if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
     if (fPrioridade !== "all") q = q.eq("prioridade", fPrioridade);
     if (fResp !== "all") q = q.eq("responsavel_id", fResp);
     return q;
@@ -672,19 +717,48 @@ function TarefasPage() {
         }
       />
 
-      {/* MetricRow (Card único com divisores) substitui 4 Cards separados —
-          mesma redução de "cardização" já aplicada no Dashboard e em
-          Indicadores Comerciais (refatoração de design system, 2026-09-04). */}
+      {/* MetricRow (Card único com divisores) substitui Cards separados — mesma
+          redução de "cardização" já aplicada no Dashboard e em Indicadores
+          Comerciais (refatoração de design system, 2026-09-04).
+          "Total" (Parte 2 da tarefa) virou "Abertas" — nome inequívoco (nunca
+          mistura em aberto com concluída); "Futuras" ganhou card próprio (não
+          tinha nenhum antes, apesar de já existir como aba). Cada card navega
+          para a aba equivalente (mesma semântica do filtro, nunca duplicada). */}
       {!isLoading && !isError && (
-        <MetricRow cols="grid-cols-2 @lg:grid-cols-4">
-          <MetricTile label="Total" value={metricas.total} />
-          <MetricTile label="Para hoje" value={metricas.hoje} tone="accent" />
+        <MetricRow cols="grid-cols-2 @lg:grid-cols-3 @4xl:grid-cols-5">
+          <MetricTile
+            label="Abertas"
+            value={metricas.abertas}
+            to="/tarefas"
+            search={{ view: "aberto" }}
+          />
+          <MetricTile
+            label="Vencem hoje"
+            value={metricas.hoje}
+            tone="accent"
+            to="/tarefas"
+            search={{ view: "hoje" }}
+          />
           <MetricTile
             label="Atrasadas"
             value={metricas.atrasadas}
             tone={metricas.atrasadas > 0 ? "destructive" : "default"}
+            to="/tarefas"
+            search={{ view: "atrasadas" }}
           />
-          <MetricTile label="Concluídas" value={metricas.concluidas} tone="success" />
+          <MetricTile
+            label="Futuras"
+            value={metricas.futuras}
+            to="/tarefas"
+            search={{ view: "futuras" }}
+          />
+          <MetricTile
+            label="Concluídas"
+            value={metricas.concluidas}
+            tone="success"
+            to="/tarefas"
+            search={{ view: "concluidas" }}
+          />
         </MetricRow>
       )}
 
@@ -733,6 +807,9 @@ function TarefasPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas empresas</SelectItem>
+                {/* Agrupamento virtual (Parte 1 da tarefa) — nunca uma empresa real no
+                    banco; filtra tarefas com empresa_id IS NULL (ver aplicarFiltrosTarefas). */}
+                <SelectItem value={SEM_EMPRESA}>Sem empresa</SelectItem>
                 {empresas.map((e) => (
                   <SelectItem key={e.id} value={e.id}>
                     {e.nome}
@@ -776,7 +853,7 @@ function TarefasPage() {
         </OptionalFilters>
         {fEmpresa !== "all" && (
           <ActiveFilterChip
-            label={`Empresa: ${eMap[fEmpresa] ?? "—"}`}
+            label={`Empresa: ${fEmpresa === SEM_EMPRESA ? "Sem empresa" : (eMap[fEmpresa] ?? "—")}`}
             onRemove={() => setFEmpresa("all")}
           />
         )}
@@ -886,22 +963,15 @@ function TarefasPage() {
                 </TableCell>
               </TableRow>
             )}
+            {/* Mensagem ESPECÍFICA da aba ativa (Parte 2 da tarefa — bug real
+                corrigido: "Nenhuma tarefa pendente" aparecia mesmo com a aba
+                "Hoje" vazia e tarefas futuras abertas na mesma base). Nunca
+                repete a contagem das outras abas aqui — o MetricRow acima já
+                mostra Abertas/Atrasadas/Hoje/Futuras/Concluídas lado a lado. */}
             {!isLoading && !isError && total === 0 && (
               <TableRow>
                 <TableCell colSpan={11}>
-                  <EmptyState
-                    icon={CheckCircle2}
-                    title={
-                      view === "concluidas"
-                        ? "Nenhuma tarefa concluída ainda."
-                        : "Nenhuma tarefa pendente."
-                    }
-                    description={
-                      view === "concluidas"
-                        ? undefined
-                        : "Você está em dia com as atividades comerciais."
-                    }
-                  />
+                  <EmptyState icon={CheckCircle2} title={EMPTY_STATE_TITULO_POR_VIEW[view]} />
                 </TableCell>
               </TableRow>
             )}
@@ -980,6 +1050,10 @@ function TarefasPage() {
                       >
                         {eMap[t.empresa_id]}
                       </Link>
+                    ) : t.contatos.length > 0 ? (
+                      // Contato sem empresa (Parte 1/3 da tarefa) É um contato válido —
+                      // nunca mostrar "—" enganoso quando já existe contato vinculado.
+                      "Sem empresa"
                     ) : (
                       ""
                     )}
@@ -1134,11 +1208,21 @@ function TarefaDialog({
           </div>
           <div>
             <Label id="tarefa-empresa-label">Empresa</Label>
-            <Select value={value.empresa_id ?? ""} onValueChange={(v) => set("empresa_id", v)}>
+            {/* "Sem empresa" (Parte 1 da tarefa) é um estado DELIBERADO, não a ausência
+                de escolha — value.empresa_id é sempre null OU uma empresa real (nunca
+                undefined, ver EMPTY acima), então o Select sempre tem valor definido e
+                nunca força escolher uma empresa para poder vincular contatos abaixo. O
+                sentinel SEM_EMPRESA nunca é persistido: traduzido de volta para null
+                aqui mesmo, na borda do onValueChange. */}
+            <Select
+              value={value.empresa_id ?? SEM_EMPRESA}
+              onValueChange={(v) => set("empresa_id", v === SEM_EMPRESA ? null : v)}
+            >
               <SelectTrigger aria-labelledby="tarefa-empresa-label">
-                <SelectValue placeholder="Selecionar" />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={SEM_EMPRESA}>Sem empresa</SelectItem>
                 {empresas.map((e) => (
                   <SelectItem key={e.id} value={e.id}>
                     {e.nome}
@@ -1231,10 +1315,14 @@ function TarefaDialog({
 }
 
 /**
- * Multi-seleção de contatos envolvidos numa tarefa, restrita à empresa selecionada no
- * formulário — busca por nome/cargo é feita no cliente sobre a lista já carregada
- * (mesmo padrão do bloco "Contatos envolvidos" de negocios/$id.tsx, adaptado para
- * seleção múltipla dentro de um diálogo em vez de persistir a cada clique).
+ * Multi-seleção de contatos envolvidos numa tarefa, restrita ao GRUPO selecionado
+ * no formulário — uma empresa real (`empresa_id = X`) OU "Sem empresa"
+ * (`empresa_id IS NULL`, agrupamento virtual de UI, nunca uma empresa fictícia no
+ * banco — Parte 1 da tarefa). Busca por nome/cargo é feita no cliente sobre a
+ * lista já carregada (mesmo padrão do bloco "Contatos envolvidos" de
+ * negocios/$id.tsx, adaptado para seleção múltipla dentro de um diálogo em vez
+ * de persistir a cada clique — aqui adaptado outra vez para nunca exigir
+ * Empresa: um contato sem empresa continua sendo um contato válido).
  */
 function ContatosEnvolvidosField({
   empresaId,
@@ -1242,71 +1330,63 @@ function ContatosEnvolvidosField({
   onChange,
   labelledBy,
 }: {
+  /** `null` já significa "Sem empresa" (decisão deliberada — ver Select de
+   * Empresa em TarefaDialog, sempre com valor definido), nunca "ainda não
+   * escolhido". */
   empresaId: string | null | undefined;
   value: ContatoTarefa[];
   onChange: (next: ContatoTarefa[]) => void;
   labelledBy?: string;
 }) {
   const [busca, setBusca] = useState("");
+  const empresaIdNormalizado = empresaId ?? null;
 
-  const { data: contatosDaEmpresa = [], isLoading } = useQuery({
-    queryKey: ["tarefa-dialog-contatos-empresa", empresaId ?? null],
+  // "Sem empresa" busca contatos com empresa_id IS NULL do mesmo jeito que uma
+  // empresa real busca os dela — nunca desabilita o campo nem exige Empresa
+  // primeiro. Mesmo teto de 300 já usado para o caso "empresa real" (nunca
+  // carrega a base inteira de contatos de uma vez).
+  const { data: contatosDoGrupo = [], isLoading } = useQuery({
+    queryKey: ["tarefa-dialog-contatos-empresa", empresaIdNormalizado],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("contatos")
-        .select("id,nome,linkedin,cargo")
-        .eq("empresa_id", empresaId as string)
-        .order("nome")
-        .limit(300);
+      const base = supabase.from("contatos").select("id,nome,linkedin,cargo");
+      const q = empresaIdNormalizado
+        ? base.eq("empresa_id", empresaIdNormalizado)
+        : base.is("empresa_id", null);
+      const { data, error } = await q.order("nome").limit(300);
       if (error) throw error;
       return data as ContatoTarefa[];
     },
-    enabled: !!empresaId,
   });
 
-  // Empresa trocada (ou removida): descarta da seleção os contatos que não pertencem
-  // mais à empresa atual — nunca mantém silenciosamente um vínculo com contato de
-  // outra empresa (Parte 3 do pedido).
+  // Grupo trocado (empresa real -> outra empresa real, empresa real -> "Sem
+  // empresa" ou vice-versa): descarta da seleção os contatos que não pertencem
+  // mais ao grupo atual — nunca mantém silenciosamente um vínculo com contato
+  // de outro grupo (Parte 3 do pedido).
   useEffect(() => {
     if (isLoading) return;
-    if (!empresaId) {
-      if (value.length > 0) {
-        onChange([]);
-        toast.info("Contatos envolvidos removidos: nenhuma empresa selecionada.");
-      }
-      return;
-    }
-    const idsValidos = new Set(contatosDaEmpresa.map((c) => c.id));
+    const idsValidos = new Set(contatosDoGrupo.map((c) => c.id));
     const mantidos = value.filter((c) => idsValidos.has(c.id));
     if (mantidos.length !== value.length) {
       onChange(mantidos);
       toast.info(
-        `${value.length - mantidos.length} contato(s) removido(s): não pertencem à empresa selecionada.`,
+        `${value.length - mantidos.length} contato(s) removido(s): não pertencem ao grupo selecionado.`,
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [empresaId, contatosDaEmpresa, isLoading]);
+  }, [empresaIdNormalizado, contatosDoGrupo, isLoading]);
 
   const termo = busca.trim().toLowerCase();
   const filtrados = termo
-    ? contatosDaEmpresa.filter(
+    ? contatosDoGrupo.filter(
         (c) =>
           c.nome.toLowerCase().includes(termo) || (c.cargo ?? "").toLowerCase().includes(termo),
       )
-    : contatosDaEmpresa;
+    : contatosDoGrupo;
   const selecionadosIds = new Set(value.map((c) => c.id));
 
   const toggle = (c: ContatoTarefa) => {
     onChange(selecionadosIds.has(c.id) ? value.filter((v) => v.id !== c.id) : [...value, c]);
   };
-
-  if (!empresaId) {
-    return (
-      <div className="text-xs text-muted-foreground border rounded-md p-2">
-        Selecione uma empresa para vincular contatos.
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-1.5">
@@ -1346,7 +1426,9 @@ function ContatosEnvolvidosField({
         {isLoading && <div className="text-xs text-muted-foreground p-2">Carregando contatos…</div>}
         {!isLoading && filtrados.length === 0 && (
           <div className="text-xs text-muted-foreground p-2">
-            Nenhum contato encontrado para esta empresa.
+            {empresaIdNormalizado
+              ? "Nenhum contato encontrado para esta empresa."
+              : "Nenhum contato sem empresa encontrado."}
           </div>
         )}
         {!isLoading &&
