@@ -1,5 +1,6 @@
 // ---------------------------------------------------------------------------
-// TEXTOS OFICIAIS de CONVITE e ABORDAGEM (revisão de produto, 2026-09-05).
+// TEXTOS OFICIAIS de CONVITE e ABORDAGEM (revisão de produto, 2026-09-05;
+// CONVITE revisado novamente em 2026-09-09).
 //
 // Trava o conteúdo aprovado pelo usuário em PT, o funcionamento dos
 // placeholders e o limite de 300 caracteres da nota de conexão do LinkedIn.
@@ -23,7 +24,15 @@ import {
   LIMITE_NOTA_CONEXAO_LINKEDIN,
 } from "./mensagens";
 
+// Revisão de 2026-09-09: reintroduz "gargalos"/"testar cenários" (removidos
+// em 2026-09-02) e explicita "parceira oficial na América Latina do SIMUL8,
+// software de simulação da Minitab" — decisão de produto do usuário, texto
+// preservado literalmente (nunca reescrito/resumido/otimizado).
 const CONVITE_OFICIAL =
+  "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?";
+
+/** Texto oficial ANTERIOR (vigente entre 2026-09-02 e 2026-09-09) — mantido aqui só para provar que não sobrevive em nenhum template ativo. */
+const CONVITE_OFICIAL_ANTERIOR =
   "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?";
 
 const ABORDAGEM_OFICIAL =
@@ -31,6 +40,17 @@ const ABORDAGEM_OFICIAL =
 
 test("CONVITE: texto oficial em português, literal", () => {
   assert.equal(TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português, CONVITE_OFICIAL);
+});
+
+test("CONVITE: trechos explicitamente protegidos pelo pedido (2026-09-09) continuam intactos", () => {
+  const texto = TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português;
+  assert.ok(
+    texto.includes(
+      "parceira oficial na América Latina do SIMUL8, software de simulação da Minitab",
+    ),
+  );
+  assert.ok(texto.includes("identificar gargalos, testar cenários e apoiar decisões"));
+  assert.ok(texto.endsWith("Podemos nos conectar?"));
 });
 
 test("ABORDAGEM: texto oficial em português, literal", () => {
@@ -86,10 +106,10 @@ test("a folga que sobra para NOME + EMPRESA na nota de convite fica registrada",
   // médio passariam a cair no fallback SEM_EMPRESA sem ninguém perceber.
   const fixo = CONVITE_OFICIAL.replace("{NOME}", "").replace("{EMPRESA}", "").length;
   const folga = LIMITE_NOTA_CONEXAO_LINKEDIN - fixo;
-  assert.equal(fixo, 256, `o texto fixo do convite tem ${fixo} caracteres`);
-  assert.equal(folga, 44, `sobram ${folga} caracteres para nome + empresa`);
+  assert.equal(fixo, 259, `o texto fixo do convite tem ${fixo} caracteres`);
+  assert.equal(folga, 41, `sobram ${folga} caracteres para nome + empresa`);
 
-  // Na prática: com um primeiro nome curto, empresa de até ~37 caracteres
+  // Na prática: com um primeiro nome curto, empresa de até ~38 caracteres
   // ainda é citada; acima disso a mensagem continua íntegra, só deixa de
   // citar a empresa (fallback canônico, nunca truncamento).
   const citaEmpresa = (nome: string, empresa: string) =>
@@ -125,4 +145,8 @@ test("nenhum template antigo continua ativo", () => {
   ].join(" ");
   assert.ok(!todos.includes("Usamos simulação operacional para apoiar decisões"));
   assert.ok(!todos.includes("agregar nossos conhecimentos ao longo do tempo"));
+  // Texto oficial anterior de CONVITE (vigente 2026-09-02 a 2026-09-09) —
+  // substituído nesta revisão, nunca deve sobreviver como template ativo.
+  assert.notEqual(TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português, CONVITE_OFICIAL_ANTERIOR);
+  assert.ok(!todos.includes("parceira do SIMUL8 na América Latina. Utilizamos simulação"));
 });

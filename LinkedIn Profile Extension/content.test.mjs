@@ -3357,7 +3357,7 @@ test("mensagemConexaoAtual: Adrien Vlieghe + BESIX -> texto EXATAMENTE igual ao 
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   assert.equal(
     sandbox.mensagemConexaoAtual(),
-    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
+    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   );
 });
 
@@ -3366,7 +3366,7 @@ test("mensagemConexaoAtual: empresa não resolvida (contato sem empresas vincula
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: null };
   assert.equal(
     sandbox.mensagemConexaoAtual(),
-    "Olá, Adrien! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
+    "Olá, Adrien! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   );
 });
 
@@ -3403,7 +3403,7 @@ test("onCopiarConviteClick: copia exatamente a mensagem do perfil atual, nunca e
   await sandbox.onCopiarConviteClick();
   assert.equal(
     textoCopiado,
-    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
+    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   );
   assert.equal(
     chamadasBackground,

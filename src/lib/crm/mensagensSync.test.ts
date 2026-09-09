@@ -142,7 +142,7 @@ test("detectarIdiomaContatoExt (extensão) produz EXATAMENTE o mesmo idioma que 
 test("caso de referência do produto (Adrien Vlieghe / BESIX) nos 3 idiomas: CRM e extensão concordam no texto exato", () => {
   const esperados: Record<string, string> = {
     Português:
-      "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
+      "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
     Inglês:
       "Hello, Adrien! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at BESIX and would like to connect.",
     Espanhol:

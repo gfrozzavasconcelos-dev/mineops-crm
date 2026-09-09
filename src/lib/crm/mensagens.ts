@@ -171,14 +171,21 @@ export function primeiroNome(nome?: string | null): string {
 /**
  * Mensagem de CONVITE — nota de pedido de conexão do LinkedIn (limite de
  * ~300 caracteres da própria plataforma): a mais curta e direta das 3
- * mensagens comerciais, primeira aproximação. Reposicionamento EC Projetos +
- * SIMUL8 (2026-09-02) — mesmo eixo de conteúdo de ABORDAGEM/CONVITE REUNIÃO
- * (simulação operacional + capacidade/implantação/expansão/dimensionamento
- * de recursos), nunca um ângulo comercial diferente (antes mencionava
- * "gargalos"/"testar cenários", uma proposta de otimização de processo
- * distinta do restante do conjunto). Continua variando por IDIOMA — a mesma
- * detecção usada para `mensagemPrimeiroContato` (`detectarIdiomaContato`,
- * inclui heurística de cargo em inglês).
+ * mensagens comerciais, primeira aproximação. PT é o CONTEÚDO DEFINIDO PELO
+ * USUÁRIO (revisão de 2026-09-09) — preservado literalmente, "parceira
+ * oficial na América Latina do SIMUL8, software de simulação da Minitab" e
+ * o fechamento "Podemos nos conectar?" inclusos; nunca reescrever/resumir/
+ * otimizar. Supersede o reposicionamento de 2026-09-02 (que tinha removido
+ * "gargalos"/"testar cenários" deste template por serem um ângulo comercial
+ * distinto do resto do conjunto) — decisão explícita do usuário reintroduz
+ * esses termos aqui; ABORDAGEM/CONVITE REUNIÃO não são afetados por esta
+ * mudança. As variantes SEM_EMPRESA/SEM_NOME abaixo repetem exatamente esta
+ * mensagem, mudando só a menção à empresa/ao nome, porque são fallback de
+ * dado ausente da MESMA ação ("Copiar convite") — nunca uma segunda
+ * mensagem de produto. EN/ES NÃO fazem parte desta revisão — permanecem a
+ * adaptação comercial já existente, nunca tocadas aqui. Continua variando
+ * por IDIOMA — a mesma detecção usada para `mensagemPrimeiroContato`
+ * (`detectarIdiomaContato`, inclui heurística de cargo em inglês).
  *
  * `{NOME}`/`{EMPRESA}` são os únicos parâmetros (ver `interpolarTemplateSimples`
  * abaixo). Mesmos textos exatos são reaproveitados pela extensão Chrome —
@@ -188,7 +195,7 @@ export function primeiroNome(nome?: string | null): string {
  */
 export const TEMPLATE_MENSAGEM_CONEXAO_PADRAO: Record<Idioma, string> = {
   Português:
-    "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
+    "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   Espanhol:
     "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en {EMPRESA} y me gustaría conectar.",
   Inglês:
@@ -198,7 +205,7 @@ export const TEMPLATE_MENSAGEM_CONEXAO_PADRAO: Record<Idioma, string> = {
 /** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (nunca inventa um nome de empresa nem deixa "na {EMPRESA}" em branco). */
 export const TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA: Record<Idioma, string> = {
   Português:
-    "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
+    "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   Espanhol:
     "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
   Inglês:
@@ -208,7 +215,7 @@ export const TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA: Record<Idioma, string> = {
 /** Mesmo texto por idioma, sem nome NEM empresa — fallback defensivo (contato sem nome não deveria existir na prática; `contatos.nome` é obrigatório). Nunca usado por `gerarMensagemConexaoPadrao` (que devolve `null` neste caso) — só por `gerarMensagensSugeridasContato`, cujo contrato de retorno exige uma `string`. Exportado para sincronizar com a extensão (mesmo padrão dos demais templates). */
 export const TEMPLATE_MENSAGEM_CONEXAO_SEM_NOME: Record<Idioma, string> = {
   Português:
-    "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?",
+    "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   Espanhol:
     "¡Hola! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
   Inglês:
