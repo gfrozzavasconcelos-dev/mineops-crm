@@ -12,9 +12,25 @@ Rota: `src/routes/tarefas.tsx` (listagem) e `src/routes/tarefas/$id.tsx`
 "em aberto".
 
 `classificarTarefaPorData` + `TarefaView`/`FlagsTarefa` (`vencida`, `hoje`,
-`futura`, `concluida`) + `tarefaPertenceView` — fonte única para as views
-"hoje"/"atrasadas"/"futuras" de tarefas; nunca comparar data manualmente em
-outro componente.
+`futura`, `concluida`, `aberta`) + `tarefaPertenceView` — fonte única para as
+views "aberto"/"atrasadas"/"hoje"/"futuras" de tarefas; nunca comparar data
+manualmente em outro componente. **Visão padrão da página é "aberto"** (era
+"hoje-atrasadas" até 2026-09-09 — bug real: escondia tarefa futura/sem
+`data_vencimento` da entrada da página, a tela chegava a afirmar "nenhuma
+tarefa pendente" com trabalho aberto existente). `aberta` é `!inativa`
+(status não `isTarefaSemAtividade`), **independente de ter data** — nenhuma
+combinação de `vencida`/`hoje`/`futura` sozinha cobre "aberta sem
+`data_vencimento`" (tem as 3 `false`, mesmo bit-pattern de "Cancelada"). Os
+cards da página (Abertas/Vencem hoje/Atrasadas/Futuras/Concluídas) são
+populações mutuamente exclusivas — nunca somar "Abertas" com as demais.
+Estado vazio da tabela é específico da aba ativa (nunca uma frase genérica
+tipo "você está em dia").
+
+Contatos sem Empresa (`empresa_id = null`) são contatos válidos — o diálogo
+"Nova/Editar tarefa" oferece "Sem empresa" como agrupamento VIRTUAL de UI no
+Select de Empresa (sentinel local do componente, nunca uma Empresa real no
+banco) tanto para a Empresa da tarefa quanto para o filtro/busca de
+"Contatos envolvidos" (`empresa_id IS NULL`).
 
 ## [ATUAL] Atividades (derivadas de contatos)
 
