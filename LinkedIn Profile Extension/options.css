@@ -1,0 +1,563 @@
+/* ---------------------------------------------------------------------------
+   Options page da MineOps CRM LinkedIn Connector.
+   Superfície de LOGIN em primeiro plano; configuração é camada secundária,
+   aberta pela engrenagem do cabeçalho (ver options.js, trocarView).
+
+   Paleta e família tipográfica são as MESMAS de panel.css (#0b3d91 / #0a3480,
+   system-ui stack) — a extensão tem uma linguagem visual só. panel.css não é
+   reaproveitado aqui de propósito: ele é injetado em toda página do LinkedIn
+   via content_scripts e é namespaced sob #mineops-crm-widget; carregar estilo
+   de options ali seria CSS morto trafegando em cada perfil visitado.
+
+   Princípio herdado de panel.css: cor NUNCA é o único sinal — todo estado
+   também tem texto próprio.
+   --------------------------------------------------------------------------- */
+
+:root {
+  --marca: #0b3d91;
+  --marca-escura: #0a3480;
+  --marca-clara: #eef3fc;
+  --marca-borda: #c7d6ef;
+
+  --tinta: #16202f;
+  --tinta-media: #5a6577;
+  --tinta-suave: #8b95a5;
+
+  --superficie: #ffffff;
+  --fundo: #f2f4f7;
+  --borda: #e0e4ea;
+  --borda-forte: #cfd5de;
+
+  --sucesso: #067647;
+  --sucesso-fundo: #ecfdf3;
+  --sucesso-borda: #a9dfc1;
+  --erro: #b42318;
+  --erro-fundo: #fef3f2;
+  --erro-borda: #f0b4ae;
+  --atencao: #7a4a00;
+  --atencao-fundo: #fffaf0;
+  --atencao-borda: #f0d5a8;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+
+  --sombra: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06);
+  --anel: 0 0 0 3px rgba(11, 61, 145, 0.18);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 40px 20px 56px;
+  background: var(--fundo);
+  color: var(--tinta);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+/* --------------------------------------------------------------------------
+   Cabeçalho: identidade + acesso discreto às configurações
+   -------------------------------------------------------------------------- */
+
+.topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 0 2px;
+}
+
+.marca {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.marca-simbolo {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--marca);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.marca-nome {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.marca-nome strong {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.marca-nome span {
+  font-size: 11.5px;
+  color: var(--tinta-suave);
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+
+/* Engrenagem / voltar — mesma área de clique confortável (36px), ícone leve. */
+.botao-icone {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--tinta-media);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.botao-icone:hover {
+  background: var(--superficie);
+  border-color: var(--borda);
+  color: var(--marca);
+}
+
+.botao-icone svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+/* --------------------------------------------------------------------------
+   Cartão
+   -------------------------------------------------------------------------- */
+
+.cartao {
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sombra);
+  padding: 28px;
+}
+
+.cartao[hidden] {
+  display: none;
+}
+
+.cartao h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+/* O título de cada view recebe foco por programa (trocarView) para que leitor
+   de tela e teclado acompanhem a troca. Isso NÃO é navegação por teclado, então
+   o anel do navegador não deve aparecer — sem esta regra o <h1> ganha uma caixa
+   de foco e a tela parece quebrada (visto na homologação). */
+.cartao h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.apoio {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--tinta-media);
+}
+
+/* --------------------------------------------------------------------------
+   Campos
+   -------------------------------------------------------------------------- */
+
+.campo {
+  margin-top: 18px;
+}
+
+.campo label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tinta);
+  margin-bottom: 6px;
+}
+
+.campo .dica {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--tinta-suave);
+  margin-top: 2px;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--r-md);
+  background: var(--superficie);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 13.5px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+input::placeholder {
+  color: var(--tinta-suave);
+}
+
+input:hover:not(:disabled) {
+  border-color: var(--tinta-suave);
+}
+
+input:focus {
+  outline: none;
+  border-color: var(--marca);
+  box-shadow: var(--anel);
+}
+
+input:disabled {
+  background: var(--fundo);
+  color: var(--tinta-media);
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------------------
+   Botões
+   -------------------------------------------------------------------------- */
+
+.botao {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  padding: 10px 16px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.botao-principal {
+  width: 100%;
+  margin-top: 22px;
+  background: var(--marca);
+  color: #fff;
+  padding: 12px 16px;
+}
+
+.botao-principal:hover:not(:disabled) {
+  background: var(--marca-escura);
+}
+
+.botao-secundario {
+  background: var(--superficie);
+  border-color: var(--borda-forte);
+  color: var(--tinta);
+}
+
+.botao-secundario:hover:not(:disabled) {
+  background: var(--fundo);
+  border-color: var(--tinta-suave);
+}
+
+.botao-discreto {
+  background: transparent;
+  color: var(--tinta-media);
+  padding: 10px 12px;
+}
+
+.botao-discreto:hover:not(:disabled) {
+  background: var(--fundo);
+  color: var(--tinta);
+}
+
+.botao:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+:where(button, input, a):focus-visible {
+  outline: none;
+  box-shadow: var(--anel);
+  border-radius: var(--r-md);
+}
+
+/* --------------------------------------------------------------------------
+   Mensagens de estado — sempre com texto, nunca só cor
+   -------------------------------------------------------------------------- */
+
+.recado {
+  margin: 16px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--tinta-media);
+}
+
+.recado:empty {
+  display: none;
+}
+
+.recado.erro {
+  color: var(--erro);
+}
+
+.recado.sucesso {
+  color: var(--sucesso);
+}
+
+/* Aviso discreto no login apontando para as configurações. */
+.aviso {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 20px;
+  padding: 11px 13px;
+  border: 1px solid var(--atencao-borda);
+  background: var(--atencao-fundo);
+  border-radius: var(--r-md);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--atencao);
+}
+
+.aviso[hidden] {
+  display: none;
+}
+
+.aviso button {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+   Sessão ativa
+   -------------------------------------------------------------------------- */
+
+.selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 5px 9px;
+  border-radius: 999px;
+  background: var(--sucesso-fundo);
+  border: 1px solid var(--sucesso-borda);
+  color: var(--sucesso);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.selo svg {
+  width: 13px;
+  height: 13px;
+}
+
+.identidade {
+  margin-top: 18px;
+  padding: 13px 14px;
+  border: 1px solid var(--borda);
+  border-radius: var(--r-md);
+  background: var(--fundo);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.identidade span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--tinta-suave);
+  margin-bottom: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Configurações
+   -------------------------------------------------------------------------- */
+
+.config-topo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -6px 0 14px -8px;
+}
+
+.config-topo .botao-discreto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tinta-media);
+}
+
+.config-topo svg {
+  width: 15px;
+  height: 15px;
+}
+
+.pilula {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--marca-borda);
+  background: var(--marca-clara);
+  color: var(--marca);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pilula.personalizada {
+  border-color: var(--atencao-borda);
+  background: var(--atencao-fundo);
+  color: var(--atencao);
+}
+
+.pilula::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.grupo {
+  margin: 24px 0 0;
+  padding: 18px 0 0;
+  border: none;
+  border-top: 1px solid var(--borda);
+}
+
+/* `float` + `width:100%` é o jeito clássico de tirar a <legend> de cima da
+   borda do fieldset: o divisor fica inteiro acima, e o rótulo da seção começa
+   na linha de baixo (sem a borda cortando o texto pelo meio). */
+.grupo legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  /* Como a legend está flutuada, ela sai do fluxo: o respiro até o 1º campo
+     tem de vir daqui (a margem do próprio campo ficaria atrás do float). Por
+     isso o `.campo:first-of-type` abaixo zera a margem dele. */
+  margin-bottom: 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tinta-suave);
+}
+
+.grupo .campo:first-of-type {
+  margin-top: 0;
+}
+
+.grupo::after {
+  content: "";
+  display: table;
+  clear: both;
+}
+
+.nota-seguranca {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--tinta-media);
+  padding-left: 11px;
+  border-left: 2px solid var(--borda-forte);
+}
+
+.acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--borda);
+}
+
+.acoes .botao-principal {
+  width: auto;
+  margin-top: 0;
+  padding: 10px 16px;
+  flex: 1 1 auto;
+}
+
+.acoes .botao-discreto {
+  margin-left: auto;
+}
+
+.rodape {
+  margin: 18px 2px 0;
+  font-size: 11.5px;
+  color: var(--tinta-suave);
+  text-align: center;
+}
+
+/* --------------------------------------------------------------------------
+   Telas estreitas (a options page abre em janela/aba de larguras variadas)
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 460px) {
+  body {
+    padding: 20px 12px 32px;
+  }
+
+  .cartao {
+    padding: 20px;
+    border-radius: var(--r-md);
+  }
+
+  .acoes {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .acoes .botao-discreto {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

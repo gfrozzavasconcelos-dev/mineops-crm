@@ -1,150 +1,220 @@
 <!doctype html>
 <html lang="pt-BR">
-<head>
-  <meta charset="utf-8" />
-  <title>MineOps CRM LinkedIn Connector — Configurações</title>
-  <style>
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-      background: #f5f6f8;
-      color: #1f2937;
-      margin: 0;
-      padding: 32px;
-    }
-    .card {
-      max-width: 480px;
-      margin: 0 auto;
-      background: #ffffff;
-      border: 1px solid #e2e5ea;
-      border-radius: 12px;
-      padding: 24px;
-      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
-    }
-    h1 {
-      font-size: 16px;
-      margin: 0 0 4px;
-      color: #0b3d91;
-    }
-    p.subtitulo {
-      font-size: 12.5px;
-      color: #6b7280;
-      margin: 0 0 20px;
-    }
-    label {
-      display: block;
-      font-size: 12.5px;
-      font-weight: 600;
-      margin-bottom: 6px;
-      margin-top: 16px;
-    }
-    input[type="text"],
-    input[type="password"] {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid #d9dee6;
-      border-radius: 8px;
-      font-size: 13px;
-    }
-    .alerta {
-      background: #fff4e5;
-      border: 1px solid #f5c78e;
-      color: #7a4a00;
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 12px;
-      margin-top: 16px;
-      line-height: 1.4;
-    }
-    .status-atual {
-      font-size: 12px;
-      color: #6b7280;
-      margin-top: 6px;
-    }
-    button {
-      margin-top: 20px;
-      margin-right: 8px;
-      background: #0b3d91;
-      color: #ffffff;
-      border: none;
-      border-radius: 8px;
-      padding: 10px 16px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button:hover {
-      background: #0a3480;
-    }
-    button.secundario {
-      background: #ffffff;
-      color: #0b3d91;
-      border: 1px solid #c7d2e6;
-    }
-    button.secundario:hover {
-      background: #f3f6fc;
-    }
-    button:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-    #feedback {
-      margin-top: 12px;
-      font-size: 12.5px;
-    }
-    #feedback.erro {
-      color: #b42318;
-    }
-    #feedback.sucesso {
-      color: #067647;
-    }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>MineOps CRM — LinkedIn Connector</h1>
-    <p class="subtitulo">Entre com sua conta do CRM EC Projetos para habilitar a extensão.</p>
+  <head>
+    <meta charset="utf-8" />
+    <title>MineOps CRM — LinkedIn Connector</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <!--
+      Três views mutuamente exclusivas na MESMA página (options.js, trocarView):
+      login, sessão ativa e configurações. Sem modal e sem roteador de
+      propósito — a options page já é uma superfície dedicada, então trocar
+      qual <section> está visível resolve o mesmo problema sem armadilha de
+      foco, sem trava de scroll e sem dependência nova.
+    -->
+    <main class="app">
+      <header class="topo">
+        <div class="marca">
+          <span class="marca-simbolo" aria-hidden="true">M</span>
+          <span class="marca-nome">
+            <strong>MineOps CRM</strong>
+            <span>LinkedIn Connector</span>
+          </span>
+        </div>
+        <button
+          id="abrir-config"
+          type="button"
+          class="botao-icone"
+          aria-label="Configurações"
+          title="Configurações"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+            />
+          </svg>
+        </button>
+      </header>
 
-    <div id="auth-status" class="status-atual"></div>
+      <!-- =============== LOGIN =============== -->
+      <section id="view-login" class="cartao" aria-labelledby="titulo-login">
+        <h1 id="titulo-login" tabindex="-1">Entrar</h1>
+        <p class="apoio">Use a mesma conta do CRM EC Projetos.</p>
 
-    <div id="auth-login">
-      <label for="auth-email">E-mail</label>
-      <input type="text" id="auth-email" autocomplete="username" placeholder="voce@ecprojetos.com.br" />
+        <form id="form-login" novalidate>
+          <div class="campo">
+            <label for="auth-email">E-mail</label>
+            <input
+              type="email"
+              id="auth-email"
+              name="email"
+              autocomplete="username"
+              placeholder="voce@ecprojetos.com.br"
+              aria-describedby="auth-feedback"
+            />
+          </div>
 
-      <label for="auth-password">Senha</label>
-      <input type="password" id="auth-password" autocomplete="current-password" />
+          <div class="campo">
+            <label for="auth-password">Senha</label>
+            <input
+              type="password"
+              id="auth-password"
+              name="password"
+              autocomplete="current-password"
+              aria-describedby="auth-feedback"
+            />
+          </div>
 
-      <button id="auth-entrar" type="button">Entrar</button>
-      <div id="auth-feedback"></div>
-    </div>
+          <p id="auth-feedback" class="recado" role="status" aria-live="polite"></p>
 
-    <button id="auth-sair" type="button" class="secundario" style="display: none">Sair</button>
-  </div>
+          <button id="auth-entrar" type="submit" class="botao botao-principal">Entrar</button>
+        </form>
 
-  <div class="card" style="margin-top: 16px">
-    <h1>Configuração avançada</h1>
-    <p class="subtitulo">Conexão com o Supabase do CRM SIMUL8 (EC Projetos) — normalmente não precisa mexer aqui.</p>
+        <!--
+          A configuração salva aponta para um projeto diferente do oficial.
+          O aviso vive AQUI (e não escondido dentro de Configurações) porque é
+          a única superfície que o usuário vê ao abrir a página — mas discreto,
+          e resolvendo com um caminho direto em vez de um alerta grande.
+        -->
+        <div id="aviso-config" class="aviso" role="status" hidden>
+          <span>
+            Esta extensão está apontando para um ambiente diferente do oficial.
+            <button id="aviso-abrir-config" type="button">Revisar configurações</button>
+          </span>
+        </div>
+      </section>
 
-    <label for="supabase-url">Supabase URL</label>
-    <input type="text" id="supabase-url" placeholder="https://biwzcyeziuggvnsvyyks.supabase.co" />
+      <!-- =============== SESSÃO ATIVA =============== -->
+      <section id="view-sessao" class="cartao" aria-labelledby="titulo-sessao" hidden>
+        <span class="selo">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M20 6 9 17l-5-5" />
+          </svg>
+          Conectado
+        </span>
+        <h1 id="titulo-sessao" tabindex="-1">Extensão pronta para uso</h1>
+        <p class="apoio">
+          Abra um perfil no LinkedIn e use o botão CRM para consultar ou atualizar o contato.
+        </p>
 
-    <label for="supabase-key">Chave publicável / anon do Supabase</label>
-    <input type="password" id="supabase-key" placeholder="Cole aqui a chave publicável/anon" autocomplete="off" />
-    <div id="status-chave" class="status-atual"></div>
+        <p class="identidade">
+          <span>Conta</span>
+          <strong id="sessao-email"></strong>
+        </p>
 
-    <label for="crm-app-url">URL do CRM (opcional — habilita o botão "Abrir no CRM" no painel)</label>
-    <input type="text" id="crm-app-url" placeholder="https://seu-crm.exemplo.com" />
+        <p id="sessao-feedback" class="recado" role="status" aria-live="polite"></p>
 
-    <div class="alerta">
-      Nunca use <strong>service_role</strong> ou <strong>secret</strong> key nesta extensão.
-      Use a chave pública (publicável/anon) com RLS configurado no Supabase.
-    </div>
+        <button
+          id="auth-sair"
+          type="button"
+          class="botao botao-secundario"
+          style="margin-top: 18px"
+        >
+          Sair da conta
+        </button>
+      </section>
 
-    <button id="salvar" type="button">Salvar configuração</button>
-    <button id="testar-conexao" type="button" class="secundario">Testar conexão</button>
-    <button id="restaurar-oficial" type="button" class="secundario">Restaurar configuração oficial</button>
-    <div id="feedback"></div>
-  </div>
+      <!-- =============== CONFIGURAÇÕES =============== -->
+      <section id="view-config" class="cartao" aria-labelledby="titulo-config" hidden>
+        <div class="config-topo">
+          <button id="voltar" type="button" class="botao botao-discreto">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+            Voltar
+          </button>
+        </div>
 
-  <script src="options.js"></script>
-</body>
+        <h1 id="titulo-config" tabindex="-1">Configurações</h1>
+        <p class="apoio">
+          A configuração oficial do MineOps já atende o uso normal. Altere estes dados apenas para
+          apontar a extensão para outro ambiente.
+        </p>
+
+        <div id="config-estado" class="pilula"></div>
+
+        <fieldset class="grupo">
+          <legend>Conexão</legend>
+
+          <div class="campo">
+            <label for="supabase-url">Endereço do serviço</label>
+            <input type="text" id="supabase-url" placeholder="https://exemplo.supabase.co" />
+          </div>
+
+          <div class="campo">
+            <label for="supabase-key">
+              Chave pública
+              <span class="dica" id="status-chave"></span>
+            </label>
+            <input
+              type="password"
+              id="supabase-key"
+              autocomplete="off"
+              placeholder="Cole a chave pública do ambiente"
+              aria-describedby="status-chave nota-seguranca"
+            />
+          </div>
+
+          <p class="nota-seguranca" id="nota-seguranca">
+            Use somente a chave pública destinada à extensão. Credenciais administrativas não devem
+            ser usadas aqui.
+          </p>
+        </fieldset>
+
+        <fieldset class="grupo">
+          <legend>CRM</legend>
+
+          <div class="campo">
+            <label for="crm-app-url">
+              Endereço do CRM
+              <span class="dica">Habilita “Abrir no CRM” no painel do LinkedIn.</span>
+            </label>
+            <input type="text" id="crm-app-url" placeholder="https://crm.ecprojetos.com.br" />
+          </div>
+        </fieldset>
+
+        <div class="acoes">
+          <button id="salvar" type="button" class="botao botao-principal">Salvar</button>
+          <button id="testar-conexao" type="button" class="botao botao-secundario">
+            Testar conexão
+          </button>
+          <button id="restaurar-oficial" type="button" class="botao botao-discreto">
+            Restaurar oficial
+          </button>
+        </div>
+
+        <p id="feedback" class="recado" role="status" aria-live="polite"></p>
+      </section>
+
+      <p class="rodape" id="rodape">EC Projetos</p>
+    </main>
+
+    <script src="options.js"></script>
+  </body>
 </html>

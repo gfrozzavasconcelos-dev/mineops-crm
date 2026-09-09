@@ -190,6 +190,11 @@ async function getConfig() {
     url: (urlSalva || DEFAULT_CONFIG.supabaseUrl || "").trim(),
     key: (keySalva || DEFAULT_CONFIG.supabaseAnonKey || "").trim(),
     crmAppUrl: (crmAppUrlBruta || DEFAULT_CONFIG.crmUrl || "").trim(),
+    // Existe override MANUAL salvo, ou a extensão está no default oficial?
+    // A options page precisa dessa distinção para não mentir sobre o estado:
+    // `key` acima nunca é vazia (DEFAULT_CONFIG já embute a chave pública),
+    // então "tem chave" não distingue nada — só a origem distingue.
+    personalizada: Boolean(urlSalva || keySalva),
   };
 }
 
@@ -216,7 +221,15 @@ function pareceChaveSensivel(key) {
 async function handleGetConfig() {
   const config = await getConfig();
   // Nunca devolve a chave, nem para options.js — só se está configurada.
-  return { ok: true, url: config.url, hasKey: Boolean(config.key), crmAppUrl: config.crmAppUrl };
+  // `personalizada` diz se o valor em uso vem de um override salvo pelo
+  // usuário ou da configuração oficial padrão (ver getConfig).
+  return {
+    ok: true,
+    url: config.url,
+    hasKey: Boolean(config.key),
+    crmAppUrl: config.crmAppUrl,
+    personalizada: config.personalizada,
+  };
 }
 
 async function handleSaveConfig(msg) {
