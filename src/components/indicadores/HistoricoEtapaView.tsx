@@ -103,7 +103,10 @@ export function HistoricoEtapaView({
   titulo: string;
   descricao: string;
   etapa: string;
-  colunaData: string;
+  /** Rótulo da coluna de data da etapa — omitir para não exibir a coluna
+   * nesta tabela (a data continua carregada e decidindo a ordenação "mais
+   * recente primeiro" das linhas, só deixa de ocupar uma coluna própria). */
+  colunaData?: string;
   emptyDescription: string;
   empresaId?: string;
   periodo?: { desde: Date; ate: Date };
@@ -220,6 +223,7 @@ export function HistoricoEtapaView({
   const total = linhas.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pagina = linhas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const numColunas = colunaData ? 5 : 4;
 
   return (
     <PageShell>
@@ -254,21 +258,21 @@ export function HistoricoEtapaView({
               <TableHead>Contato</TableHead>
               <TableHead>Empresa</TableHead>
               <TableHead>Status atual</TableHead>
-              <TableHead>{colunaData}</TableHead>
+              {colunaData && <TableHead>{colunaData}</TableHead>}
               <TableHead>Responsável</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={numColunas} className="text-center text-muted-foreground py-8">
                   Carregando…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && contatosError && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-destructive py-8">
+                <TableCell colSpan={numColunas} className="text-center text-destructive py-8">
                   Erro ao carregar contatos —{" "}
                   <button type="button" className="underline" onClick={() => refetch()}>
                     tentar novamente
@@ -279,7 +283,7 @@ export function HistoricoEtapaView({
             )}
             {!isLoading && !contatosError && pagina.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5}>
+                <TableCell colSpan={numColunas}>
                   <EmptyState
                     icon={Users}
                     title="Nenhum contato encontrado."
@@ -312,15 +316,17 @@ export function HistoricoEtapaView({
                   )}
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">{c.status}</TableCell>
-                <TableCell className="text-sm text-muted-foreground">
-                  {data ? (
-                    formatDateBR(data)
-                  ) : (
-                    <span title="Sem linha de histórico específica — o status atual comprova a passagem, mas não quando ela aconteceu (nunca inventamos uma data).">
-                      sem data conhecida{comprovado ? "" : " (inferido)"}
-                    </span>
-                  )}
-                </TableCell>
+                {colunaData && (
+                  <TableCell className="text-sm text-muted-foreground">
+                    {data ? (
+                      formatDateBR(data)
+                    ) : (
+                      <span title="Sem linha de histórico específica — o status atual comprova a passagem, mas não quando ela aconteceu (nunca inventamos uma data).">
+                        sem data conhecida{comprovado ? "" : " (inferido)"}
+                      </span>
+                    )}
+                  </TableCell>
+                )}
                 <TableCell className="text-sm">{respMap[c.responsavel_id ?? ""] ?? "—"}</TableCell>
               </TableRow>
             ))}

@@ -23,7 +23,11 @@ export const Route = createFileRoute("/perdidos-apos-agendamento")({
       titulo="Perdidos após agendamento"
       descricao="Contatos que chegaram a 'Em agendamento' — comprovado por uma linha real de histórico — e depois foram perdidos, sem antes reverter para uma etapa anterior. Sinal de perda mais grave: chegaram perto do fechamento."
       etapa="Em agendamento"
-      colunaData="Alcançou 'Em agendamento' em"
+      // colunaData omitido de propósito (pedido de UI/UX, 2026-09-09): a
+      // coluna "Alcançou 'Em agendamento' em" deixou de ocupar espaço nesta
+      // tabela. O dado (`data`) continua carregado e decidindo a ordenação
+      // "mais recente primeiro" das linhas — só a coluna some (ver
+      // HistoricoEtapaView, `colunaData` opcional).
       emptyDescription="Nenhum contato perdido havia chegado a 'Em agendamento'."
       filtroAdicional={(item) => item.comprovado && item.contato.status === "Perdido"}
       // Pergunta genuinamente histórica ("alcançou 'Em agendamento' um dia,
