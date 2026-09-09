@@ -241,7 +241,7 @@ test("gerarMensagemPrimeiroContato: Adrien Vlieghe + BESIX + Português -> texto
   );
   assert.equal(
     msg,
-    "Bom dia, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
+    "Bom dia, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   );
 });
 
@@ -254,7 +254,7 @@ test("gerarMensagemPrimeiroContato: TESTE EXATO do produto — Diego / Aegea San
   );
   assert.equal(
     msg,
-    "Bom dia, Diego! Obrigado pela conexão. Tenho acompanhado o contexto da Aegea Saneamento e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
+    "Bom dia, Diego! Obrigado pela conexão. Tenho acompanhado o contexto da Aegea Saneamento e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   );
 });
 

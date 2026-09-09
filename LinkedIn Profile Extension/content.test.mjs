@@ -3601,7 +3601,7 @@ test("mensagemAbordagemAtual: Adrien Vlieghe + BESIX -> texto EXATAMENTE igual a
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   assert.equal(
     sandbox.mensagemAbordagemAtual(),
-    "Bom dia, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
+    "Bom dia, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   );
 });
 

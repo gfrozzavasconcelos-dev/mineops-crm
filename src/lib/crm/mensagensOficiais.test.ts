@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // TEXTOS OFICIAIS de CONVITE e ABORDAGEM (revisão de produto, 2026-09-05;
-// CONVITE revisado novamente em 2026-09-09).
+// CONVITE e ABORDAGEM revisados novamente em 2026-09-09).
 //
 // Trava o conteúdo aprovado pelo usuário em PT, o funcionamento dos
 // placeholders e o limite de 300 caracteres da nota de conexão do LinkedIn.
@@ -35,7 +35,14 @@ const CONVITE_OFICIAL =
 const CONVITE_OFICIAL_ANTERIOR =
   "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?";
 
+// Revisão de 2026-09-09: acrescenta "nossos conhecimentos" em "agregar ao
+// longo do tempo" — decisão de produto do usuário, texto preservado
+// literalmente (nunca reescrito/resumido/otimizado).
 const ABORDAGEM_OFICIAL =
+  "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!";
+
+/** Texto oficial ANTERIOR (vigente entre 2026-09-08 e 2026-09-09) — mantido aqui só para provar que não sobrevive em nenhum template ativo. */
+const ABORDAGEM_OFICIAL_ANTERIOR =
   "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!";
 
 test("CONVITE: texto oficial em português, literal", () => {
@@ -55,6 +62,12 @@ test("CONVITE: trechos explicitamente protegidos pelo pedido (2026-09-09) contin
 
 test("ABORDAGEM: texto oficial em português, literal", () => {
   assert.equal(TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO.Português, ABORDAGEM_OFICIAL);
+});
+
+test("ABORDAGEM: trechos explicitamente protegidos pelo pedido (2026-09-09) continuam intactos", () => {
+  const texto = TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO.Português;
+  assert.ok(texto.includes("agregar nossos conhecimentos ao longo do tempo"));
+  assert.ok(texto.endsWith("Até mais!"));
 });
 
 test("placeholders {NOME} e {EMPRESA} são substituídos nos dois textos", () => {
@@ -144,7 +157,12 @@ test("nenhum template antigo continua ativo", () => {
     TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO.Português,
   ].join(" ");
   assert.ok(!todos.includes("Usamos simulação operacional para apoiar decisões"));
-  assert.ok(!todos.includes("agregar nossos conhecimentos ao longo do tempo"));
+  // Texto oficial ANTERIOR de ABORDAGEM (vigente 2026-09-08 a 2026-09-09) —
+  // substituído nesta revisão, nunca deve sobreviver como template ativo.
+  // "agregar ao longo do tempo" (sem "nossos conhecimentos" no meio) só
+  // aparecia no texto antigo — não é substring do texto novo.
+  assert.notEqual(TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO.Português, ABORDAGEM_OFICIAL_ANTERIOR);
+  assert.ok(!todos.includes("agregar ao longo do tempo"));
   // Texto oficial anterior de CONVITE (vigente 2026-09-02 a 2026-09-09) —
   // substituído nesta revisão, nunca deve sobreviver como template ativo.
   assert.notEqual(TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português, CONVITE_OFICIAL_ANTERIOR);
