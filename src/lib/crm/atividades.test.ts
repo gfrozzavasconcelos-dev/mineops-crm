@@ -271,40 +271,76 @@ test("FOLLOWUP_PRESETS tem exatamente os 6 presets esperados, nesta ordem", () =
 
 const HOJE = "2026-03-15";
 
-test("classificarTarefaPorData: tarefa aberta com vencimento hoje -> só 'hoje'", () => {
+test("classificarTarefaPorData: tarefa aberta com vencimento hoje -> só 'hoje' (e 'aberta')", () => {
   const flags = classificarTarefaPorData({ status: "Aberta", data_vencimento: "2026-03-15" }, HOJE);
-  assert.deepEqual(flags, { vencida: false, hoje: true, futura: false, concluida: false });
+  assert.deepEqual(flags, {
+    vencida: false,
+    hoje: true,
+    futura: false,
+    concluida: false,
+    aberta: true,
+  });
 });
 
-test("classificarTarefaPorData: tarefa aberta com vencimento no passado -> só 'vencida'", () => {
+test("classificarTarefaPorData: tarefa aberta com vencimento no passado -> só 'vencida' (e 'aberta')", () => {
   const flags = classificarTarefaPorData({ status: "Aberta", data_vencimento: "2026-03-10" }, HOJE);
-  assert.deepEqual(flags, { vencida: true, hoje: false, futura: false, concluida: false });
+  assert.deepEqual(flags, {
+    vencida: true,
+    hoje: false,
+    futura: false,
+    concluida: false,
+    aberta: true,
+  });
 });
 
-test("classificarTarefaPorData: tarefa aberta com vencimento no futuro -> só 'futura'", () => {
+test("classificarTarefaPorData: tarefa aberta com vencimento no futuro -> só 'futura' (e 'aberta')", () => {
   const flags = classificarTarefaPorData({ status: "Aberta", data_vencimento: "2026-03-20" }, HOJE);
-  assert.deepEqual(flags, { vencida: false, hoje: false, futura: true, concluida: false });
+  assert.deepEqual(flags, {
+    vencida: false,
+    hoje: false,
+    futura: true,
+    concluida: false,
+    aberta: true,
+  });
 });
 
-test("classificarTarefaPorData: sem data de vencimento -> não é hoje/vencida/futura", () => {
+test("classificarTarefaPorData: sem data de vencimento -> não é hoje/vencida/futura, mas CONTINUA 'aberta' (nunca some da visão padrão)", () => {
   const flags = classificarTarefaPorData({ status: "Aberta", data_vencimento: null }, HOJE);
-  assert.deepEqual(flags, { vencida: false, hoje: false, futura: false, concluida: false });
+  assert.deepEqual(flags, {
+    vencida: false,
+    hoje: false,
+    futura: false,
+    concluida: false,
+    aberta: true,
+  });
 });
 
-test("classificarTarefaPorData: 'Concluída' nunca é vencida/hoje/futura, mesmo com data vencida, e conta como concluída", () => {
+test("classificarTarefaPorData: 'Concluída' nunca é vencida/hoje/futura/aberta, mesmo com data vencida, e conta como concluída", () => {
   const flags = classificarTarefaPorData(
     { status: "Concluída", data_vencimento: "2026-03-01" },
     HOJE,
   );
-  assert.deepEqual(flags, { vencida: false, hoje: false, futura: false, concluida: true });
+  assert.deepEqual(flags, {
+    vencida: false,
+    hoje: false,
+    futura: false,
+    concluida: true,
+    aberta: false,
+  });
 });
 
-test("classificarTarefaPorData: 'Cancelada' nunca é vencida/hoje/futura E não conta como concluída (só aparece na aba Todas)", () => {
+test("classificarTarefaPorData: 'Cancelada' nunca é vencida/hoje/futura/aberta E não conta como concluída (só aparece na aba Todas)", () => {
   const flags = classificarTarefaPorData(
     { status: "Cancelada", data_vencimento: "2026-03-01" },
     HOJE,
   );
-  assert.deepEqual(flags, { vencida: false, hoje: false, futura: false, concluida: false });
+  assert.deepEqual(flags, {
+    vencida: false,
+    hoje: false,
+    futura: false,
+    concluida: false,
+    aberta: false,
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -349,43 +385,19 @@ test("removerFlagsClienteTarefa não lança e devolve objeto igual quando não h
   assert.deepEqual(removerFlagsClienteTarefa(semDecoracao), semDecoracao);
 });
 
-test("tarefaPertenceView: 'hoje-atrasadas' inclui hoje OU vencida, nunca futura/concluída", () => {
-  assert.equal(
-    tarefaPertenceView("hoje-atrasadas", {
-      vencida: true,
-      hoje: false,
-      futura: false,
-      concluida: false,
-    }),
-    true,
-  );
-  assert.equal(
-    tarefaPertenceView("hoje-atrasadas", {
-      vencida: false,
-      hoje: true,
-      futura: false,
-      concluida: false,
-    }),
-    true,
-  );
-  assert.equal(
-    tarefaPertenceView("hoje-atrasadas", {
-      vencida: false,
-      hoje: false,
-      futura: true,
-      concluida: false,
-    }),
-    false,
-  );
-  assert.equal(
-    tarefaPertenceView("hoje-atrasadas", {
-      vencida: false,
-      hoje: false,
-      futura: false,
-      concluida: true,
-    }),
-    false,
-  );
+test("tarefaPertenceView: 'aberto' inclui vencida/hoje/futura E aberta-sem-data — SEMPRE que 'aberta' for true; nunca concluída/cancelada", () => {
+  const base = { vencida: false, hoje: false, futura: false, concluida: false, aberta: false };
+  // Vencida, hoje e futura: bug real reproduzido (card "Total" mostrava 1 tarefa
+  // futura, mas a visão padrão antiga "hoje-atrasadas" nunca a incluía).
+  assert.equal(tarefaPertenceView("aberto", { ...base, vencida: true, aberta: true }), true);
+  assert.equal(tarefaPertenceView("aberto", { ...base, hoje: true, aberta: true }), true);
+  assert.equal(tarefaPertenceView("aberto", { ...base, futura: true, aberta: true }), true);
+  // Aberta sem data_vencimento (as 3 flags de data ficam false, só 'aberta' diz que
+  // ainda é trabalho pendente) — nunca pode ficar invisível na visão padrão.
+  assert.equal(tarefaPertenceView("aberto", { ...base, aberta: true }), true);
+  // Concluída/Cancelada: aberta:false — nunca aparecem em "Em aberto".
+  assert.equal(tarefaPertenceView("aberto", { ...base, concluida: true, aberta: false }), false);
+  assert.equal(tarefaPertenceView("aberto", { ...base, aberta: false }), false);
 });
 
 test("tarefaPertenceView: 'concluidas' usa o flag 'concluida' (status exato 'Concluída', não 'Cancelada')", () => {
@@ -403,17 +415,29 @@ test("tarefaPertenceView: 'concluidas' usa o flag 'concluida' (status exato 'Con
 
 test("tarefaPertenceView: 'todas' sempre true, independente dos flags", () => {
   assert.equal(
-    tarefaPertenceView("todas", { vencida: false, hoje: false, futura: false, concluida: false }),
+    tarefaPertenceView("todas", {
+      vencida: false,
+      hoje: false,
+      futura: false,
+      concluida: false,
+      aberta: false,
+    }),
     true,
   );
   assert.equal(
-    tarefaPertenceView("todas", { vencida: true, hoje: true, futura: true, concluida: true }),
+    tarefaPertenceView("todas", {
+      vencida: true,
+      hoje: true,
+      futura: true,
+      concluida: true,
+      aberta: true,
+    }),
     true,
   );
 });
 
 test("tarefaPertenceView: 'atrasadas'/'hoje'/'futuras' mapeiam 1:1 para o flag homônimo, nada mais", () => {
-  const base = { vencida: false, hoje: false, futura: false, concluida: false };
+  const base = { vencida: false, hoje: false, futura: false, concluida: false, aberta: true };
   assert.equal(tarefaPertenceView("atrasadas", { ...base, vencida: true }), true);
   assert.equal(tarefaPertenceView("atrasadas", { ...base, hoje: true }), false);
   assert.equal(tarefaPertenceView("hoje", { ...base, hoje: true }), true);

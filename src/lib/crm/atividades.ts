@@ -737,19 +737,33 @@ export function isTarefaSemAtividade(status: string): boolean {
   return (STATUS_TAREFA_SEM_ATIVIDADE as readonly string[]).includes(status);
 }
 
-export type TarefaView =
-  "todas" | "hoje-atrasadas" | "atrasadas" | "hoje" | "futuras" | "concluidas";
+export type TarefaView = "todas" | "aberto" | "atrasadas" | "hoje" | "futuras" | "concluidas";
 
-export type FlagsTarefa = { vencida: boolean; hoje: boolean; futura: boolean; concluida: boolean };
+export type FlagsTarefa = {
+  vencida: boolean;
+  hoje: boolean;
+  futura: boolean;
+  concluida: boolean;
+  /**
+   * Trabalho em aberto — status não encerrado (não `isTarefaSemAtividade`),
+   * INDEPENDENTE de ter data de vencimento. Fonte única da visão padrão
+   * "Em aberto" (nunca esconde tarefa futura ou sem data — ver
+   * docs/claude/tarefas-e-atividades.md). `vencida`/`hoje`/`futura` sozinhos
+   * não bastam para essa visão: uma tarefa aberta SEM `data_vencimento` tem os
+   * três `false` (mesmo bit-pattern de uma "Cancelada"), então só `aberta`
+   * distingue os dois casos.
+   */
+  aberta: boolean;
+};
 
 /**
  * Classifica uma tarefa por data/status — usada tanto para os flags de exibição
  * de linha (estilo/badge) quanto como especificação do que cada aba de
  * /tarefas deve mostrar (ver tarefaPertenceView), para a página e a query
- * server-side nunca divergirem sobre o que é "hoje"/"atrasada"/"futura".
+ * server-side nunca divergirem sobre o que é "hoje"/"atrasada"/"futura"/"aberta".
  *
  * Distinção importante, preservada de uma versão anterior client-side: uma
- * tarefa "Cancelada" NUNCA é vencida/hoje/futura (mesma exclusão de
+ * tarefa "Cancelada" NUNCA é vencida/hoje/futura/aberta (mesma exclusão de
  * "Concluída", via isTarefaSemAtividade), mas também não conta como
  * `concluida` — só status exatamente "Concluída" conta para a aba/exibição de
  * concluídas. "Cancelada" só aparece na aba "Todas".
@@ -766,6 +780,7 @@ export function classificarTarefaPorData(
     hoje: estado === "hoje",
     futura: estado === "futura",
     concluida: t.status === "Concluída",
+    aberta: !inativa,
   };
 }
 
@@ -793,8 +808,8 @@ export function removerFlagsClienteTarefa<T extends Record<string, unknown>>(t: 
 /** Se uma tarefa já classificada (classificarTarefaPorData) pertence à aba `view`. */
 export function tarefaPertenceView(view: TarefaView, flags: FlagsTarefa): boolean {
   switch (view) {
-    case "hoje-atrasadas":
-      return flags.hoje || flags.vencida;
+    case "aberto":
+      return flags.aberta;
     case "atrasadas":
       return flags.vencida;
     case "hoje":
