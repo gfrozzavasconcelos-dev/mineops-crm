@@ -27,7 +27,7 @@ const CONVITE_OFICIAL =
   "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira do SIMUL8 na América Latina. Utilizamos simulação para analisar operações, filas, estoques e capacidade, dimensionar recursos e apoiar decisões. Podemos nos conectar?";
 
 const ABORDAGEM_OFICIAL =
-  "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.";
+  "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!";
 
 test("CONVITE: texto oficial em português, literal", () => {
   assert.equal(TEMPLATE_MENSAGEM_CONEXAO_PADRAO.Português, CONVITE_OFICIAL);
@@ -45,7 +45,7 @@ test("placeholders {NOME} e {EMPRESA} são substituídos nos dois textos", () =>
 
   const abordagem = gerarMensagemPrimeiroContato({ nome: "Diego Lima", empresa: "Aegea" });
   assert.ok(abordagem);
-  assert.ok(abordagem.startsWith("Boa tarde, Diego! Obrigado pela conexão."));
+  assert.ok(abordagem.startsWith("Bom dia, Diego! Obrigado pela conexão."));
   assert.ok(abordagem.includes("contexto da Aegea"));
   assert.ok(!abordagem.includes("{NOME}") && !abordagem.includes("{EMPRESA}"));
 });
@@ -77,6 +77,25 @@ test("nome e empresa reais não estouram o limite — e nada é truncado", () =>
     // nunca truncado: termina na pontuação real do template
     assert.ok(m.endsWith("Podemos nos conectar?"), m.slice(-40));
   }
+});
+
+test("a folga que sobra para NOME + EMPRESA na nota de convite fica registrada", () => {
+  // A copy aprovada é longa: o texto fixo já ocupa a maior parte dos 300
+  // caracteres. Este teste torna a folga um número explícito — se uma revisão
+  // futura acrescentar uma frase, ele quebra e mostra que empresas de nome
+  // médio passariam a cair no fallback SEM_EMPRESA sem ninguém perceber.
+  const fixo = CONVITE_OFICIAL.replace("{NOME}", "").replace("{EMPRESA}", "").length;
+  const folga = LIMITE_NOTA_CONEXAO_LINKEDIN - fixo;
+  assert.equal(fixo, 256, `o texto fixo do convite tem ${fixo} caracteres`);
+  assert.equal(folga, 44, `sobram ${folga} caracteres para nome + empresa`);
+
+  // Na prática: com um primeiro nome curto, empresa de até ~37 caracteres
+  // ainda é citada; acima disso a mensagem continua íntegra, só deixa de
+  // citar a empresa (fallback canônico, nunca truncamento).
+  const citaEmpresa = (nome: string, empresa: string) =>
+    Boolean(gerarMensagemConexaoPadrao({ nome, empresa })?.includes(empresa));
+  assert.equal(citaEmpresa("Ana", "Companhia Brasileira de Alumínio"), true);
+  assert.equal(citaEmpresa("Ana", "Mineração Rio do Norte Participações e Serviços"), false);
 });
 
 test("empresa absurdamente longa: cai na variante canônica SEM empresa, nunca em texto cortado", () => {

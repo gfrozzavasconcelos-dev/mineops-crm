@@ -286,17 +286,19 @@ export function gerarMensagemConexaoPadrao(
  * inicial mais leve da progressão comercial: abre contexto sem pedir muita
  * atenção, sem citar referências de mercado nem pedir reunião diretamente
  * (isso fica em `TEMPLATE_MENSAGEM_CONVITE_REUNIAO`, mais completo). PT é o
- * CONTEÚDO DEFINIDO PELO USUÁRIO (correção pontual de 2026-09-02, revisão
- * final de produto) — preservado literalmente, sem alterar "agregar nossos
- * conhecimentos ao longo do tempo"/"material breve sobre o SIMUL8"/
- * "simulação de processos e apoio à tomada de decisão". EN/ES NÃO fazem
- * parte desta correção — permanecem a adaptação comercial já existente,
- * nunca tocada aqui. Interpola `{NOME}`/`{EMPRESA}`, mesmo padrão de
+ * CONTEÚDO DEFINIDO PELO USUÁRIO (revisão de 2026-09-08) — preservado
+ * literalmente, saudação "Bom dia" e fechamento "Até mais!" inclusos; nunca
+ * reescrever por preferência de estilo. As variantes SEM_EMPRESA/SEM_NOME
+ * abaixo repetem exatamente esta mensagem, mudando só a menção à empresa/ao
+ * nome, porque são fallback de dado ausente da MESMA ação ("Copiar
+ * abordagem") — nunca uma segunda mensagem de produto. EN/ES NÃO fazem parte
+ * desta revisão — permanecem a adaptação comercial já existente, nunca
+ * tocada aqui. Interpola `{NOME}`/`{EMPRESA}`, mesmo padrão de
  * `TEMPLATE_MENSAGEM_CONEXAO_PADRAO`.
  */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO: Record<Idioma, string> = {
   Português:
-    "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
+    "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   Espanhol:
     "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector y de {EMPRESA}, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   Inglês:
@@ -306,7 +308,7 @@ export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO: Record<Idioma, string> = {
 /** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (mesmo tratamento de TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA). */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA: Record<Idioma, string> = {
   Português:
-    "Boa tarde, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
+    "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   Espanhol:
     "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   Inglês:
@@ -316,7 +318,7 @@ export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA: Record<Idioma, stri
 /** Mesmo texto por idioma, sem nome NEM empresa — fallback defensivo (mesmo tratamento de TEMPLATE_MENSAGEM_CONEXAO_SEM_NOME, nunca usado por gerarMensagemPrimeiroContato, só por gerarMensagensSugeridasContato). */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_NOME: Record<Idioma, string> = {
   Português:
-    "Boa tarde! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
+    "Bom dia! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   Espanhol:
     "¡Buenas tardes! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
   Inglês:

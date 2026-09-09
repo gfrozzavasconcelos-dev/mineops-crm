@@ -120,7 +120,7 @@ test("(2026-08-20) gerarMensagensSugeridasContato: mensagemPrimeiroContato agora
   const comNome = gerarMensagensSugeridasContato({ nome: "Maria", empresa: "Vale" }, "Português");
   const semNome = gerarMensagensSugeridasContato({ nome: null, empresa: "Vale" }, "Português");
   assert.notEqual(comNome.mensagemPrimeiroContato, semNome.mensagemPrimeiroContato);
-  assert.match(comNome.mensagemPrimeiroContato, /Boa tarde, Maria!/);
+  assert.match(comNome.mensagemPrimeiroContato, /Bom dia, Maria!/);
   assert.match(comNome.mensagemPrimeiroContato, /da Vale/);
 });
 
@@ -241,7 +241,7 @@ test("gerarMensagemPrimeiroContato: Adrien Vlieghe + BESIX + Português -> texto
   );
   assert.equal(
     msg,
-    "Boa tarde, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
+    "Bom dia, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   );
 });
 
@@ -254,7 +254,7 @@ test("gerarMensagemPrimeiroContato: TESTE EXATO do produto — Diego / Aegea San
   );
   assert.equal(
     msg,
-    "Boa tarde, Diego! Obrigado pela conexão. Tenho acompanhado o contexto da Aegea Saneamento e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar.",
+    "Bom dia, Diego! Obrigado pela conexão. Tenho acompanhado o contexto da Aegea Saneamento e acredito que podemos agregar ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   );
 });
 
@@ -272,7 +272,7 @@ test("gerarMensagemPrimeiroContato: usa só o primeiro nome, nunca o nome comple
     { nome: "Adrien Vlieghe", empresa: "BESIX" },
     "Português",
   );
-  assert.ok(msg?.startsWith("Boa tarde, Adrien!"));
+  assert.ok(msg?.startsWith("Bom dia, Adrien!"));
   assert.ok(!msg?.includes("Vlieghe"));
 });
 
