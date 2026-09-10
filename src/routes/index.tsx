@@ -53,6 +53,19 @@ export const Route = createFileRoute("/")({
 type ContatoMin = { id: string; status: string };
 
 /**
+ * Fallback ESTÁVEL de "ainda não carregou / falhou" (auditoria técnica,
+ * 2026-09-10). `contatosQ.data ?? []` criava um array NOVO a cada render, e
+ * os 3 `useMemo` que dependem de `contatos` (`sequenciasPorContato`,
+ * `convitesEnviados`, `perdidosAposAgendamento`) passavam a recalcular em
+ * TODO render enquanto a consulta não tivesse dado — inclusive o mais caro
+ * deles, que monta um Map de 3.449 contatos e agrupa o histórico inteiro por
+ * contato. Com uma referência única e congelada, a identidade só muda quando
+ * o dado realmente muda (o `data` do React Query já é estável depois de
+ * carregado), então os memos voltam a memoizar de fato.
+ */
+const SEM_CONTATOS: readonly ContatoMin[] = Object.freeze([]);
+
+/**
  * Duas consultas independentes: `contatosQ` (só id+status, para
  * Convites/Perdidos) e `agregadosQ` (todo o resto — 1 RPC de 2 chamadas:
  * domínio real de valores + agregação). Uma falha em `agregadosQ` nunca
@@ -287,7 +300,7 @@ function Dashboard() {
   // dados abaixo só servem para cálculo seguro; a exibição de cada card usa
   // as flags *Falhou para mostrar "Erro" em vez de fingir que o valor é 0
   // (ver KpiCard/CardAtividadesJanela).
-  const contatos = contatosQ.data ?? [];
+  const contatos = contatosQ.data ?? SEM_CONTATOS;
   const contatosFalhou = contatosQ.isError;
   const contatosCarregando = contatosQ.isLoading;
   const agregados = agregadosQ.data;
