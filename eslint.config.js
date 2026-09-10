@@ -42,7 +42,23 @@ export default tseslint.config(
   // era código congelado sem consumidor, preservado no histórico do Git. A
   // análise comparativa das três extensões (incluindo os 10 bugs a não
   // reintroduzir) continua em `docs/archive/extensoes-linkedin-pre-unificacao.md`.
-  { ignores: ["dist", ".output", ".vinxi", ".tanstack", ".wrangler"] },
+  // Saídas de build e diretórios de ferramenta — o ESLint NÃO lê `.gitignore`,
+  // então cada um precisa estar aqui explicitamente (é por isso que `.output`
+  // e `.wrangler`, também gitignorados, já estavam listados).
+  //
+  // `.vercel` acrescentado na auditoria técnica de 2026-09-10: o diretório é
+  // a saída do build da Vercel (310 arquivos `.mjs` de vendor bundlado/
+  // minificado, 8,1 MB) e estava sendo LINTADO. Efeito medido num `eslint .`
+  // local: 84.953 erros (quase todos `prettier/prettier` em código de
+  // terceiros) afogando os erros reais de primeira mão, e ~40 min de
+  // execução. Como `.vercel/` é gitignorado, um checkout limpo de CI nunca
+  // teve o problema — ele só aparece para quem já rodou build/deploy local,
+  // o que fazia o gate ser inutilizável justamente na máquina de quem
+  // desenvolve. `.claude` é tooling do editor (scripts `.cjs` de skills),
+  // nunca código da aplicação.
+  {
+    ignores: ["dist", ".output", ".vinxi", ".tanstack", ".wrangler", ".vercel", ".claude"],
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
