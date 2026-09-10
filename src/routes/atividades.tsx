@@ -222,14 +222,27 @@ function AtividadesPage() {
   // responsável/empresa via URL — só adapta para o formato compartilhado de
   // FiltrosComuns (agora multi-seleção, usado pelas visões dedicadas de
   // Hoje/Atrasadas). "all" sempre vira lista vazia (nenhum filtro).
-  const filtrosComuns = {
-    somentePrioridadeAlta,
-    responsaveis: fResponsavel === "all" ? [] : [fResponsavel],
-    empresas: fEmpresa === "all" ? [] : [fEmpresa],
-    prioridades: [],
-    dataDe: "",
-    dataAte: "",
-  };
+  //
+  // `useMemo` (auditoria técnica, 2026-09-10): este objeto era recriado a cada
+  // render, então os 4 `useMemo` que filtram/ordenam as listas abaixo NÃO
+  // podiam depender dele sem perder a memoização — dependiam das primitivas
+  // (`somentePrioridadeAlta`/`fResponsavel`/`fEmpresa`) e o
+  // react-hooks/exhaustive-deps acusava dependência faltante nos 4. O
+  // comportamento estava correto (as primitivas determinam o objeto por
+  // completo), mas o grafo de dependências mentia. Memoizando aqui, os memos
+  // abaixo passam a declarar `filtrosComuns` de verdade: mesma memoização,
+  // dependência honesta, 4 avisos a menos.
+  const filtrosComuns = useMemo(
+    () => ({
+      somentePrioridadeAlta,
+      responsaveis: fResponsavel === "all" ? [] : [fResponsavel],
+      empresas: fEmpresa === "all" ? [] : [fEmpresa],
+      prioridades: [],
+      dataDe: "",
+      dataAte: "",
+    }),
+    [somentePrioridadeAlta, fResponsavel, fEmpresa],
+  );
 
   const abordagensNaJanela = useMemo(
     () => filtrarPorJanela(abordagensRows, viewJanela),
@@ -251,22 +264,14 @@ function AtividadesPage() {
     return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) =>
       compararLinhas(a, b, viewJanela),
     );
-  }, [
-    abordagensNaJanela,
-    acao,
-    excluirAceite,
-    somentePrioridadeAlta,
-    fResponsavel,
-    fEmpresa,
-    viewJanela,
-  ]);
+  }, [abordagensNaJanela, acao, excluirAceite, filtrosComuns, viewJanela]);
 
   const tarefasExibidas = useMemo(
     () =>
       aplicarFiltrosComuns(tarefasNaJanela, filtrosComuns).sort((a, b) =>
         compararLinhas(a, b, viewJanela),
       ),
-    [tarefasNaJanela, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela],
+    [tarefasNaJanela, filtrosComuns, viewJanela],
   );
   const oportunidadesExibidas = useMemo(() => {
     const base =
@@ -276,7 +281,7 @@ function AtividadesPage() {
     return aplicarFiltrosComuns(base, filtrosComuns).sort((a, b) =>
       compararLinhas(a, b, viewJanela),
     );
-  }, [oportunidadesNaJanela, fTipo, somentePrioridadeAlta, fResponsavel, fEmpresa, viewJanela]);
+  }, [oportunidadesNaJanela, fTipo, filtrosComuns, viewJanela]);
   // Oportunidades/negócios ativos sem próxima ação/data — nunca aparecem nas
   // janelas "hoje"/"atrasadas"/"futuras" (não têm data para julgar isso), mas
   // nunca podem simplesmente desaparecer sem aviso (só na aba "todas" já
@@ -287,7 +292,7 @@ function AtividadesPage() {
         oportunidadesRows.filter((o) => !o.dataPrevista),
         filtrosComuns,
       ),
-    [oportunidadesRows, somentePrioridadeAlta, fResponsavel, fEmpresa],
+    [oportunidadesRows, filtrosComuns],
   );
 
   // Paginação client-side por natureza — evita renderizar milhares de linhas de uma vez
