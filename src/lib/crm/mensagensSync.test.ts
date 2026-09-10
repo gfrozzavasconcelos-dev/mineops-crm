@@ -27,9 +27,11 @@ import {
 import {
   lerFonteDeMensagens,
   gerarBlocoLinkedinUtils,
+  substituirBlocoGerado,
   MARCADOR_INICIO,
   MARCADOR_FIM,
 } from "../../../scripts/mensagensSync";
+import { formatarComoArtefato } from "../../../scripts/escreverFormatado";
 
 const raiz = path.resolve(import.meta.dirname, "..", "..", "..");
 const caminhoEspelho = path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js");
@@ -243,14 +245,25 @@ test('TESTE EXATO do produto (Diego / Aegea Saneamento / Português) para "Convi
   );
 });
 
-test("o bloco gerado em linkedin-utils.js está com o conteúdo em dia (rodar `npm run sync:extension-mensagens` se este teste falhar)", () => {
-  const blocoEsperado = gerarBlocoLinkedinUtils(lerFonteDeMensagens());
+// Comparação contra o ARTEFATO FINAL, não contra a saída crua do gerador
+// (auditoria técnica, 2026-09-10): desde que `sync:extension-*` passou a
+// gravar já formatado pelo Prettier (`escreverFormatado`, corrige o
+// ping-pong gerador↔formatador que mantinha `npm run lint` vermelho), o
+// texto no disco é `substituirBlocoGerado(...)` DEPOIS do Prettier. Comparar
+// com `gerarBlocoLinkedinUtils()` puro passaria a falhar só por formatação.
+// Comparar o arquivo INTEIRO com o resultado do mesmo pipeline do sync é mais
+// forte que a versão anterior: pega bloco defasado E edição manual dentro do
+// bloco, sem depender de estilo.
+test("linkedin-utils.js é exatamente o que `npm run sync:extension-mensagens` produziria agora", async () => {
   const inicio = fonte.indexOf(MARCADOR_INICIO);
   const fimMarcador = fonte.indexOf(MARCADOR_FIM);
   assert.ok(
     inicio !== -1 && fimMarcador !== -1,
     "marcadores MENSAGENS:GENERATED não encontrados em linkedin-utils.js",
   );
-  const blocoAtual = fonte.slice(inicio, fimMarcador + MARCADOR_FIM.length);
-  assert.equal(blocoAtual, blocoEsperado);
+  const esperado = await formatarComoArtefato(
+    caminhoEspelho,
+    substituirBlocoGerado(fonte, gerarBlocoLinkedinUtils(lerFonteDeMensagens())),
+  );
+  assert.equal(fonte, esperado, "rode `npm run sync:extension-mensagens`");
 });

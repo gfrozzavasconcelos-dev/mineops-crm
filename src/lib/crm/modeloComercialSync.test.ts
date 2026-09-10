@@ -23,6 +23,7 @@ import vm from "node:vm";
 import {
   lerFonteDoModelo,
   gerarBlocoLinkedinUtils,
+  substituirBlocoGerado,
   gerarJson,
   MARCADOR_INICIO,
   MARCADOR_FIM,
@@ -51,10 +52,8 @@ import {
   verificacaoAceiteDevida,
 } from "./verificacoesAceite";
 import { TIPOS_EVENTO_COMERCIAL } from "./constants";
-import {
-  TIPOS_EVENTO_EXECUCAO_CADENCIA,
-  isEventoExecucaoCadencia,
-} from "./execucaoCadencia";
+import { TIPOS_EVENTO_EXECUCAO_CADENCIA, isEventoExecucaoCadencia } from "./execucaoCadencia";
+import { formatarComoArtefato } from "../../../scripts/escreverFormatado";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(__dirname, "../../..");
@@ -78,7 +77,11 @@ type Ext = {
   estaNaCategoriaEspecialVerificacaoExt: (contagem: number, status: string) => boolean;
   getRotuloVerificacaoAceiteComPrazoExt: (status: string, contagem: number) => string;
   verificacaoAceiteDevidaGeralExt: (
-    contato: { status: string; verificacoes_convite?: number | null; proximo_followup?: string | null },
+    contato: {
+      status: string;
+      verificacoes_convite?: number | null;
+      proximo_followup?: string | null;
+    },
     hoje?: string,
   ) => boolean;
   chaveIdempotenciaInteracaoExt: (c: string, t: string, d: string) => string;
@@ -116,20 +119,32 @@ const ext = carregarSandbox();
 // Bloco gerado em dia
 // ---------------------------------------------------------------------------
 
-test("o bloco do modelo comercial é exatamente o que a fonte produziria agora", () => {
+// Comparação contra o ARTEFATO FINAL, não contra a saída crua do gerador
+// (auditoria técnica, 2026-09-10): desde que `sync:extension-*` grava já
+// formatado pelo Prettier (`escreverFormatado`, corrige o ping-pong
+// gerador↔formatador que mantinha `npm run lint` vermelho), o texto no disco é
+// a saída do gerador DEPOIS do Prettier. Comparar o arquivo inteiro com o
+// mesmo pipeline do sync é mais forte que comparar só o bloco: pega bloco
+// defasado E edição manual dentro dele, sem depender de estilo.
+test("linkedin-utils.js é exatamente o que `npm run sync:extension-modelo` produziria agora", async () => {
   const inicio = fonteUtils.indexOf(MARCADOR_INICIO);
   const fim = fonteUtils.indexOf(MARCADOR_FIM);
   assert.ok(inicio !== -1 && fim !== -1, "marcadores MODELO_COMERCIAL:GENERATED não encontrados");
-  assert.equal(
-    fonteUtils.slice(inicio, fim + MARCADOR_FIM.length),
-    gerarBlocoLinkedinUtils(lerFonteDoModelo()),
-    "bloco defasado — rode: npm run sync:extension-modelo",
+  const esperado = await formatarComoArtefato(
+    CAMINHO_UTILS,
+    substituirBlocoGerado(fonteUtils, gerarBlocoLinkedinUtils(lerFonteDoModelo())),
   );
+  assert.equal(fonteUtils, esperado, "bloco defasado — rode: npm run sync:extension-modelo");
 });
 
-test("shared/modelo-comercial.json está em dia", () => {
-  const json = readFileSync(path.join(raiz, "shared", "modelo-comercial.json"), "utf8");
-  assert.equal(json, gerarJson(lerFonteDoModelo()), "rode: npm run sync:extension-modelo");
+test("shared/modelo-comercial.json está em dia", async () => {
+  const caminhoJson = path.join(raiz, "shared", "modelo-comercial.json");
+  const json = readFileSync(caminhoJson, "utf8");
+  assert.equal(
+    json,
+    await formatarComoArtefato(caminhoJson, gerarJson(lerFonteDoModelo())),
+    "rode: npm run sync:extension-modelo",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -409,7 +424,13 @@ test("extensão não recebe histórico de transições — assinatura tem só (c
 test("origem 'transicao' nunca aparece na saída da extensão — ela só conhece 'evento', 'status' e 'ausente'", () => {
   const contato: ContatoModelo = { status: "Perdido" };
   const m = ext.derivarModeloComercialExt(contato, []);
-  for (const marco of [m.apresentacao, m.abordagem, m.resposta, m.conexao.aceite, m.conexao.convite]) {
+  for (const marco of [
+    m.apresentacao,
+    m.abordagem,
+    m.resposta,
+    m.conexao.aceite,
+    m.conexao.convite,
+  ]) {
     assert.notEqual(marco.origem, "transicao");
   }
 });
@@ -556,7 +577,12 @@ test("elegibilidade da verificação de aceite concorda em todo status", () => {
 });
 
 test("teto de verificações (por família) é idêntico entre CRM e extensão", () => {
-  for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
+  for (const status of [
+    "Convite enviado",
+    "Não aceitou",
+    "Em agendamento",
+    "Apresentação enviada",
+  ]) {
     assert.equal(
       ext.getMaxVerificacoesAceiteExt(status),
       getMaxVerificacoesAceite(status),
@@ -572,7 +598,12 @@ test("patch da verificação de aceite é idêntico em toda contagem, nas duas f
   // MESMO teto (2) e intervalo (sempre +7 no único reagendamento possível),
   // mas continuam com constantes próprias — varrer as duas continua
   // obrigatório para não deixar nenhuma divergir em silêncio no futuro.
-  for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
+  for (const status of [
+    "Convite enviado",
+    "Não aceitou",
+    "Em agendamento",
+    "Apresentação enviada",
+  ]) {
     for (const contagem of [0, 1, 2, 3, 7, -1]) {
       const naExtensao = ext.registrarVerificacaoAceiteExt(contagem, status, AGORA, HOJE);
       const noCrm = montarPatchVerificacaoAceite(contagem, status, AGORA, HOJE);
@@ -591,7 +622,12 @@ test("patch da verificação de aceite é idêntico em toda contagem, nas duas f
 });
 
 test("estaNaCategoriaEspecialVerificacao concorda entre CRM e extensão em toda contagem/status", () => {
-  for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
+  for (const status of [
+    "Convite enviado",
+    "Não aceitou",
+    "Em agendamento",
+    "Apresentação enviada",
+  ]) {
     for (const contagem of [0, 1, 2, 3, 7]) {
       assert.equal(
         ext.estaNaCategoriaEspecialVerificacaoExt(contagem, status),
@@ -603,7 +639,12 @@ test("estaNaCategoriaEspecialVerificacao concorda entre CRM e extensão em toda 
 });
 
 test("rótulo com prazo da verificação de aceite é idêntico entre CRM e extensão em toda contagem/status — nunca inferido do texto do botão", () => {
-  for (const status of ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada"]) {
+  for (const status of [
+    "Convite enviado",
+    "Não aceitou",
+    "Em agendamento",
+    "Apresentação enviada",
+  ]) {
     for (const contagem of [0, 1, 2, 3]) {
       assert.equal(
         ext.getRotuloVerificacaoAceiteComPrazoExt(status, contagem),
@@ -624,7 +665,15 @@ test("rótulo com prazo da verificação de aceite é idêntico entre CRM e exte
 
 test("verificacaoAceiteDevida concorda entre CRM e extensão em toda combinação de status/contagem/data", () => {
   const HOJE = "2026-09-03";
-  const STATUS = ["Convite enviado", "Não aceitou", "Em agendamento", "Apresentação enviada", "Conectado", "Em nutrição", "Não conectado"];
+  const STATUS = [
+    "Convite enviado",
+    "Não aceitou",
+    "Em agendamento",
+    "Apresentação enviada",
+    "Conectado",
+    "Em nutrição",
+    "Não conectado",
+  ];
   const DATAS = [null, "2026-09-01", "2026-09-03", "2026-09-03T08:00:00.000Z", "2026-09-05"];
   for (const status of STATUS) {
     for (const contagem of [0, 1, 2, 3]) {
@@ -641,7 +690,11 @@ test("verificacaoAceiteDevida concorda entre CRM e extensão em toda combinaçã
 });
 
 test("verificacaoAceiteDevida: clique repetido no mesmo dia nunca muda o resultado (idempotente por data, nunca por contagem de clique)", () => {
-  const contato = { status: "Convite enviado", verificacoes_convite: 0, proximo_followup: "2026-09-03" };
+  const contato = {
+    status: "Convite enviado",
+    verificacoes_convite: 0,
+    proximo_followup: "2026-09-03",
+  };
   const HOJE = "2026-09-03";
   const primeira = verificacaoAceiteDevida(contato, HOJE);
   const segunda = verificacaoAceiteDevida(contato, HOJE);
@@ -651,20 +704,32 @@ test("verificacaoAceiteDevida: clique repetido no mesmo dia nunca muda o resulta
 });
 
 test("verificacaoAceiteDevida: false quando o follow-up ainda não chegou (reprodução exata do bug — clicar cedo não pode consumir etapa)", () => {
-  const contato = { status: "Convite enviado", verificacoes_convite: 0, proximo_followup: "2026-09-10" };
+  const contato = {
+    status: "Convite enviado",
+    verificacoes_convite: 0,
+    proximo_followup: "2026-09-10",
+  };
   const HOJE = "2026-09-03";
   assert.equal(verificacaoAceiteDevida(contato, HOJE), false);
   assert.equal(ext.verificacaoAceiteDevidaGeralExt(contato, HOJE), false);
 });
 
 test("verificacaoAceiteDevida: false para status fora das duas famílias (ex.: Em nutrição nunca gera verificação)", () => {
-  const contato = { status: "Em nutrição", verificacoes_convite: 0, proximo_followup: "2026-09-01" };
+  const contato = {
+    status: "Em nutrição",
+    verificacoes_convite: 0,
+    proximo_followup: "2026-09-01",
+  };
   assert.equal(verificacaoAceiteDevida(contato, "2026-09-03"), false);
   assert.equal(ext.verificacaoAceiteDevidaGeralExt(contato, "2026-09-03"), false);
 });
 
 test("verificacaoAceiteDevida: false quando já esgotou o teto da família (categoria especial não reabre)", () => {
-  const contato = { status: "Em agendamento", verificacoes_convite: 2, proximo_followup: "2026-09-01" };
+  const contato = {
+    status: "Em agendamento",
+    verificacoes_convite: 2,
+    proximo_followup: "2026-09-01",
+  };
   assert.equal(verificacaoAceiteDevida(contato, "2026-09-03"), false);
   assert.equal(ext.verificacaoAceiteDevidaGeralExt(contato, "2026-09-03"), false);
 });
@@ -679,8 +744,18 @@ test("verificacaoAceiteDevida: false quando já esgotou o teto da família (cate
 // ---------------------------------------------------------------------------
 
 test("vocabulário de tipos técnicos de execução de cadência é idêntico entre CRM e extensão", () => {
-  assert.deepEqual([...ext.TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT], [...TIPOS_EVENTO_EXECUCAO_CADENCIA]);
-  const grafias = [...TIPOS_EVENTO_EXECUCAO_CADENCIA, "apresentacao_enviada", "Outro", null, undefined, ""];
+  assert.deepEqual(
+    [...ext.TIPOS_EVENTO_EXECUCAO_CADENCIA_EXT],
+    [...TIPOS_EVENTO_EXECUCAO_CADENCIA],
+  );
+  const grafias = [
+    ...TIPOS_EVENTO_EXECUCAO_CADENCIA,
+    "apresentacao_enviada",
+    "Outro",
+    null,
+    undefined,
+    "",
+  ];
   for (const tipo of grafias) {
     assert.equal(
       ext.isEventoExecucaoCadenciaExt(tipo),
@@ -692,8 +767,20 @@ test("vocabulário de tipos técnicos de execução de cadência é idêntico en
 
 test("rótulo humano dos tipos técnicos de execução de cadência é idêntico entre CRM e extensão, e nunca é confundido com marco comercial", () => {
   for (const tipo of TIPOS_EVENTO_EXECUCAO_CADENCIA) {
-    assert.equal(ext.reconhecerEventoComercialExt(tipo), reconhecerEventoComercial(tipo), `"${tipo}" não pode ser reconhecido como marco comercial`);
-    assert.equal(ext.rotuloTipoInteracaoExt(tipo), rotuloTipoInteracao(tipo), `rótulo divergente para "${tipo}"`);
-    assert.notEqual(rotuloTipoInteracao(tipo), tipo, `"${tipo}" caiu no fallback genérico (slug cru) em vez de um rótulo humano`);
+    assert.equal(
+      ext.reconhecerEventoComercialExt(tipo),
+      reconhecerEventoComercial(tipo),
+      `"${tipo}" não pode ser reconhecido como marco comercial`,
+    );
+    assert.equal(
+      ext.rotuloTipoInteracaoExt(tipo),
+      rotuloTipoInteracao(tipo),
+      `rótulo divergente para "${tipo}"`,
+    );
+    assert.notEqual(
+      rotuloTipoInteracao(tipo),
+      tipo,
+      `"${tipo}" caiu no fallback genérico (slug cru) em vez de um rótulo humano`,
+    );
   }
 });

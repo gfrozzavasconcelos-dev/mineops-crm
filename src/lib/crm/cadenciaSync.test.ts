@@ -27,11 +27,13 @@ import vm from "node:vm";
 import {
   lerFonteDeCadencia,
   gerarBlocoLinkedinUtils,
+  substituirBlocoGerado,
   gerarJson,
   MARCADOR_INICIO,
   MARCADOR_FIM,
 } from "../../../scripts/cadenciaSync";
 import { STATUS_ABORDAGEM_OFICIAIS } from "./situacao";
+import { formatarComoArtefato } from "../../../scripts/escreverFormatado";
 import {
   calcularProximoFollowupPorStatus,
   aplicarRegraFollowupPorStatus,
@@ -77,19 +79,25 @@ const ext = carregarSandbox();
 // 1. O bloco gerado está em dia
 // ---------------------------------------------------------------------------
 
-test("o bloco de cadência em linkedin-utils.js é exatamente o que a fonte produziria agora", () => {
+// Comparação contra o ARTEFATO FINAL, não contra a saída crua do gerador
+// (auditoria técnica, 2026-09-10): desde que `sync:extension-*` grava já
+// formatado pelo Prettier (`escreverFormatado`, corrige o ping-pong
+// gerador↔formatador que mantinha `npm run lint` vermelho), o texto no disco é
+// a saída do gerador DEPOIS do Prettier. Comparar o arquivo inteiro com o
+// mesmo pipeline do sync é mais forte que comparar só o bloco: pega bloco
+// defasado E edição manual dentro dele, sem depender de estilo.
+test("linkedin-utils.js é exatamente o que `npm run sync:extension-cadencia` produziria agora", async () => {
   const inicio = fonteUtils.indexOf(MARCADOR_INICIO);
   const fim = fonteUtils.indexOf(MARCADOR_FIM);
   assert.ok(inicio !== -1 && fim !== -1, "marcadores CADENCIA_CONTATO:GENERATED não encontrados");
-  const atual = fonteUtils.slice(inicio, fim + MARCADOR_FIM.length);
-  assert.equal(
-    atual,
-    gerarBlocoLinkedinUtils(lerFonteDeCadencia()),
-    "bloco defasado — rode: npm run sync:extension-cadencia",
+  const esperado = await formatarComoArtefato(
+    CAMINHO_UTILS,
+    substituirBlocoGerado(fonteUtils, gerarBlocoLinkedinUtils(lerFonteDeCadencia())),
   );
+  assert.equal(fonteUtils, esperado, "bloco defasado — rode: npm run sync:extension-cadencia");
 });
 
-test("shared/cadencia-contato.json está em dia", () => {
+test("shared/cadencia-contato.json está em dia", async () => {
   const json = readFileSync(path.join(raiz, "shared", "cadencia-contato.json"), "utf8");
   assert.equal(json, gerarJson(lerFonteDeCadencia()), "rode: npm run sync:extension-cadencia");
 });

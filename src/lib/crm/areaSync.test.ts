@@ -18,40 +18,65 @@ import vm from "node:vm";
 import {
   lerFonteDeArea,
   gerarBlocoLinkedinUtils,
+  substituirBlocoGerado,
   gerarJson,
   MARCADOR_INICIO,
   MARCADOR_FIM,
 } from "../../../scripts/areaSync";
 import { AREAS } from "./constants";
 import { inferirAreaPorCargo } from "./areaClassifier";
+import { formatarComoArtefato } from "../../../scripts/escreverFormatado";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const raiz = path.resolve(__dirname, "../../..");
-const linkedinUtilsSource = readFileSync(path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js"), "utf8");
+const caminhoLinkedinUtils = path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js");
+const linkedinUtilsSource = readFileSync(
+  path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js"),
+  "utf8",
+);
 
 function extrairBlocoAtual(conteudo: string): string {
   const inicio = conteudo.indexOf(MARCADOR_INICIO);
   const fim = conteudo.indexOf(MARCADOR_FIM);
-  assert.ok(inicio !== -1 && fim !== -1, "marcadores AREA_CONTATO:GENERATED não encontrados em linkedin-utils.js");
+  assert.ok(
+    inicio !== -1 && fim !== -1,
+    "marcadores AREA_CONTATO:GENERATED não encontrados em linkedin-utils.js",
+  );
   return conteudo.slice(inicio, fim + MARCADOR_FIM.length);
 }
 
-test("linkedin-utils.js: o bloco de área gerado é EXATAMENTE o que a fonte real (constants.ts/areaClassifier.ts) produziria agora — nunca fica defasado", () => {
+// Comparação contra o ARTEFATO FINAL, não contra a saída crua do gerador
+// (auditoria técnica, 2026-09-10): desde que `sync:extension-*` passou a gravar
+// já formatado pelo Prettier (`escreverFormatado`, corrige o ping-pong
+// gerador↔formatador que mantinha `npm run lint` vermelho), o texto no disco é a
+// saída do gerador DEPOIS do Prettier. Comparar com a saída crua passaria a
+// falhar só por formatação. Comparar contra o mesmo pipeline do sync é mais
+// forte que a versão anterior: pega artefato defasado E edição manual, sem
+// depender de estilo.
+test("linkedin-utils.js: o bloco de área gerado é EXATAMENTE o que a fonte real (constants.ts/areaClassifier.ts) produziria agora — nunca fica defasado", async () => {
   const fonte = lerFonteDeArea();
-  const blocoEsperado = gerarBlocoLinkedinUtils(fonte);
-  const blocoAtual = extrairBlocoAtual(linkedinUtilsSource);
+  extrairBlocoAtual(linkedinUtilsSource); // valida que os marcadores existem
+  const esperado = await formatarComoArtefato(
+    caminhoLinkedinUtils,
+    substituirBlocoGerado(linkedinUtilsSource, gerarBlocoLinkedinUtils(fonte)),
+  );
   assert.equal(
-    blocoAtual,
-    blocoEsperado,
+    linkedinUtilsSource,
+    esperado,
     "o bloco de área em linkedin-utils.js está desatualizado — rode: npm run sync:extension-area",
   );
 });
 
-test("shared/area-contato.json existe e é exatamente o que a fonte real produziria agora", () => {
+test("shared/area-contato.json existe e é exatamente o que a fonte real produziria agora", async () => {
   const fonte = lerFonteDeArea();
-  const jsonEsperado = gerarJson(fonte);
-  const jsonAtual = readFileSync(path.join(raiz, "shared", "area-contato.json"), "utf8");
-  assert.equal(jsonAtual, jsonEsperado, "shared/area-contato.json desatualizado — rode: npm run sync:extension-area");
+  const caminhoJson = path.join(raiz, "shared", "area-contato.json");
+  const jsonEsperado = await formatarComoArtefato(caminhoJson, gerarJson(fonte));
+  const jsonAtual = readFileSync(caminhoJson, "utf8");
+  assert.equal(
+    jsonAtual,
+    jsonEsperado,
+    "shared/area-contato.json desatualizado — rode: npm run sync:extension-area",
+  );
 });
 
 test("nenhuma área oficial do CRM fica ausente da extensão gerada — as 7 áreas (6 reais + Outro) aparecem todas", () => {
@@ -79,16 +104,29 @@ function carregarSugerirAreaPorCargoDaExtensao(): (cargo: string) => string {
 test("25. sugerirAreaPorCargo (extensão) bate com inferirAreaPorCargo (CRM) para cargos PT/ES/EN reais", () => {
   const sugerirAreaPorCargo = carregarSugerirAreaPorCargoDaExtensao();
   const cargos = [
-    "Gerente de Projetos", "Gerente de Proyectos", "Project Manager", "Project Engineer",
-    "Gerente de Operaciones", "Operations Manager", "Superintendent of Mine Operations",
-    "Gerente de Planificación", "Strategic Planning Manager",
-    "Ingeniero de Procesos", "Process Engineer",
-    "Continuous Improvement Manager", "Operational Excellence Manager",
-    "Digital Transformation Manager", "Automation Manager",
+    "Gerente de Projetos",
+    "Gerente de Proyectos",
+    "Project Manager",
+    "Project Engineer",
+    "Gerente de Operaciones",
+    "Operations Manager",
+    "Superintendent of Mine Operations",
+    "Gerente de Planificación",
+    "Strategic Planning Manager",
+    "Ingeniero de Procesos",
+    "Process Engineer",
+    "Continuous Improvement Manager",
+    "Operational Excellence Manager",
+    "Digital Transformation Manager",
+    "Automation Manager",
     "Assistente Administrativo Júnior",
   ];
   for (const cargo of cargos) {
-    assert.equal(sugerirAreaPorCargo(cargo), inferirAreaPorCargo(cargo), `divergência para cargo "${cargo}"`);
+    assert.equal(
+      sugerirAreaPorCargo(cargo),
+      inferirAreaPorCargo(cargo),
+      `divergência para cargo "${cargo}"`,
+    );
   }
 });
 

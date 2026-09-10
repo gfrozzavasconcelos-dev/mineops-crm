@@ -6,7 +6,7 @@
 // scripts/mensagensSync.ts. Rodar sempre que algum dos templates (pedido de
 // conexão, abordagem pós-aceite ou convite reunião) mudar no CRM.
 // ---------------------------------------------------------------------------
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -14,6 +14,7 @@ import {
   gerarBlocoLinkedinUtils,
   substituirBlocoGerado,
 } from "./mensagensSync";
+import { escreverFormatado } from "./escreverFormatado";
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const linkedinUtilsPath = path.join(raiz, "LinkedIn Profile Extension", "linkedin-utils.js");
@@ -21,10 +22,9 @@ const linkedinUtilsPath = path.join(raiz, "LinkedIn Profile Extension", "linkedi
 const fonte = lerFonteDeMensagens();
 
 const atual = readFileSync(linkedinUtilsPath, "utf8");
-writeFileSync(
+await escreverFormatado(
   linkedinUtilsPath,
   substituirBlocoGerado(atual, gerarBlocoLinkedinUtils(fonte)),
-  "utf8",
 );
 
 console.log(

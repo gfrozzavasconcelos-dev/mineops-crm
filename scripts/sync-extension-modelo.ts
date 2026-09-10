@@ -6,9 +6,10 @@
 // do CRM — ver scripts/modeloComercialSync.ts. Rodar sempre que um tipo de
 // evento, alias, status ou situação mudar no CRM.
 // ---------------------------------------------------------------------------
-import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { escreverFormatado } from "./escreverFormatado";
 import {
   lerFonteDoModelo,
   gerarBlocoLinkedinUtils,
@@ -23,13 +24,12 @@ const linkedinUtilsPath = path.join(raiz, "LinkedIn Profile Extension", "linkedi
 const fonte = lerFonteDoModelo();
 
 mkdirSync(path.dirname(jsonPath), { recursive: true });
-writeFileSync(jsonPath, gerarJson(fonte), "utf8");
+await escreverFormatado(jsonPath, gerarJson(fonte));
 
 const atual = readFileSync(linkedinUtilsPath, "utf8");
-writeFileSync(
+await escreverFormatado(
   linkedinUtilsPath,
   substituirBlocoGerado(atual, gerarBlocoLinkedinUtils(fonte)),
-  "utf8",
 );
 
 console.log(

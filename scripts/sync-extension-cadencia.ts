@@ -6,9 +6,10 @@
 // do CRM (src/lib/crm/atividades.ts) — ver scripts/cadenciaSync.ts.
 // Rodar sempre que um prazo ou um status da cadência mudar no CRM.
 // ---------------------------------------------------------------------------
-import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { escreverFormatado } from "./escreverFormatado";
 import {
   lerFonteDeCadencia,
   gerarBlocoLinkedinUtils,
@@ -23,11 +24,11 @@ const linkedinUtilsPath = path.join(raiz, "LinkedIn Profile Extension", "linkedi
 const fonte = lerFonteDeCadencia();
 
 mkdirSync(path.dirname(jsonPath), { recursive: true });
-writeFileSync(jsonPath, gerarJson(fonte), "utf8");
+await escreverFormatado(jsonPath, gerarJson(fonte));
 
 const atual = readFileSync(linkedinUtilsPath, "utf8");
 const novo = substituirBlocoGerado(atual, gerarBlocoLinkedinUtils(fonte));
-writeFileSync(linkedinUtilsPath, novo, "utf8");
+await escreverFormatado(linkedinUtilsPath, novo);
 
 console.log(`Sincronizado: ${fonte.statusComCadencia.length} status com cadência automática.`);
 for (const [status, dias] of Object.entries(fonte.diasPorStatus)) {
