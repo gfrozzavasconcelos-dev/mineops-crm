@@ -23,7 +23,7 @@ const dashboardSource = readFileSync(path.join(__dirname, "../../routes/index.ts
  * quebre o teste que a protege (achado da auditoria de saneamento, 2026-09-04).
  */
 function semComentarios(fonte: string): string {
-  return fonte.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ 	]*\/\/.*$/gm, "");
+  return fonte.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
 }
 
 const rootCodigo = semComentarios(rootSource);
