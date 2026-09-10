@@ -238,24 +238,46 @@ test("o modelo CSV de contatos tem só as 3 colunas do contrato atual (Nome,Carg
     path.join(process.cwd(), "src", "routes", "importar.tsx"),
     "utf8",
   );
-  assert.match(importar, /columns="Nome, Cargo, LinkedIn"/, "a tela não pode voltar a pedir colunas fora do contrato");
   assert.match(
     importar,
-    /sample=\{"Nome,Cargo,LinkedIn\\nExemplo Silva,[^"]*"\}/,
+    /columns="Nome, Cargo, LinkedIn"/,
+    "a tela não pode voltar a pedir colunas fora do contrato",
+  );
+  assert.match(
+    importar,
+    // `\s*` depois de `sample={`: o Prettier quebra esta prop em linha própria
+    // quando a string passa da largura (normalização de formatação de
+    // 2026-09-10). O contrato verificado é o CONTEÚDO do modelo — cabeçalho
+    // exato + quebra de linha real —, nunca a largura da coluna do JSX.
+    /sample=\{\s*"Nome,Cargo,LinkedIn\\nExemplo Silva,[^"]*"\s*\}/,
     "o modelo baixado precisa ter exatamente o cabeçalho Nome,Cargo,LinkedIn seguido de uma quebra de linha real",
   );
 });
 
 test("o modelo CSV de contatos por empresa também tem só as 3 colunas do contrato atual", () => {
   const dialog = fs.readFileSync(
-    path.join(process.cwd(), "src", "components", "importacao", "ImportarContatosEmpresaDialog.tsx"),
+    path.join(
+      process.cwd(),
+      "src",
+      "components",
+      "importacao",
+      "ImportarContatosEmpresaDialog.tsx",
+    ),
     "utf8",
   );
   const inicio = dialog.indexOf("const MODELO_CSV");
   assert.ok(inicio >= 0, "MODELO_CSV não encontrado");
   const bloco = dialog.slice(inicio, inicio + 200);
-  assert.match(bloco, /"Nome,Cargo,LinkedIn\\n"/, "o modelo desta importação por empresa também é só Nome,Cargo,LinkedIn");
-  assert.doesNotMatch(bloco, /Email,Telefone|Serviço\/Produto|Observações/, "colunas fora do contrato voltaram ao modelo desta importação");
+  assert.match(
+    bloco,
+    /"Nome,Cargo,LinkedIn\\n"/,
+    "o modelo desta importação por empresa também é só Nome,Cargo,LinkedIn",
+  );
+  assert.doesNotMatch(
+    bloco,
+    /Email,Telefone|Serviço\/Produto|Observações/,
+    "colunas fora do contrato voltaram ao modelo desta importação",
+  );
 });
 
 // ---------------------------------------------------------------------------

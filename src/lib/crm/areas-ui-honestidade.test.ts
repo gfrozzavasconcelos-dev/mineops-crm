@@ -27,6 +27,15 @@ const TELA = fs.readFileSync(
   "utf8",
 );
 
+/**
+ * Mesma tela com todo espaço em branco colapsado — para afirmar sobre FRASE
+ * exibida sem depender de onde o Prettier quebrou a linha do JSX (a
+ * normalização de formatação de 2026-09-10 moveu a quebra desta frase de
+ * "nem nos | filtros" para "exportação | nem nos filtros"). O que o teste
+ * protege é o texto que o usuário lê, nunca a largura da coluna.
+ */
+const TELA_TEXTO_CORRIDO = TELA.replace(/\s+/g, " ");
+
 // ---------------------------------------------------------------------------
 // A tela usa o domínio, não uma régua própria
 // ---------------------------------------------------------------------------
@@ -50,7 +59,7 @@ test("o aviso só cobre área que a tela realmente mostra", () => {
 
 test("existe aviso textual, fora do title", () => {
   // Tooltip não existe em toque e não é lido em varredura visual.
-  assert.match(TELA, /não aparecem na exportação nem nos\s*\n?\s*filtros/);
+  assert.match(TELA_TEXTO_CORRIDO, /não aparecem na exportação nem nos filtros/);
 });
 
 test("o badge não salvo é distinguível sem depender de cor", () => {

@@ -209,7 +209,14 @@ test("useColunasLeads: a RPC agregada só é elegível quando ordenacao === 'pri
   const inicio = fonte.indexOf("export function useColunasLeads");
   const fim = fonte.indexOf("\n// ---", inicio);
   const corpo = fonte.slice(inicio, fim);
-  assert.match(corpo, /const usaAgregacao = ordenacao === "prioridade" && elegivelAgregacaoPrioridade\(/);
+  assert.match(
+    corpo,
+    // `\s+` em vez de espaço literal: o Prettier quebra esta atribuição em
+    // duas linhas (a normalização de formatação de 2026-09-10 passou de 100
+    // colunas aqui). O teste verifica a REGRA — "só agrega quando a ordenação
+    // é prioridade" —, nunca em quantas linhas ela está escrita.
+    /const usaAgregacao =\s+ordenacao === "prioridade" && elegivelAgregacaoPrioridade\(/,
+  );
 });
 
 test("useColunasLeads: a query da RPC agregada usa `enabled: usaAgregacao` — fora do fast-path, useQuery nunca dispara a chamada de rede (mesmo padrão de useEmpresasParaRevisao/fast-path de Contatos)", () => {
@@ -223,8 +230,15 @@ test("useColunasLeads: enquanto a RPC ainda não respondeu (agregacaoPendente), 
   const inicio = fonte.indexOf("export function useColunasLeads");
   const fim = fonte.indexOf("\n// ---", inicio);
   const corpo = fonte.slice(inicio, fim);
-  assert.match(corpo, /agregacaoPendente\s*=\s*usaAgregacao\s*&&\s*agregacaoQuery\.data\s*===\s*undefined/);
-  assert.match(corpo, /usaAgregacao\s*&&\s*agregacaoPendente/, "configColunaLead precisa receber o gate agregacaoPendente");
+  assert.match(
+    corpo,
+    /agregacaoPendente\s*=\s*usaAgregacao\s*&&\s*agregacaoQuery\.data\s*===\s*undefined/,
+  );
+  assert.match(
+    corpo,
+    /usaAgregacao\s*&&\s*agregacaoPendente/,
+    "configColunaLead precisa receber o gate agregacaoPendente",
+  );
 });
 
 test("configColunaLead: quando ordenacao === 'prioridade', `enabled` depende de `!agregacaoPendente` — a coluna espera a RPC, nunca dispara os dois caminhos (RPC + 5 HEAD counts) ao mesmo tempo", () => {
@@ -248,7 +262,11 @@ test("fetchContagemAgregadaLeads: chama supabase.rpc('leads_contagem_por_status_
   assert.ok(inicio >= 0, "fetchContagemAgregadaLeads precisa existir");
   const corpo = fonte.slice(inicio, fonte.indexOf("\n}\n", inicio + 10));
   const chamadas = [...corpo.matchAll(/supabase\.rpc\(/g)].length;
-  assert.equal(chamadas, 1, "fetchContagemAgregadaLeads precisa fazer exatamente 1 chamada RPC — é isso que elimina as ~45 HEAD counts");
+  assert.equal(
+    chamadas,
+    1,
+    "fetchContagemAgregadaLeads precisa fazer exatamente 1 chamada RPC — é isso que elimina as ~45 HEAD counts",
+  );
   assert.match(corpo, /"leads_contagem_por_status_prioridade"/);
 });
 
