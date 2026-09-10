@@ -365,7 +365,10 @@ test("marcarTransicaoComoCorretiva: com a flag ligada, chama crm_marcar_transica
 
 test("marcarTransicaoComoCorretiva: AMBIGUO vira mensagem de usuário (nunca o texto cru do Postgres)", async () => {
   const client = {
-    rpc: async () => ({ data: null, error: { message: "P0001: AMBIGUO: existem transições reais entre as duas" } }),
+    rpc: async () => ({
+      data: null,
+      error: { message: "P0001: AMBIGUO: existem transições reais entre as duas" },
+    }),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any;
   await assert.rejects(
@@ -381,7 +384,10 @@ test("marcarTransicaoComoCorretiva: AMBIGUO vira mensagem de usuário (nunca o t
 
 test("marcarTransicaoComoCorretiva: CORRECAO_INVALIDA vira mensagem de usuário", async () => {
   const client = {
-    rpc: async () => ({ data: null, error: { message: "P0001: CORRECAO_INVALIDA: transição já foi corrigida antes" } }),
+    rpc: async () => ({
+      data: null,
+      error: { message: "P0001: CORRECAO_INVALIDA: transição já foi corrigida antes" },
+    }),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any;
   await assert.rejects(
@@ -615,7 +621,9 @@ test("TESTE INVERSO (pedido explícito da tarefa) — extensão primeiro, CRM de
     t("Convite enviado", "Conectado"), // CRM
   ];
   const rExtensaoPrimeiro = simularMarcosEfetivos(tentativasExtensaoPrimeiro);
-  const marcosCE = rExtensaoPrimeiro.filter((x) => x.statusNovo === "Convite enviado" && x.gravouMarco);
+  const marcosCE = rExtensaoPrimeiro.filter(
+    (x) => x.statusNovo === "Convite enviado" && x.gravouMarco,
+  );
   const marcosC = rExtensaoPrimeiro.filter((x) => x.statusNovo === "Conectado" && x.gravouMarco);
   assert.equal(marcosCE.length, 1);
   assert.equal(marcosC.length, 1);
@@ -643,7 +651,10 @@ test("simularMarcosEfetivos: 'Perdido' SEMPRE grava marco novo, mesmo repetido (
     t("Não conectado", "Perdido"), // perdido de novo
   ];
   const r = simularMarcosEfetivos(tentativas);
-  assert.ok(r.every((x) => x.gravouMarco), "Perdido/Não conectado nunca entram na dedup de marco único");
+  assert.ok(
+    r.every((x) => x.gravouMarco),
+    "Perdido/Não conectado nunca entram na dedup de marco único",
+  );
 });
 
 test("simularMarcosEfetivos: 'Não conectado' nunca entra na dedup de marco único (população-base, sempre readquirível)", () => {

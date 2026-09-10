@@ -17,8 +17,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/AuthProvider";
 import { RouteGuard, ROTAS_PUBLICAS } from "@/components/auth/RouteGuard";
 
-
-
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -92,10 +90,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "CRM EC Projetos" },
-      { name: "description", content: "CRM comercial B2B da EC Projetos para prospecção e controle da oferta do SIMUL8 em mineração, infraestrutura e indústria." },
+      {
+        name: "description",
+        content:
+          "CRM comercial B2B da EC Projetos para prospecção e controle da oferta do SIMUL8 em mineração, infraestrutura e indústria.",
+      },
       { name: "author", content: "EC Projetos" },
       { property: "og:title", content: "CRM EC Projetos" },
-      { property: "og:description", content: "Controle de empresas-alvo, contatos, abordagens, follow-ups e oportunidades." },
+      {
+        property: "og:description",
+        content: "Controle de empresas-alvo, contatos, abordagens, follow-ups e oportunidades.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex, nofollow" },

@@ -4,7 +4,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { invalidarCacheContatos } from "@/lib/crm/cacheKeys";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "@/components/ui/table";
 import { ExternalLink, CheckCircle2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { formatDateBR, getLinkedinHref, mensagemErroAmigavel } from "@/lib/crm/format";
@@ -32,7 +39,11 @@ import { comSelectVerificacoesAceite, VERIFICACOES_ACEITE_DISPONIVEL } from "@/l
 export function VerificacoesSemAceiteSection() {
   const qc = useQueryClient();
 
-  const { data: contatos = [], isLoading, isError } = useQuery({
+  const {
+    data: contatos = [],
+    isLoading,
+    isError,
+  } = useQuery({
     queryKey: ["atividades", "verificacoes-sem-aceite"],
     enabled: VERIFICACOES_ACEITE_DISPONIVEL,
     queryFn: async () => {
@@ -52,7 +63,9 @@ export function VerificacoesSemAceiteSection() {
         .order("nome");
       if (error) throw error;
       const todos = data as unknown as ContatoVerificacaoEspecial[];
-      return todos.filter((c) => estaNaCategoriaEspecialVerificacao(c.verificacoes_convite, c.status));
+      return todos.filter((c) =>
+        estaNaCategoriaEspecialVerificacao(c.verificacoes_convite, c.status),
+      );
     },
   });
 
@@ -93,7 +106,8 @@ export function VerificacoesSemAceiteSection() {
       invalidarTudo();
       toast.success("Convite aceito — contato voltou ao acompanhamento normal");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível registrar o aceite do convite.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível registrar o aceite do convite.")),
   });
 
   const reativarMut = useMutation({
@@ -108,7 +122,8 @@ export function VerificacoesSemAceiteSection() {
       invalidarTudo();
       toast.success("Acompanhamento reativado — contagem de verificações reiniciada");
     },
-    onError: (e: Error) => toast.error(mensagemErroAmigavel(e, "Não foi possível reativar o acompanhamento.")),
+    onError: (e: Error) =>
+      toast.error(mensagemErroAmigavel(e, "Não foi possível reativar o acompanhamento.")),
   });
 
   if (!VERIFICACOES_ACEITE_DISPONIVEL) return null;
@@ -152,32 +167,48 @@ export function VerificacoesSemAceiteSection() {
                 return (
                   <TableRow key={c.id}>
                     <TableCell>
-                      <Link to="/contatos/$id" params={{ id: c.id }} className="font-medium hover:underline hover:text-accent">
+                      <Link
+                        to="/contatos/$id"
+                        params={{ id: c.id }}
+                        className="font-medium hover:underline hover:text-accent"
+                      >
                         {c.nome}
                       </Link>
                       {href && (
                         <div>
-                          <a href={href} target="_blank" rel="noopener noreferrer" className="text-xs text-accent hover:underline">
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs text-accent hover:underline"
+                          >
                             LinkedIn
                           </a>
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{c.empresas?.nome ?? "—"}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {c.empresas?.nome ?? "—"}
+                    </TableCell>
                     <TableCell
                       className="text-sm text-muted-foreground max-w-60 truncate"
                       title={c.cargo || undefined}
                     >
                       {c.cargo || "—"}
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{c.responsaveis?.nome ?? "—"}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {c.responsaveis?.nome ?? "—"}
+                    </TableCell>
                     <TableCell className="text-sm">
                       {/* Data visível no texto, não só no title (achado da auditoria de
                           acessibilidade) — antes era a única fonte da data da última verificação,
                           inacessível por teclado/toque/leitor de tela. */}
                       {c.verificacoes_convite}/{getMaxVerificacoesAceite(c.status)}
                       {c.verificacao_convite_em && (
-                        <span className="text-muted-foreground"> · {formatDateBR(c.verificacao_convite_em)}</span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {formatDateBR(c.verificacao_convite_em)}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell className="text-right">
@@ -198,7 +229,13 @@ export function VerificacoesSemAceiteSection() {
                         >
                           <RotateCcw className="h-3.5 w-3.5 mr-1" /> Reativar acompanhamento
                         </Button>
-                        <Button size="icon" variant="ghost" asChild title="Abrir contato" aria-label="Abrir contato">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          asChild
+                          title="Abrir contato"
+                          aria-label="Abrir contato"
+                        >
                           <Link to="/contatos/$id" params={{ id: c.id }}>
                             <ExternalLink className="h-4 w-4" />
                           </Link>

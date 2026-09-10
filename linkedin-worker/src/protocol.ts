@@ -56,8 +56,7 @@ export type MensagemProtocolo = {
 };
 
 export type ResultadoValidacao =
-  | { ok: true; mensagem: MensagemProtocolo }
-  | { ok: false; code: string; message: string };
+  { ok: true; mensagem: MensagemProtocolo } | { ok: false; code: string; message: string };
 
 function ehObjetoPlano(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === "object" && valor !== null && !Array.isArray(valor);
@@ -69,7 +68,10 @@ function ehObjetoPlano(valor: unknown): valor is Record<string, unknown> {
  * mesmo sendo um processo local sob controle do próprio usuário). Não
  * lança: sempre devolve um resultado tipado.
  */
-export function validarMensagemRecebida(raw: unknown, tiposAceitos: Set<string>): ResultadoValidacao {
+export function validarMensagemRecebida(
+  raw: unknown,
+  tiposAceitos: Set<string>,
+): ResultadoValidacao {
   if (!ehObjetoPlano(raw)) {
     return { ok: false, code: "INVALID_PAYLOAD", message: "Mensagem não é um objeto JSON." };
   }
@@ -77,13 +79,21 @@ export function validarMensagemRecebida(raw: unknown, tiposAceitos: Set<string>)
     return { ok: false, code: "INVALID_PAYLOAD", message: "Campo 'type' ausente ou inválido." };
   }
   if (!tiposAceitos.has(raw.type)) {
-    return { ok: false, code: "UNKNOWN_TYPE", message: `Tipo de mensagem desconhecido: ${raw.type}` };
+    return {
+      ok: false,
+      code: "UNKNOWN_TYPE",
+      message: `Tipo de mensagem desconhecido: ${raw.type}`,
+    };
   }
   if (typeof raw.id !== "string" || !raw.id) {
     return { ok: false, code: "INVALID_PAYLOAD", message: "Campo 'id' ausente ou inválido." };
   }
   if (typeof raw.v !== "number") {
-    return { ok: false, code: "INVALID_PAYLOAD", message: "Campo 'v' (versão do protocolo) ausente ou inválido." };
+    return {
+      ok: false,
+      code: "INVALID_PAYLOAD",
+      message: "Campo 'v' (versão do protocolo) ausente ou inválido.",
+    };
   }
   if (raw.v !== PROTOCOL_VERSION) {
     return {
@@ -93,11 +103,20 @@ export function validarMensagemRecebida(raw: unknown, tiposAceitos: Set<string>)
     };
   }
   if (raw.payload !== undefined && !ehObjetoPlano(raw.payload)) {
-    return { ok: false, code: "INVALID_PAYLOAD", message: "Campo 'payload' inválido (esperado objeto ou ausente)." };
+    return {
+      ok: false,
+      code: "INVALID_PAYLOAD",
+      message: "Campo 'payload' inválido (esperado objeto ou ausente).",
+    };
   }
   return {
     ok: true,
-    mensagem: { v: raw.v, id: raw.id, type: raw.type, payload: raw.payload as Record<string, unknown> | undefined },
+    mensagem: {
+      v: raw.v,
+      id: raw.id,
+      type: raw.type,
+      payload: raw.payload as Record<string, unknown> | undefined,
+    },
   };
 }
 
@@ -112,6 +131,10 @@ export function validarEvento(raw: unknown): ResultadoValidacao {
   return validarMensagemRecebida(raw, TIPOS_EVENTO);
 }
 
-export function montarMensagem(type: string, id: string, payload?: Record<string, unknown>): MensagemProtocolo {
+export function montarMensagem(
+  type: string,
+  id: string,
+  payload?: Record<string, unknown>,
+): MensagemProtocolo {
   return { v: PROTOCOL_VERSION, id, type, payload };
 }

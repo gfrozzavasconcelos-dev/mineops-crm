@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { COMANDOS, EVENTOS, PROTOCOL_VERSION, validarComando, validarEvento, montarMensagem } from "./protocol";
+import {
+  COMANDOS,
+  EVENTOS,
+  PROTOCOL_VERSION,
+  validarComando,
+  validarEvento,
+  montarMensagem,
+} from "./protocol";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -46,7 +53,12 @@ test("validarComando: rejeita mensagem sem id ou sem v", () => {
 });
 
 test("validarComando: rejeita payload que não é objeto quando presente", () => {
-  const resultado = validarComando({ v: PROTOCOL_VERSION, id: "x", type: COMANDOS.PING, payload: "não é objeto" });
+  const resultado = validarComando({
+    v: PROTOCOL_VERSION,
+    id: "x",
+    type: COMANDOS.PING,
+    payload: "não é objeto",
+  });
   assert.equal(resultado.ok, false);
 });
 

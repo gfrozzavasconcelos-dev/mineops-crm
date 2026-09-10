@@ -22,7 +22,10 @@ import {
 } from "./constants";
 
 test("normalizarArrayServicosProduto: filtra valores inválidos, remove duplicatas e ordena na ordem oficial", () => {
-  assert.deepEqual(normalizarArrayServicosProduto(["Consultoria", "SIMUL8"]), ["SIMUL8", "Consultoria"]);
+  assert.deepEqual(normalizarArrayServicosProduto(["Consultoria", "SIMUL8"]), [
+    "SIMUL8",
+    "Consultoria",
+  ]);
   assert.deepEqual(normalizarArrayServicosProduto(["SIMUL8", "SIMUL8"]), ["SIMUL8"]);
   assert.deepEqual(normalizarArrayServicosProduto(["Software", "SIMUL8"]), ["SIMUL8"]);
   assert.deepEqual(normalizarArrayServicosProduto(null), []);
@@ -72,17 +75,17 @@ test("construirClausulaFiltroServicosProdutos: só 'Não definido' filtra por ar
 });
 
 test("construirClausulaFiltroServicosProdutos: valores oficiais viram overlap (OR — contato com QUALQUER um deles)", () => {
-  assert.deepEqual(
-    construirClausulaFiltroServicosProdutos(["SIMUL8", "Consultoria"]),
-    { tipo: "overlap", valores: ["SIMUL8", "Consultoria"] },
-  );
+  assert.deepEqual(construirClausulaFiltroServicosProdutos(["SIMUL8", "Consultoria"]), {
+    tipo: "overlap",
+    valores: ["SIMUL8", "Consultoria"],
+  });
 });
 
 test("construirClausulaFiltroServicosProdutos: 'Não definido' + valor oficial combina como OR (vazio OU overlap)", () => {
-  assert.deepEqual(
-    construirClausulaFiltroServicosProdutos(["none", "SIMUL8"]),
-    { tipo: "vazio_ou_overlap", valores: ["SIMUL8"] },
-  );
+  assert.deepEqual(construirClausulaFiltroServicosProdutos(["none", "SIMUL8"]), {
+    tipo: "vazio_ou_overlap",
+    valores: ["SIMUL8"],
+  });
 });
 
 test("SEGMENTOS: inclui Indústria Farmacêutica com a grafia oficial exata", () => {

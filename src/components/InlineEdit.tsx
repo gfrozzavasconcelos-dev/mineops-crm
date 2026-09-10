@@ -447,10 +447,7 @@ export function InlineMultiSelect({
         // contatos/index.tsx). Nunca usado para status/prioridade/situação —
         // só para tags livres (canais de conversa, serviços/produto).
         value.map((v) => (
-          <span
-            key={v}
-            className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
-          >
+          <span key={v} className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
             {labels?.[v] ?? v}
           </span>
         ))

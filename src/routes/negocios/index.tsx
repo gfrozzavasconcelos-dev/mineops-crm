@@ -778,168 +778,170 @@ function NegociosPage() {
 
       <DataTableShell>
         <DataTableScrollArea>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Negócio</TableHead>
-              <TableHead>Empresa</TableHead>
-              {/* Progressive disclosure (achado real, medido com dados
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Negócio</TableHead>
+                <TableHead>Empresa</TableHead>
+                {/* Progressive disclosure (achado real, medido com dados
                   representativos via fixture local de verificação — nunca
                   gravado no banco): a única coluna que ainda causava scroll
                   horizontal contido em 1366px era esta, a mais secundária da
                   grade (metadado de apoio, não decisório como Valor/Status/
                   Vigência/Próx. follow-up). Mesmo idioma @container de
                   Contatos/Empresas. */}
-              <TableHead className="hidden @[1150px]:table-cell">Contato(s)</TableHead>
-              <TableHead>Produto</TableHead>
-              <TableHead>Tipo</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Valor</TableHead>
-              <TableHead>Licenças</TableHead>
-              <TableHead>Vigência</TableHead>
-              <TableHead>Próx. follow-up</TableHead>
-              <TableHead>Responsável</TableHead>
-              <TableHead className="w-20">
-                <span className="sr-only">Ações</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading && (
-              <TableRow>
-                <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
-                  Carregando…
-                </TableCell>
+                <TableHead className="hidden @[1150px]:table-cell">Contato(s)</TableHead>
+                <TableHead>Produto</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Valor</TableHead>
+                <TableHead>Licenças</TableHead>
+                <TableHead>Vigência</TableHead>
+                <TableHead>Próx. follow-up</TableHead>
+                <TableHead>Responsável</TableHead>
+                <TableHead className="w-20">
+                  <span className="sr-only">Ações</span>
+                </TableHead>
               </TableRow>
-            )}
-            {isError && (
-              <TableRow>
-                <TableCell colSpan={12} className="text-center text-destructive py-8">
-                  Erro ao carregar negócios.{" "}
-                  <button
-                    type="button"
-                    disabled={isRefetching}
-                    onClick={() => refetch()}
-                    className="underline hover:no-underline disabled:opacity-50"
-                  >
-                    {isRefetching ? "Tentando…" : "Tentar novamente"}
-                  </button>
-                </TableCell>
-              </TableRow>
-            )}
-            {!isLoading && !isError && total === 0 && (
-              <TableRow>
-                <TableCell colSpan={12}>
-                  <EmptyState
-                    icon={Handshake}
-                    title="Nenhum negócio encontrado."
-                    description="Crie um negócio quando uma Oportunidade for ganha — Negócio representa contrato/venda fechada, não pré-venda."
-                    action={
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditing({ ...EMPTY });
-                          setOpenDlg(true);
-                        }}
-                      >
-                        <Plus className="h-4 w-4 mr-1" /> Novo negócio
-                      </Button>
-                    }
-                  />
-                </TableCell>
-              </TableRow>
-            )}
-            {paged.map((n) => {
-              const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
-              const contatosDoNegocio = contatosPorNegocio[n.id] ?? [];
-              return (
-                <TableRow key={n.id}>
-                  <TableCell>
-                    <div className="max-w-[200px] truncate" title={n.nome}>
-                      <Link
-                        to="/negocios/$id"
-                        params={{ id: n.id }}
-                        className="font-medium hover:underline hover:text-accent"
-                      >
-                        {n.nome}
-                      </Link>
-                    </div>
+            </TableHeader>
+            <TableBody>
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
+                    Carregando…
                   </TableCell>
-                  <TableCell className="text-sm">
-                    {n.empresa_id && empresaMap[n.empresa_id] ? (
-                      <Link
-                        to="/empresas/$id"
-                        params={{ id: n.empresa_id }}
-                        className="hover:underline hover:text-accent"
-                      >
-                        {empresaMap[n.empresa_id]}
-                      </Link>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
+                </TableRow>
+              )}
+              {isError && (
+                <TableRow>
+                  <TableCell colSpan={12} className="text-center text-destructive py-8">
+                    Erro ao carregar negócios.{" "}
+                    <button
+                      type="button"
+                      disabled={isRefetching}
+                      onClick={() => refetch()}
+                      className="underline hover:no-underline disabled:opacity-50"
+                    >
+                      {isRefetching ? "Tentando…" : "Tentar novamente"}
+                    </button>
                   </TableCell>
-                  <TableCell
-                    className="text-sm max-w-[200px] truncate hidden @[1150px]:table-cell"
-                    title={contatosDoNegocio.map((c) => c.nome).join(", ") || undefined}
-                  >
-                    {contatosDoNegocio.length === 0 ? (
-                      <span className="text-muted-foreground">—</span>
-                    ) : (
-                      contatosDoNegocio.map((c, i) => (
-                        <span key={c.id}>
-                          {i > 0 && ", "}
-                          <Link
-                            to="/contatos/$id"
-                            params={{ id: c.id }}
-                            className="hover:underline hover:text-accent"
-                          >
-                            {c.nome}
-                          </Link>
-                        </span>
-                      ))
-                    )}
+                </TableRow>
+              )}
+              {!isLoading && !isError && total === 0 && (
+                <TableRow>
+                  <TableCell colSpan={12}>
+                    <EmptyState
+                      icon={Handshake}
+                      title="Nenhum negócio encontrado."
+                      description="Crie um negócio quando uma Oportunidade for ganha — Negócio representa contrato/venda fechada, não pré-venda."
+                      action={
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setEditing({ ...EMPTY });
+                            setOpenDlg(true);
+                          }}
+                        >
+                          <Plus className="h-4 w-4 mr-1" /> Novo negócio
+                        </Button>
+                      }
+                    />
                   </TableCell>
-                  <TableCell className="text-sm">{n.produto || "—"}</TableCell>
-                  <TableCell className="text-sm">{n.tipo_venda || "—"}</TableCell>
-                  <TableCell>
-                    <StatusBadge value={n.status} />
-                  </TableCell>
-                  <TableCell className="text-sm">{formatMoeda(n.valor_total, n.moeda)}</TableCell>
-                  <TableCell className="text-sm">
-                    {n.quantidade_licencas ?? "—"}
-                    {n.tipo_licenca ? ` · ${n.tipo_licenca}` : ""}
-                  </TableCell>
-                  {/* "Vigência" = duração/período contratados — colunas de data absoluta
+                </TableRow>
+              )}
+              {paged.map((n) => {
+                const vencido = n.proximo_followup && new Date(n.proximo_followup) < new Date();
+                const contatosDoNegocio = contatosPorNegocio[n.id] ?? [];
+                return (
+                  <TableRow key={n.id}>
+                    <TableCell>
+                      <div className="max-w-[200px] truncate" title={n.nome}>
+                        <Link
+                          to="/negocios/$id"
+                          params={{ id: n.id }}
+                          className="font-medium hover:underline hover:text-accent"
+                        >
+                          {n.nome}
+                        </Link>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {n.empresa_id && empresaMap[n.empresa_id] ? (
+                        <Link
+                          to="/empresas/$id"
+                          params={{ id: n.empresa_id }}
+                          className="hover:underline hover:text-accent"
+                        >
+                          {empresaMap[n.empresa_id]}
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell
+                      className="text-sm max-w-[200px] truncate hidden @[1150px]:table-cell"
+                      title={contatosDoNegocio.map((c) => c.nome).join(", ") || undefined}
+                    >
+                      {contatosDoNegocio.length === 0 ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        contatosDoNegocio.map((c, i) => (
+                          <span key={c.id}>
+                            {i > 0 && ", "}
+                            <Link
+                              to="/contatos/$id"
+                              params={{ id: c.id }}
+                              className="hover:underline hover:text-accent"
+                            >
+                              {c.nome}
+                            </Link>
+                          </span>
+                        ))
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm">{n.produto || "—"}</TableCell>
+                    <TableCell className="text-sm">{n.tipo_venda || "—"}</TableCell>
+                    <TableCell>
+                      <StatusBadge value={n.status} />
+                    </TableCell>
+                    <TableCell className="text-sm">{formatMoeda(n.valor_total, n.moeda)}</TableCell>
+                    <TableCell className="text-sm">
+                      {n.quantidade_licencas ?? "—"}
+                      {n.tipo_licenca ? ` · ${n.tipo_licenca}` : ""}
+                    </TableCell>
+                    {/* "Vigência" = duração/período contratados — colunas de data absoluta
                       (início/vencimento) exigem `data_inicio` em `negocios`, que não
                       existe no schema atual (gap identificado e documentado no relatório
                       da reestruturação de Pipeline; migration proposta, não aplicada). */}
-                  <TableCell className="text-sm">
-                    {n.duracao_meses
-                      ? `${n.duracao_meses} ${n.duracao_meses === 1 ? "mês" : "meses"}`
-                      : "—"}
-                    {n.periodo_contratado ? ` · ${n.periodo_contratado}` : ""}
-                  </TableCell>
-                  <TableCell className={`text-sm ${vencido ? "text-destructive font-medium" : ""}`}>
-                    {formatDateBR(n.proximo_followup)}
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    {respMap[n.responsavel_id ?? ""] ?? "—"}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end">
-                      <RowActionsMenu
-                        label={n.nome}
-                        onEdit={() => openEdit(n)}
-                        editDisabled={negocioContatosFetching}
-                        onDelete={() => setToDelete(n)}
-                      />
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+                    <TableCell className="text-sm">
+                      {n.duracao_meses
+                        ? `${n.duracao_meses} ${n.duracao_meses === 1 ? "mês" : "meses"}`
+                        : "—"}
+                      {n.periodo_contratado ? ` · ${n.periodo_contratado}` : ""}
+                    </TableCell>
+                    <TableCell
+                      className={`text-sm ${vencido ? "text-destructive font-medium" : ""}`}
+                    >
+                      {formatDateBR(n.proximo_followup)}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {respMap[n.responsavel_id ?? ""] ?? "—"}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end">
+                        <RowActionsMenu
+                          label={n.nome}
+                          onEdit={() => openEdit(n)}
+                          editDisabled={negocioContatosFetching}
+                          onDelete={() => setToDelete(n)}
+                        />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         </DataTableScrollArea>
         <ListPagination
           page={safePage}

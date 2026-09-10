@@ -52,6 +52,12 @@ test("STATUS_COM_LIMITE_UM_POR_EMPRESA: hoje só 'Em agendamento' — nunca a fa
 });
 
 test("mensagemConflitoEmpresa: texto único, com o nome do conflitante e o status novo", () => {
-  const msg = mensagemConflitoEmpresa({ id: "c2", nome: "João Silva", status: "Em agendamento" }, "Em agendamento");
-  assert.equal(msg, "Já existe outro contato desta empresa em Em agendamento: João Silva. Deseja continuar mesmo assim?");
+  const msg = mensagemConflitoEmpresa(
+    { id: "c2", nome: "João Silva", status: "Em agendamento" },
+    "Em agendamento",
+  );
+  assert.equal(
+    msg,
+    "Já existe outro contato desta empresa em Em agendamento: João Silva. Deseja continuar mesmo assim?",
+  );
 });

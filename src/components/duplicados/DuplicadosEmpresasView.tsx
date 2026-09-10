@@ -93,7 +93,9 @@ export function DuplicadosEmpresasView({
   const visiveis = useMemo(() => {
     const semDescartados = grupos.filter((g) => !descartados.has(g.chave));
     return nivelFiltro
-      ? semDescartados.filter((g) => NIVEL_POR_CLASSIFICACAO_EMPRESA[g.classificacao] === nivelFiltro)
+      ? semDescartados.filter(
+          (g) => NIVEL_POR_CLASSIFICACAO_EMPRESA[g.classificacao] === nivelFiltro,
+        )
       : semDescartados;
   }, [grupos, descartados, nivelFiltro]);
 
@@ -197,7 +199,10 @@ export function DuplicadosEmpresasView({
                     <CardHeader className="gap-1 p-3 pb-2">
                       <CardTitle className="text-sm flex items-center justify-between flex-wrap gap-2">
                         <span className="inline-flex items-center gap-2 flex-wrap">
-                          <Badge variant="outline" className={`${TOM[g.classificacao]} text-[10px]`}>
+                          <Badge
+                            variant="outline"
+                            className={`${TOM[g.classificacao]} text-[10px]`}
+                          >
                             {LABEL_CLASSIFICACAO_EMPRESA[g.classificacao]}
                           </Badge>
                           <span className="text-xs text-muted-foreground font-normal">
@@ -213,9 +218,13 @@ export function DuplicadosEmpresasView({
                             aria-expanded={aberto}
                           >
                             {aberto ? (
-                              <>Ocultar <ChevronUp className="h-3.5 w-3.5 ml-1" /></>
+                              <>
+                                Ocultar <ChevronUp className="h-3.5 w-3.5 ml-1" />
+                              </>
                             ) : (
-                              <>Comparar <ChevronDown className="h-3.5 w-3.5 ml-1" /></>
+                              <>
+                                Comparar <ChevronDown className="h-3.5 w-3.5 ml-1" />
+                              </>
                             )}
                           </Button>
                           <Button
@@ -237,11 +246,18 @@ export function DuplicadosEmpresasView({
                         {g.empresas.map((e, i) => (
                           <span key={e.id} className="inline-flex items-center gap-1">
                             {i > 0 && <span className="text-muted-foreground">↔</span>}
-                            <Link to="/empresas/$id" params={{ id: e.id }} className="hover:underline hover:text-accent">
+                            <Link
+                              to="/empresas/$id"
+                              params={{ id: e.id }}
+                              className="hover:underline hover:text-accent"
+                            >
                               {e.nome}
                             </Link>
                             {e.id === principal.id && g.empresas.length > 1 && (
-                              <Badge variant="outline" className="text-[9px] bg-success/15 text-success border-success/30">
+                              <Badge
+                                variant="outline"
+                                className="text-[9px] bg-success/15 text-success border-success/30"
+                              >
                                 principal sugerido
                               </Badge>
                             )}
@@ -283,7 +299,10 @@ export function DuplicadosEmpresasView({
                                       {l.rotulo}
                                     </TableCell>
                                     {l.valores.map((v, i) => (
-                                      <TableCell key={g.empresas[i].id} className="text-xs text-destructive font-medium">
+                                      <TableCell
+                                        key={g.empresas[i].id}
+                                        className="text-xs text-destructive font-medium"
+                                      >
                                         {v || "—"}
                                       </TableCell>
                                     ))}
@@ -298,8 +317,8 @@ export function DuplicadosEmpresasView({
                                   const v = vinculos[e.id];
                                   return (
                                     <TableCell key={e.id} className="text-xs text-muted-foreground">
-                                      {v?.contatos ?? 0} contatos · {v?.oportunidades ?? 0} oportunidades ·{" "}
-                                      {v?.negocios ?? 0} negócios
+                                      {v?.contatos ?? 0} contatos · {v?.oportunidades ?? 0}{" "}
+                                      oportunidades · {v?.negocios ?? 0} negócios
                                     </TableCell>
                                   );
                                 })}
@@ -311,10 +330,11 @@ export function DuplicadosEmpresasView({
                         {g.empresas.length > 1 && (
                           <div className="text-xs border rounded p-2 bg-muted/40 space-y-1">
                             <div className="font-medium">
-                              Se mesclados em {principal.nome}: {impacto.contatosMovidos} contato(s),{" "}
-                              {impacto.oportunidadesMovidas} oportunidade(s) e {impacto.negociosMovidos} negócio(s)
-                              passariam para o cadastro principal; {impacto.duplicadasIds.length} cadastro(s)
-                              seriam arquivados.
+                              Se mesclados em {principal.nome}: {impacto.contatosMovidos}{" "}
+                              contato(s), {impacto.oportunidadesMovidas} oportunidade(s) e{" "}
+                              {impacto.negociosMovidos} negócio(s) passariam para o cadastro
+                              principal; {impacto.duplicadasIds.length} cadastro(s) seriam
+                              arquivados.
                             </div>
                             {impacto.camposEmConflito.length > 0 && (
                               <div className="text-destructive">
@@ -323,8 +343,8 @@ export function DuplicadosEmpresasView({
                               </div>
                             )}
                             <div className="text-muted-foreground">
-                              Simulação — mesclagem de empresas depende de uma RPC transacional ainda não criada
-                              (proposta E).
+                              Simulação — mesclagem de empresas depende de uma RPC transacional
+                              ainda não criada (proposta E).
                             </div>
                           </div>
                         )}

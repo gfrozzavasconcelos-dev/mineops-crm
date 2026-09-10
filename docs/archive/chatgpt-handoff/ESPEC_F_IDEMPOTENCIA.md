@@ -63,10 +63,10 @@ banco.
 
 Duas opções, e a escolha importa:
 
-| Opção | Como | Risco |
-|---|---|---|
-| **F-a** Normalizar no banco | função `imutável` que replica `canonizarTipoInteracao` em SQL | duplica a régua em PL/pgSQL — **exatamente o que o projeto proíbe** |
-| **F-b** Gravar já canônico | a aplicação grava `tipo` sempre canônico (já faz: `prepararRegistroInteracao` chama `canonizarTipoInteracao`), e o índice usa `tipo` puro | depende de todo gravador canonizar |
+| Opção                       | Como                                                                                                                                      | Risco                                                               |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| **F-a** Normalizar no banco | função `imutável` que replica `canonizarTipoInteracao` em SQL                                                                             | duplica a régua em PL/pgSQL — **exatamente o que o projeto proíbe** |
+| **F-b** Gravar já canônico  | a aplicação grava `tipo` sempre canônico (já faz: `prepararRegistroInteracao` chama `canonizarTipoInteracao`), e o índice usa `tipo` puro | depende de todo gravador canonizar                                  |
 
 **Recomendada: F-b.** Os dois gravadores existentes (CRM e extensão) já
 canonizam, com paridade provada em `modeloComercialSync.test.ts`. Reimplementar
@@ -254,10 +254,10 @@ Cada passo é reversível sozinho. Nenhum deles depende do seguinte ter sido fei
 
 ## 12. Rollback
 
-| Passo | Como desfazer |
-|---|---|
-| flag `true` | voltar para `false` — efeito imediato, sem tocar o banco |
-| índice único | `drop index concurrently interacoes_idempotencia_uidx;` |
+| Passo         | Como desfazer                                                |
+| ------------- | ------------------------------------------------------------ |
+| flag `true`   | voltar para `false` — efeito imediato, sem tocar o banco     |
+| índice único  | `drop index concurrently interacoes_idempotencia_uidx;`      |
 | coluna gerada | `alter table public.interacoes drop column dia_operacional;` |
 
 Nenhum dos três perde dado: a coluna é derivada de `data`, e o índice não guarda

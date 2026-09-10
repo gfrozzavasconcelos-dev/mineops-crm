@@ -42,8 +42,10 @@ function textoStatusWorker() {
     return "Worker local não encontrado — usando modo legado (janela do navegador). Ver README de instalação do worker.";
   }
   if (workerSessionState === "valida") return "Worker local disponível. Sessão do LinkedIn válida.";
-  if (workerSessionState === "ausente") return "Worker local disponível, mas sem sessão do LinkedIn — faça login primeiro.";
-  if (workerSessionState === "expirada") return "Worker local disponível, mas a sessão do LinkedIn expirou — faça login novamente.";
+  if (workerSessionState === "ausente")
+    return "Worker local disponível, mas sem sessão do LinkedIn — faça login primeiro.";
+  if (workerSessionState === "expirada")
+    return "Worker local disponível, mas a sessão do LinkedIn expirou — faça login novamente.";
   return "Worker local disponível — verificando sessão do LinkedIn…";
 }
 
@@ -55,7 +57,8 @@ async function atualizarStatusWorker() {
   const podeUsarWorker = workerDisponivel && workerSessionState === "valida";
   el("usarWorker").disabled = !podeUsarWorker;
   if (!podeUsarWorker) el("usarWorker").checked = false;
-  el("btnAbrirLogin").style.display = workerDisponivel && workerSessionState !== "valida" ? "block" : "none";
+  el("btnAbrirLogin").style.display =
+    workerDisponivel && workerSessionState !== "valida" ? "block" : "none";
 }
 
 /** Divide o campo de keywords do mesmo jeito que scrParsearKeywords no core. */
@@ -409,7 +412,11 @@ el("btnIniciar").addEventListener("click", async () => {
   // já desmarca o checkbox sozinho quando isso não é mais verdade).
   if (el("usarWorker").checked) {
     definirStatus("running", "Iniciando worker local…");
-    const resp = await enviar({ type: "SCR_WORKER_START", empresas: linhas, keywords: keywordsDaUI() });
+    const resp = await enviar({
+      type: "SCR_WORKER_START",
+      empresas: linhas,
+      keywords: keywordsDaUI(),
+    });
     if (!resp.ok) {
       definirStatus("error", resp.message || "Não foi possível iniciar o worker.");
       return;
@@ -476,10 +483,12 @@ el("btnLimpar").addEventListener("click", async () => {
 });
 
 el("btnAbrirLogin").addEventListener("click", async () => {
-  el("workerStatusTexto").textContent = "Abrindo navegador dedicado para login manual — faça login normalmente e volte aqui.";
+  el("workerStatusTexto").textContent =
+    "Abrindo navegador dedicado para login manual — faça login normalmente e volte aqui.";
   const resp = await enviar({ type: "SCR_WORKER_OPEN_LOGIN" });
   if (!resp.ok) {
-    el("workerStatusTexto").textContent = resp.message || "Não foi possível abrir o navegador de login.";
+    el("workerStatusTexto").textContent =
+      resp.message || "Não foi possível abrir o navegador de login.";
     return;
   }
   atualizarStatusWorker();
@@ -548,7 +557,11 @@ chrome.runtime.onMessage.addListener((msg) => {
   if (msg.evento === "worker") {
     const rotulo = rotuloEventoWorker(msg.tipo, msg.payload);
     if (rotulo) el("workerJobStatus").textContent = rotulo;
-    if (msg.tipo === "WORKER_JOB_DONE" || msg.tipo === "WORKER_JOB_FAILED" || msg.tipo === "WORKER_JOB_CANCELLED") {
+    if (
+      msg.tipo === "WORKER_JOB_DONE" ||
+      msg.tipo === "WORKER_JOB_FAILED" ||
+      msg.tipo === "WORKER_JOB_CANCELLED"
+    ) {
       atualizarStatusWorker();
     }
     return;

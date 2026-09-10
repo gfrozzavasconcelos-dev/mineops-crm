@@ -6,7 +6,11 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { filtrarContatosSecao, statusPresentesNaSecao, OPCAO_SEM_AREA } from "./filtrosContatoEmpresa";
+import {
+  filtrarContatosSecao,
+  statusPresentesNaSecao,
+  OPCAO_SEM_AREA,
+} from "./filtrosContatoEmpresa";
 
 const CONTATOS = [
   { nome: "Carlos Souza", area: "Projetos", status: "Conectado" },
@@ -21,26 +25,44 @@ test("sem nenhum filtro, devolve todos os contatos da seção", () => {
 
 test("busca por nome: normaliza acento/caixa/espaços, nunca compara texto cru", () => {
   const resultado = filtrarContatosSecao(CONTATOS, { busca: "  AÇÃO  " });
-  assert.deepEqual(resultado.map((c) => c.nome), ["Maria Ação"]);
+  assert.deepEqual(
+    resultado.map((c) => c.nome),
+    ["Maria Ação"],
+  );
 });
 
 test("busca por nome: substring parcial funciona (não exige o nome completo)", () => {
   const resultado = filtrarContatosSecao(CONTATOS, { busca: "carl" });
-  assert.deepEqual(resultado.map((c) => c.nome).sort(), ["Carla Lima", "Carlos Souza", "João Carlos"]);
+  assert.deepEqual(resultado.map((c) => c.nome).sort(), [
+    "Carla Lima",
+    "Carlos Souza",
+    "João Carlos",
+  ]);
 });
 
 test("filtro de Área: uma seleção só", () => {
   const resultado = filtrarContatosSecao(CONTATOS, { areas: ["Operações"] });
-  assert.deepEqual(resultado.map((c) => c.nome), ["Carla Lima"]);
+  assert.deepEqual(
+    resultado.map((c) => c.nome),
+    ["Carla Lima"],
+  );
 });
 
 test("filtro de Área: múltiplas seleções combinam como OU", () => {
   const resultado = filtrarContatosSecao(CONTATOS, { areas: ["Operações", "Projetos"] });
-  assert.deepEqual(resultado.map((c) => c.nome).sort(), ["Carla Lima", "Carlos Souza", "Maria Ação"]);
+  assert.deepEqual(resultado.map((c) => c.nome).sort(), [
+    "Carla Lima",
+    "Carlos Souza",
+    "Maria Ação",
+  ]);
 });
 
 test("filtro de Área: 'Sem área' cobre null/vazio/só espaços", () => {
-  const comVazios = [...CONTATOS, { nome: "Sem Nada", area: "", status: "Conectado" }, { nome: "Só Espaço", area: "   ", status: "Conectado" }];
+  const comVazios = [
+    ...CONTATOS,
+    { nome: "Sem Nada", area: "", status: "Conectado" },
+    { nome: "Só Espaço", area: "   ", status: "Conectado" },
+  ];
   const resultado = filtrarContatosSecao(comVazios, { areas: [OPCAO_SEM_AREA] });
   assert.deepEqual(resultado.map((c) => c.nome).sort(), ["João Carlos", "Sem Nada", "Só Espaço"]);
 });
@@ -60,7 +82,10 @@ test("busca + Área + Status combinam como AND — só passa quem atende às tr�
     areas: ["Projetos"],
     status: ["Conectado"],
   });
-  assert.deepEqual(resultado.map((c) => c.nome), ["Carlos Souza"]);
+  assert.deepEqual(
+    resultado.map((c) => c.nome),
+    ["Carlos Souza"],
+  );
 });
 
 test("AND real: um critério que ninguém atende devolve lista vazia, mesmo com os outros dois batendo", () => {
@@ -72,9 +97,16 @@ test("AND real: um critério que ninguém atende devolve lista vazia, mesmo com 
 });
 
 test("limpar um filtro não afeta os demais (chamando com só os campos restantes)", () => {
-  const comTodos = filtrarContatosSecao(CONTATOS, { busca: "carl", areas: ["Projetos"], status: ["Conectado"] });
+  const comTodos = filtrarContatosSecao(CONTATOS, {
+    busca: "carl",
+    areas: ["Projetos"],
+    status: ["Conectado"],
+  });
   const semArea = filtrarContatosSecao(CONTATOS, { busca: "carl", status: ["Conectado"] });
-  assert.deepEqual(comTodos.map((c) => c.nome), ["Carlos Souza"]);
+  assert.deepEqual(
+    comTodos.map((c) => c.nome),
+    ["Carlos Souza"],
+  );
   assert.deepEqual(semArea.map((c) => c.nome).sort(), ["Carlos Souza", "João Carlos"]);
 });
 

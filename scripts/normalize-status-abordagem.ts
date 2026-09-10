@@ -77,9 +77,12 @@ async function supaGetAllContatos(token: string): Promise<ContatoStatus[]> {
   const all: ContatoStatus[] = [];
   const headers = { apikey: SUPABASE_KEY!, Authorization: `Bearer ${token}` };
   for (;;) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/contatos?select=id,status,empresa_id&order=id`, {
-      headers: { ...headers, Range: `${offset}-${offset + pageSize - 1}` },
-    });
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/contatos?select=id,status,empresa_id&order=id`,
+      {
+        headers: { ...headers, Range: `${offset}-${offset + pageSize - 1}` },
+      },
+    );
     if (!res.ok) throw new Error(`GET contatos falhou: ${res.status} ${await res.text()}`);
     const page = (await res.json()) as ContatoStatus[];
     all.push(...page);
@@ -140,13 +143,21 @@ async function supaInsertHistorico(
       status_novo: statusNovo,
       responsavel_id: null,
       origem_alteracao: "automacao",
-      observacao: "Normalização de status legado para a régua oficial (normalize-status-abordagem.ts).",
+      observacao:
+        "Normalização de status legado para a régua oficial (normalize-status-abordagem.ts).",
     }),
   });
-  if (!res.ok) throw new Error(`POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`);
+  if (!res.ok)
+    throw new Error(
+      `POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`,
+    );
 }
 
-async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
+async function pMap<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, idx: number) => Promise<R>,
+): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
   async function worker() {
@@ -161,7 +172,9 @@ async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) 
 }
 
 async function main() {
-  console.log(`${APLICAR ? "[REAL] " : "[DRY-RUN] "}Normalizando Status de abordagem de contatos existentes no Supabase…\n`);
+  console.log(
+    `${APLICAR ? "[REAL] " : "[DRY-RUN] "}Normalizando Status de abordagem de contatos existentes no Supabase…\n`,
+  );
 
   const token = await autenticar();
   const contatos = await supaGetAllContatos(token);
@@ -171,16 +184,19 @@ async function main() {
   const contagemAtual = new Map<string, number>();
   for (const c of contatos) contagemAtual.set(c.status, (contagemAtual.get(c.status) ?? 0) + 1);
   console.log("Status distintos encontrados hoje:");
-  Array.from(contagemAtual.entries()).sort((a, b) => b[1] - a[1]).forEach(([status, qtd]) => {
-    console.log(`  - "${status}": ${qtd} contato(s)`);
-  });
+  Array.from(contagemAtual.entries())
+    .sort((a, b) => b[1] - a[1])
+    .forEach(([status, qtd]) => {
+      console.log(`  - "${status}": ${qtd} contato(s)`);
+    });
 
   // 2/3. Aplica o mapeamento oficial e calcula quem mudaria.
   const mudancas: { id: string; empresaId: string | null; de: string; para: string }[] = [];
   const semMudanca: string[] = [];
   for (const c of contatos) {
     const novo = normalizarStatusAbordagem(c.status);
-    if (novo !== c.status) mudancas.push({ id: c.id, empresaId: c.empresa_id, de: c.status, para: novo });
+    if (novo !== c.status)
+      mudancas.push({ id: c.id, empresaId: c.empresa_id, de: c.status, para: novo });
     else semMudanca.push(c.id);
   }
 
@@ -195,9 +211,11 @@ async function main() {
   console.log(`Contatos já no status oficial (sem mudança): ${semMudanca.length}`);
   if (porTransicao.size > 0) {
     console.log("\nTransições previstas:");
-    Array.from(porTransicao.entries()).sort((a, b) => b[1] - a[1]).forEach(([transicao, qtd]) => {
-      console.log(`  - ${transicao}: ${qtd} contato(s)`);
-    });
+    Array.from(porTransicao.entries())
+      .sort((a, b) => b[1] - a[1])
+      .forEach(([transicao, qtd]) => {
+        console.log(`  - ${transicao}: ${qtd} contato(s)`);
+      });
   }
 
   // Log em arquivo (pasta ignorada pelo git).
@@ -205,19 +223,29 @@ async function main() {
   if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const logPath = `${logDir}/normalize-status-${APLICAR ? "real" : "dryrun"}-${stamp}.json`;
-  writeFileSync(logPath, JSON.stringify({
-    aplicado: APLICAR,
-    totalContatos: contatos.length,
-    contagemAtual: Object.fromEntries(contagemAtual),
-    totalMudancas: mudancas.length,
-    totalSemMudanca: semMudanca.length,
-    transicoes: Object.fromEntries(porTransicao),
-    mudancas,
-  }, null, 2), "utf8");
+  writeFileSync(
+    logPath,
+    JSON.stringify(
+      {
+        aplicado: APLICAR,
+        totalContatos: contatos.length,
+        contagemAtual: Object.fromEntries(contagemAtual),
+        totalMudancas: mudancas.length,
+        totalSemMudanca: semMudanca.length,
+        transicoes: Object.fromEntries(porTransicao),
+        mudancas,
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (!APLICAR) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para normalizar de verdade.");
+    console.log(
+      "\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para normalizar de verdade.",
+    );
     return;
   }
 
@@ -236,7 +264,10 @@ async function main() {
         await supaInsertHistorico(m.id, m.empresaId, m.de, m.para, token);
         historicoOk++;
       } catch (eHist) {
-        errosHistorico.push({ id: m.id, motivo: eHist instanceof Error ? eHist.message : String(eHist) });
+        errosHistorico.push({
+          id: m.id,
+          motivo: eHist instanceof Error ? eHist.message : String(eHist),
+        });
       }
     } catch (e) {
       erros.push({ id: m.id, motivo: e instanceof Error ? e.message : String(e) });
@@ -259,7 +290,11 @@ async function main() {
   }
 
   const resultPath = `${logDir}/normalize-status-real-result-${stamp}.json`;
-  writeFileSync(resultPath, JSON.stringify({ atualizados, erros, historicoOk, errosHistorico }, null, 2), "utf8");
+  writeFileSync(
+    resultPath,
+    JSON.stringify({ atualizados, erros, historicoOk, errosHistorico }, null, 2),
+    "utf8",
+  );
   console.log(`\nResultado salvo em: ${resultPath}`);
 }
 

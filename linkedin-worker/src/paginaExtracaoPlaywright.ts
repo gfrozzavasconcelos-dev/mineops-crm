@@ -44,7 +44,8 @@ function extrairCartoesNoNavegador(): Array<{ nome: string; cargo: string; href:
 export function criarAdaptadorPlaywright(page: Page): PaginaExtracao {
   return {
     url: () => page.url(),
-    goto: (url, opts) => page.goto(url, { waitUntil: "domcontentloaded", timeout: opts?.timeout ?? 30_000 }),
+    goto: (url, opts) =>
+      page.goto(url, { waitUntil: "domcontentloaded", timeout: opts?.timeout ?? 30_000 }),
     waitForTimeout: (ms) => page.waitForTimeout(ms),
     clicarCarregarMais: async () => {
       try {
@@ -56,7 +57,8 @@ export function criarAdaptadorPlaywright(page: Page): PaginaExtracao {
         return false;
       }
     },
-    contarPerfisRenderizados: () => page.evaluate(() => document.querySelectorAll('a[href*="/in/"]').length),
+    contarPerfisRenderizados: () =>
+      page.evaluate(() => document.querySelectorAll('a[href*="/in/"]').length),
     tamanhoDoCorpo: () => page.evaluate(() => (document.body ? document.body.innerText.length : 0)),
     extrairCartoesRenderizados: () => page.evaluate(extrairCartoesNoNavegador),
   };

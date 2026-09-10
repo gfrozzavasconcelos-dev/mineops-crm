@@ -82,7 +82,8 @@ export class FilaPersistente {
         await rename(tmp, this.caminhoArquivo);
         return;
       } catch (err) {
-        const transitorio = err instanceof Error && /^(EPERM|EBUSY)$/.test((err as NodeJS.ErrnoException).code ?? "");
+        const transitorio =
+          err instanceof Error && /^(EPERM|EBUSY)$/.test((err as NodeJS.ErrnoException).code ?? "");
         if (!transitorio || tentativa === 3) throw err;
         await new Promise((r) => setTimeout(r, 25 * tentativa));
       }
@@ -100,7 +101,9 @@ export class FilaPersistente {
   async enfileirar(novo: NovoJob): Promise<Job> {
     this.garantirCarregada();
     const existente = this.estado.jobs.find(
-      (j) => j.idempotencyKey === novo.idempotencyKey && (j.status === "queued" || j.status === "running"),
+      (j) =>
+        j.idempotencyKey === novo.idempotencyKey &&
+        (j.status === "queued" || j.status === "running"),
     );
     if (existente) return existente;
 

@@ -9,8 +9,16 @@
 import { randomUUID } from "node:crypto";
 import { FilaPersistente, type Job } from "./queue";
 import { EVENTOS, type EstadoSessao } from "./protocol";
-import { coletarEmpresa as coletarEmpresaReal, type ResultadoExtracaoEmpresa, type SinalCancelamento } from "./extractor";
-import { abrirSessao as abrirSessaoReal, abrirParaLogin as abrirParaLoginReal, verificarEstadoSessao as verificarEstadoSessaoReal } from "./browserSession";
+import {
+  coletarEmpresa as coletarEmpresaReal,
+  type ResultadoExtracaoEmpresa,
+  type SinalCancelamento,
+} from "./extractor";
+import {
+  abrirSessao as abrirSessaoReal,
+  abrirParaLogin as abrirParaLoginReal,
+  verificarEstadoSessao as verificarEstadoSessaoReal,
+} from "./browserSession";
 import { criarAdaptadorPlaywright } from "./paginaExtracaoPlaywright";
 import type { Logger } from "./logger";
 
@@ -51,7 +59,9 @@ export class Orquestrador {
   private readonly userDataDir: string;
   private readonly abrirSessaoFn: NonNullable<DependenciasOrquestrador["abrirSessaoFn"]>;
   private readonly abrirParaLoginFn: NonNullable<DependenciasOrquestrador["abrirParaLoginFn"]>;
-  private readonly verificarEstadoSessaoFn: NonNullable<DependenciasOrquestrador["verificarEstadoSessaoFn"]>;
+  private readonly verificarEstadoSessaoFn: NonNullable<
+    DependenciasOrquestrador["verificarEstadoSessaoFn"]
+  >;
   private readonly coletarEmpresaFn: typeof coletarEmpresaReal;
   private readonly criarAdaptadorFn: typeof criarAdaptadorPlaywright;
   private readonly esperarFn: (ms: number) => Promise<void>;
@@ -82,7 +92,14 @@ export class Orquestrador {
     await this.fila.carregar();
     const orfaos = await this.fila.requeueOrfaos();
     if (orfaos > 0) {
-      this.logger.warn({ componente: "orchestrator", acao: "recuperar_orfaos", status: "requeued", duracaoMs: null, tentativa: null, mensagem: `${orfaos} job(s)` });
+      this.logger.warn({
+        componente: "orchestrator",
+        acao: "recuperar_orfaos",
+        status: "requeued",
+        duracaoMs: null,
+        tentativa: null,
+        mensagem: `${orfaos} job(s)`,
+      });
     }
   }
 
@@ -90,7 +107,11 @@ export class Orquestrador {
     return { ok: true };
   }
 
-  async getStatus(): Promise<{ sessionState: EstadoSessao; jobs: StatusJobResumo[]; jobAtual: string | null }> {
+  async getStatus(): Promise<{
+    sessionState: EstadoSessao;
+    jobs: StatusJobResumo[];
+    jobAtual: string | null;
+  }> {
     const sessionState = await this.verificarEstadoSessaoFn(this.userDataDir);
     const jobs = this.fila.todos().map((j) => ({
       id: j.id,
@@ -113,7 +134,12 @@ export class Orquestrador {
       const page = await sessao.context.newPage();
       await page.goto("https://www.linkedin.com/login");
     } catch (err) {
-      this.logger.warn({ componente: "orchestrator", acao: "abrir_login", status: "erro", mensagem: err instanceof Error ? err.message : String(err) });
+      this.logger.warn({
+        componente: "orchestrator",
+        acao: "abrir_login",
+        status: "erro",
+        mensagem: err instanceof Error ? err.message : String(err),
+      });
     }
     // Não aguarda o fechamento — o usuário fecha a janela quando terminar de
     // logar; a sessão persiste no perfil dedicado (userDataDir) de qualquer
@@ -124,7 +150,11 @@ export class Orquestrador {
   /** Enfileira uma empresa por combinação de keywords (idempotente por
    * empresaUrl+keywords — clicar "iniciar" duas vezes com a mesma lista
    * nunca duplica jobs) e garante que o processamento está rodando. */
-  async startJob(input: { empresas: string[]; keywords: string[]; maxTentativas?: number }): Promise<string[]> {
+  async startJob(input: {
+    empresas: string[];
+    keywords: string[];
+    maxTentativas?: number;
+  }): Promise<string[]> {
     this.pausarSolicitado = false;
     const ids: string[] = [];
     for (const empresaUrl of input.empresas) {
@@ -195,7 +225,13 @@ export class Orquestrador {
           }
         } catch (err) {
           const mensagem = err instanceof Error ? err.message : String(err);
-          this.logger.error({ componente: "orchestrator", acao: "executar_job", jobId: job.id, status: "erro", mensagem });
+          this.logger.error({
+            componente: "orchestrator",
+            acao: "executar_job",
+            jobId: job.id,
+            status: "erro",
+            mensagem,
+          });
           const atualizado = await this.fila.marcarFalha(job.id, mensagem);
           if (atualizado && atualizado.status === "queued") {
             await this.esperarFn(BACKOFF_BASE_MS * atualizado.tentativas);

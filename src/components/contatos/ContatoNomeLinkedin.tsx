@@ -16,7 +16,12 @@ import { IconeObservacao } from "@/components/IconeObservacao";
  * nome aparece — nunca um link falso ou desabilitado.
  */
 export function ContatoNomeLinkedin({
-  id, nome, linkedin, observacoes, fonte, className,
+  id,
+  nome,
+  linkedin,
+  observacoes,
+  fonte,
+  className,
 }: {
   id: string;
   nome: string;

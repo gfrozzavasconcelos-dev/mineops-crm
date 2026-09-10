@@ -38,10 +38,7 @@ test("'Alta prioridade' aparece exatamente 1 vez no Dashboard — na tira operac
 });
 
 test("os 5 rótulos removidos por duplicação em 2026-09-02 continuam sem uma segunda representação com o mesmo agregados.* de outro card", () => {
-  for (const rotuloRemovido of [
-    "Sem abordagem",
-    "Oportunidades abertas",
-  ]) {
+  for (const rotuloRemovido of ["Sem abordagem", "Oportunidades abertas"]) {
     assert.doesNotMatch(
       fonte,
       new RegExp(`label="${rotuloRemovido}"`),

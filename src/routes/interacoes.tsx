@@ -622,183 +622,183 @@ function InteracoesPage() {
           a rolagem aqui, nunca na página, e cabeçalho gruda de verdade. */}
       <DataTableShell>
         <DataTableScrollArea>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-8">
-                <Checkbox
-                  checked={allPagedSelected}
-                  aria-label="Selecionar todas"
-                  onCheckedChange={toggleAll}
-                />
-              </TableHead>
-              <TableHead>Data</TableHead>
-              <TableHead>Contato</TableHead>
-              <TableHead>Empresa</TableHead>
-              <TableHead>Canal / Tipo</TableHead>
-              <TableHead>Resumo</TableHead>
-              {/* Progressive disclosure (achado real, medido com dados
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    checked={allPagedSelected}
+                    aria-label="Selecionar todas"
+                    onCheckedChange={toggleAll}
+                  />
+                </TableHead>
+                <TableHead>Data</TableHead>
+                <TableHead>Contato</TableHead>
+                <TableHead>Empresa</TableHead>
+                <TableHead>Canal / Tipo</TableHead>
+                <TableHead>Resumo</TableHead>
+                {/* Progressive disclosure (achado real, medido com dados
                   representativos via fixture local de verificação — nunca
                   gravado no banco): a coluna mais dispensável em 1366px —
                   o Resumo (texto livre) já costuma conter o desfecho. */}
-              <TableHead className="hidden @[1150px]:table-cell">Resultado</TableHead>
-              <TableHead>Próx. follow-up</TableHead>
-              <TableHead>Responsável</TableHead>
-              <TableHead className="w-24">
-                <span className="sr-only">Ações</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading && (
-              <TableRow>
-                <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
-                  Carregando…
-                </TableCell>
+                <TableHead className="hidden @[1150px]:table-cell">Resultado</TableHead>
+                <TableHead>Próx. follow-up</TableHead>
+                <TableHead>Responsável</TableHead>
+                <TableHead className="w-24">
+                  <span className="sr-only">Ações</span>
+                </TableHead>
               </TableRow>
-            )}
-            {isError && (
-              <TableRow>
-                <TableCell colSpan={10} className="text-center text-destructive py-8">
-                  Erro ao carregar interações.{" "}
-                  <button
-                    type="button"
-                    disabled={isRefetching}
-                    onClick={() => refetch()}
-                    className="underline hover:no-underline disabled:opacity-50"
-                  >
-                    {isRefetching ? "Tentando…" : "Tentar novamente"}
-                  </button>
-                </TableCell>
-              </TableRow>
-            )}
-            {!isLoading && !isError && total === 0 && (
-              <TableRow>
-                <TableCell colSpan={10}>
-                  <EmptyState
-                    icon={MessageSquareText}
-                    title="Nenhuma interação registrada."
-                    description="Registre conversas, reuniões, respostas e follow-ups para manter o histórico comercial."
-                    action={
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditing({ ...EMPTY });
-                          setOpenDlg(true);
-                        }}
-                      >
-                        <Plus className="h-4 w-4 mr-1" /> Nova interação
-                      </Button>
-                    }
-                  />
-                </TableCell>
-              </TableRow>
-            )}
-            {paged.map((i) => (
-              <TableRow key={i.id}>
-                <TableCell>
-                  <Checkbox
-                    checked={selected.has(i.id)}
-                    aria-label={`Selecionar interação${i.contato ? ` de ${i.contato.nome}` : ""}`}
-                    onCheckedChange={() => toggleOne(i.id)}
-                  />
-                </TableCell>
-                <TableCell className="text-sm">
-                  {new Date(i.data).toLocaleDateString("pt-BR")}
-                  {/* Data digitada ≠ data capturada na hora. Numa tela de
+            </TableHeader>
+            <TableBody>
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                    Carregando…
+                  </TableCell>
+                </TableRow>
+              )}
+              {isError && (
+                <TableRow>
+                  <TableCell colSpan={10} className="text-center text-destructive py-8">
+                    Erro ao carregar interações.{" "}
+                    <button
+                      type="button"
+                      disabled={isRefetching}
+                      onClick={() => refetch()}
+                      className="underline hover:no-underline disabled:opacity-50"
+                    >
+                      {isRefetching ? "Tentando…" : "Tentar novamente"}
+                    </button>
+                  </TableCell>
+                </TableRow>
+              )}
+              {!isLoading && !isError && total === 0 && (
+                <TableRow>
+                  <TableCell colSpan={10}>
+                    <EmptyState
+                      icon={MessageSquareText}
+                      title="Nenhuma interação registrada."
+                      description="Registre conversas, reuniões, respostas e follow-ups para manter o histórico comercial."
+                      action={
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setEditing({ ...EMPTY });
+                            setOpenDlg(true);
+                          }}
+                        >
+                          <Plus className="h-4 w-4 mr-1" /> Nova interação
+                        </Button>
+                      }
+                    />
+                  </TableCell>
+                </TableRow>
+              )}
+              {paged.map((i) => (
+                <TableRow key={i.id}>
+                  <TableCell>
+                    <Checkbox
+                      checked={selected.has(i.id)}
+                      aria-label={`Selecionar interação${i.contato ? ` de ${i.contato.nome}` : ""}`}
+                      onCheckedChange={() => toggleOne(i.id)}
+                    />
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {new Date(i.data).toLocaleDateString("pt-BR")}
+                    {/* Data digitada ≠ data capturada na hora. Numa tela de
                       auditoria, mostrar as duas iguais esconde exatamente a
                       informação que se veio conferir. */}
-                  {temMarcaDataManual(i.resumo) && (
-                    <div
-                      className="text-[10px] text-warning-foreground"
-                      title="A data foi digitada por quem registrou, não capturada no momento da ação."
-                    >
-                      informada manualmente
-                    </div>
-                  )}
-                </TableCell>
-                <TableCell className="text-sm">
-                  {i.contato ? (
-                    <ContatoNomeLinkedin
-                      id={i.contato.id}
-                      nome={i.contato.nome}
-                      linkedin={i.contato.linkedin}
-                      fonte={i.contato.fonte}
-                    />
-                  ) : (
-                    "—"
-                  )}
-                </TableCell>
-                <TableCell className="text-sm">
-                  {i.empresa_id && empMap[i.empresa_id] ? (
-                    <Link
-                      to="/empresas/$id"
-                      params={{ id: i.empresa_id }}
-                      className="hover:underline hover:text-accent"
-                    >
-                      {empMap[i.empresa_id]}
-                    </Link>
-                  ) : (
-                    "—"
-                  )}
-                </TableCell>
-                <TableCell className="text-sm">
-                  {/* Canal em branco é NULL de propósito (o registro rápido nunca
+                    {temMarcaDataManual(i.resumo) && (
+                      <div
+                        className="text-[10px] text-warning-foreground"
+                        title="A data foi digitada por quem registrou, não capturada no momento da ação."
+                      >
+                        informada manualmente
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {i.contato ? (
+                      <ContatoNomeLinkedin
+                        id={i.contato.id}
+                        nome={i.contato.nome}
+                        linkedin={i.contato.linkedin}
+                        fonte={i.contato.fonte}
+                      />
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {i.empresa_id && empMap[i.empresa_id] ? (
+                      <Link
+                        to="/empresas/$id"
+                        params={{ id: i.empresa_id }}
+                        className="hover:underline hover:text-accent"
+                      >
+                        {empMap[i.empresa_id]}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {/* Canal em branco é NULL de propósito (o registro rápido nunca
                       infere canal). "Não informado" diz isso; um traço solto
                       pareceria dado faltando por erro. */}
-                  <span className={i.canal ? "" : "text-muted-foreground italic"}>
-                    {i.canal || "Canal não informado"}
-                  </span>
-                  {" · "}
-                  {rotulo(i.tipo)}
-                </TableCell>
-                <TableCell
-                  className="text-sm max-w-xs truncate"
-                  title={resumoSemMarcaDataManual(i.resumo) || undefined}
-                >
-                  {/* A marca de data manual já virou o selo na coluna Data — aqui
+                    <span className={i.canal ? "" : "text-muted-foreground italic"}>
+                      {i.canal || "Canal não informado"}
+                    </span>
+                    {" · "}
+                    {rotulo(i.tipo)}
+                  </TableCell>
+                  <TableCell
+                    className="text-sm max-w-xs truncate"
+                    title={resumoSemMarcaDataManual(i.resumo) || undefined}
+                  >
+                    {/* A marca de data manual já virou o selo na coluna Data — aqui
                       fica só o que a pessoa escreveu. */}
-                  {resumoSemMarcaDataManual(i.resumo) || "—"}
-                </TableCell>
-                <TableCell className="text-sm hidden @[1150px]:table-cell">
-                  {i.resultado ?? "—"}
-                </TableCell>
-                <TableCell className="text-sm">{formatDateBR(i.proximo_followup)}</TableCell>
-                <TableCell className="text-sm">
-                  {/* Interação sem responsável é um achado de auditoria, não um
+                    {resumoSemMarcaDataManual(i.resumo) || "—"}
+                  </TableCell>
+                  <TableCell className="text-sm hidden @[1150px]:table-cell">
+                    {i.resultado ?? "—"}
+                  </TableCell>
+                  <TableCell className="text-sm">{formatDateBR(i.proximo_followup)}</TableCell>
+                  <TableCell className="text-sm">
+                    {/* Interação sem responsável é um achado de auditoria, não um
                       campo vazio qualquer: ninguém responde por ela. */}
-                  {i.responsavel_id && respMap[i.responsavel_id] ? (
-                    respMap[i.responsavel_id]
-                  ) : (
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] bg-destructive/10 text-destructive border-destructive/30"
-                      title={
-                        i.responsavel_id
-                          ? "A interação aponta para um responsável que não está na lista atual."
-                          : "Interação gravada sem responsável — ninguém responde por ela."
-                      }
-                    >
-                      {i.responsavel_id ? "Responsável desconhecido" : "Sem responsável"}
-                    </Badge>
-                  )}
-                </TableCell>
-                <TableCell>
-                  <div className="flex justify-end">
-                    <RowActionsMenu
-                      label={`interação de ${rotulo(i.tipo)}`}
-                      onEdit={() => {
-                        setEditing(i);
-                        setOpenDlg(true);
-                      }}
-                      onDelete={() => setToDelete(i)}
-                    />
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                    {i.responsavel_id && respMap[i.responsavel_id] ? (
+                      respMap[i.responsavel_id]
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] bg-destructive/10 text-destructive border-destructive/30"
+                        title={
+                          i.responsavel_id
+                            ? "A interação aponta para um responsável que não está na lista atual."
+                            : "Interação gravada sem responsável — ninguém responde por ela."
+                        }
+                      >
+                        {i.responsavel_id ? "Responsável desconhecido" : "Sem responsável"}
+                      </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end">
+                      <RowActionsMenu
+                        label={`interação de ${rotulo(i.tipo)}`}
+                        onEdit={() => {
+                          setEditing(i);
+                          setOpenDlg(true);
+                        }}
+                        onDelete={() => setToDelete(i)}
+                      />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </DataTableScrollArea>
         <ListPagination
           page={safePage}

@@ -47,9 +47,15 @@ test("STATUS_ABORDAGEM_OFICIAIS tem exatamente os 9 status, na ordem da régua n
   assert.deepEqual(
     [...STATUS_ABORDAGEM_OFICIAIS],
     [
-      "Não conectado", "Convite enviado", "Conectado", "Em nutrição",
-      "Em agendamento", "Agendado", "Em proposta",
-      "Perdido", "Ganho",
+      "Não conectado",
+      "Convite enviado",
+      "Conectado",
+      "Em nutrição",
+      "Em agendamento",
+      "Agendado",
+      "Em proposta",
+      "Perdido",
+      "Ganho",
     ],
   );
 });
@@ -57,7 +63,9 @@ test("STATUS_ABORDAGEM_OFICIAIS tem exatamente os 9 status, na ordem da régua n
 test("'Apresentação enviada' (legado) normaliza para 'Em agendamento' — nunca oferecida como opção nova", () => {
   assert.equal(normalizarStatusAbordagem("Apresentação enviada"), "Em agendamento");
   assert.equal(normalizarStatusAbordagem("Apresentacao enviada"), "Em agendamento");
-  assert.ok(!(STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes("Apresentação enviada" as never));
+  assert.ok(
+    !(STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes("Apresentação enviada" as never),
+  );
 });
 
 test("'Não abordado' (legado) normaliza para 'Não conectado'", () => {
@@ -89,7 +97,10 @@ test("'Apresentação enviada' gera EXATAMENTE a mesma regra 7+7 de 'Em agendame
     calcularProximoFollowupPorStatus("Apresentação enviada", "2026-01-01"),
     calcularProximoFollowupPorStatus("Em agendamento", "2026-01-01"),
   );
-  assert.equal(calcularProximoFollowupPorStatus("Apresentação enviada", "2026-01-01"), "2026-01-08");
+  assert.equal(
+    calcularProximoFollowupPorStatus("Apresentação enviada", "2026-01-01"),
+    "2026-01-08",
+  );
 });
 
 test("'Em nutrição' sozinho NÃO gera a cadência 7+7 (comunicação deliberadamente passiva)", () => {
@@ -102,7 +113,11 @@ test("'Agendado' não mantém follow-up automático de 'Em agendamento' — sai 
   assert.equal(calcularProximoFollowupPorStatus("Agendado", "2026-01-01"), null);
   assert.ok(!STATUS_COM_CADENCIA_AUTOMATICA.includes("Agendado"));
   const patch = aplicarRegraFollowupPorStatus({ status: "Em agendamento" }, "Agendado");
-  assert.equal(patch.proximo_followup, null, "saiu da cadência automática — limpa em vez de herdar a data anterior");
+  assert.equal(
+    patch.proximo_followup,
+    null,
+    "saiu da cadência automática — limpa em vez de herdar a data anterior",
+  );
 });
 
 test("'Em proposta' e 'Ganho' também não geram cadência automática (decisão manual, nunca inventada)", () => {
@@ -118,8 +133,14 @@ test("mudar de 'Em agendamento'/'Apresentação enviada' para outro status fora 
 });
 
 test("getTipoAtividadeContato distingue 'Em agendamento' (verificar_confirmacao_agendamento) de 'Apresentação enviada' (verificar_resposta_apresentacao), mesma cadência, tipos de atividade diferentes", () => {
-  assert.equal(getTipoAtividadeContato({ status: "Em agendamento" }), "verificar_confirmacao_agendamento");
-  assert.equal(getTipoAtividadeContato({ status: "Apresentação enviada" }), "verificar_resposta_apresentacao");
+  assert.equal(
+    getTipoAtividadeContato({ status: "Em agendamento" }),
+    "verificar_confirmacao_agendamento",
+  );
+  assert.equal(
+    getTipoAtividadeContato({ status: "Apresentação enviada" }),
+    "verificar_resposta_apresentacao",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -145,7 +166,11 @@ test("getRotuloVerificacaoAceite dá um rótulo específico por família, nunca 
   assert.equal(getRotuloVerificacaoAceite("Convite enviado"), "Ainda não aceitou");
   assert.equal(getRotuloVerificacaoAceite("Em agendamento"), "Ainda sem confirmação");
   assert.equal(getRotuloVerificacaoAceite("Apresentação enviada"), "Ainda sem resposta");
-  assert.equal(getRotuloVerificacaoAceite("Em nutrição"), null, "'Em nutrição' não é elegível — não tem cadência para verificar");
+  assert.equal(
+    getRotuloVerificacaoAceite("Em nutrição"),
+    null,
+    "'Em nutrição' não é elegível — não tem cadência para verificar",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -162,10 +187,18 @@ test("'Retornar depois' é um MOTIVO válido de 'Perdido' — nunca um status no
 
 test("motivoExigeFollowup: só 'Retornar depois' exige data — os demais motivos continuam funcionando sem ela", () => {
   assert.equal(motivoExigeFollowup(["retornar_depois"]), true);
-  assert.equal(motivoExigeFollowup(["retornar_depois", "sem_fit"]), true, "basta um dos motivos marcados exigir data");
+  assert.equal(
+    motivoExigeFollowup(["retornar_depois", "sem_fit"]),
+    true,
+    "basta um dos motivos marcados exigir data",
+  );
   for (const motivo of MOTIVOS_PERDA) {
     if (motivo === "retornar_depois") continue;
-    assert.equal(motivoExigeFollowup([motivo]), false, `"${motivo}" não deveria exigir data de follow-up`);
+    assert.equal(
+      motivoExigeFollowup([motivo]),
+      false,
+      `"${motivo}" não deveria exigir data de follow-up`,
+    );
   }
   assert.equal(motivoExigeFollowup([]), false);
   assert.equal(motivoExigeFollowup(null), false);

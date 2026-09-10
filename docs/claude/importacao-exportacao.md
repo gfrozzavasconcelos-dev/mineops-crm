@@ -107,6 +107,7 @@ match) no preview, para auditoria — sem alterar a régua de dedupe em si.
 **Regra permanente** (declarada nesta reorganização):
 
 Excluir **somente**:
+
 - Status
 - Prioridade
 

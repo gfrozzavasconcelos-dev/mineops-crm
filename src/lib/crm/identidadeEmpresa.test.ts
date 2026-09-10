@@ -17,29 +17,51 @@ import {
 
 test("normalizarEmpresaChaveEstrita: mesma regra de empresas.nome_normalizado (lower(trim(nome)))", () => {
   assert.equal(normalizarEmpresaChaveEstrita("  EroBrasil  "), "erobrasil");
-  assert.equal(normalizarEmpresaChaveEstrita("EroBrasil"), normalizarEmpresaChaveEstrita("erobrasil"));
+  assert.equal(
+    normalizarEmpresaChaveEstrita("EroBrasil"),
+    normalizarEmpresaChaveEstrita("erobrasil"),
+  );
 });
 
 test("EroBrasil / ERO Brasil / Ero Brasil S.A. / Ero Copper Brasil NUNCA são tratadas como a mesma empresa automaticamente (nem por chave estrita, nem por chave solta, nem por alias)", () => {
   const nomes = ["EroBrasil", "ERO Brasil", "Ero Brasil S.A.", "Ero Copper Brasil"];
   const chavesEstritas = nomes.map(normalizarEmpresaChaveEstrita);
   const unicasEstritas = new Set(chavesEstritas);
-  assert.equal(unicasEstritas.size, nomes.length, "cada variação deveria ter uma chave estrita PRÓPRIA — nenhuma bate com outra");
+  assert.equal(
+    unicasEstritas.size,
+    nomes.length,
+    "cada variação deveria ter uma chave estrita PRÓPRIA — nenhuma bate com outra",
+  );
 
   // Mesmo a chave solta (mais tolerante, remove sufixo jurídico) não unifica
   // "EroBrasil" (uma palavra) com "Ero Brasil" (duas palavras) nem com
   // "Ero Copper Brasil" (nome comercial genuinamente diferente).
-  assert.notEqual(normalizarEmpresaChaveComparacao("EroBrasil"), normalizarEmpresaChaveComparacao("Ero Brasil S.A."));
-  assert.notEqual(normalizarEmpresaChaveComparacao("EroBrasil"), normalizarEmpresaChaveComparacao("Ero Copper Brasil"));
+  assert.notEqual(
+    normalizarEmpresaChaveComparacao("EroBrasil"),
+    normalizarEmpresaChaveComparacao("Ero Brasil S.A."),
+  );
+  assert.notEqual(
+    normalizarEmpresaChaveComparacao("EroBrasil"),
+    normalizarEmpresaChaveComparacao("Ero Copper Brasil"),
+  );
 
   // Sem alias confirmado cadastrado, nenhuma resolve para a mesma coisa.
   for (const n of nomes) assert.equal(resolverAliasEmpresaConfirmado(n), null);
 });
 
 test("normalizarEmpresaChaveComparacao: remove sufixo jurídico comum (Ltda./S.A./Inc./Corp.) só na chave solta", () => {
-  assert.equal(normalizarEmpresaChaveComparacao("Ero Brasil S.A."), normalizarEmpresaChaveComparacao("Ero Brasil"));
-  assert.equal(normalizarEmpresaChaveComparacao("Acme Ltda."), normalizarEmpresaChaveComparacao("Acme"));
-  assert.equal(normalizarEmpresaChaveComparacao("Acme Corp."), normalizarEmpresaChaveComparacao("Acme"));
+  assert.equal(
+    normalizarEmpresaChaveComparacao("Ero Brasil S.A."),
+    normalizarEmpresaChaveComparacao("Ero Brasil"),
+  );
+  assert.equal(
+    normalizarEmpresaChaveComparacao("Acme Ltda."),
+    normalizarEmpresaChaveComparacao("Acme"),
+  );
+  assert.equal(
+    normalizarEmpresaChaveComparacao("Acme Corp."),
+    normalizarEmpresaChaveComparacao("Acme"),
+  );
 });
 
 test("ALIASES_EMPRESA_CONFIRMADOS: vazio por padrão — nenhum alias é inventado por esta tarefa", () => {

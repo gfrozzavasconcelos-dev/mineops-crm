@@ -32,7 +32,7 @@ function ProspeccaoConvitesPage() {
       titulo={temPeriodo ? "Convites enviados no período" : "Convites enviados — todo o período"}
       descricao={
         temPeriodo
-          ? "Contatos cujo convite de conexão (data real) caiu dentro do período selecionado — mesmo contato do card \"Convites enviados\" da aba Funil & Conversão."
+          ? 'Contatos cujo convite de conexão (data real) caiu dentro do período selecionado — mesmo contato do card "Convites enviados" da aba Funil & Conversão.'
           : "Status atual 'Convite enviado' ou qualquer etapa posterior da cadência — nunca histórico."
       }
       etapa="Convite enviado"

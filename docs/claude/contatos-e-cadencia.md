@@ -435,16 +435,16 @@ Botão "Registrar" no cabeçalho do card reaproveita `AcoesRapidasContato`
 
 ## Tabela de compatibilidade — status legados (reestruturação de ponta a ponta, 2026-08-08)
 
-| Status legado | Tratamento | Automático? | Observação |
-|---|---|---|---|
-| Não abordado | → Não conectado | Sim (alias) | Inequívoco, mesmo significado |
-| Abordado, 1º/2º MENSAGEM ENVIADA | → Em nutrição | Sim (alias) | Inequívoco |
-| Não aceitou | → Convite enviado | Sim (alias) | Inequívoco — não implica evidência |
-| Reunião agendada | → Agendado | Sim (alias) | Inequívoco, pedido explícito |
-| Reunião realizada, Oportunidade criada | → Em proposta | Sim (alias) | Inferência razoável, não confirmada explicitamente — 0 contatos reais |
-| Cliente | → Ganho | Sim (alias) | Inequívoco — mesma semântica de fechamento positivo |
-| E-mail enviado, Follow-up necessário | → Em nutrição | Sim (alias) | Implicavam evidência de comunicação (herdado de 2026-08-07) |
-| **Respondeu, Em conversa** | **Nenhum** | **Não** | **AMBÍGUO** — status isolado não decide nutrição vs. agendamento; 8 contatos reais em "Respondeu" recomendados para revisão manual |
+| Status legado                          | Tratamento        | Automático? | Observação                                                                                                                         |
+| -------------------------------------- | ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Não abordado                           | → Não conectado   | Sim (alias) | Inequívoco, mesmo significado                                                                                                      |
+| Abordado, 1º/2º MENSAGEM ENVIADA       | → Em nutrição     | Sim (alias) | Inequívoco                                                                                                                         |
+| Não aceitou                            | → Convite enviado | Sim (alias) | Inequívoco — não implica evidência                                                                                                 |
+| Reunião agendada                       | → Agendado        | Sim (alias) | Inequívoco, pedido explícito                                                                                                       |
+| Reunião realizada, Oportunidade criada | → Em proposta     | Sim (alias) | Inferência razoável, não confirmada explicitamente — 0 contatos reais                                                              |
+| Cliente                                | → Ganho           | Sim (alias) | Inequívoco — mesma semântica de fechamento positivo                                                                                |
+| E-mail enviado, Follow-up necessário   | → Em nutrição     | Sim (alias) | Implicavam evidência de comunicação (herdado de 2026-08-07)                                                                        |
+| **Respondeu, Em conversa**             | **Nenhum**        | **Não**     | **AMBÍGUO** — status isolado não decide nutrição vs. agendamento; 8 contatos reais em "Respondeu" recomendados para revisão manual |
 
 ## [DECIDIDO] Regras de qualidade de dados (validações)
 

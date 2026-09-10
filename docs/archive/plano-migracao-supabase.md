@@ -71,18 +71,18 @@
 
 ## 6. Registros importados
 
-| Tabela | Backup | Importados |
-|---|---|---|
-| empresas | 45 | 45 |
-| contatos | 2866 | 2866 |
-| responsaveis | 3 | 3 |
-| config_listas | 40 | 40 |
-| modelos_mensagem | 4 | 4 |
-| oportunidades | 2 | 2 |
-| tarefas | 1 | 1 |
-| interacoes | 0 | 0 |
-| negocios | ausente no backup (tabela não existia no banco antigo) | 0 |
-| negocios_contatos | ausente no backup | 0 |
+| Tabela            | Backup                                                 | Importados |
+| ----------------- | ------------------------------------------------------ | ---------- |
+| empresas          | 45                                                     | 45         |
+| contatos          | 2866                                                   | 2866       |
+| responsaveis      | 3                                                      | 3          |
+| config_listas     | 40                                                     | 40         |
+| modelos_mensagem  | 4                                                      | 4          |
+| oportunidades     | 2                                                      | 2          |
+| tarefas           | 1                                                      | 1          |
+| interacoes        | 0                                                      | 0          |
+| negocios          | ausente no backup (tabela não existia no banco antigo) | 0          |
+| negocios_contatos | ausente no backup                                      | 0          |
 
 Verificado após a importação: 0 relacionamentos quebrados
 (`contatos.empresa_id` sempre aponta para uma `empresas.id` existente), distribuição
@@ -137,7 +137,7 @@ insere o que ainda não existir no destino.
    ele, confirmar que aparece).
 5. Editar `canais_conversa` de um contato (LinkedIn/WhatsApp/E-mail), salvar, recarregar
    a página e confirmar que persiste — o erro antigo
-   *"Could not find the 'canais_conversa' column"* não deve mais aparecer.
+   _"Could not find the 'canais_conversa' column"_ não deve mais aparecer.
 6. Abrir `/empresas`, uma empresa individual, um contato individual, `/negocios`
    (deve carregar vazio, sem erro 404), `/tarefas`, `/oportunidades`.
 
@@ -162,7 +162,7 @@ insere o que ainda não existir no destino.
 ## 12. Riscos restantes
 
 - **Bug de permissão na CLI do Supabase**: `supabase db push` e `supabase migration
-  list` retornam 403 ("login role") mesmo com a conta correta (Owner, MFA ativo,
+list` retornam 403 ("login role") mesmo com a conta correta (Owner, MFA ativo,
   Personal Access Token de escopo completo) — usamos a Management API diretamente
   (`db/query` endpoint) como contorno. Isso funciona bem para SQL avulso, mas significa
   que o fluxo padrão `supabase db push` da CLI não está disponível hoje para este

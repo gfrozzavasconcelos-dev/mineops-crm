@@ -153,23 +153,23 @@ A regra oficial é mais restrita do que uma tabela "1 prazo por status": **só
 mexem no campo, a não ser que o contato esteja **saindo** da cadência
 automática (nesse caso o campo é limpo, não recalculado):
 
-| Status | Follow-up automático | Preenche 1ª abordagem? |
-|---|---|---|
-| Não abordado | não define | não |
-| Convite enviado | hoje + 2 dias | sim |
-| 1º MENSAGEM ENVIADA | hoje + 7 dias | sim |
-| 2º MENSAGEM ENVIADA | hoje + 7 dias | sim |
-| Respondeu | não define automaticamente* | sim |
-| E-mail enviado | não define automaticamente* | sim |
-| Apresentação enviada | não define automaticamente* | sim |
-| Follow-up necessário | não define automaticamente* | sim |
-| Reunião agendada | não define automaticamente* | sim |
-| Reunião realizada | não define automaticamente* | sim |
-| Oportunidade criada | não define automaticamente* | sim |
-| Sem interesse | não define automaticamente* | sim |
-| Sem fit | não define automaticamente* | não** |
-| Perdido | não define automaticamente* | sim |
-| Cliente | não define automaticamente* | sim |
+| Status               | Follow-up automático        | Preenche 1ª abordagem? |
+| -------------------- | --------------------------- | ---------------------- |
+| Não abordado         | não define                  | não                    |
+| Convite enviado      | hoje + 2 dias               | sim                    |
+| 1º MENSAGEM ENVIADA  | hoje + 7 dias               | sim                    |
+| 2º MENSAGEM ENVIADA  | hoje + 7 dias               | sim                    |
+| Respondeu            | não define automaticamente* | sim                    |
+| E-mail enviado       | não define automaticamente* | sim                    |
+| Apresentação enviada | não define automaticamente* | sim                    |
+| Follow-up necessário | não define automaticamente* | sim                    |
+| Reunião agendada     | não define automaticamente* | sim                    |
+| Reunião realizada    | não define automaticamente* | sim                    |
+| Oportunidade criada  | não define automaticamente* | sim                    |
+| Sem interesse        | não define automaticamente* | sim                    |
+| Sem fit              | não define automaticamente* | não**                  |
+| Perdido              | não define automaticamente* | sim                    |
+| Cliente              | não define automaticamente* | sim                    |
 
 `*` "Não define automaticamente" significa: se o contato **vinha** de
 "Convite enviado"/"1º MENSAGEM ENVIADA"/"2º MENSAGEM ENVIADA" (a cadência
@@ -240,7 +240,7 @@ motivo forte.
   Supabase.
 - Configure RLS adequadamente na tabela `contatos` antes de usar esta
   extensão com dados reais — hoje a política é aberta (`FOR ALL USING
-  (true)`), então qualquer pessoa com a chave anon tem acesso de
+(true)`), então qualquer pessoa com a chave anon tem acesso de
   leitura/escrita irrestrito. Ver `docs/plano-rls-crm-simul8.md`.
 - Esta extensão **não automatiza** ações dentro do LinkedIn (envio de convite,
   mensagem, navegação automática, coleta de listas de pessoas) — todas as
@@ -322,7 +322,7 @@ de fallback:
    `chrome.tabs.onActivated` (troca de aba), `chrome.runtime.onInstalled` e
    `chrome.runtime.onStartup` (cobre abas do LinkedIn já abertas antes da
    extensão ser instalada/atualizada — a injeção declarativa só roda em
-   carregamentos de página *novos*).
+   carregamentos de página _novos_).
 4. **Ícone da extensão**: clicar nele, numa aba de perfil do LinkedIn, chama
    `ensureLinkedInContentScript` e manda o painel abrir (`EC_CRM_OPEN_PANEL`)
    — funciona mesmo se as camadas 1–3 falharem por qualquer motivo. Fora do

@@ -107,7 +107,11 @@ test("useDashboardData: 2 consultas INDEPENDENTES (useQuery), nunca Promise.all/
   assert.ok(match, "deveria encontrar a função useDashboardData");
   const corpo = match[0];
   const ocorrenciasUseQuery = (corpo.match(/useQuery\(/g) || []).length;
-  assert.equal(ocorrenciasUseQuery, 2, "deveria haver exatamente 2 chamadas useQuery independentes (contatosQ, agregadosQ)");
+  assert.equal(
+    ocorrenciasUseQuery,
+    2,
+    "deveria haver exatamente 2 chamadas useQuery independentes (contatosQ, agregadosQ)",
+  );
   assert.doesNotMatch(corpo, /Promise\.all/);
   assert.doesNotMatch(corpo, /useQueries\(/);
 });

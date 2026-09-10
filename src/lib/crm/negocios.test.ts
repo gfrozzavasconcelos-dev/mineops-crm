@@ -21,7 +21,9 @@ import {
   getSituacaoNegociosEmpresa,
   STATUS_NEGOCIO_ALIASES,
   STATUS_NEGOCIO_EM_ABERTO,
-  isNegocioAtivo, validarPrazoNegocio, proximaAcaoNegocio,
+  isNegocioAtivo,
+  validarPrazoNegocio,
+  proximaAcaoNegocio,
   type NegocioView,
 } from "./negocios";
 import { STATUS_NEGOCIO } from "./constants";
@@ -37,8 +39,15 @@ test("STATUS_NEGOCIO são exatamente os 3 status contratuais oficiais, nesta ord
 
 test("normalizarStatusNegocio: qualquer status legado de pré-venda (não-Perdida) vira 'Ativo' — nunca esconde negócio real como encerrado", () => {
   for (const legado of [
-    "Proposta em preparação", "Proposta enviada", "Em negociação", "Aguardando retorno",
-    "Reunião de negociação agendada", "Ajuste de proposta solicitado", "Aprovada", "Pausada", "Ganha",
+    "Proposta em preparação",
+    "Proposta enviada",
+    "Em negociação",
+    "Aguardando retorno",
+    "Reunião de negociação agendada",
+    "Ajuste de proposta solicitado",
+    "Aprovada",
+    "Pausada",
+    "Ganha",
   ]) {
     assert.equal(normalizarStatusNegocio(legado), "Ativo", `"${legado}" deveria virar "Ativo"`);
   }
@@ -66,7 +75,10 @@ test("isStatusNegocioOficial aceita só os 3 status oficiais", () => {
 test("getOpcoesStatusNegocioComLegado: sem valor legado, devolve só os 3 oficiais; com legado, acrescenta só o valor atual", () => {
   assert.deepEqual(getOpcoesStatusNegocioComLegado(null), STATUS_NEGOCIO);
   assert.deepEqual(getOpcoesStatusNegocioComLegado("Ativo"), STATUS_NEGOCIO);
-  assert.deepEqual(getOpcoesStatusNegocioComLegado("Em negociação"), [...STATUS_NEGOCIO, "Em negociação"]);
+  assert.deepEqual(getOpcoesStatusNegocioComLegado("Em negociação"), [
+    ...STATUS_NEGOCIO,
+    "Em negociação",
+  ]);
 });
 
 // ---------------------------------------------------------------------------
@@ -166,7 +178,10 @@ test("STATUS_NEGOCIO_EM_ABERTO é a união de Ativo + Em renovação (nunca Ence
 
 test("getSituacaoNegociosEmpresa: prioridade em_renovacao > ativo > encerrado > sem_negocio", () => {
   assert.equal(getSituacaoNegociosEmpresa([]).statusResumo, "sem_negocio");
-  assert.equal(getSituacaoNegociosEmpresa([{ status: "Encerrado", valor_total: 100 }]).statusResumo, "encerrado");
+  assert.equal(
+    getSituacaoNegociosEmpresa([{ status: "Encerrado", valor_total: 100 }]).statusResumo,
+    "encerrado",
+  );
   assert.equal(
     getSituacaoNegociosEmpresa([
       { status: "Encerrado", valor_total: 100 },
@@ -215,16 +230,31 @@ test("(5/6/7) validarPrazoNegocio: negócio ATIVO exige próxima ação, data e 
   const base = { status: "Ativo" };
   assert.match(validarPrazoNegocio(base)!, /próxima ação/i);
   assert.match(validarPrazoNegocio({ ...base, proxima_acao: "Enviar contrato" })!, /data/i);
-  assert.match(validarPrazoNegocio({ ...base, proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20" })!, /prioridade/i);
+  assert.match(
+    validarPrazoNegocio({
+      ...base,
+      proxima_acao: "Enviar contrato",
+      proximo_followup: "2026-07-20",
+    })!,
+    /prioridade/i,
+  );
   assert.equal(
-    validarPrazoNegocio({ ...base, proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20", prioridade: "Média" }),
+    validarPrazoNegocio({
+      ...base,
+      proxima_acao: "Enviar contrato",
+      proximo_followup: "2026-07-20",
+      prioridade: "Média",
+    }),
     null,
   );
 });
 
 test("validarPrazoNegocio: prioridade fora da lista oficial é rejeitada", () => {
   const erro = validarPrazoNegocio({
-    status: "Ativo", proxima_acao: "Enviar contrato", proximo_followup: "2026-07-20", prioridade: "Crítica",
+    status: "Ativo",
+    proxima_acao: "Enviar contrato",
+    proximo_followup: "2026-07-20",
+    prioridade: "Crítica",
   });
   assert.match(erro!, /prioridade/i);
 });
@@ -249,7 +279,11 @@ test("proximaAcaoNegocio: com a flag false, proxima_acao/prioridade são SEMPRE 
 
 test("proximaAcaoNegocio: com a flag true, usa proxima_acao/prioridade reais", () => {
   const n = { proximo_followup: "2026-07-20", proxima_acao: "Ligar", prioridade: "Alta" };
-  assert.deepEqual(proximaAcaoNegocio(n, true), { dataPrevista: "2026-07-20", prioridade: "Alta", proximoPasso: "Ligar" });
+  assert.deepEqual(proximaAcaoNegocio(n, true), {
+    dataPrevista: "2026-07-20",
+    prioridade: "Alta",
+    proximoPasso: "Ligar",
+  });
 });
 
 test("proximaAcaoNegocio: proximo_followup null nunca lança, dataPrevista vira null", () => {

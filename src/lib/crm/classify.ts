@@ -127,8 +127,18 @@ function containsAny(texto: string, keywords: string[]): boolean {
 // ---------------------------------------------------------------------------
 
 export type SenioridadeOficial =
-  | "C-Level" | "VP" | "Diretor" | "Head" | "Superintendente" | "Gerente"
-  | "Coordenador" | "Especialista" | "Analista" | "Supervisor" | "Técnico" | "Outro";
+  | "C-Level"
+  | "VP"
+  | "Diretor"
+  | "Head"
+  | "Superintendente"
+  | "Gerente"
+  | "Coordenador"
+  | "Especialista"
+  | "Analista"
+  | "Supervisor"
+  | "Técnico"
+  | "Outro";
 
 // "Managing Director" não entra aqui de propósito: sem contexto adicional não dá para
 // confirmar que é o executivo máximo da empresa, então cai em "Diretor" (via a palavra
@@ -137,29 +147,73 @@ export type SenioridadeOficial =
 // "president" como substring e seria classificado incorretamente como C-Level (ver
 // isPresidenteChefeExecutivo, que trata esse caso separadamente).
 const SENIORIDADE_C_LEVEL = [
-  "ceo","cfo","coo","cio","cto","cco","chro","chief",
-  "founder","co-founder","cofounder","sócio","socio","partner",
+  "ceo",
+  "cfo",
+  "coo",
+  "cio",
+  "cto",
+  "cco",
+  "chro",
+  "chief",
+  "founder",
+  "co-founder",
+  "cofounder",
+  "sócio",
+  "socio",
+  "partner",
 ];
 const VICE_PRESIDENTE_REGEX = /vice[\s-]?president(e)?/g;
 /** "Presidente"/"President" contam como C-Level, exceto quando fazem parte de "Vice President" (aí é VP). */
 function isPresidenteChefeExecutivo(texto: string): boolean {
   return containsAny(texto.replace(VICE_PRESIDENTE_REGEX, ""), ["presidente", "president"]);
 }
-const SENIORIDADE_VP = ["vice president","vice-president","vice presidente","vice-presidente","vicepresidente","vp"];
-const SENIORIDADE_DIRETOR = ["diretor","diretora","director","directora","dirección","direccion","direção","direcao"];
+const SENIORIDADE_VP = [
+  "vice president",
+  "vice-president",
+  "vice presidente",
+  "vice-presidente",
+  "vicepresidente",
+  "vp",
+];
+const SENIORIDADE_DIRETOR = [
+  "diretor",
+  "diretora",
+  "director",
+  "directora",
+  "dirección",
+  "direccion",
+  "direção",
+  "direcao",
+];
 // "Lead" isolado fica de fora de propósito: títulos como "Technical Lead"/"Team Lead"
 // costumam ser cargo técnico/individual contributor, não liderança de área (Head).
 // "Leader" (EN) entra aqui, paralelo a "líder"/"lider" (PT) — mesma equivalência
 // PT/EN, sem mudar a distinção já existente e deliberada entre "Lead" (fora daqui)
 // e "Leader"/"líder" (aqui). Auditoria de 2026-08-13, Seção 3 do pedido.
-const SENIORIDADE_HEAD = ["head of","head","líder","lider","leader"];
-const SENIORIDADE_SUPERINTENDENTE = ["superintendente","superintendent"];
+const SENIORIDADE_HEAD = ["head of", "head", "líder", "lider", "leader"];
+const SENIORIDADE_SUPERINTENDENTE = ["superintendente", "superintendent"];
 // "Chefe" (ex.: "Chefe de departamento", listado no CLAUDE.md como equivalente a
 // Diretor/Gerente) mapeia para o bucket "Gerente" — não tem categoria própria.
-const SENIORIDADE_GERENTE = ["gerente geral","general manager","gerente","manager","gerência","gerencia","jefe","chefe"];
+const SENIORIDADE_GERENTE = [
+  "gerente geral",
+  "general manager",
+  "gerente",
+  "manager",
+  "gerência",
+  "gerencia",
+  "jefe",
+  "chefe",
+];
 const SENIORIDADE_COORDENADOR = [
-  "coordenador","coordenadora","coordinator","coordinador","coordinadora",
-  "coordenação","coordenacao","coordinación","coordinacion",
+  "coordenador",
+  "coordenadora",
+  "coordinator",
+  "coordinador",
+  "coordinadora",
+  "coordenação",
+  "coordenacao",
+  "coordinación",
+  "coordinacion",
 ];
 // Auditoria de 2026-08-13 (Seção 3 do pedido) — bucket "Especialista" passa a
 // acolher os títulos de contribuidor individual sênior que a taxonomia oficial
@@ -173,16 +227,36 @@ const SENIORIDADE_COORDENADOR = [
 // "Engineering" também — "Engineering Analyst" precisa continuar caindo em
 // Analista, não aqui, então o match usa \b explícito).
 const SENIORIDADE_ESPECIALISTA = [
-  "especialista","specialist","consultor","consultant","expert","advisor","assessor","assesora",
-  "associate","associado","associada","master","staff","fellow","principal","sme",
-  "subject matter expert","black belt","master black belt","lead","team lead","technical lead",
-  "engineering professional","technical professional",
+  "especialista",
+  "specialist",
+  "consultor",
+  "consultant",
+  "expert",
+  "advisor",
+  "assessor",
+  "assesora",
+  "associate",
+  "associado",
+  "associada",
+  "master",
+  "staff",
+  "fellow",
+  "principal",
+  "sme",
+  "subject matter expert",
+  "black belt",
+  "master black belt",
+  "lead",
+  "team lead",
+  "technical lead",
+  "engineering professional",
+  "technical professional",
 ];
 /** "Engineer"/"Engenheiro" com fronteira de palavra EXPLÍCITA — nunca via containsAny (que trataria como substring e bateria dentro de "Engineering", quebrando "Engineering Analyst"). */
 const SENIORIDADE_ENGENHEIRO_REGEX = /\b(engenheiro|engenheira|ingeniero|ingeniera|engineer)\b/;
-const SENIORIDADE_ANALISTA = ["analista","analyst"];
-const SENIORIDADE_SUPERVISOR = ["supervisor","supervisora"];
-const SENIORIDADE_TECNICO = ["técnico","tecnico","técnica","tecnica","technician"];
+const SENIORIDADE_ANALISTA = ["analista", "analyst"];
+const SENIORIDADE_SUPERVISOR = ["supervisor", "supervisora"];
+const SENIORIDADE_TECNICO = ["técnico", "tecnico", "técnica", "tecnica", "technician"];
 
 /**
  * Senioridades que contam como liderança na régua de prioridade.
@@ -210,14 +284,16 @@ const SENIORIDADES_LIDERANCA: SenioridadeOficial[] = [
 // ordem oficial (a primeira que bater vence).
 
 function classificarSenioridadePorTexto(texto: string): SenioridadeOficial {
-  if (containsAny(texto, SENIORIDADE_C_LEVEL) || isPresidenteChefeExecutivo(texto)) return "C-Level";
+  if (containsAny(texto, SENIORIDADE_C_LEVEL) || isPresidenteChefeExecutivo(texto))
+    return "C-Level";
   if (containsAny(texto, SENIORIDADE_VP)) return "VP";
   if (containsAny(texto, SENIORIDADE_DIRETOR)) return "Diretor";
   if (containsAny(texto, SENIORIDADE_HEAD)) return "Head";
   if (containsAny(texto, SENIORIDADE_SUPERINTENDENTE)) return "Superintendente";
   if (containsAny(texto, SENIORIDADE_GERENTE)) return "Gerente";
   if (containsAny(texto, SENIORIDADE_COORDENADOR)) return "Coordenador";
-  if (containsAny(texto, SENIORIDADE_ESPECIALISTA) || SENIORIDADE_ENGENHEIRO_REGEX.test(texto)) return "Especialista";
+  if (containsAny(texto, SENIORIDADE_ESPECIALISTA) || SENIORIDADE_ENGENHEIRO_REGEX.test(texto))
+    return "Especialista";
   if (containsAny(texto, SENIORIDADE_ANALISTA)) return "Analista";
   if (containsAny(texto, SENIORIDADE_SUPERVISOR)) return "Supervisor";
   if (containsAny(texto, SENIORIDADE_TECNICO)) return "Técnico";
@@ -272,7 +348,11 @@ export function classificarContato(cargo: string, area?: string | null): Priorid
   // classificarAreaContato sempre retorna uma área válida, mesmo sem nenhum indício no
   // texto (fallback "Operações") — "fallback: true" é o único jeito de distinguir uma
   // área operacional de fato confirmada de um "chute" genérico antes de dar prioridade alta/média.
-  const { fallback } = classificarAreaContatoDetalhado({ cargo, areaOriginal: area ?? null, senioridade });
+  const { fallback } = classificarAreaContatoDetalhado({
+    cargo,
+    areaOriginal: area ?? null,
+    senioridade,
+  });
   const isAreaRelevante = !fallback;
 
   // "Especialista sênior" é Alta; "Especialista" sem o qualificador é Média (ver
@@ -305,9 +385,30 @@ export function classificarContato(cargo: string, area?: string | null): Priorid
 // só reconhece um canal quando o texto de entrada o menciona explicitamente.
 // ---------------------------------------------------------------------------
 
-const CANAL_LINKEDIN_ALIASES = ["linkedin", "li", "inmail", "mensagem linkedin", "conexao linkedin", "conexão linkedin"];
-const CANAL_WHATSAPP_ALIASES = ["whatsapp", "whats", "zap", "telefone", "celular", "mensagem whatsapp"];
-const CANAL_EMAIL_ALIASES = ["e-mail", "email", "mail", "correio", "correio eletronico", "correio eletrônico"];
+const CANAL_LINKEDIN_ALIASES = [
+  "linkedin",
+  "li",
+  "inmail",
+  "mensagem linkedin",
+  "conexao linkedin",
+  "conexão linkedin",
+];
+const CANAL_WHATSAPP_ALIASES = [
+  "whatsapp",
+  "whats",
+  "zap",
+  "telefone",
+  "celular",
+  "mensagem whatsapp",
+];
+const CANAL_EMAIL_ALIASES = [
+  "e-mail",
+  "email",
+  "mail",
+  "correio",
+  "correio eletronico",
+  "correio eletrônico",
+];
 
 function normalizarTokenCanal(token: string): CanalConversa | null {
   const chave = token.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -323,7 +424,9 @@ function normalizarTokenCanal(token: string): CanalConversa | null {
  * array) para os canais oficiais de conversa (CANAIS_CONVERSA). Remove duplicados e
  * ignora tokens desconhecidos sem quebrar. Retorna array vazio se não houver canal.
  */
-export function normalizarCanaisConversa(valor: string | string[] | null | undefined): CanalConversa[] {
+export function normalizarCanaisConversa(
+  valor: string | string[] | null | undefined,
+): CanalConversa[] {
   if (!valor) return [];
   const tokens = Array.isArray(valor) ? valor : valor.split(/[,/+;]| e | and /gi);
   const resultado = new Set<CanalConversa>();

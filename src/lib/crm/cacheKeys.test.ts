@@ -143,10 +143,7 @@ const INTERACOES: readonly Chave[] = [
   ["importar", "interacoes"],
 ];
 
-const RESPONSAVEIS: readonly Chave[] = [
-  ["responsaveis"],
-  ["responsaveis", "completo"],
-];
+const RESPONSAVEIS: readonly Chave[] = [["responsaveis"], ["responsaveis", "completo"]];
 
 // Universo completo: usado para o teste de CONTENÇÃO — tudo que não pertence
 // ao conjunto de uma entidade tem de continuar válido depois de invalidá-la.

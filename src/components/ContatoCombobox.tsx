@@ -3,12 +3,24 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import { sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
 import { Check, ChevronsUpDown, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type ContatoOpcao = { id: string; nome: string; empresa_id: string | null; cargo: string | null };
+export type ContatoOpcao = {
+  id: string;
+  nome: string;
+  empresa_id: string | null;
+  cargo: string | null;
+};
 
 const LIMITE_RESULTADOS = 30;
 
@@ -54,7 +66,10 @@ export function ContatoCombobox({
   }, [busca]);
 
   useEffect(() => {
-    if (!open) { setBusca(""); setBuscaDebounced(""); }
+    if (!open) {
+      setBusca("");
+      setBuscaDebounced("");
+    }
   }, [open]);
 
   // Resolve só o contato já vinculado, por id — nunca a base inteira. Mantém o
@@ -75,7 +90,11 @@ export function ContatoCombobox({
     staleTime: 5 * 60_000,
   });
 
-  const { data: resultados = [], isLoading, isError } = useQuery({
+  const {
+    data: resultados = [],
+    isLoading,
+    isError,
+  } = useQuery({
     queryKey: ["contato-combobox-busca", buscaDebounced, empresaId ?? null],
     queryFn: async ({ signal }) => {
       let q = supabase
@@ -137,7 +156,11 @@ export function ContatoCombobox({
                 tabIndex={0}
                 title="Limpar seleção"
                 aria-label="Limpar seleção"
-                onClick={(e) => { e.stopPropagation(); onChange(null); triggerRef.current?.focus(); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onChange(null);
+                  triggerRef.current?.focus();
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
@@ -156,7 +179,11 @@ export function ContatoCombobox({
       </PopoverTrigger>
       <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
         <Command shouldFilter={false}>
-          <CommandInput placeholder="Nome, cargo ou e-mail…" value={busca} onValueChange={setBusca} />
+          <CommandInput
+            placeholder="Nome, cargo ou e-mail…"
+            value={busca}
+            onValueChange={setBusca}
+          />
           <CommandList>
             {isLoading && (
               <div className="py-6 flex items-center justify-center text-sm text-muted-foreground gap-2">
@@ -164,20 +191,25 @@ export function ContatoCombobox({
               </div>
             )}
             {!isLoading && isError && (
-              <div className="py-6 text-center text-sm text-destructive">Erro ao buscar contatos — tente novamente.</div>
+              <div className="py-6 text-center text-sm text-destructive">
+                Erro ao buscar contatos — tente novamente.
+              </div>
             )}
-            {!isLoading && !isError && (
-              <CommandEmpty>Nenhum contato encontrado.</CommandEmpty>
-            )}
+            {!isLoading && !isError && <CommandEmpty>Nenhum contato encontrado.</CommandEmpty>}
             {!isLoading && !isError && (
               <CommandGroup>
                 {resultados.map((c) => (
                   <CommandItem
                     key={c.id}
                     value={c.id}
-                    onSelect={() => { onChange(c); setOpen(false); }}
+                    onSelect={() => {
+                      onChange(c);
+                      setOpen(false);
+                    }}
                   >
-                    <Check className={cn("h-4 w-4", value === c.id ? "opacity-100" : "opacity-0")} />
+                    <Check
+                      className={cn("h-4 w-4", value === c.id ? "opacity-100" : "opacity-0")}
+                    />
                     <span className="truncate">
                       {c.nome}
                       {c.cargo && <span className="text-muted-foreground"> · {c.cargo}</span>}

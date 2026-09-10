@@ -28,13 +28,19 @@ test("(20) contato Alta + status ativo -> incluído; contato Alta + 'Cliente'/'P
   assert.equal(isContatoAltaPrioridadeAtiva({ prioridade: "Alta", status: "Em conversa" }), true);
   assert.equal(isContatoAltaPrioridadeAtiva({ prioridade: "Alta", status: "Cliente" }), false);
   assert.equal(isContatoAltaPrioridadeAtiva({ prioridade: "Alta", status: "Perdido" }), false);
-  assert.equal(isContatoAltaPrioridadeAtiva({ prioridade: "Alta", status: "Sem interesse" }), false);
+  assert.equal(
+    isContatoAltaPrioridadeAtiva({ prioridade: "Alta", status: "Sem interesse" }),
+    false,
+  );
   assert.equal(isContatoAltaPrioridadeAtiva({ prioridade: "Alta", status: "Sem fit" }), false);
 });
 
 test("(21) empresa Alta + status ativo -> incluída; empresa Alta + 'Cliente'/'Sem fit' -> excluída (regra própria de empresa: isEmpresaSemAtividadeComercial, distinta da de contato)", () => {
   assert.equal(isEmpresaAltaPrioridadeAtiva({ prioridade: "Alta", status: "Em mapeamento" }), true);
-  assert.equal(isEmpresaAltaPrioridadeAtiva({ prioridade: "Alta", status: "Em relacionamento" }), true);
+  assert.equal(
+    isEmpresaAltaPrioridadeAtiva({ prioridade: "Alta", status: "Em relacionamento" }),
+    true,
+  );
   assert.equal(isEmpresaAltaPrioridadeAtiva({ prioridade: "Alta", status: "Cliente" }), false);
   assert.equal(isEmpresaAltaPrioridadeAtiva({ prioridade: "Alta", status: "Sem fit" }), false);
   // "Pausada" não é um desfecho terminal (nem ganho nem perdido) — continua ativa.
@@ -50,9 +56,21 @@ test("(22) tarefa Alta + status ativo -> incluída; tarefa Alta + 'Concluída'/'
 
 test("(23) só conta prioridade === 'Alta' (valor exato do enum oficial) — 'Média'/'Baixa'/'Descartar' nunca contam, mesmo ativos", () => {
   for (const prioridade of ["Média", "Baixa", "Descartar", "alta", "ALTA", ""]) {
-    assert.equal(isContatoAltaPrioridadeAtiva({ prioridade, status: "Não abordado" }), false, `prioridade "${prioridade}" não deveria contar`);
-    assert.equal(isEmpresaAltaPrioridadeAtiva({ prioridade, status: "Em mapeamento" }), false, `prioridade "${prioridade}" não deveria contar`);
-    assert.equal(isTarefaAltaPrioridadeAtiva({ prioridade, status: "Aberta" }), false, `prioridade "${prioridade}" não deveria contar`);
+    assert.equal(
+      isContatoAltaPrioridadeAtiva({ prioridade, status: "Não abordado" }),
+      false,
+      `prioridade "${prioridade}" não deveria contar`,
+    );
+    assert.equal(
+      isEmpresaAltaPrioridadeAtiva({ prioridade, status: "Em mapeamento" }),
+      false,
+      `prioridade "${prioridade}" não deveria contar`,
+    );
+    assert.equal(
+      isTarefaAltaPrioridadeAtiva({ prioridade, status: "Aberta" }),
+      false,
+      `prioridade "${prioridade}" não deveria contar`,
+    );
   }
 });
 
@@ -94,19 +112,41 @@ test("(25) negocios/oportunidades nunca entram no total — não têm campo prio
 // (26)-(28) obterItensAltaPrioridade — listagem consolidada; mesmo total do card.
 // ---------------------------------------------------------------------------
 
-const EMPRESA_MAP = { "e1": "EC Projetos Cliente A", "e2": "Mineradora B" };
-const RESP_MAP = { "r1": "Ana", "r2": "Bruno" };
+const EMPRESA_MAP = { e1: "EC Projetos Cliente A", e2: "Mineradora B" };
+const RESP_MAP = { r1: "Ana", r2: "Bruno" };
 
 test("(26) obterItensAltaPrioridade monta os itens certos, com nome/empresa/responsável/status/data resolvidos via os maps", () => {
   const itens = obterItensAltaPrioridade({
     contatos: [
-      { id: "c1", nome: "João Silva", status: "Não abordado", prioridade: "Alta", empresa_id: "e1", proximo_followup: "2026-02-01", responsavel_id: "r1" },
+      {
+        id: "c1",
+        nome: "João Silva",
+        status: "Não abordado",
+        prioridade: "Alta",
+        empresa_id: "e1",
+        proximo_followup: "2026-02-01",
+        responsavel_id: "r1",
+      },
     ],
     empresas: [
-      { id: "e2", nome: "Mineradora B", status: "Em relacionamento", prioridade: "Alta", responsavel_id: "r2" },
+      {
+        id: "e2",
+        nome: "Mineradora B",
+        status: "Em relacionamento",
+        prioridade: "Alta",
+        responsavel_id: "r2",
+      },
     ],
     tarefas: [
-      { id: "t1", titulo: "Preparar proposta", status: "Aberta", prioridade: "Alta", empresa_id: "e2", data_vencimento: "2026-02-05", responsavel_id: "r1" },
+      {
+        id: "t1",
+        titulo: "Preparar proposta",
+        status: "Aberta",
+        prioridade: "Alta",
+        empresa_id: "e2",
+        data_vencimento: "2026-02-05",
+        responsavel_id: "r1",
+      },
     ],
     empresaMap: EMPRESA_MAP,
     respMap: RESP_MAP,
@@ -132,16 +172,48 @@ test("(26) obterItensAltaPrioridade monta os itens certos, com nome/empresa/resp
 test("(27) obterItensAltaPrioridade exclui os mesmos registros que calcularTotalAltaPrioridade excluiria — card e listagem sempre com o MESMO total", () => {
   const dados = {
     contatos: [
-      { id: "c1", nome: "A", status: "Não abordado", prioridade: "Alta", empresa_id: null, proximo_followup: null, responsavel_id: null },
-      { id: "c2", nome: "B", status: "Cliente", prioridade: "Alta", empresa_id: null, proximo_followup: null, responsavel_id: null },
+      {
+        id: "c1",
+        nome: "A",
+        status: "Não abordado",
+        prioridade: "Alta",
+        empresa_id: null,
+        proximo_followup: null,
+        responsavel_id: null,
+      },
+      {
+        id: "c2",
+        nome: "B",
+        status: "Cliente",
+        prioridade: "Alta",
+        empresa_id: null,
+        proximo_followup: null,
+        responsavel_id: null,
+      },
     ],
     empresas: [
       { id: "e1", nome: "C", status: "Em mapeamento", prioridade: "Alta", responsavel_id: null },
       { id: "e2", nome: "D", status: "Sem fit", prioridade: "Alta", responsavel_id: null },
     ],
     tarefas: [
-      { id: "t1", titulo: "E", status: "Aberta", prioridade: "Alta", empresa_id: null, data_vencimento: null, responsavel_id: null },
-      { id: "t2", titulo: "F", status: "Cancelada", prioridade: "Alta", empresa_id: null, data_vencimento: null, responsavel_id: null },
+      {
+        id: "t1",
+        titulo: "E",
+        status: "Aberta",
+        prioridade: "Alta",
+        empresa_id: null,
+        data_vencimento: null,
+        responsavel_id: null,
+      },
+      {
+        id: "t2",
+        titulo: "F",
+        status: "Cancelada",
+        prioridade: "Alta",
+        empresa_id: null,
+        data_vencimento: null,
+        responsavel_id: null,
+      },
     ],
   };
   const totalCard = calcularTotalAltaPrioridade(dados).total;
@@ -153,8 +225,24 @@ test("(27) obterItensAltaPrioridade exclui os mesmos registros que calcularTotal
 test("(28) obterItensAltaPrioridade deduplica por tipo+id — mesma linha aparecendo 2x (ex.: join acidental) conta uma única vez; ids iguais em tipos diferentes NUNCA colidem", () => {
   const itens = obterItensAltaPrioridade({
     contatos: [
-      { id: "dup", nome: "X", status: "Não abordado", prioridade: "Alta", empresa_id: null, proximo_followup: null, responsavel_id: null },
-      { id: "dup", nome: "X", status: "Não abordado", prioridade: "Alta", empresa_id: null, proximo_followup: null, responsavel_id: null },
+      {
+        id: "dup",
+        nome: "X",
+        status: "Não abordado",
+        prioridade: "Alta",
+        empresa_id: null,
+        proximo_followup: null,
+        responsavel_id: null,
+      },
+      {
+        id: "dup",
+        nome: "X",
+        status: "Não abordado",
+        prioridade: "Alta",
+        empresa_id: null,
+        proximo_followup: null,
+        responsavel_id: null,
+      },
     ],
     empresas: [
       // mesmo id "dup" que o contato acima — tipos diferentes, não deve ser tratado como duplicata.
@@ -170,14 +258,32 @@ test("(28) obterItensAltaPrioridade deduplica por tipo+id — mesma linha aparec
 });
 
 test("(29) obterItensAltaPrioridade nunca inclui negocios/oportunidades — a função não aceita essas chaves no input", () => {
-  const itens = obterItensAltaPrioridade({ contatos: [], empresas: [], tarefas: [], empresaMap: {}, respMap: {} });
+  const itens = obterItensAltaPrioridade({
+    contatos: [],
+    empresas: [],
+    tarefas: [],
+    empresaMap: {},
+    respMap: {},
+  });
   assert.equal(itens.length, 0);
-  assert.ok(!itens.some((i) => (i.tipo as string) === "negocio" || (i.tipo as string) === "oportunidade"));
+  assert.ok(
+    !itens.some((i) => (i.tipo as string) === "negocio" || (i.tipo as string) === "oportunidade"),
+  );
 });
 
 test("(30) responsavelNome cai para '—' quando responsavel_id é null/ausente do mapa (nunca undefined/crash)", () => {
   const itens = obterItensAltaPrioridade({
-    contatos: [{ id: "c1", nome: "A", status: "Não abordado", prioridade: "Alta", empresa_id: null, proximo_followup: null, responsavel_id: null }],
+    contatos: [
+      {
+        id: "c1",
+        nome: "A",
+        status: "Não abordado",
+        prioridade: "Alta",
+        empresa_id: null,
+        proximo_followup: null,
+        responsavel_id: null,
+      },
+    ],
     empresas: [],
     tarefas: [],
     empresaMap: {},

@@ -199,8 +199,8 @@ async function main() {
     em_2a_mensagem: porStatus["2º MENSAGEM ENVIADA"] ?? 0,
     // Teto por família desde 2026-08-11 (convite=3, agendamento=2) — nunca
     // mais um `.gte` fixo (ver estaNaCategoriaEspecialVerificacao).
-    verificacoes_convite_terminal: contatos.filter(
-      (c) => estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0, c.status),
+    verificacoes_convite_terminal: contatos.filter((c) =>
+      estaNaCategoriaEspecialVerificacao(c.verificacoes_convite ?? 0, c.status),
     ).length,
     verificacoes_convite_distribuicao: contar(contatos, (c) => String(c.verificacoes_convite ?? 0)),
   };
@@ -328,7 +328,9 @@ async function main() {
     (s) => !(STATUS_ABORDAGEM_OFICIAIS as readonly string[]).includes(s),
   );
   if (fora.length) {
-    console.log("\n--- Status FORA da régua oficial (hoje normalizam para o alias correspondente, ou 'Não conectado' em silêncio se desconhecido) ---");
+    console.log(
+      "\n--- Status FORA da régua oficial (hoje normalizam para o alias correspondente, ou 'Não conectado' em silêncio se desconhecido) ---",
+    );
     for (const s of fora) {
       console.log(
         `  ${String(porStatus[s]).padStart(6)}  "${s}"  -> normalizaria para "${normalizarStatusAbordagem(s)}"` +

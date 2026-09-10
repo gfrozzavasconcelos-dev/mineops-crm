@@ -344,14 +344,14 @@ usuário cobrindo 6 frentes independentes, todas concluídas no mesmo ciclo
   (`getTransicoesValidasStatus`), verificacoesAceite.ts (1 comentário/família),
   `views.ts`/`contatos/index.tsx` (filtro `apresentacao-enviada`, preservado
   nesta tarefa — utilidade para localizar o backlog legado), `indicadores-
-  comerciais.tsx` (KPI `apresentacoesEnviadas` e `MARCOS_HISTORICO`,
+comerciais.tsx` (KPI `apresentacoesEnviadas` e `MARCOS_HISTORICO`,
   preservados sem alteração nesta tarefa), extensão (`linkedin-utils.js`,
   regenerado via sync).
   > **Atualização (2026-08-27, limpeza de legado):** os 2 pontos acima já não
   > existem. `apresentacoesEnviadas`/`MARCOS_HISTORICO` foram removidos de
   > `indicadores-comerciais.tsx` em tarefa intermediária não documentada
   > aqui na época. O filtro `apresentacao-enviada` (`views.ts`/`contatos/
-  > index.tsx`) foi removido nesta tarefa — só servia para navegar o
+index.tsx`) foi removido nesta tarefa — só servia para navegar o
   > backlog legado; contato com esse literal continua acessível em
   > "Abordados"/busca. Nenhum dado real foi alterado por essa remoção.
 - **Cadência de verificação de aceite — REGRA COMERCIAL DEFINITIVA da
@@ -408,6 +408,7 @@ obrigatoriamente sequenciais): "Em nutrição" (comunicação passiva) e "Em
 agendamento" (abordagem direta) → "Agendado" → "Em proposta" → "Ganho"/
 "Perdido". "Apresentação enviada" continua oficial, ponte entre os dois
 caminhos, agora com a MESMA cadência (7+7 dias) de "Em agendamento".
+
 > **Superado em 2026-08-11** (ver entrada acima, mais recente): "Apresentação
 > enviada" removida de `STATUS_ABORDAGEM_OFICIAIS` — a régua caiu de 10 para
 > **9** status. Diagrama e texto aqui preservados como histórico da decisão
@@ -688,6 +689,7 @@ linhas**. Conclusão: a migration `20260724100000_rls_exige_autenticacao.sql`
 **foi aplicada** ao banco de produção.
 
 **Consequências práticas:**
+
 - Todo trecho da documentação que diz "a camada de RLS no banco ainda não foi
   fechada" / "RLS hoje está aberta" está **obsoleto**. O cabeçalho do próprio
   arquivo da migration ainda diz "NAO APLICADA ainda" — é enganoso, não
@@ -710,6 +712,7 @@ mapeia `401 -> SUPABASE_UNAUTHORIZED`, que cai exatamente nessa frase — a
 versão do repo não emite mais esse código.
 
 **Correções aplicadas nesta tarefa:**
+
 - `content.js`: mensagem de 403 reescrita para apontar a causa real e provável
   ("faça login com a mesma conta do CRM") em vez de mandar investigar
   RLS/chave. Nova mensagem dedicada `naoConfigurado` para
@@ -748,6 +751,7 @@ multiempresa numa única extensão de prospecção. Plano completo e decisões:
 `docs/claude/extensao-linkedin.md`.
 
 **Fase 0 — inventário e preservação:**
+
 - As três extensões de scraping viviam **só** em
   `Desktop\...\2. Extensão Prospecção Google Chrome\`, fora do Git. Copiadas
   para `extensions/archive/` (`linkedin-scr-v2`, `extension-v3`,
@@ -765,6 +769,7 @@ multiempresa numa única extensão de prospecção. Plano completo e decisões:
   sempre manuais. Contexto e risco aceito registrados em `extensao-linkedin.md`.
 
 **Fase 1 — correções na extensão ativa** (`LinkedIn Profile Extension/`):
+
 - `DEFAULT_CONFIG.crmUrl`: `http://localhost:8080` → `https://crm.ecprojetos.com.br`.
   Em instalação nova o botão "Abrir no CRM" apontava para um servidor de dev.
   Teste correspondente atualizado (`background.test.mjs`).
@@ -840,7 +845,7 @@ migration aplicada, nenhum dado real alterado, nenhum RLS alterado, sem push.
   `docs/claude/supabase-e-migrations.md`), não presumir aplicada só porque o
   arquivo existe.
 - Extensão LinkedIn: autenticada (Supabase Auth própria, não mais `anon
-  key`), ações manuais (nunca automáticas).
+key`), ações manuais (nunca automáticas).
 - RBAC: **não implementado** — decisão atual, não pendência esquecida.
 - Backfill `servicos_produtos`/SIMUL8: **executado em 2026-08-12** — ver
   seção "[ATUAL] Serviço/Produto habilitado + backfill global SIMUL8/
@@ -918,6 +923,7 @@ cadastradas — mesmo quando o nome era claramente uma empresa nova e legítima
 `docs/claude/importacao-exportacao.md` para o detalhamento completo.
 
 **Corrigido nesta tarefa:**
+
 - `resolverEmpresasDaImportacao` (`src/lib/crm/dedupe.ts`, reutiliza
   `identidadeEmpresa.ts`) — resolução em memória, sem query por linha:
   existing/new/ambiguous/invalid. Empresa ausente do CRM nunca invalida o
@@ -958,6 +964,7 @@ nunca decodifica, as duas representações da mesma URL nunca batiam. Ver
 `docs/claude/extensao-linkedin.md` para o detalhamento completo.
 
 **Corrigido nesta tarefa:**
+
 - Normalizador canônico único (`src/lib/crm/linkedinIdentity.ts`) —
   substitui as duas implementações divergentes que existiam em `dedupe.ts`.
   Decode repetido (cobre encoding duplicado), NFKC, hífen Unicode, slug
@@ -1087,6 +1094,7 @@ gravação real — e o `select` também nunca pedia a coluna de volta, então o
 valor exibido revertia para "Não definido" após qualquer refresh.
 
 **Corrigido nesta tarefa:**
+
 - Campo redesenhado como multivalorado: `servicos_produtos text[]`
   (substitui `servico_produto` — nunca aplicado, nunca funcional). Nova
   migration `20260717090000_contatos_servicos_produtos.sql` (criada, **não
@@ -1220,8 +1228,8 @@ Implementado nesta tarefa (ver commits — `git log --oneline` a partir de
 - **Empresas**: Commodity removida só da listagem (`/empresas`) — campo
   continua no banco/formulário/detalhe. Novo botão "Exportar contatos desta
   empresa" (`empresas/$id.tsx`). Filtros de Área/Status/busca (lógica AND)
-  + contador "X de Y" + "Exibir mais" por seção de contato — lógica pura em
-  `src/lib/crm/filtrosContatoEmpresa.ts`.
+  - contador "X de Y" + "Exibir mais" por seção de contato — lógica pura em
+    `src/lib/crm/filtrosContatoEmpresa.ts`.
 - **Exclusão de contatos**: mutation centralizada
   (`src/hooks/useExcluirContato.ts`) usada no perfil, na listagem e nos
   cards da empresa — nenhuma FK de `contatos(id)` é RESTRICT (confirmado nas
@@ -1254,6 +1262,7 @@ contato já cadastrado através dessa coluna (nunca de `linkedin`, a URL crua)
 ficava invisível para a extensão até alguém rodar o backfill à mão.
 
 **Corrigido:**
+
 - `src/lib/crm/dedupe.ts` ganhou `extrairSlugLinkedin` (mesma regra de
   `chrome-extension/linkedin-utils.js`, mesmo slug) — fonte TS compartilhada.
 - `scripts/import-contatos.ts` agora grava `linkedin_normalizado` no INSERT e
@@ -1307,14 +1316,15 @@ backfill, ou cadastrado/editado manualmente antes desta coluna existir)
 não era encontrado mesmo com `linkedin` (URL original) correto.
 
 **Corrigido/adicionado em `LinkedIn Profile Extension/`:**
+
 - Busca em 4 níveis (`background.js`, `handleGetContact`): (1)
   `linkedin_normalizado` exato; (2) campo `linkedin` original normalizado
   (novo — `buscarContatoPorLinkedinBruto`, filtro `ilike` barato + exato no
   cliente); (3) nome+empresa exigindo os dois; (4) nome sozinho, nunca
   confirma automaticamente (`possible_match`/`ambiguous`).
 - Resultado tipado: `exact_linkedin | linkedin_original_match |
-  linkedin_and_name | exact_name_and_company | possible_match | ambiguous |
-  not_found`, sempre com `contact`/`candidates`, `criterio`, `confianca`,
+linkedin_and_name | exact_name_and_company | possible_match | ambiguous |
+not_found`, sempre com `contact`/`candidates`, `criterio`, `confianca`,
   `conflitos` e `verificadoEm`. Erro de rede/permissão nunca vira
   `not_found` (`ok:false` intacto).
 - Desambiguação de colisão de slug (2+ contatos com o mesmo

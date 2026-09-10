@@ -91,6 +91,7 @@ conversa ativa/abordagem em outro componente ou página. Ver definição de
 diretamente esses contadores.
 
 ## [ATUAL] "Sem abordagem" (reestruturação de status/abordagem/cadência,
+
 2026-08-07) — renomeado de "Sem abordagem em andamento"
 
 `isEmpresaSemAbordagem` (situacao.ts): empresa com PELO MENOS UM contato

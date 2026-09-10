@@ -1,6 +1,16 @@
 import { toast } from "sonner";
-import { diasDeAtraso, isAtividadeHoje, isAtividadeAtrasada, isAtividadeFutura } from "@/lib/crm/atividades";
-import type { LinhaBase, AbordagemLinha, TarefaLinha, OportunidadeLinha } from "@/hooks/useAtividadesData";
+import {
+  diasDeAtraso,
+  isAtividadeHoje,
+  isAtividadeAtrasada,
+  isAtividadeFutura,
+} from "@/lib/crm/atividades";
+import type {
+  LinhaBase,
+  AbordagemLinha,
+  TarefaLinha,
+  OportunidadeLinha,
+} from "@/hooks/useAtividadesData";
 
 /**
  * Helpers de ordenação/filtro/exibição compartilhados entre a central completa
@@ -22,10 +32,12 @@ export type ViewJanela = "todas" | "hoje" | "atrasadas" | "futuras";
  */
 export function compararLinhas(a: LinhaBase, b: LinhaBase, viewJanela: ViewJanela): number {
   if (viewJanela === "hoje") {
-    const pa = rankPrioridade(a.prioridade), pb = rankPrioridade(b.prioridade);
+    const pa = rankPrioridade(a.prioridade),
+      pb = rankPrioridade(b.prioridade);
     if (pa !== pb) return pa - pb;
     if (a.tipoOrdem !== b.tipoOrdem) return a.tipoOrdem.localeCompare(b.tipoOrdem);
-    if (a.responsavelNome !== b.responsavelNome) return a.responsavelNome.localeCompare(b.responsavelNome);
+    if (a.responsavelNome !== b.responsavelNome)
+      return a.responsavelNome.localeCompare(b.responsavelNome);
     return a.empresaNome.localeCompare(b.empresaNome);
   }
   const atrasadaA = isAtividadeAtrasada(a);
@@ -40,13 +52,18 @@ export function compararLinhas(a: LinhaBase, b: LinhaBase, viewJanela: ViewJanel
     if (!b.dataPrevista) return -1;
     return a.dataPrevista < b.dataPrevista ? -1 : 1;
   }
-  const pa = rankPrioridade(a.prioridade), pb = rankPrioridade(b.prioridade);
+  const pa = rankPrioridade(a.prioridade),
+    pb = rankPrioridade(b.prioridade);
   if (pa !== pb) return pa - pb;
-  if (a.responsavelNome !== b.responsavelNome) return a.responsavelNome.localeCompare(b.responsavelNome);
+  if (a.responsavelNome !== b.responsavelNome)
+    return a.responsavelNome.localeCompare(b.responsavelNome);
   return a.empresaNome.localeCompare(b.empresaNome);
 }
 
-export function filtrarPorJanela<T extends { dataPrevista: string | null }>(linhas: T[], viewJanela: ViewJanela): T[] {
+export function filtrarPorJanela<T extends { dataPrevista: string | null }>(
+  linhas: T[],
+  viewJanela: ViewJanela,
+): T[] {
   if (viewJanela === "hoje") return linhas.filter((a) => isAtividadeHoje(a));
   if (viewJanela === "atrasadas") return linhas.filter((a) => isAtividadeAtrasada(a));
   if (viewJanela === "futuras") return linhas.filter((a) => isAtividadeFutura(a));
@@ -125,7 +142,8 @@ export function aplicarFiltrosComuns<T extends LinhaBase>(linhas: T[], opts: Fil
   return linhas.filter((l) => {
     if (opts.somentePrioridadeAlta && l.prioridade !== "Alta") return false;
     if (opts.prioridades.length > 0 && !opts.prioridades.includes(l.prioridade ?? "")) return false;
-    if (opts.responsaveis.length > 0 && !opts.responsaveis.includes(l.responsavelId ?? "none")) return false;
+    if (opts.responsaveis.length > 0 && !opts.responsaveis.includes(l.responsavelId ?? "none"))
+      return false;
     if (opts.empresas.length > 0 && !opts.empresas.includes(l.empresaId ?? "none")) return false;
     if (opts.dataDe && (!l.dataPrevista || l.dataPrevista < opts.dataDe)) return false;
     if (opts.dataAte && (!l.dataPrevista || l.dataPrevista > opts.dataAte)) return false;
@@ -140,12 +158,7 @@ export function aplicarFiltrosComuns<T extends LinhaBase>(linhas: T[], opts: Fil
  * módulo de entidade só para isto (busca é um conceito de UI, não de dedup).
  */
 export function normalizarBusca(texto: string): string {
-  return texto
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 function algumCampoContem(campos: (string | null | undefined)[], buscaNorm: string): boolean {
@@ -154,10 +167,14 @@ function algumCampoContem(campos: (string | null | undefined)[], buscaNorm: stri
 }
 
 /** Placeholder único da barra de busca das 3 naturezas — mesmo texto em Hoje e Atrasadas. */
-export const PLACEHOLDER_BUSCA_ATIVIDADES = "Buscar por contato, empresa, cargo, área ou próxima ação";
+export const PLACEHOLDER_BUSCA_ATIVIDADES =
+  "Buscar por contato, empresa, cargo, área ou próxima ação";
 
 export function buscaBateAbordagem(a: AbordagemLinha, buscaNorm: string): boolean {
-  return algumCampoContem([a.contatoNome, a.empresaNome, a.cargo, a.area, a.acaoRecomendada, a.responsavelNome], buscaNorm);
+  return algumCampoContem(
+    [a.contatoNome, a.empresaNome, a.cargo, a.area, a.acaoRecomendada, a.responsavelNome],
+    buscaNorm,
+  );
 }
 
 export function buscaBateTarefa(t: TarefaLinha, buscaNorm: string): boolean {
@@ -168,7 +185,10 @@ export function buscaBateTarefa(t: TarefaLinha, buscaNorm: string): boolean {
 }
 
 export function buscaBateOportunidade(o: OportunidadeLinha, buscaNorm: string): boolean {
-  return algumCampoContem([o.nome, o.empresaNome, o.etapaOuStatus, o.proximoPasso, o.responsavelNome], buscaNorm);
+  return algumCampoContem(
+    [o.nome, o.empresaNome, o.etapaOuStatus, o.proximoPasso, o.responsavelNome],
+    buscaNorm,
+  );
 }
 
 /**
@@ -193,7 +213,10 @@ export const FILTROS_ABORDAGEM_VAZIO: FiltrosAbordagem = {
   acoes: [],
 };
 
-export function aplicarFiltrosAbordagem(linhas: AbordagemLinha[], f: FiltrosAbordagem): AbordagemLinha[] {
+export function aplicarFiltrosAbordagem(
+  linhas: AbordagemLinha[],
+  f: FiltrosAbordagem,
+): AbordagemLinha[] {
   const contatoNorm = normalizarBusca(f.contato);
   const cargoAreaNorm = normalizarBusca(f.cargoArea);
   return linhas.filter((a) => {

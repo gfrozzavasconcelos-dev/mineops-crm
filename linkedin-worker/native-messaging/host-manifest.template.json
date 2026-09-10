@@ -3,7 +3,5 @@
   "description": "Worker local do MineOps CRM (LinkedIn Scr Extension) — coleta headless via Playwright, fora da janela do navegador do usuário.",
   "path": "__CAMINHO_ABSOLUTO_RUN_WORKER_CMD__",
   "type": "stdio",
-  "allowed_origins": [
-    "chrome-extension://__ID_DA_EXTENSAO__/"
-  ]
+  "allowed_origins": ["chrome-extension://__ID_DA_EXTENSAO__/"]
 }

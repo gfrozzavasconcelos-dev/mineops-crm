@@ -44,7 +44,10 @@ const URL_FEED = "https://www.linkedin.com/feed/";
 // chromium` dentro de linkedin-worker/).
 const CANAL_NAVEGADOR = process.env.PLAYWRIGHT_CHANNEL || "chrome";
 
-export async function abrirSessao({ userDataDir, headless }: OpcoesSessao): Promise<SessaoLinkedin> {
+export async function abrirSessao({
+  userDataDir,
+  headless,
+}: OpcoesSessao): Promise<SessaoLinkedin> {
   const context = await chromium.launchPersistentContext(userDataDir, {
     headless,
     channel: CANAL_NAVEGADOR,

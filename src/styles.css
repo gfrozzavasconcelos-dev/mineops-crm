@@ -230,7 +230,8 @@
   @supports not selector(::-webkit-scrollbar) {
     [data-sidebar="content"] {
       scrollbar-width: thin;
-      scrollbar-color: color-mix(in oklch, var(--color-sidebar-foreground) 22%, transparent) transparent;
+      scrollbar-color: color-mix(in oklch, var(--color-sidebar-foreground) 22%, transparent)
+        transparent;
     }
   }
 

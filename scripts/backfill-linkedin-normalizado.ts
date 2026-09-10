@@ -26,7 +26,10 @@
  * reportados, para revisão manual.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { analisarBackfillLinkedin, type ContatoLinkedinBackfill } from "../src/lib/crm/backfillLinkedin";
+import {
+  analisarBackfillLinkedin,
+  type ContatoLinkedinBackfill,
+} from "../src/lib/crm/backfillLinkedin";
 
 const args = process.argv.slice(2);
 const APLICAR = args.includes("--apply") || args.includes("--real");
@@ -58,7 +61,9 @@ const SUPABASE_KEY =
   envDotEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (.env.local ou .env).");
+  console.error(
+    "Faltam variáveis VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (.env.local ou .env).",
+  );
   process.exit(1);
 }
 console.log(
@@ -79,9 +84,12 @@ async function supaGetAllContatos(): Promise<{ rows: ContatoLinkedin[]; colunaEx
   const all: ContatoLinkedin[] = [];
   let colunaExiste = true;
   for (;;) {
-    let res = await fetch(`${SUPABASE_URL}/rest/v1/contatos?select=id,nome,linkedin,linkedin_normalizado&order=id`, {
-      headers: { ...restHeaders, Range: `${offset}-${offset + pageSize - 1}` },
-    });
+    let res = await fetch(
+      `${SUPABASE_URL}/rest/v1/contatos?select=id,nome,linkedin,linkedin_normalizado&order=id`,
+      {
+        headers: { ...restHeaders, Range: `${offset}-${offset + pageSize - 1}` },
+      },
+    );
     if (!res.ok) {
       const corpo = await res.text();
       if (/linkedin_normalizado/i.test(corpo)) {
@@ -113,7 +121,11 @@ async function supaPatchLinkedinNormalizado(id: string, slug: string): Promise<v
   if (!res.ok) throw new Error(`PATCH contatos/${id} falhou: ${res.status} ${await res.text()}`);
 }
 
-async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
+async function pMap<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, idx: number) => Promise<R>,
+): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
   async function worker() {
@@ -128,7 +140,9 @@ async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) 
 }
 
 async function main() {
-  console.log(`${APLICAR ? "[REAL] " : "[DRY-RUN] "}Preenchendo contatos.linkedin_normalizado a partir de linkedin…\n`);
+  console.log(
+    `${APLICAR ? "[REAL] " : "[DRY-RUN] "}Preenchendo contatos.linkedin_normalizado a partir de linkedin…\n`,
+  );
 
   const { rows: contatos, colunaExiste } = await supaGetAllContatos();
   console.log(`Contatos no banco: ${contatos.length}`);
@@ -141,20 +155,34 @@ async function main() {
   console.log();
 
   const analise = analisarBackfillLinkedin(contatos, colunaExiste);
-  const { jaNormalizados, semLinkedin, invalidos, colisoes, pendentes, atualizacoesPrevistas, erros: errosAnalise } = analise;
+  const {
+    jaNormalizados,
+    semLinkedin,
+    invalidos,
+    colisoes,
+    pendentes,
+    atualizacoesPrevistas,
+    erros: errosAnalise,
+  } = analise;
   const idsEmColisao = new Set(colisoes.flatMap((c) => c.contatos.map((x) => x.id)));
 
   console.log("================ PRÉVIA DO PREENCHIMENTO (DRY-RUN) ================");
   console.log(`Total analisado:                       ${analise.totalAnalisado}`);
-  console.log(`Já normalizados:                        ${jaNormalizados} (ignorados — nunca sobrescreve)`);
+  console.log(
+    `Já normalizados:                        ${jaNormalizados} (ignorados — nunca sobrescreve)`,
+  );
   console.log(`Sem linkedin preenchido:                ${semLinkedin} (nada a normalizar)`);
   console.log(`Pendentes (linkedin preenchido, ainda não normalizado): ${pendentes}`);
   console.log(`Inválidos (não reconhecido como /in/<slug>):            ${invalidos.length}`);
   console.log(
     `Colisões de slug/chave (entre pendentes, ou contra já normalizado): ${colisoes.length} (${idsEmColisao.size} contato(s), NÃO atualizados automaticamente)`,
   );
-  console.log(`Atualizações previstas (seguras para --apply):          ${atualizacoesPrevistas.length}`);
-  console.log(`Erros:                                   ${errosAnalise.length} (análise é só leitura — erros só podem ocorrer durante --apply)`);
+  console.log(
+    `Atualizações previstas (seguras para --apply):          ${atualizacoesPrevistas.length}`,
+  );
+  console.log(
+    `Erros:                                   ${errosAnalise.length} (análise é só leitura — erros só podem ocorrer durante --apply)`,
+  );
   console.log(`Nenhuma escrita foi realizada nesta prévia.`);
 
   if (colisoes.length > 0) {
@@ -197,16 +225,22 @@ async function main() {
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (!APLICAR) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply (depois da migration aplicada) para preencher de verdade.");
+    console.log(
+      "\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply (depois da migration aplicada) para preencher de verdade.",
+    );
     return;
   }
 
   if (!colunaExiste) {
-    console.error("\nERRO: a coluna linkedin_normalizado ainda não existe — aplique a migration antes de rodar com --apply.");
+    console.error(
+      "\nERRO: a coluna linkedin_normalizado ainda não existe — aplique a migration antes de rodar com --apply.",
+    );
     process.exit(1);
   }
 
-  console.log(`\nGravando linkedin_normalizado em ${atualizacoesPrevistas.length} contato(s) (colisões e inválidos ficam de fora)…`);
+  console.log(
+    `\nGravando linkedin_normalizado em ${atualizacoesPrevistas.length} contato(s) (colisões e inválidos ficam de fora)…`,
+  );
   let atualizados = 0;
   const errosGravacao: { id: string; motivo: string }[] = [];
   await pMap(atualizacoesPrevistas, 8, async (cand, i) => {
@@ -216,7 +250,8 @@ async function main() {
     } catch (e) {
       errosGravacao.push({ id: cand.id, motivo: e instanceof Error ? e.message : String(e) });
     }
-    if ((i + 1) % 200 === 0) console.log(`  … ${i + 1}/${atualizacoesPrevistas.length} processados`);
+    if ((i + 1) % 200 === 0)
+      console.log(`  … ${i + 1}/${atualizacoesPrevistas.length} processados`);
   });
 
   console.log("\n================ RESULTADO ================");

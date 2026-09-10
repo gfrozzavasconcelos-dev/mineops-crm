@@ -355,7 +355,11 @@ async function fetchContagemAgregadaLeads(
   });
   if (error) throw error;
   const mapa = new Map<string, number>();
-  for (const linha of (data ?? []) as { status: string; prioridade: string | null; total: number }[]) {
+  for (const linha of (data ?? []) as {
+    status: string;
+    prioridade: string | null;
+    total: number;
+  }[]) {
     mapa.set(chaveContagemAgregada(linha.status, linha.prioridade), linha.total);
   }
   return mapa;
@@ -523,10 +527,12 @@ export function useColunasLeads(
   // ver `elegivelAgregacaoPrioridade`. `useQuery` com `enabled:false` nunca
   // dispara a RPC fora do caminho rápido (categoria de atenção/produtos
   // ativos continuam 100% no caminho antigo, sem chamada alguma a mais).
-  const usaAgregacao = ordenacao === "prioridade" && elegivelAgregacaoPrioridade(filtros, categoriaAtencao);
+  const usaAgregacao =
+    ordenacao === "prioridade" && elegivelAgregacaoPrioridade(filtros, categoriaAtencao);
   const agregacaoQuery = useQuery({
     queryKey: ["leads", "contagem-agregada", filtros, empresaIdsDaBusca],
-    queryFn: () => fetchContagemAgregadaLeads(STATUS_ABORDAGEM_OFICIAIS, filtros, empresaIdsDaBusca),
+    queryFn: () =>
+      fetchContagemAgregadaLeads(STATUS_ABORDAGEM_OFICIAIS, filtros, empresaIdsDaBusca),
     enabled: usaAgregacao,
     placeholderData: keepPreviousData,
     staleTime: STALE_TIME_LEADS,

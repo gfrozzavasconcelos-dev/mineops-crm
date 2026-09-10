@@ -16,12 +16,7 @@
 
 /** Mesma regra de normalizeNomeChave (dedupe.ts) — remove acento, baixa a caixa, colapsa espaço. Reexportada aqui para uso interno sem import circular. */
 function normalizarBase(nome: string): string {
-  return nome
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+  return nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -32,7 +27,10 @@ function normalizarBase(nome: string): string {
  */
 export function normalizarNomeEstrito(nome: string | null | undefined): string | null {
   if (!nome) return null;
-  const v = normalizarBase(nome).replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+  const v = normalizarBase(nome)
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return v || null;
 }
 
@@ -56,8 +54,15 @@ export function tokensSignificativosNome(nome: string | null | undefined): strin
 // nota no topo do arquivo). Ordenado do mais longo para o mais curto para o
 // regex nunca cortar um título maior pela metade.
 const TITULOS_ACADEMICOS = [
-  "ph\\.?d\\.?", "m\\.?sc\\.?", "b\\.?sc\\.?", "c\\.?sc\\.?", "mba", "pmp®?", "csc\\.?",
-  "eng\\.?°?a?", "dra?\\.",
+  "ph\\.?d\\.?",
+  "m\\.?sc\\.?",
+  "b\\.?sc\\.?",
+  "c\\.?sc\\.?",
+  "mba",
+  "pmp®?",
+  "csc\\.?",
+  "eng\\.?°?a?",
+  "dra?\\.",
 ].sort((a, b) => b.length - a.length);
 
 const REGEX_TITULOS = new RegExp(
@@ -86,7 +91,9 @@ export function removerTitulosAcademicos(nome: string | null | undefined): strin
 }
 
 /** { primeiro, ultimo } a partir dos tokens significativos — null quando não há nome. */
-export function primeiroUltimoNome(nome: string | null | undefined): { primeiro: string; ultimo: string } | null {
+export function primeiroUltimoNome(
+  nome: string | null | undefined,
+): { primeiro: string; ultimo: string } | null {
   const tokens = tokensSignificativosNome(nome);
   if (tokens.length === 0) return null;
   return { primeiro: tokens[0], ultimo: tokens[tokens.length - 1] };
@@ -106,7 +113,10 @@ export function assinaturaReduzida(nome: string | null | undefined): string | nu
  * — ver nota do arquivo). 0 quando um dos dois lados não tem tokens
  * suficientes para uma comparação com sentido.
  */
-export function similaridadeNomes(nomeA: string | null | undefined, nomeB: string | null | undefined): number {
+export function similaridadeNomes(
+  nomeA: string | null | undefined,
+  nomeB: string | null | undefined,
+): number {
   const a = new Set(tokensSignificativosNome(removerTitulosAcademicos(nomeA ?? "") ?? nomeA));
   const b = new Set(tokensSignificativosNome(removerTitulosAcademicos(nomeB ?? "") ?? nomeB));
   if (a.size === 0 || b.size === 0) return 0;
@@ -117,7 +127,10 @@ export function similaridadeNomes(nomeA: string | null | undefined, nomeB: strin
 }
 
 /** true quando os dois nomes são EXATAMENTE o mesmo (após normalização estrita, títulos removidos). */
-export function nomesIguais(nomeA: string | null | undefined, nomeB: string | null | undefined): boolean {
+export function nomesIguais(
+  nomeA: string | null | undefined,
+  nomeB: string | null | undefined,
+): boolean {
   const a = normalizarNomeEstrito(removerTitulosAcademicos(nomeA ?? "") ?? nomeA);
   const b = normalizarNomeEstrito(removerTitulosAcademicos(nomeB ?? "") ?? nomeB);
   return Boolean(a) && a === b;
@@ -129,8 +142,13 @@ export function nomesIguais(nomeA: string | null | undefined, nomeB: string | nu
  * token significativo em comum. Nomes com dado insuficiente (um dos lados
  * vazio) nunca contam como divergência.
  */
-export function nomesMuitoDiferentes(nomeA: string | null | undefined, nomeB: string | null | undefined): boolean {
-  return similaridadeNomes(nomeA, nomeB) === 0 &&
+export function nomesMuitoDiferentes(
+  nomeA: string | null | undefined,
+  nomeB: string | null | undefined,
+): boolean {
+  return (
+    similaridadeNomes(nomeA, nomeB) === 0 &&
     tokensSignificativosNome(nomeA).length > 0 &&
-    tokensSignificativosNome(nomeB).length > 0;
+    tokensSignificativosNome(nomeB).length > 0
+  );
 }

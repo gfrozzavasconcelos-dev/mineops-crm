@@ -196,7 +196,12 @@ test("SCR_INICIAR (modo legado): rejeitado se o worker já está processando um 
   await chamarRota(sandbox, { type: "SCR_WORKER_STATUS" }); // cria a porta
   // Simula o worker relatando que começou um job — isso marca
   // workerJobEmAndamento=true no lado da extensão.
-  porta.__simularMensagem({ v: 1, id: "evt-1", type: "WORKER_JOB_STARTED", payload: { jobId: "j1" } });
+  porta.__simularMensagem({
+    v: 1,
+    id: "evt-1",
+    type: "WORKER_JOB_STARTED",
+    payload: { jobId: "j1" },
+  });
 
   const resp = await chamarRota(sandbox, {
     type: "SCR_INICIAR",
@@ -220,7 +225,11 @@ test("SCR_WORKER_START: nenhuma URL de empresa válida -> rejeitado, nunca chama
       return porta;
     },
   });
-  const resp = await chamarRota(sandbox, { type: "SCR_WORKER_START", empresas: ["não é url"], keywords: [] });
+  const resp = await chamarRota(sandbox, {
+    type: "SCR_WORKER_START",
+    empresas: ["não é url"],
+    keywords: [],
+  });
   assert.equal(resp.ok, false);
   assert.equal(resp.code, "SEM_EMPRESAS_VALIDAS");
   assert.equal(chamouWorker, false);

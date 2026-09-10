@@ -36,17 +36,8 @@
     "reuniao_realizada": "Reunião realizada"
   },
   "aliasesEvento": {
-    "convite_enviado": [
-      "convite enviado",
-      "conviteenviado",
-      "convite"
-    ],
-    "conexao_aceita": [
-      "conexão aceita",
-      "conexao aceita",
-      "convite aceito",
-      "conexao-aceita"
-    ],
+    "convite_enviado": ["convite enviado", "conviteenviado", "convite"],
+    "conexao_aceita": ["conexão aceita", "conexao aceita", "convite aceito", "conexao-aceita"],
     "apresentacao_enviada": [
       "mensagem de apresentação enviada",
       "mensagem de apresentacao enviada",
@@ -72,11 +63,7 @@
       "followup abordagem",
       "follow-up-abordagem"
     ],
-    "resposta_recebida": [
-      "resposta recebida",
-      "respondeu",
-      "resposta"
-    ],
+    "resposta_recebida": ["resposta recebida", "respondeu", "resposta"],
     "portfolio_solicitado": [
       "portfólio solicitado",
       "portfolio solicitado",
@@ -104,31 +91,11 @@
       "resposta ao portfólio",
       "resposta ao portfolio"
     ],
-    "material_enviado": [
-      "material enviado",
-      "envio de apresentação",
-      "envio de apresentacao"
-    ],
-    "email_enviado": [
-      "e-mail enviado",
-      "email enviado"
-    ],
-    "ligacao_realizada": [
-      "ligação realizada",
-      "ligacao realizada",
-      "ligação",
-      "ligacao"
-    ],
-    "reuniao_agendada": [
-      "reunião agendada",
-      "reuniao agendada"
-    ],
-    "reuniao_realizada": [
-      "reunião realizada",
-      "reuniao realizada",
-      "reunião",
-      "reuniao"
-    ]
+    "material_enviado": ["material enviado", "envio de apresentação", "envio de apresentacao"],
+    "email_enviado": ["e-mail enviado", "email enviado"],
+    "ligacao_realizada": ["ligação realizada", "ligacao realizada", "ligação", "ligacao"],
+    "reuniao_agendada": ["reunião agendada", "reuniao agendada"],
+    "reuniao_realizada": ["reunião realizada", "reuniao realizada", "reunião", "reuniao"]
   },
   "tiposComunicacaoAmbigua": [
     "mensagem linkedin",
@@ -138,17 +105,8 @@
     "outro",
     "contato de relacionamento"
   ],
-  "tiposPosAbordagem": [
-    "reuniao",
-    "demonstracao",
-    "proposta",
-    "negociacao"
-  ],
-  "statusComApresentacao": [
-    "1º MENSAGEM ENVIADA",
-    "2º MENSAGEM ENVIADA",
-    "Apresentação enviada"
-  ],
+  "tiposPosAbordagem": ["reuniao", "demonstracao", "proposta", "negociacao"],
+  "statusComApresentacao": ["1º MENSAGEM ENVIADA", "2º MENSAGEM ENVIADA", "Apresentação enviada"],
   "statusComConexao": [
     "Conectado",
     "Em nutrição",

@@ -6,17 +6,17 @@
 
 ## [ATUAL] Scripts de teste existentes (`package.json`)
 
-| Script | Cobre | Runner |
-|---|---|---|
-| `npm run test:crm` | `src/lib/crm/*.test.ts` (regras de negócio puras) e `src/hooks/*.test.ts` (hooks de mutation/query testáveis via `MutationObserver`/`QueryClient`, sem DOM) | `tsx --test` |
-| `npm run test:linkedin-extension` | `LinkedIn Profile Extension/*.test.mjs` (conector CRM↔LinkedIn) | `node --test` |
-| `npm run test:scr-extension` | `LinkedIn Scr Extension/*.test.mjs` (extrator/scraper, inclui a ponte com o worker local) | `node --test` |
-| `npm run test:linkedin-worker` | Roda `npm test --prefix linkedin-worker` (fila, protocolo Native Messaging, extrator, orquestrador do worker local) — comando raiz desde 2026-08-26, ver seção de CI abaixo | `tsx --test` |
-| `npm run test:all` | Os 4 acima em sequência (`test:crm` → `test:linkedin-extension` → `test:scr-extension` → `test:linkedin-worker`) | — |
-| `npx tsc --noEmit` (ou `npm run typecheck`) | Type-check de `src/**` | — |
-| `npm run typecheck:scripts` | Type-check de `scripts/**` (não coberto por `tsc --noEmit` da raiz — `scripts/tsconfig.json` é um projeto TS separado) | — |
-| `npm run build` | Build de produção (`vite build`) | — |
-| `npm run lint` | ESLint em todo o repositório | — (não usar como padrão, ver abaixo) |
+| Script                                      | Cobre                                                                                                                                                                       | Runner                               |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `npm run test:crm`                          | `src/lib/crm/*.test.ts` (regras de negócio puras) e `src/hooks/*.test.ts` (hooks de mutation/query testáveis via `MutationObserver`/`QueryClient`, sem DOM)                 | `tsx --test`                         |
+| `npm run test:linkedin-extension`           | `LinkedIn Profile Extension/*.test.mjs` (conector CRM↔LinkedIn)                                                                                                             | `node --test`                        |
+| `npm run test:scr-extension`                | `LinkedIn Scr Extension/*.test.mjs` (extrator/scraper, inclui a ponte com o worker local)                                                                                   | `node --test`                        |
+| `npm run test:linkedin-worker`              | Roda `npm test --prefix linkedin-worker` (fila, protocolo Native Messaging, extrator, orquestrador do worker local) — comando raiz desde 2026-08-26, ver seção de CI abaixo | `tsx --test`                         |
+| `npm run test:all`                          | Os 4 acima em sequência (`test:crm` → `test:linkedin-extension` → `test:scr-extension` → `test:linkedin-worker`)                                                            | —                                    |
+| `npx tsc --noEmit` (ou `npm run typecheck`) | Type-check de `src/**`                                                                                                                                                      | —                                    |
+| `npm run typecheck:scripts`                 | Type-check de `scripts/**` (não coberto por `tsc --noEmit` da raiz — `scripts/tsconfig.json` é um projeto TS separado)                                                      | —                                    |
+| `npm run build`                             | Build de produção (`vite build`)                                                                                                                                            | —                                    |
+| `npm run lint`                              | ESLint em todo o repositório                                                                                                                                                | — (não usar como padrão, ver abaixo) |
 
 `test:extension`/`test:extension-extrator` (apontavam para
 `chrome-extension/`/`chrome-extension-extrator/`) foram removidos do
@@ -34,7 +34,7 @@ com exit code 0 (falso-verde), silenciosamente, desde a remoção das pastas.
   `test:linkedin-extension`/`test:scr-extension` quando a mudança impactar a
   extensão correspondente, ou no fechamento de um pacote maior. Mudança em
   `linkedin-worker/` (pacote separado, npm próprio): `npm run
-  test:linkedin-worker` (raiz, desde 2026-08-26) ou `npx tsc --noEmit` +
+test:linkedin-worker` (raiz, desde 2026-08-26) ou `npx tsc --noEmit` +
   `npx tsx --test src/*.test.ts` direto dentro de `linkedin-worker/`.
 
 ## [DECIDIDO] Lint

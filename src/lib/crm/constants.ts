@@ -27,9 +27,18 @@
  * setor, não alfabética; "Outros" é sempre o último).
  */
 export const SEGMENTOS = [
-  "Mineração","Siderurgia","Fertilizantes","Logística","Infraestrutura",
-  "Portos","Ferrovias","Indústria","Indústria de Celulose","Indústria Farmacêutica",
-  "Energia","Outros",
+  "Mineração",
+  "Siderurgia",
+  "Fertilizantes",
+  "Logística",
+  "Infraestrutura",
+  "Portos",
+  "Ferrovias",
+  "Indústria",
+  "Indústria de Celulose",
+  "Indústria Farmacêutica",
+  "Energia",
+  "Outros",
 ] as const;
 
 function dobrarAcentos(s: string): string {
@@ -53,11 +62,19 @@ export function normalizarSegmentoEmpresa(raw: string | null | undefined): strin
 }
 
 export const STATUS_EMPRESA = [
-  "Não iniciada","Em mapeamento","Contatos identificados","Abordagem iniciada",
-  "Em relacionamento","Reunião realizada","Oportunidade aberta","Sem fit","Pausada","Cliente",
+  "Não iniciada",
+  "Em mapeamento",
+  "Contatos identificados",
+  "Abordagem iniciada",
+  "Em relacionamento",
+  "Reunião realizada",
+  "Oportunidade aberta",
+  "Sem fit",
+  "Pausada",
+  "Cliente",
 ] as const;
 
-export const PRIORIDADE_EMPRESA = ["Alta","Média","Baixa"] as const;
+export const PRIORIDADE_EMPRESA = ["Alta", "Média", "Baixa"] as const;
 
 /**
  * Lista oficial de áreas comerciais (padronizada — não adicionar valores fora
@@ -75,8 +92,14 @@ export const PRIORIDADE_EMPRESA = ["Alta","Média","Baixa"] as const;
  * inventado para Operações, e nenhum de logística/manutenção saiu de lá.
  */
 export const AREAS = [
-  "Operações","Planejamento","Engenharia","Projetos","TI/Inovação",
-  "Melhoria Contínua/Excelência Operacional","Procurement/Suprimentos","Outro",
+  "Operações",
+  "Planejamento",
+  "Engenharia",
+  "Projetos",
+  "TI/Inovação",
+  "Melhoria Contínua/Excelência Operacional",
+  "Procurement/Suprimentos",
+  "Outro",
 ] as const;
 export type AreaOficial = (typeof AREAS)[number];
 
@@ -87,11 +110,21 @@ export type AreaOficial = (typeof AREAS)[number];
  * desta lista mantêm o texto salvo no banco (não são migrados automaticamente).
  */
 export const SENIORIDADES = [
-  "C-Level","VP","Diretor","Head","Superintendente","Gerente",
-  "Coordenador","Especialista","Analista","Supervisor","Técnico","Outro",
+  "C-Level",
+  "VP",
+  "Diretor",
+  "Head",
+  "Superintendente",
+  "Gerente",
+  "Coordenador",
+  "Especialista",
+  "Analista",
+  "Supervisor",
+  "Técnico",
+  "Outro",
 ] as const;
 
-export const PRIORIDADE_CONTATO = ["Alta","Média","Baixa","Descartar"] as const;
+export const PRIORIDADE_CONTATO = ["Alta", "Média", "Baixa", "Descartar"] as const;
 
 /**
  * Serviços/produtos de interesse do contato — MULTIVALORADO (um contato pode
@@ -121,7 +154,9 @@ function ehServicoProdutoValido(v: string): v is ServicoProdutoContato {
 export function normalizarArrayServicosProduto(
   valores: readonly (string | null | undefined)[] | null | undefined,
 ): ServicoProdutoContato[] {
-  const validos = new Set((valores ?? []).filter((v): v is string => !!v).filter(ehServicoProdutoValido));
+  const validos = new Set(
+    (valores ?? []).filter((v): v is string => !!v).filter(ehServicoProdutoValido),
+  );
   return SERVICOS_PRODUTOS_CONTATO.filter((s) => validos.has(s));
 }
 
@@ -135,7 +170,8 @@ export function alternarServicoProduto(
   valor: ServicoProdutoContato,
 ): ServicoProdutoContato[] {
   const atual = new Set(normalizarArrayServicosProduto(atuais));
-  if (atual.has(valor)) atual.delete(valor); else atual.add(valor);
+  if (atual.has(valor)) atual.delete(valor);
+  else atual.add(valor);
   return SERVICOS_PRODUTOS_CONTATO.filter((s) => atual.has(s));
 }
 
@@ -145,7 +181,9 @@ export function alternarServicoProduto(
  * (ex.: "SIMUL8 · Consultoria"). Única função de formatação — usar em toda
  * tela que exiba o campo, nunca reimplementar o join em outro componente.
  */
-export function formatarServicosProduto(valores: readonly (string | null | undefined)[] | null | undefined): string {
+export function formatarServicosProduto(
+  valores: readonly (string | null | undefined)[] | null | undefined,
+): string {
   const validos = normalizarArrayServicosProduto(valores);
   return validos.length === 0 ? "Não definido" : validos.join(" · ");
 }
@@ -157,7 +195,9 @@ export function formatarServicosProduto(valores: readonly (string | null | undef
  * separador aceito de volta pela importação (ver normalizarServicosProduto em
  * dedupe.ts), garantindo round-trip exportar→importar sem perda.
  */
-export function formatarServicosProdutoCSV(valores: readonly (string | null | undefined)[] | null | undefined): string {
+export function formatarServicosProdutoCSV(
+  valores: readonly (string | null | undefined)[] | null | undefined,
+): string {
   return normalizarArrayServicosProduto(valores).join("; ");
 }
 
@@ -198,7 +238,9 @@ export function construirClausulaFiltroServicosProdutos(
  * set-based, nunca por contato; esta função existe só como documentação viva
  * da regra e para cobertura de teste.
  */
-export function calcularBackfillSimul8(atual: readonly (string | null | undefined)[] | null | undefined): ServicoProdutoContato[] {
+export function calcularBackfillSimul8(
+  atual: readonly (string | null | undefined)[] | null | undefined,
+): ServicoProdutoContato[] {
   const validos = normalizarArrayServicosProduto(atual);
   if (validos.includes("SIMUL8")) return validos;
   return normalizarArrayServicosProduto([...validos, "SIMUL8"]);
@@ -257,7 +299,15 @@ export { STATUS_ABORDAGEM_OFICIAIS as STATUS_CONTATO, getOpcoesStatusComLegado }
 export const CANAIS_CONVERSA = ["LinkedIn", "WhatsApp", "E-mail"] as const;
 export type CanalConversa = (typeof CANAIS_CONVERSA)[number];
 
-export const CANAIS = ["LinkedIn","E-mail","WhatsApp","Telefone","Indicação","Evento","Outro"] as const;
+export const CANAIS = [
+  "LinkedIn",
+  "E-mail",
+  "WhatsApp",
+  "Telefone",
+  "Indicação",
+  "Evento",
+  "Outro",
+] as const;
 /**
  * ORIGEM do cadastro (`contatos.fonte`, coluna JÁ EXISTENTE — nenhuma migration
  * necessária para distinguir origem de lead).
@@ -365,9 +415,17 @@ export const LABEL_EVENTO_COMERCIAL: Record<TipoEventoComercial, string> = {
  * é tratado como INDETERMINADO, nunca como abordagem comercial.
  */
 export const TIPOS_INTERACAO_GENERICOS = [
-  "Mensagem LinkedIn","E-mail","Ligação","Reunião","Follow-up",
-  "Envio de apresentação","Demonstração","Proposta","Outro",
-  "Negociação","Contato de relacionamento",
+  "Mensagem LinkedIn",
+  "E-mail",
+  "Ligação",
+  "Reunião",
+  "Follow-up",
+  "Envio de apresentação",
+  "Demonstração",
+  "Proposta",
+  "Outro",
+  "Negociação",
+  "Contato de relacionamento",
 ] as const;
 
 /** Todos os valores aceitos em `interacoes.tipo` (canônicos + genéricos legados). */
@@ -388,7 +446,10 @@ export const TIPO_INTERACAO = [...TIPOS_EVENTO_COMERCIAL, ...TIPOS_INTERACAO_GEN
  */
 export const TIPOS_INTERACAO_OFICIAIS: { value: string; label: string }[] = [
   { value: "convite_enviado", label: LABEL_EVENTO_COMERCIAL.convite_enviado },
-  { value: "abordagem_comercial_enviada", label: LABEL_EVENTO_COMERCIAL.abordagem_comercial_enviada },
+  {
+    value: "abordagem_comercial_enviada",
+    label: LABEL_EVENTO_COMERCIAL.abordagem_comercial_enviada,
+  },
   { value: "Follow-up", label: "Follow-up" },
   { value: "resposta_recebida", label: LABEL_EVENTO_COMERCIAL.resposta_recebida },
   { value: "material_enviado", label: LABEL_EVENTO_COMERCIAL.material_enviado },
@@ -410,9 +471,16 @@ export const TIPOS_INTERACAO_OFICIAIS: { value: string; label: string }[] = [
 // novo, que é justamente o que a migração de vocabulário quis encerrar.
 
 export const RESULTADO_INTERACAO = [
-  "Sem resposta","Respondeu","Pediu material","Pediu reunião",
-  "Encaminhou para outra pessoa","Sem interesse","Aguardando retorno","Oportunidade criada",
-  "Conexão aceita","Portfólio solicitado",
+  "Sem resposta",
+  "Respondeu",
+  "Pediu material",
+  "Pediu reunião",
+  "Encaminhou para outra pessoa",
+  "Sem interesse",
+  "Aguardando retorno",
+  "Oportunidade criada",
+  "Conexão aceita",
+  "Portfólio solicitado",
 ] as const;
 
 /**
@@ -422,9 +490,21 @@ export const RESULTADO_INTERACAO = [
  * (reforço explícito do próprio pedido) para Tipos sem um desfecho especial.
  */
 export const RESULTADOS_POR_TIPO: Record<string, readonly string[]> = {
-  ligacao_realizada: ["Atendeu", "Não atendeu", "Retornar depois", "Interesse demonstrado", "Sem interesse"],
-  "Reunião": ["Agendada", "Realizada", "Cancelada", "Reagendada", "Não compareceu"],
-  abordagem_comercial_enviada: ["Enviado", "Sem resposta", "Respondeu", "Interesse demonstrado", "Sem interesse"],
+  ligacao_realizada: [
+    "Atendeu",
+    "Não atendeu",
+    "Retornar depois",
+    "Interesse demonstrado",
+    "Sem interesse",
+  ],
+  Reunião: ["Agendada", "Realizada", "Cancelada", "Reagendada", "Não compareceu"],
+  abordagem_comercial_enviada: [
+    "Enviado",
+    "Sem resposta",
+    "Respondeu",
+    "Interesse demonstrado",
+    "Sem interesse",
+  ],
   "Follow-up": ["Enviado", "Sem resposta", "Respondeu", "Interesse demonstrado", "Sem interesse"],
 };
 
@@ -434,11 +514,23 @@ export function resultadosParaTipo(tipo: string | null | undefined): readonly st
 }
 
 export const TIPO_TAREFA = [
-  "Enviar mensagem","Enviar e-mail","Fazer follow-up","Agendar reunião",
-  "Enviar apresentação","Preparar proposta","Atualizar CRM","Pesquisar contatos",
+  "Enviar mensagem",
+  "Enviar e-mail",
+  "Fazer follow-up",
+  "Agendar reunião",
+  "Enviar apresentação",
+  "Preparar proposta",
+  "Atualizar CRM",
+  "Pesquisar contatos",
 ] as const;
 
-export const STATUS_TAREFA = ["Aberta","Em andamento","Concluída","Cancelada","Vencida"] as const;
+export const STATUS_TAREFA = [
+  "Aberta",
+  "Em andamento",
+  "Concluída",
+  "Cancelada",
+  "Vencida",
+] as const;
 
 /**
  * Pipeline de Oportunidades — 4 MACROETAPAS (reestruturação Leads →
@@ -461,9 +553,14 @@ export const ETAPAS_FUNIL = ["Agendado", "Em proposta", "Ganho", "Perdido"] as c
 export type Etapa = (typeof ETAPAS_FUNIL)[number];
 
 export const TIPO_MODELO = [
-  "Convite LinkedIn","Segunda mensagem LinkedIn","E-mail de apresentação",
-  "Follow-up 1","Follow-up 2","Envio de apresentação",
-  "Convite para reunião","Pós-reunião",
+  "Convite LinkedIn",
+  "Segunda mensagem LinkedIn",
+  "E-mail de apresentação",
+  "Follow-up 1",
+  "Follow-up 2",
+  "Envio de apresentação",
+  "Convite para reunião",
+  "Pós-reunião",
 ] as const;
 
 /**
@@ -482,9 +579,14 @@ export const STATUS_NEGOCIO = ["Ativo", "Em renovação", "Encerrado"] as const;
 export type StatusNegocio = (typeof STATUS_NEGOCIO)[number];
 
 export const TIPO_VENDA = [
-  "Licença nova","Renovação","Expansão de licenças","Piloto","Treinamento","Consultoria associada",
+  "Licença nova",
+  "Renovação",
+  "Expansão de licenças",
+  "Piloto",
+  "Treinamento",
+  "Consultoria associada",
 ] as const;
 
-export const PERIODO_CONTRATADO = ["Mensal","Anual","Outro"] as const;
+export const PERIODO_CONTRATADO = ["Mensal", "Anual", "Outro"] as const;
 
-export const MOEDAS = ["BRL","USD","EUR"] as const;
+export const MOEDAS = ["BRL", "USD", "EUR"] as const;

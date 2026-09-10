@@ -35,6 +35,7 @@ Base: ~4.298 contatos hoje.
 
 **Estratégia A (server-side, `.range()` + `count:"exact"`, 2 requests por
 combinação de filtro — total e página):**
+
 - Cada troca de Status/Prioridade/busca = 2 novos requests (paga o custo de
   transporte descrito acima, 2×).
 - `staleTime: 15_000` já evita refazer a MESMA combinação revisitada dentro
@@ -43,6 +44,7 @@ combinação de filtro — total e página):**
 
 **Estratégia B (dataset compacto — mesmas 27 colunas já usadas pela
 listagem, nunca `select("*")`):**
+
 - Carga única de todas as ~4.298 linhas via `fetchAllRows` (5 páginas de até
   1.000, paralelas): **~2,0s, ~3,5MB** (medido ao vivo, JSON real).
 - Filtro/ordenação/paginação em memória sobre esse dataset: **~1,5ms** para
@@ -78,7 +80,7 @@ que Status/Prioridade/busca).
 
 - `src/routes/contatos/index.tsx`: nova query `["contatos","compacto"]`
   (`useQuery` + `fetchAllRows`, `staleTime: 2min`, `enabled:
-  elegivelParaFastPath`); `elegivelParaFastPath` cobre exatamente o recorte
+elegivelParaFastPath`); `elegivelParaFastPath` cobre exatamente o recorte
   acima; filtro/ordenação/paginação em memória (`contatosFastPath`,
   `contatosPageFastPath`); as duas queries server-side existentes ganham
   `enabled: !elegivelParaFastPath` (não desligam a lógica, só evitam o

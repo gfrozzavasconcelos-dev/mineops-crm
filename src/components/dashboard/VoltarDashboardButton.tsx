@@ -6,7 +6,9 @@ import { ArrowLeft } from "lucide-react";
 export function VoltarDashboardButton() {
   return (
     <Button variant="outline" size="sm" asChild>
-      <Link to="/"><ArrowLeft className="h-4 w-4 mr-1" /> Voltar ao Dashboard</Link>
+      <Link to="/">
+        <ArrowLeft className="h-4 w-4 mr-1" /> Voltar ao Dashboard
+      </Link>
     </Button>
   );
 }

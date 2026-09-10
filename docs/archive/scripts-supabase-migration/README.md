@@ -63,6 +63,7 @@ $env:NEW_DB_URL = "postgresql://postgres:<SENHA>@<HOST_DESTINO_PRO>:5432/postgre
 ```
 
 O script:
+
 - falha se `NEW_DB_URL` não estiver definida;
 - falha se `NEW_DB_URL` apontar para o projeto de origem (proteção contra
   restaurar em cima do banco errado);

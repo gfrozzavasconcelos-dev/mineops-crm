@@ -247,58 +247,72 @@ function nomesMuitoDiferentesExt(nomeA, nomeB) {
 // Não editar manualmente — gerado a partir de src/lib/crm/mensagens.ts,
 // a fonte única real do CRM. Para atualizar, edite esse arquivo e rode:
 // npm run sync:extension-mensagens
-const MSG_IDIOMAS = [
-  "Português",
-  "Espanhol",
-  "Inglês"
-];
+const MSG_IDIOMAS = ["Português", "Espanhol", "Inglês"];
 const MSG_TEMPLATE_CONEXAO_PADRAO = {
-  "Português": "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
-  "Espanhol": "¡Hola, {NOME}! Vi su trayectoria en {EMPRESA} y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
-  "Inglês": "Hello, {NOME}! I saw your work at {EMPRESA} and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?"
+  Português:
+    "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+  Espanhol:
+    "¡Hola, {NOME}! Vi su trayectoria en {EMPRESA} y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
+  Inglês:
+    "Hello, {NOME}! I saw your work at {EMPRESA} and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
 };
 const MSG_TEMPLATE_CONEXAO_SEM_EMPRESA = {
-  "Português": "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
-  "Espanhol": "¡Hola, {NOME}! Vi su trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
-  "Inglês": "Hello, {NOME}! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?"
+  Português:
+    "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+  Espanhol:
+    "¡Hola, {NOME}! Vi su trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
+  Inglês:
+    "Hello, {NOME}! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
 };
 const MSG_TEMPLATE_CONEXAO_SEM_NOME = {
-  "Português": "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
-  "Espanhol": "¡Hola! Vi su trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
-  "Inglês": "Hello! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?"
+  Português:
+    "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+  Espanhol:
+    "¡Hola! Vi su trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
+  Inglês:
+    "Hello! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO = {
-  "Português": "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
-  "Espanhol": "¡Buenos días, {NOME}! Gracias por la conexión. He estado siguiendo el contexto de {EMPRESA} y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
-  "Inglês": "Good morning, {NOME}! Thank you for connecting. I've been following the context of {EMPRESA} and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!"
+  Português:
+    "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
+  Espanhol:
+    "¡Buenos días, {NOME}! Gracias por la conexión. He estado siguiendo el contexto de {EMPRESA} y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
+  Inglês:
+    "Good morning, {NOME}! Thank you for connecting. I've been following the context of {EMPRESA} and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!",
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_EMPRESA = {
-  "Português": "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
-  "Espanhol": "¡Buenos días, {NOME}! Gracias por la conexión. He estado siguiendo el contexto del sector y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
-  "Inglês": "Good morning, {NOME}! Thank you for connecting. I've been following the context of the sector and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!"
+  Português:
+    "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
+  Espanhol:
+    "¡Buenos días, {NOME}! Gracias por la conexión. He estado siguiendo el contexto del sector y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
+  Inglês:
+    "Good morning, {NOME}! Thank you for connecting. I've been following the context of the sector and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!",
 };
 const MSG_TEMPLATE_PRIMEIRO_CONTATO_SEM_NOME = {
-  "Português": "Bom dia! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
-  "Espanhol": "¡Buenos días! Gracias por la conexión. He estado siguiendo el contexto del sector y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
-  "Inglês": "Good morning! Thank you for connecting. I've been following the context of the sector and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!"
+  Português:
+    "Bom dia! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
+  Espanhol:
+    "¡Buenos días! Gracias por la conexión. He estado siguiendo el contexto del sector y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
+  Inglês:
+    "Good morning! Thank you for connecting. I've been following the context of the sector and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!",
 };
 const MSG_TEMPLATE_CONVITE_REUNIAO = {
-  "Português": "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a {EMPRESA} a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
-  "Espanhol": "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operativas que ayudan a empresas como {EMPRESA} a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tiene interés en una breve conversación para que pueda presentarle la utilidad de SIMUL8 en su contexto?",
-  "Inglês": "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like {EMPRESA} assess capacity and support decisions related to project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the usefulness of SIMUL8 in your context?"
+  Português:
+    "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a {EMPRESA} a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
+  Espanhol:
+    "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operativas que ayudan a empresas como {EMPRESA} a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tiene interés en una breve conversación para que pueda presentarle la utilidad de SIMUL8 en su contexto?",
+  Inglês:
+    "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like {EMPRESA} assess capacity and support decisions related to project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the usefulness of SIMUL8 in your context?",
 };
 const MSG_TEMPLATE_CONVITE_REUNIAO_SEM_EMPRESA = {
-  "Português": "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas de diversos segmentos a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
-  "Espanhol": "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operativas que ayudan a empresas de diversos sectores a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tiene interés en una breve conversación para que pueda presentarle la utilidad de SIMUL8 en su contexto?",
-  "Inglês": "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies from different sectors assess capacity and support decisions related to project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the usefulness of SIMUL8 in your context?"
+  Português:
+    "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas de diversos segmentos a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
+  Espanhol:
+    "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operativas que ayudan a empresas de diversos sectores a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tiene interés en una breve conversación para que pueda presentarle la utilidad de SIMUL8 en su contexto?",
+  Inglês:
+    "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies from different sectors assess capacity and support decisions related to project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the usefulness of SIMUL8 in your context?",
 };
-const MSG_PT_KEYWORDS = [
-  "pt",
-  "pt-br",
-  "portugues",
-  "brasil",
-  "brazil"
-];
+const MSG_PT_KEYWORDS = ["pt", "pt-br", "portugues", "brasil", "brazil"];
 const MSG_ES_KEYWORDS = [
   "es",
   "espanhol",
@@ -329,7 +343,7 @@ const MSG_ES_KEYWORDS = [
   "panama",
   "republica dominicana",
   "dominican republic",
-  "cuba"
+  "cuba",
 ];
 const MSG_EN_KEYWORDS = [
   "en",
@@ -356,7 +370,7 @@ const MSG_EN_KEYWORDS = [
   "coordinator",
   "controller",
   "technician",
-  "head of"
+  "head of",
 ];
 // MENSAGENS:GENERATED:END
 
@@ -867,22 +881,69 @@ const STATUS_OFICIAIS = [
   "Perdido",
   "Ganho",
 ];
-const PRIORIDADE_OFICIAIS = [
-  "Alta",
-  "Média",
-  "Baixa",
-  "Descartar",
-];
+const PRIORIDADE_OFICIAIS = ["Alta", "Média", "Baixa", "Descartar"];
 const STATUS_ALIASES_NORMALIZACAO = {
-  "Não conectado": ["Não conectado","Não abordado","Não iniciado","Iniciado","A iniciar","Sem abordagem","Não abordado/iniciado"],
-  "Convite enviado": ["Convite enviado","Convite enviado/conectado","Convites enviados","Não aceitou","Nao aceitou","Convite não aceito","Convite recusado","Ainda não aceitou"],
-  "Conectado": ["Conectado","Conexão aceita","Convite aceito","Conectado aguardando mensagem"],
-  "Em nutrição": ["Em nutrição","Abordado","1º MENSAGEM ENVIADA","Mensagem enviada","Enviado","Mensagem enviada LinkedIn","Mensagens enviadas","2º MENSAGEM ENVIADA","Segunda mensagem enviada","2a mensagem enviada","Segunda mensagem","Follow-up de mensagem enviado","E-mail enviado","Email enviado","Follow-up necessário","Follow-up necessario","Follow up necessario","Follow up","Follow-up"],
-  "Em agendamento": ["Em agendamento","Apresentação enviada","Apresentacao enviada"],
-  "Agendado": ["Agendado","Reunião agendada","Reuniao agendada"],
-  "Em proposta": ["Em proposta","Reunião realizada","Reuniao realizada","Oportunidade criada"],
-  "Perdido": ["Perdido","Fechado — Perdido","Fechado - Perdido","Cliente recusou","Oportunidade perdida","Sem interesse","Não tem interesse","Não têm interesse","Não possui interesse","Não demonstrou interesse","Sem fit","Fora do perfil","Sem aderência","Sem sinergia"],
-  "Ganho": ["Ganho","Cliente","Fechado — Ganho","Fechado - Ganho"],
+  "Não conectado": [
+    "Não conectado",
+    "Não abordado",
+    "Não iniciado",
+    "Iniciado",
+    "A iniciar",
+    "Sem abordagem",
+    "Não abordado/iniciado",
+  ],
+  "Convite enviado": [
+    "Convite enviado",
+    "Convite enviado/conectado",
+    "Convites enviados",
+    "Não aceitou",
+    "Nao aceitou",
+    "Convite não aceito",
+    "Convite recusado",
+    "Ainda não aceitou",
+  ],
+  Conectado: ["Conectado", "Conexão aceita", "Convite aceito", "Conectado aguardando mensagem"],
+  "Em nutrição": [
+    "Em nutrição",
+    "Abordado",
+    "1º MENSAGEM ENVIADA",
+    "Mensagem enviada",
+    "Enviado",
+    "Mensagem enviada LinkedIn",
+    "Mensagens enviadas",
+    "2º MENSAGEM ENVIADA",
+    "Segunda mensagem enviada",
+    "2a mensagem enviada",
+    "Segunda mensagem",
+    "Follow-up de mensagem enviado",
+    "E-mail enviado",
+    "Email enviado",
+    "Follow-up necessário",
+    "Follow-up necessario",
+    "Follow up necessario",
+    "Follow up",
+    "Follow-up",
+  ],
+  "Em agendamento": ["Em agendamento", "Apresentação enviada", "Apresentacao enviada"],
+  Agendado: ["Agendado", "Reunião agendada", "Reuniao agendada"],
+  "Em proposta": ["Em proposta", "Reunião realizada", "Reuniao realizada", "Oportunidade criada"],
+  Perdido: [
+    "Perdido",
+    "Fechado — Perdido",
+    "Fechado - Perdido",
+    "Cliente recusou",
+    "Oportunidade perdida",
+    "Sem interesse",
+    "Não tem interesse",
+    "Não têm interesse",
+    "Não possui interesse",
+    "Não demonstrou interesse",
+    "Sem fit",
+    "Fora do perfil",
+    "Sem aderência",
+    "Sem sinergia",
+  ],
+  Ganho: ["Ganho", "Cliente", "Fechado — Ganho", "Fechado - Ganho"],
 };
 const MOTIVOS_PERDA = [
   "sem_fit",
@@ -898,17 +959,17 @@ const MOTIVOS_PERDA = [
   "outro",
 ];
 const MOTIVO_PERDA_LABEL = {
-  "sem_fit": "Sem fit",
-  "sem_interesse": "Sem interesse",
-  "sem_resposta": "Sem resposta",
-  "concorrente": "Optou por concorrente",
-  "orcamento_cancelado": "Orçamento cancelado ou indisponível",
-  "projeto_suspenso": "Projeto suspenso ou adiado",
-  "saiu_da_empresa": "Contato deixou a empresa",
-  "nao_e_decisor": "Não é o decisor",
-  "solucao_interna": "Solução desenvolvida internamente",
-  "retornar_depois": "Retornar depois",
-  "outro": "Outro",
+  sem_fit: "Sem fit",
+  sem_interesse: "Sem interesse",
+  sem_resposta: "Sem resposta",
+  concorrente: "Optou por concorrente",
+  orcamento_cancelado: "Orçamento cancelado ou indisponível",
+  projeto_suspenso: "Projeto suspenso ou adiado",
+  saiu_da_empresa: "Contato deixou a empresa",
+  nao_e_decisor: "Não é o decisor",
+  solucao_interna: "Solução desenvolvida internamente",
+  retornar_depois: "Retornar depois",
+  outro: "Outro",
 };
 // STATUS_CONTATO:GENERATED:END
 
@@ -928,22 +989,421 @@ const AREAS_OFICIAIS = [
   "Outro",
 ];
 const AREA_TERMOS = {
-  "Operações": ["gerente operacional","gerente de operações","gerente de operacoes","diretor de operações","diretor de operacoes","diretora de operações","superintendente de operações","superintendente de operacoes","supervisor operacional","supervisora operacional","gerente de operaciones","director de operaciones","directora de operaciones","supervisor de operaciones","supervisora de operaciones","operations manager","chief operating officer","production manager","plant manager","operações","operacoes","operação","operacao","operations","operaciones","produção","producao","producción","produccion","production","mina","minas","mine","mining","planta","plant","beneficiamento","processing","coo","manutenção","manutencao","confiabilidade","logística","logistica","serviços técnicos","servicos tecnicos","coordenador de logística","coordenador de logistica","coordenadora de logística","coordenadora de logistica","gerente de logística","gerente de logistica","logística e operações","logistica e operacoes","logistics and operations","gerente de produção","gerente de producao","coordenador de manutenção","coordenador de manutencao","coordenadora de manutenção","coordenadora de manutencao","mantenimiento","confiabilidad","logística de","servicios técnicos","servicios tecnicos","maintenance","reliability","logistics","technical services","operational","manufacturing","mine operations","industrial operations","reliability engineering","reliability engineer","asset management","asset integrity","maintenance planning","distribution","transportation","warehousing","head of operations","maintenance coordinator","maintenance manager","superintendent of mine operations","mine operations manager","mine operations supervisor","open pit operations","operations supervisor","superintendente de operações","superintendente de operacoes"],
-  "Planejamento": ["planejamento estratégico","planejamento estrategico","planejamento operacional","planejamento integrado","planificación estratégica","planificacion estrategica","planificación operacional","planificacion operacional","planeamiento estratégico","planeamiento estrategico","strategic planning","operational planning","business planning","integrated planning","capacity planning","demand planning","production planning","operations planning","sales & operations planning","supply planning","planejamento","planificación","planificacion","planeamiento","planning","planner","s&op","sop","pcp","programação","programacao","scheduling","forecast"],
-  "Engenharia": ["engenharia industrial","engenharia de processos","engenharia mecânica","engenharia mecanica","engenharia elétrica","engenharia eletrica","engenheiro de processos","engenheira de processos","diretor de engenharia","diretora de engenharia","ingeniería industrial","ingenieria industrial","ingeniería de procesos","ingenieria de procesos","process engineer","mechanical engineer","electrical engineer","industrial engineer","industrial engineering","mechanical engineering","electrical engineering","civil engineering","automation engineering","automation engineer","production engineering","manufacturing engineer","manufacturing engineering","metallurgy manager","gerente de metalurgia","engenharia","ingeniería","ingenieria","engineering","engenheiro","engenheira","ingeniero","ingeniera","engineer","geotecnia","geologia","metalurgia","metallurgical","metallurgy","mecânica","mecanica","elétrica","eletrica","civil"],
-  "Projetos": ["gerente de projetos","gestão de projetos","gestao de projetos","diretor de projetos","diretora de projetos","coordenador de projetos","coordenadora de projetos","engenheiro de projetos","engenheira de projetos","implantação","implantacao","planejamento de projetos","controle de projetos","escritório de projetos","escritorio de projetos","gerente de proyectos","gestión de proyectos","gestion de proyectos","director de proyectos","directora de proyectos","jefe de proyectos","jefa de proyectos","coordinador de proyectos","coordinadora de proyectos","ingeniero de proyectos","ingeniera de proyectos","control de proyectos","oficina de proyectos","project manager","project management","project director","head of projects","project coordinator","project engineer","project controls","program manager","programme manager","project controls manager","project engineering manager","program management","portfolio management","capex projects","pmo","capex","portfolio","portfólio","expansao","expansão","ramp-up","rampup","capital projects","projeto","proyecto","project","projects","proyectos"],
-  "TI/Inovação": ["tecnologia da informação","tecnologia da informacao","transformação digital","transformacao digital","tecnología de la información","tecnologia de la informacion","transformación digital","transformacion digital","information technology","it manager","digital transformation","ti","it","tecnologia","tecnología","technology","inovação","inovacao","innovación","innovacion","innovation","dados","datos","data","analytics","sistemas","systems","software","informática","informatica","bi","erp","sap","inteligência artificial","inteligencia artificial","artificial intelligence","automação","automacao","automatización","automatizacion","automation","cibersegurança","ciberseguranca","ciberseguridad","cybersecurity"],
-  "Melhoria Contínua/Excelência Operacional": ["melhoria contínua","melhoria continua","excelência operacional","excelencia operacional","processos de melhoria","especialista em melhoria contínua","especialista em melhoria continua","mejora continua","excelencia operativa","especialista en mejora continua","continuous improvement","operational excellence","business excellence","process improvement","lean six sigma","lean manufacturing","black belt","master black belt","lss","lean","six sigma","kaizen","produtividade","productividad","productivity","otimização","otimizacao","optimización","optimizacion","optimization","eficiência operacional","eficiencia operacional","efficiency","qualidade","quality","processos","procesos","performance operacional","performance operativa","operational performance"],
-  "Procurement/Suprimentos": ["gerente de suprimentos","gerente de compras","coordenador de suprimentos","coordenadora de suprimentos","coordenador de compras","coordenadora de compras","diretor de suprimentos","diretora de suprimentos","supervisor de compras","analista de suprimentos","analista de compras","especialista em compras","compras e contratos","contratos e compras","suprimentos e contratos","coordenador suprimentos","coordenadora suprimentos","gerente suprimentos","analista suprimentos","supervisor suprimentos","coordenador compras","gerente compras","analista compras","gestão de fornecedores","gestao de fornecedores","desenvolvimento de fornecedores","gestão de materiais","gestao de materiais","administração de materiais","administracao de materiais","cadeia de suprimentos","sourcing estratégico","sourcing estrategico","suprimentos","compras","comprador","compradora","aquisição","aquisicao","aquisições","aquisicoes","jefe de abastecimiento","jefe de adquisiciones","jefa de adquisiciones","gerente de abastecimiento","gestión de proveedores","gestion de proveedores","cadena de suministro","abastecimiento","adquisiciones","aprovisionamiento","suministros","strategic sourcing manager","strategic sourcing","procurement manager","procurement specialist","procurement director","purchasing manager","category manager","category management","senior buyer","strategic buyer","supply management","supplier management","supplier development","materials management","contracts & procurement","procurement & contracts","contracts and procurement","supply chain manager","head of procurement","procurement","purchasing","sourcing","buyer","supply chain","supply","scm"],
+  Operações: [
+    "gerente operacional",
+    "gerente de operações",
+    "gerente de operacoes",
+    "diretor de operações",
+    "diretor de operacoes",
+    "diretora de operações",
+    "superintendente de operações",
+    "superintendente de operacoes",
+    "supervisor operacional",
+    "supervisora operacional",
+    "gerente de operaciones",
+    "director de operaciones",
+    "directora de operaciones",
+    "supervisor de operaciones",
+    "supervisora de operaciones",
+    "operations manager",
+    "chief operating officer",
+    "production manager",
+    "plant manager",
+    "operações",
+    "operacoes",
+    "operação",
+    "operacao",
+    "operations",
+    "operaciones",
+    "produção",
+    "producao",
+    "producción",
+    "produccion",
+    "production",
+    "mina",
+    "minas",
+    "mine",
+    "mining",
+    "planta",
+    "plant",
+    "beneficiamento",
+    "processing",
+    "coo",
+    "manutenção",
+    "manutencao",
+    "confiabilidade",
+    "logística",
+    "logistica",
+    "serviços técnicos",
+    "servicos tecnicos",
+    "coordenador de logística",
+    "coordenador de logistica",
+    "coordenadora de logística",
+    "coordenadora de logistica",
+    "gerente de logística",
+    "gerente de logistica",
+    "logística e operações",
+    "logistica e operacoes",
+    "logistics and operations",
+    "gerente de produção",
+    "gerente de producao",
+    "coordenador de manutenção",
+    "coordenador de manutencao",
+    "coordenadora de manutenção",
+    "coordenadora de manutencao",
+    "mantenimiento",
+    "confiabilidad",
+    "logística de",
+    "servicios técnicos",
+    "servicios tecnicos",
+    "maintenance",
+    "reliability",
+    "logistics",
+    "technical services",
+    "operational",
+    "manufacturing",
+    "mine operations",
+    "industrial operations",
+    "reliability engineering",
+    "reliability engineer",
+    "asset management",
+    "asset integrity",
+    "maintenance planning",
+    "distribution",
+    "transportation",
+    "warehousing",
+    "head of operations",
+    "maintenance coordinator",
+    "maintenance manager",
+    "superintendent of mine operations",
+    "mine operations manager",
+    "mine operations supervisor",
+    "open pit operations",
+    "operations supervisor",
+    "superintendente de operações",
+    "superintendente de operacoes",
+  ],
+  Planejamento: [
+    "planejamento estratégico",
+    "planejamento estrategico",
+    "planejamento operacional",
+    "planejamento integrado",
+    "planificación estratégica",
+    "planificacion estrategica",
+    "planificación operacional",
+    "planificacion operacional",
+    "planeamiento estratégico",
+    "planeamiento estrategico",
+    "strategic planning",
+    "operational planning",
+    "business planning",
+    "integrated planning",
+    "capacity planning",
+    "demand planning",
+    "production planning",
+    "operations planning",
+    "sales & operations planning",
+    "supply planning",
+    "planejamento",
+    "planificación",
+    "planificacion",
+    "planeamiento",
+    "planning",
+    "planner",
+    "s&op",
+    "sop",
+    "pcp",
+    "programação",
+    "programacao",
+    "scheduling",
+    "forecast",
+  ],
+  Engenharia: [
+    "engenharia industrial",
+    "engenharia de processos",
+    "engenharia mecânica",
+    "engenharia mecanica",
+    "engenharia elétrica",
+    "engenharia eletrica",
+    "engenheiro de processos",
+    "engenheira de processos",
+    "diretor de engenharia",
+    "diretora de engenharia",
+    "ingeniería industrial",
+    "ingenieria industrial",
+    "ingeniería de procesos",
+    "ingenieria de procesos",
+    "process engineer",
+    "mechanical engineer",
+    "electrical engineer",
+    "industrial engineer",
+    "industrial engineering",
+    "mechanical engineering",
+    "electrical engineering",
+    "civil engineering",
+    "automation engineering",
+    "automation engineer",
+    "production engineering",
+    "manufacturing engineer",
+    "manufacturing engineering",
+    "metallurgy manager",
+    "gerente de metalurgia",
+    "engenharia",
+    "ingeniería",
+    "ingenieria",
+    "engineering",
+    "engenheiro",
+    "engenheira",
+    "ingeniero",
+    "ingeniera",
+    "engineer",
+    "geotecnia",
+    "geologia",
+    "metalurgia",
+    "metallurgical",
+    "metallurgy",
+    "mecânica",
+    "mecanica",
+    "elétrica",
+    "eletrica",
+    "civil",
+  ],
+  Projetos: [
+    "gerente de projetos",
+    "gestão de projetos",
+    "gestao de projetos",
+    "diretor de projetos",
+    "diretora de projetos",
+    "coordenador de projetos",
+    "coordenadora de projetos",
+    "engenheiro de projetos",
+    "engenheira de projetos",
+    "implantação",
+    "implantacao",
+    "planejamento de projetos",
+    "controle de projetos",
+    "escritório de projetos",
+    "escritorio de projetos",
+    "gerente de proyectos",
+    "gestión de proyectos",
+    "gestion de proyectos",
+    "director de proyectos",
+    "directora de proyectos",
+    "jefe de proyectos",
+    "jefa de proyectos",
+    "coordinador de proyectos",
+    "coordinadora de proyectos",
+    "ingeniero de proyectos",
+    "ingeniera de proyectos",
+    "control de proyectos",
+    "oficina de proyectos",
+    "project manager",
+    "project management",
+    "project director",
+    "head of projects",
+    "project coordinator",
+    "project engineer",
+    "project controls",
+    "program manager",
+    "programme manager",
+    "project controls manager",
+    "project engineering manager",
+    "program management",
+    "portfolio management",
+    "capex projects",
+    "pmo",
+    "capex",
+    "portfolio",
+    "portfólio",
+    "expansao",
+    "expansão",
+    "ramp-up",
+    "rampup",
+    "capital projects",
+    "projeto",
+    "proyecto",
+    "project",
+    "projects",
+    "proyectos",
+  ],
+  "TI/Inovação": [
+    "tecnologia da informação",
+    "tecnologia da informacao",
+    "transformação digital",
+    "transformacao digital",
+    "tecnología de la información",
+    "tecnologia de la informacion",
+    "transformación digital",
+    "transformacion digital",
+    "information technology",
+    "it manager",
+    "digital transformation",
+    "ti",
+    "it",
+    "tecnologia",
+    "tecnología",
+    "technology",
+    "inovação",
+    "inovacao",
+    "innovación",
+    "innovacion",
+    "innovation",
+    "dados",
+    "datos",
+    "data",
+    "analytics",
+    "sistemas",
+    "systems",
+    "software",
+    "informática",
+    "informatica",
+    "bi",
+    "erp",
+    "sap",
+    "inteligência artificial",
+    "inteligencia artificial",
+    "artificial intelligence",
+    "automação",
+    "automacao",
+    "automatización",
+    "automatizacion",
+    "automation",
+    "cibersegurança",
+    "ciberseguranca",
+    "ciberseguridad",
+    "cybersecurity",
+  ],
+  "Melhoria Contínua/Excelência Operacional": [
+    "melhoria contínua",
+    "melhoria continua",
+    "excelência operacional",
+    "excelencia operacional",
+    "processos de melhoria",
+    "especialista em melhoria contínua",
+    "especialista em melhoria continua",
+    "mejora continua",
+    "excelencia operativa",
+    "especialista en mejora continua",
+    "continuous improvement",
+    "operational excellence",
+    "business excellence",
+    "process improvement",
+    "lean six sigma",
+    "lean manufacturing",
+    "black belt",
+    "master black belt",
+    "lss",
+    "lean",
+    "six sigma",
+    "kaizen",
+    "produtividade",
+    "productividad",
+    "productivity",
+    "otimização",
+    "otimizacao",
+    "optimización",
+    "optimizacion",
+    "optimization",
+    "eficiência operacional",
+    "eficiencia operacional",
+    "efficiency",
+    "qualidade",
+    "quality",
+    "processos",
+    "procesos",
+    "performance operacional",
+    "performance operativa",
+    "operational performance",
+  ],
+  "Procurement/Suprimentos": [
+    "gerente de suprimentos",
+    "gerente de compras",
+    "coordenador de suprimentos",
+    "coordenadora de suprimentos",
+    "coordenador de compras",
+    "coordenadora de compras",
+    "diretor de suprimentos",
+    "diretora de suprimentos",
+    "supervisor de compras",
+    "analista de suprimentos",
+    "analista de compras",
+    "especialista em compras",
+    "compras e contratos",
+    "contratos e compras",
+    "suprimentos e contratos",
+    "coordenador suprimentos",
+    "coordenadora suprimentos",
+    "gerente suprimentos",
+    "analista suprimentos",
+    "supervisor suprimentos",
+    "coordenador compras",
+    "gerente compras",
+    "analista compras",
+    "gestão de fornecedores",
+    "gestao de fornecedores",
+    "desenvolvimento de fornecedores",
+    "gestão de materiais",
+    "gestao de materiais",
+    "administração de materiais",
+    "administracao de materiais",
+    "cadeia de suprimentos",
+    "sourcing estratégico",
+    "sourcing estrategico",
+    "suprimentos",
+    "compras",
+    "comprador",
+    "compradora",
+    "aquisição",
+    "aquisicao",
+    "aquisições",
+    "aquisicoes",
+    "jefe de abastecimiento",
+    "jefe de adquisiciones",
+    "jefa de adquisiciones",
+    "gerente de abastecimiento",
+    "gestión de proveedores",
+    "gestion de proveedores",
+    "cadena de suministro",
+    "abastecimiento",
+    "adquisiciones",
+    "aprovisionamiento",
+    "suministros",
+    "strategic sourcing manager",
+    "strategic sourcing",
+    "procurement manager",
+    "procurement specialist",
+    "procurement director",
+    "purchasing manager",
+    "category manager",
+    "category management",
+    "senior buyer",
+    "strategic buyer",
+    "supply management",
+    "supplier management",
+    "supplier development",
+    "materials management",
+    "contracts & procurement",
+    "procurement & contracts",
+    "contracts and procurement",
+    "supply chain manager",
+    "head of procurement",
+    "procurement",
+    "purchasing",
+    "sourcing",
+    "buyer",
+    "supply chain",
+    "supply",
+    "scm",
+  ],
 };
 const AREA_PESO_SIGLA_FORTE = {
-  "pmo": 0.75,
+  pmo: 0.75,
   "s&op": 0.75,
-  "sop": 0.75,
-  "lss": 0.75,
-  "scm": 0.75,
-  "capex": 0.75,
-  "pcp": 0.75,
+  sop: 0.75,
+  lss: 0.75,
+  scm: 0.75,
+  capex: 0.75,
+  pcp: 0.75,
 };
 // AREA_CONTATO:GENERATED:END
 
@@ -1101,14 +1561,14 @@ const STATUS_COM_CADENCIA_AUTOMATICA = [
 const DIAS_CADENCIA_POR_STATUS = {
   "Convite enviado": 2,
   "Não aceitou": 7,
-  "Conectado": 2,
+  Conectado: 2,
   "Em agendamento": 7,
   "Apresentação enviada": 7,
 };
 const ROTULO_REAGENDAR_POR_STATUS = {
   "Convite enviado": "Ainda não aceitou — reagendar +2 dias",
   "Não aceitou": "Ainda não aceitou — reagendar +7 dias",
-  "Conectado": "Ainda sem primeira mensagem — reagendar +2 dias",
+  Conectado: "Ainda sem primeira mensagem — reagendar +2 dias",
   "Em agendamento": "Ainda sem confirmação da agenda — reagendar +7 dias",
   "Apresentação enviada": "Ainda sem resposta — reagendar +7 dias",
 };
@@ -1154,120 +1614,87 @@ const MC_TIPOS_EVENTO = [
   "email_enviado",
   "ligacao_realizada",
   "reuniao_agendada",
-  "reuniao_realizada"
+  "reuniao_realizada",
 ];
 const MC_LABEL_EVENTO = {
-  "convite_enviado": "Convite de conexão",
-  "conexao_aceita": "Conexão aceita",
-  "apresentacao_enviada": "Mensagem de apresentação enviada",
-  "follow_up_apresentacao_enviado": "Follow-up da apresentação enviado",
-  "resposta_recebida": "Resposta recebida",
-  "portfolio_solicitado": "Portfólio solicitado",
-  "portfolio_enviado": "Portfólio enviado",
-  "follow_up_portfolio_enviado": "Follow-up do portfólio enviado",
-  "retorno_portfolio_recebido": "Retorno do portfólio recebido",
-  "abordagem_comercial_enviada": "Abordagem inicial",
-  "follow_up_abordagem_enviado": "Follow-up da abordagem enviado",
-  "material_enviado": "Envio de material",
-  "email_enviado": "E-mail enviado",
-  "ligacao_realizada": "Ligação",
-  "reuniao_agendada": "Reunião agendada",
-  "reuniao_realizada": "Reunião realizada"
+  convite_enviado: "Convite de conexão",
+  conexao_aceita: "Conexão aceita",
+  apresentacao_enviada: "Mensagem de apresentação enviada",
+  follow_up_apresentacao_enviado: "Follow-up da apresentação enviado",
+  resposta_recebida: "Resposta recebida",
+  portfolio_solicitado: "Portfólio solicitado",
+  portfolio_enviado: "Portfólio enviado",
+  follow_up_portfolio_enviado: "Follow-up do portfólio enviado",
+  retorno_portfolio_recebido: "Retorno do portfólio recebido",
+  abordagem_comercial_enviada: "Abordagem inicial",
+  follow_up_abordagem_enviado: "Follow-up da abordagem enviado",
+  material_enviado: "Envio de material",
+  email_enviado: "E-mail enviado",
+  ligacao_realizada: "Ligação",
+  reuniao_agendada: "Reunião agendada",
+  reuniao_realizada: "Reunião realizada",
 };
 const MC_ALIASES_EVENTO = {
-  "convite_enviado": [
-    "convite enviado",
-    "conviteenviado",
-    "convite"
-  ],
-  "conexao_aceita": [
-    "conexão aceita",
-    "conexao aceita",
-    "convite aceito",
-    "conexao-aceita"
-  ],
-  "apresentacao_enviada": [
+  convite_enviado: ["convite enviado", "conviteenviado", "convite"],
+  conexao_aceita: ["conexão aceita", "conexao aceita", "convite aceito", "conexao-aceita"],
+  apresentacao_enviada: [
     "mensagem de apresentação enviada",
     "mensagem de apresentacao enviada",
     "apresentação enviada",
     "apresentacao enviada",
-    "apresentacao-enviada"
+    "apresentacao-enviada",
   ],
-  "follow_up_apresentacao_enviado": [
+  follow_up_apresentacao_enviado: [
     "follow-up da apresentação enviado",
     "follow up da apresentacao enviado",
     "followup apresentacao",
-    "follow-up-apresentacao"
+    "follow-up-apresentacao",
   ],
-  "abordagem_comercial_enviada": [
+  abordagem_comercial_enviada: [
     "abordagem comercial enviada",
     "abordagem comercial direta enviada",
     "abordagem-comercial",
-    "abordagem comercial"
+    "abordagem comercial",
   ],
-  "follow_up_abordagem_enviado": [
+  follow_up_abordagem_enviado: [
     "follow-up da abordagem enviado",
     "follow up da abordagem enviado",
     "followup abordagem",
-    "follow-up-abordagem"
+    "follow-up-abordagem",
   ],
-  "resposta_recebida": [
-    "resposta recebida",
-    "respondeu",
-    "resposta"
-  ],
-  "portfolio_solicitado": [
+  resposta_recebida: ["resposta recebida", "respondeu", "resposta"],
+  portfolio_solicitado: [
     "portfólio solicitado",
     "portfolio solicitado",
     "pediu portfólio",
     "pediu portfolio",
     "solicitou portfólio",
-    "solicitou portfolio"
+    "solicitou portfolio",
   ],
-  "portfolio_enviado": [
+  portfolio_enviado: [
     "portfólio enviado",
     "portfolio enviado",
     "envio de portfólio",
-    "envio de portfolio"
+    "envio de portfolio",
   ],
-  "follow_up_portfolio_enviado": [
+  follow_up_portfolio_enviado: [
     "follow-up do portfólio enviado",
     "follow up do portfolio enviado",
     "followup portfolio",
-    "follow-up-portfolio"
+    "follow-up-portfolio",
   ],
-  "retorno_portfolio_recebido": [
+  retorno_portfolio_recebido: [
     "retorno do portfólio recebido",
     "retorno do portfolio recebido",
     "retorno portfolio",
     "resposta ao portfólio",
-    "resposta ao portfolio"
+    "resposta ao portfolio",
   ],
-  "material_enviado": [
-    "material enviado",
-    "envio de apresentação",
-    "envio de apresentacao"
-  ],
-  "email_enviado": [
-    "e-mail enviado",
-    "email enviado"
-  ],
-  "ligacao_realizada": [
-    "ligação realizada",
-    "ligacao realizada",
-    "ligação",
-    "ligacao"
-  ],
-  "reuniao_agendada": [
-    "reunião agendada",
-    "reuniao agendada"
-  ],
-  "reuniao_realizada": [
-    "reunião realizada",
-    "reuniao realizada",
-    "reunião",
-    "reuniao"
-  ]
+  material_enviado: ["material enviado", "envio de apresentação", "envio de apresentacao"],
+  email_enviado: ["e-mail enviado", "email enviado"],
+  ligacao_realizada: ["ligação realizada", "ligacao realizada", "ligação", "ligacao"],
+  reuniao_agendada: ["reunião agendada", "reuniao agendada"],
+  reuniao_realizada: ["reunião realizada", "reuniao realizada", "reunião", "reuniao"],
 };
 const MC_TIPOS_COMUNICACAO_AMBIGUA = [
   "mensagem linkedin",
@@ -1275,18 +1702,13 @@ const MC_TIPOS_COMUNICACAO_AMBIGUA = [
   "ligacao",
   "follow-up",
   "outro",
-  "contato de relacionamento"
+  "contato de relacionamento",
 ];
-const MC_TIPOS_POS_ABORDAGEM = [
-  "reuniao",
-  "demonstracao",
-  "proposta",
-  "negociacao"
-];
+const MC_TIPOS_POS_ABORDAGEM = ["reuniao", "demonstracao", "proposta", "negociacao"];
 const MC_STATUS_COM_APRESENTACAO = [
   "1º MENSAGEM ENVIADA",
   "2º MENSAGEM ENVIADA",
-  "Apresentação enviada"
+  "Apresentação enviada",
 ];
 const MC_STATUS_COM_CONEXAO = [
   "Conectado",
@@ -1304,7 +1726,7 @@ const MC_STATUS_COM_CONEXAO = [
   "Reunião agendada",
   "Reunião realizada",
   "Oportunidade criada",
-  "Cliente"
+  "Cliente",
 ];
 const MC_STATUS_PROPOSTA_OBJETIVA = [
   "Agendado",
@@ -1313,7 +1735,7 @@ const MC_STATUS_PROPOSTA_OBJETIVA = [
   "Reunião agendada",
   "Reunião realizada",
   "Oportunidade criada",
-  "Cliente"
+  "Cliente",
 ];
 const MC_STATUS_COMUNICACAO_ATIVA_ENVIADA = [
   "Em nutrição",
@@ -1332,18 +1754,18 @@ const MC_STATUS_COMUNICACAO_ATIVA_ENVIADA = [
   "Reunião agendada",
   "Reunião realizada",
   "Oportunidade criada",
-  "Cliente"
+  "Cliente",
 ];
 const MC_SITUACAO_POR_STATUS = {
   "Não conectado": "Sem abordagem comercial",
   "Convite enviado": "Sem abordagem comercial",
-  "Conectado": "Sem abordagem comercial",
+  Conectado: "Sem abordagem comercial",
   "Em nutrição": "Abordado",
   "Em agendamento": "Abordado",
-  "Agendado": "Reunião agendada",
+  Agendado: "Reunião agendada",
   "Em proposta": "Convertido em oportunidade",
-  "Perdido": "Encerrado",
-  "Ganho": "Cliente"
+  Perdido: "Encerrado",
+  Ganho: "Cliente",
 };
 const MC_SITUACOES = [
   "Sem abordagem comercial",
@@ -1353,7 +1775,7 @@ const MC_SITUACOES = [
   "Reunião agendada",
   "Convertido em oportunidade",
   "Encerrado",
-  "Cliente"
+  "Cliente",
 ];
 const MC_ACOES_COMERCIAIS = [
   "Enviar convite",
@@ -1371,7 +1793,7 @@ const MC_ACOES_COMERCIAIS = [
   "Responder contato",
   "Agendar reunião",
   "Preparar reunião",
-  "Revisar oportunidade"
+  "Revisar oportunidade",
 ];
 const MC_MAX_VERIFICACOES_ACEITE_CONVITE = 2;
 const MC_MAX_VERIFICACOES_ACEITE_AGENDAMENTO = 2;
@@ -1387,7 +1809,7 @@ const MC_SENIORIDADES = [
   "Analista",
   "Supervisor",
   "Técnico",
-  "Outro"
+  "Outro",
 ];
 const MC_FONTES = [
   "LinkedIn",
@@ -1397,7 +1819,7 @@ const MC_FONTES = [
   "Evento",
   "Site da empresa",
   "PRM Minitab",
-  "Outro"
+  "Outro",
 ];
 const MC_FONTE_PRM_MINITAB = "PRM Minitab";
 // MODELO_COMERCIAL:GENERATED:END
@@ -1654,7 +2076,8 @@ function derivarModeloComercialExt(contato, interacoes) {
   )
     estado = "sem_aceite_encerrado";
   else if (status === "Não aceitou") estado = "nao_aceitou";
-  else if (marcoConvite.ocorreu && !conviteSemEvidenciaRealAposEncerramento) estado = "convite_enviado";
+  else if (marcoConvite.ocorreu && !conviteSemEvidenciaRealAposEncerramento)
+    estado = "convite_enviado";
   else estado = "nao_convidado";
 
   // --- APRESENTAÇÃO --------------------------------------------------------

@@ -6,15 +6,15 @@ CRM B2B da EC Projetos para prospecção e venda consultiva do software SIMUL8 (
 
 ## Entidades (não confundir)
 
-| Entidade | Tabela | O que representa |
-|---|---|---|
-| Empresa | `empresas` | Conta-alvo. Tem status MANUAL (`STATUS_EMPRESA`, 10 valores) **e** uma situação DERIVADA dos contatos (nunca a mesma coisa). |
-| Contato | `contatos` | Pessoa na empresa. Rastreia ABORDAGEM/prospecção (convite → conexão → nutrição/agendamento). |
-| Oportunidade | `oportunidades` | Funil comercial INICIAL (`ETAPAS_FUNIL`, 9 estágios: Apresentação inicial enviada → ... → Negociação → Ganho/Perdido). |
-| Negócio | `negocios` | Proposta/negociação FORMAL, posterior a Oportunidade (`STATUS_NEGOCIO`, 10 valores, terminais "Ganha"/"Perdida" — note o "a" final, literal deliberadamente diferente de Oportunidade/Contato). N:N com Contato via `negocios_contatos`. |
-| Tarefa | `tarefas` | Ação agendada, pode vincular a N contatos (`tarefa_contatos`). |
-| Interação | `interacoes` | Evento comercial logado (evento &gt; status &gt; ausente, hierarquia de confiança para `modeloComercial.ts`). |
-| Histórico | `historico_transicoes_status` | Trilha append-only de mudança de `contatos.status`. |
+| Entidade     | Tabela                        | O que representa                                                                                                                                                                                                                         |
+| ------------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Empresa      | `empresas`                    | Conta-alvo. Tem status MANUAL (`STATUS_EMPRESA`, 10 valores) **e** uma situação DERIVADA dos contatos (nunca a mesma coisa).                                                                                                             |
+| Contato      | `contatos`                    | Pessoa na empresa. Rastreia ABORDAGEM/prospecção (convite → conexão → nutrição/agendamento).                                                                                                                                             |
+| Oportunidade | `oportunidades`               | Funil comercial INICIAL (`ETAPAS_FUNIL`, 9 estágios: Apresentação inicial enviada → ... → Negociação → Ganho/Perdido).                                                                                                                   |
+| Negócio      | `negocios`                    | Proposta/negociação FORMAL, posterior a Oportunidade (`STATUS_NEGOCIO`, 10 valores, terminais "Ganha"/"Perdida" — note o "a" final, literal deliberadamente diferente de Oportunidade/Contato). N:N com Contato via `negocios_contatos`. |
+| Tarefa       | `tarefas`                     | Ação agendada, pode vincular a N contatos (`tarefa_contatos`).                                                                                                                                                                           |
+| Interação    | `interacoes`                  | Evento comercial logado (evento &gt; status &gt; ausente, hierarquia de confiança para `modeloComercial.ts`).                                                                                                                            |
+| Histórico    | `historico_transicoes_status` | Trilha append-only de mudança de `contatos.status`.                                                                                                                                                                                      |
 
 **Oportunidade vs. Negócio não são sinônimos** — dois funis, dois vocabulários, nunca unificados num "check" genérico (`indicadores.ts`).
 
@@ -36,6 +36,7 @@ Perdido: alcançável de QUALQUER etapa, a qualquer momento.
 ### Mecanismo de inferência acumulada (`ESTAGIOS_GARANTIDOS`, `indicadores.ts`) — sutil e crítico
 
 Como `historico_transicoes_status` é append-only e incompleto (muitas transições reais nunca geraram uma linha), o funil acumulado usa 3 níveis de confiança:
+
 - **Nível A/B (comprovado)**: existe uma linha real de histórico para o estágio (ou, só para "Conectado", qualquer status em `STATUS_IMPLICAM_CONECTADO`).
 - **Nível C (inferido)**: sem linha real, mas o status ATUAL garante deterministicamente a passagem (tabela `ESTAGIOS_GARANTIDOS`) — nunca atribui uma data. "Em nutrição" é deliberadamente excluído de qualquer cadeia de inferência (caminho não-sequencial, nenhum status posterior PROVA passagem por ela).
 - **Reversão (2026-08-21)**: se o status atual tem rank menor que um estágio já comprovado e não é terminal, a passagem anterior é tratada como desfeita para fins de KPI — "Perdido"/"Ganho" são exceções (perder/ganhar depois de um avanço real não desfaz o avanço).
@@ -46,7 +47,7 @@ Dois modos de funil (nunca confundir): `calcularConversaoEtapa`/`calcularFunilCo
 
 - **Área**: automática (dicionário multilíngue ponderado PT/ES/EN), nunca manual-only — mas um valor MANUAL gravado em `contatos.area` sempre entra primeiro no conjunto "efetivo" de áreas (nunca sobrescrito silenciosamente).
 - **Senioridade**: automática, ordem de precedência C-Level &gt; VP &gt; Diretor &gt; Head &gt; Superintendente &gt; Gerente &gt; Coordenador &gt; Especialista &gt; Analista &gt; Supervisor &gt; Técnico &gt; Outro.
-- **Regra permanente e explícita**: *"Fit comercial NUNCA é critério de exclusão automática na importação."* Um contato tecnicamente válido (passou dedupe) é sempre elegível para importar, independente de cargo/área/senioridade/prioridade — esses sinais só podem SINALIZAR para revisão humana, nunca remover da lista de "novos". Prova por invariante de reconciliação (`reconciliarImportacao`): toda linha cai em exatamente uma categoria visível, soma = total.
+- **Regra permanente e explícita**: _"Fit comercial NUNCA é critério de exclusão automática na importação."_ Um contato tecnicamente válido (passou dedupe) é sempre elegível para importar, independente de cargo/área/senioridade/prioridade — esses sinais só podem SINALIZAR para revisão humana, nunca remover da lista de "novos". Prova por invariante de reconciliação (`reconciliarImportacao`): toda linha cai em exatamente uma categoria visível, soma = total.
 - "Descartar" é um VALOR de prioridade, não um portão de importação.
 
 ## Follow-up / Cadência

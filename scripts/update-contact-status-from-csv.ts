@@ -24,7 +24,8 @@ import { normalizarStatusAbordagem, isStatusAbordagemReconhecido } from "../src/
 const args = process.argv.slice(2);
 const APLICAR = args.includes("--apply") || args.includes("--real");
 const DRY_RUN = !APLICAR;
-const csvPath = args.find((a) => !a.startsWith("--")) ?? "imports/notion/status_abordagem_notion.csv";
+const csvPath =
+  args.find((a) => !a.startsWith("--")) ?? "imports/notion/status_abordagem_notion.csv";
 
 // ---------------------------------------------------------------------------
 // Env / Supabase REST helpers
@@ -40,10 +41,13 @@ function loadDotEnv(): Record<string, string> {
 }
 const fileEnv = loadDotEnv();
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || fileEnv.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
+const SUPABASE_KEY =
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis de ambiente VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique o .env).");
+  console.error(
+    "Faltam variáveis de ambiente VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique o .env).",
+  );
   process.exit(1);
 }
 
@@ -104,14 +108,22 @@ async function supaInsertHistorico(
       status_novo: statusNovo,
       responsavel_id: null,
       origem_alteracao: "importacao",
-      observacao: "Atualização de status a partir de CSV do Notion (update-contact-status-from-csv.ts).",
+      observacao:
+        "Atualização de status a partir de CSV do Notion (update-contact-status-from-csv.ts).",
     }),
   });
-  if (!res.ok) throw new Error(`POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`);
+  if (!res.ok)
+    throw new Error(
+      `POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`,
+    );
 }
 
 /** Roda até `limit` promessas simultâneas, preservando a ordem dos resultados. */
-async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
+async function pMap<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, idx: number) => Promise<R>,
+): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
   async function worker() {
@@ -158,7 +170,11 @@ function normalizeLinkedin(raw: string | null | undefined): string | null {
   if (!raw) return null;
   let v = collapseSpaces(raw);
   if (!v) return null;
-  try { v = decodeURIComponent(v); } catch { /* mantém como está se não for percent-encoding válido */ }
+  try {
+    v = decodeURIComponent(v);
+  } catch {
+    /* mantém como está se não for percent-encoding válido */
+  }
   v = v.toLowerCase();
   v = v.replace(/^https?:\/\//, "");
   v = v.replace(/^[a-z0-9-]+\.linkedin\.com/, "linkedin.com");
@@ -211,11 +227,25 @@ type LinhaCsv = {
   emailNorm: string | null;
   statusRaw: string;
 };
-type ContatoDb = { id: string; nome: string; status: string; linkedin: string | null; email: string | null; cargo: string | null; empresa_id: string | null };
+type ContatoDb = {
+  id: string;
+  nome: string;
+  status: string;
+  linkedin: string | null;
+  email: string | null;
+  cargo: string | null;
+  empresa_id: string | null;
+};
 type EmpresaDb = { id: string; nome: string };
 
 type MetodoMatch = "linkedin" | "email" | "nome+empresa" | "nome+cargo+empresa";
-type Acao = "atualizar" | "sem-alteracao" | "ambiguo" | "nao-encontrado" | "status-nao-reconhecido" | "dados-insuficientes";
+type Acao =
+  | "atualizar"
+  | "sem-alteracao"
+  | "ambiguo"
+  | "nao-encontrado"
+  | "status-nao-reconhecido"
+  | "dados-insuficientes";
 
 type Resultado = {
   linha: number;
@@ -233,7 +263,9 @@ type Resultado = {
 };
 
 async function main() {
-  console.log(`${DRY_RUN ? "[DRY-RUN] " : ""}Atualizando Status abordagem a partir de: ${csvPath}\n`);
+  console.log(
+    `${DRY_RUN ? "[DRY-RUN] " : ""}Atualizando Status abordagem a partir de: ${csvPath}\n`,
+  );
 
   if (!existsSync(csvPath)) {
     console.error(`Arquivo não encontrado: ${csvPath}`);
@@ -255,14 +287,25 @@ async function main() {
   const colEmail = resolveHeader(headers, COL_CANDIDATES.email);
   const colStatus = resolveHeader(headers, COL_CANDIDATES.status);
 
-  console.log("Colunas reconhecidas:", { nome: colNome, empresa: colEmpresa, cargo: colCargo, linkedin: colLinkedin, email: colEmail, status: colStatus });
+  console.log("Colunas reconhecidas:", {
+    nome: colNome,
+    empresa: colEmpresa,
+    cargo: colCargo,
+    linkedin: colLinkedin,
+    email: colEmail,
+    status: colStatus,
+  });
 
   if (!colNome || !colStatus) {
-    console.error(`Colunas obrigatórias não encontradas (Nome / Status abordagem). Colunas disponíveis no CSV: ${headers.join(", ")}`);
+    console.error(
+      `Colunas obrigatórias não encontradas (Nome / Status abordagem). Colunas disponíveis no CSV: ${headers.join(", ")}`,
+    );
     process.exit(1);
   }
   if (!colLinkedin && !colEmpresa) {
-    console.error("Nem LinkedIn nem Empresa foram encontrados no CSV — não há como identificar contatos com segurança. Abortando.");
+    console.error(
+      "Nem LinkedIn nem Empresa foram encontrados no CSV — não há como identificar contatos com segurança. Abortando.",
+    );
     process.exit(1);
   }
 
@@ -285,13 +328,16 @@ async function main() {
       linkedinNorm: normalizeLinkedin(linkedinRaw),
       emailRaw,
       emailNorm: normalizeEmail(emailRaw),
-      statusRaw: colStatus ? row[colStatus] ?? "" : "",
+      statusRaw: colStatus ? (row[colStatus] ?? "") : "",
     };
   });
 
   // --- Carrega contatos e empresas existentes ---------------------------------
   console.log("\nConsultando contatos existentes no Supabase…");
-  const contatosDb = await supaGetAll<ContatoDb>("contatos", "id,nome,status,linkedin,email,cargo,empresa_id");
+  const contatosDb = await supaGetAll<ContatoDb>(
+    "contatos",
+    "id,nome,status,linkedin,email,cargo,empresa_id",
+  );
   const empresasDb = await supaGetAll<EmpresaDb>("empresas", "id,nome");
   const empresaNomeById = new Map(empresasDb.map((e) => [e.id, normalizeTexto(e.nome)]));
   console.log(`Contatos no banco: ${contatosDb.length} | Empresas no banco: ${empresasDb.length}`);
@@ -320,8 +366,12 @@ async function main() {
   const resultados: Resultado[] = [];
   for (const l of linhas) {
     const base = {
-      linha: l.linha, nome: l.nome, empresaCsv: l.empresaRaw, linkedin: l.linkedinRaw,
-      statusCsvRaw: l.statusRaw, statusCsvMapeado: null as string | null,
+      linha: l.linha,
+      nome: l.nome,
+      empresaCsv: l.empresaRaw,
+      linkedin: l.linkedinRaw,
+      statusCsvRaw: l.statusRaw,
+      statusCsvMapeado: null as string | null,
     };
 
     // Linha sem dado mínimo para identificar o contato com segurança (sem nome,
@@ -351,10 +401,16 @@ async function main() {
       const porNomeEmp = porNomeEmpresa.get(key) ?? [];
       if (porNomeEmp.length > 1 && l.cargoNorm) {
         const filtrados = porNomeEmp.filter((c) => normalizeTexto(c.cargo) === l.cargoNorm);
-        if (filtrados.length >= 1) { candidatos = filtrados; metodo = "nome+cargo+empresa"; }
-        else { candidatos = porNomeEmp; metodo = "nome+empresa"; }
+        if (filtrados.length >= 1) {
+          candidatos = filtrados;
+          metodo = "nome+cargo+empresa";
+        } else {
+          candidatos = porNomeEmp;
+          metodo = "nome+empresa";
+        }
       } else if (porNomeEmp.length >= 1) {
-        candidatos = porNomeEmp; metodo = "nome+empresa";
+        candidatos = porNomeEmp;
+        metodo = "nome+empresa";
       }
     }
 
@@ -363,7 +419,13 @@ async function main() {
       continue;
     }
     if (candidatos.length > 1) {
-      resultados.push({ ...base, metodo, contatoId: null, acao: "ambiguo", detalhe: `${candidatos.length} contatos candidatos` });
+      resultados.push({
+        ...base,
+        metodo,
+        contatoId: null,
+        acao: "ambiguo",
+        detalhe: `${candidatos.length} contatos candidatos`,
+      });
       continue;
     }
 
@@ -401,14 +463,24 @@ async function main() {
   }
 
   // --- Relatório (Escopo 6 / 9) ------------------------------------------------
-  const porMetodo = (m: MetodoMatch) => resultados.filter((r) => r.metodo === m && r.acao !== "nao-encontrado").length;
+  const porMetodo = (m: MetodoMatch) =>
+    resultados.filter((r) => r.metodo === m && r.acao !== "nao-encontrado").length;
   const porAcao = (a: Acao) => resultados.filter((r) => r.acao === a).length;
   const statusNaoReconhecidos = new Map<string, number>();
-  resultados.filter((r) => r.acao === "status-nao-reconhecido").forEach((r) => {
-    statusNaoReconhecidos.set(r.statusCsvRaw, (statusNaoReconhecidos.get(r.statusCsvRaw) ?? 0) + 1);
-  });
+  resultados
+    .filter((r) => r.acao === "status-nao-reconhecido")
+    .forEach((r) => {
+      statusNaoReconhecidos.set(
+        r.statusCsvRaw,
+        (statusNaoReconhecidos.get(r.statusCsvRaw) ?? 0) + 1,
+      );
+    });
   const linhasValidas = rows.length - porAcao("dados-insuficientes");
-  const totalEncontrados = porMetodo("linkedin") + porMetodo("email") + porMetodo("nome+empresa") + porMetodo("nome+cargo+empresa");
+  const totalEncontrados =
+    porMetodo("linkedin") +
+    porMetodo("email") +
+    porMetodo("nome+empresa") +
+    porMetodo("nome+cargo+empresa");
 
   console.log("\n================ RESUMO DO MATCHING ================");
   console.log(`Total de linhas lidas:                 ${rows.length}`);
@@ -427,20 +499,30 @@ async function main() {
 
   if (statusNaoReconhecidos.size > 0) {
     console.log("\nValores de status não reconhecidos (amostra, ordenados por frequência):");
-    Array.from(statusNaoReconhecidos.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15)
+    Array.from(statusNaoReconhecidos.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 15)
       .forEach(([valor, qtd]) => console.log(`  - "${valor}": ${qtd} linha(s)`));
   }
 
   const ambiguos = resultados.filter((r) => r.acao === "ambiguo");
   if (ambiguos.length > 0) {
     console.log("\nAmbíguos (amostra):");
-    ambiguos.slice(0, 10).forEach((r) => console.log(`  - Linha ${r.linha}: ${r.nome} | ${r.empresaCsv ?? "—"} | ${r.detalhe}`));
+    ambiguos
+      .slice(0, 10)
+      .forEach((r) =>
+        console.log(`  - Linha ${r.linha}: ${r.nome} | ${r.empresaCsv ?? "—"} | ${r.detalhe}`),
+      );
   }
 
   const paraAtualizar = resultados.filter((r) => r.acao === "atualizar");
-  console.log(`\nAmostra das alterações previstas (${Math.min(15, paraAtualizar.length)} de ${paraAtualizar.length}):`);
+  console.log(
+    `\nAmostra das alterações previstas (${Math.min(15, paraAtualizar.length)} de ${paraAtualizar.length}):`,
+  );
   paraAtualizar.slice(0, 15).forEach((r) => {
-    console.log(`  ${r.nome} | ${r.empresaCsv ?? "—"} | ${r.statusAtual} → ${r.statusCsvMapeado} | atualizar (${r.metodo})`);
+    console.log(
+      `  ${r.nome} | ${r.empresaCsv ?? "—"} | ${r.statusAtual} → ${r.statusCsvMapeado} | atualizar (${r.metodo})`,
+    );
   });
 
   // --- Log em arquivo (pasta ignorada pelo git) --------------------------------
@@ -448,23 +530,41 @@ async function main() {
   if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const logPath = `${logDir}/update-status-${DRY_RUN ? "dryrun" : "real"}-${stamp}.json`;
-  writeFileSync(logPath, JSON.stringify({
-    csvPath, dryRun: DRY_RUN, linhasLidas: rows.length, linhasValidas,
-    resumo: {
-      totalEncontrados,
-      porLinkedin: porMetodo("linkedin"), porEmail: porMetodo("email"),
-      porNomeEmpresa: porMetodo("nome+empresa"), porNomeCargoEmpresa: porMetodo("nome+cargo+empresa"),
-      dadosInsuficientes: porAcao("dados-insuficientes"),
-      naoEncontrados: porAcao("nao-encontrado"), ambiguos: porAcao("ambiguo"), statusNaoReconhecido: porAcao("status-nao-reconhecido"),
-      atualizar: porAcao("atualizar"), semAlteracao: porAcao("sem-alteracao"),
-    },
-    statusNaoReconhecidos: Object.fromEntries(statusNaoReconhecidos),
-    resultados,
-  }, null, 2), "utf8");
+  writeFileSync(
+    logPath,
+    JSON.stringify(
+      {
+        csvPath,
+        dryRun: DRY_RUN,
+        linhasLidas: rows.length,
+        linhasValidas,
+        resumo: {
+          totalEncontrados,
+          porLinkedin: porMetodo("linkedin"),
+          porEmail: porMetodo("email"),
+          porNomeEmpresa: porMetodo("nome+empresa"),
+          porNomeCargoEmpresa: porMetodo("nome+cargo+empresa"),
+          dadosInsuficientes: porAcao("dados-insuficientes"),
+          naoEncontrados: porAcao("nao-encontrado"),
+          ambiguos: porAcao("ambiguo"),
+          statusNaoReconhecido: porAcao("status-nao-reconhecido"),
+          atualizar: porAcao("atualizar"),
+          semAlteracao: porAcao("sem-alteracao"),
+        },
+        statusNaoReconhecidos: Object.fromEntries(statusNaoReconhecidos),
+        resultados,
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (DRY_RUN) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para atualizar de verdade.");
+    console.log(
+      "\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para atualizar de verdade.",
+    );
     return;
   }
 
@@ -490,10 +590,18 @@ async function main() {
         );
         historicoOk++;
       } catch (eHist) {
-        errosHistorico.push({ linha: r.linha, nome: r.nome, motivo: eHist instanceof Error ? eHist.message : String(eHist) });
+        errosHistorico.push({
+          linha: r.linha,
+          nome: r.nome,
+          motivo: eHist instanceof Error ? eHist.message : String(eHist),
+        });
       }
     } catch (e) {
-      errosGravacao.push({ linha: r.linha, nome: r.nome, motivo: e instanceof Error ? e.message : String(e) });
+      errosGravacao.push({
+        linha: r.linha,
+        nome: r.nome,
+        motivo: e instanceof Error ? e.message : String(e),
+      });
     }
     if ((i + 1) % 200 === 0) console.log(`  … ${i + 1}/${paraAtualizar.length} processados`);
   });
@@ -509,15 +617,23 @@ async function main() {
   console.log(`Erros de gravação (hist.): ${errosHistorico.length}`);
   if (errosGravacao.length > 0) {
     console.log("Erros de gravação (amostra):");
-    errosGravacao.slice(0, 10).forEach((e) => console.log(`  - Linha ${e.linha} (${e.nome}): ${e.motivo}`));
+    errosGravacao
+      .slice(0, 10)
+      .forEach((e) => console.log(`  - Linha ${e.linha} (${e.nome}): ${e.motivo}`));
   }
   if (errosHistorico.length > 0) {
     console.log("Erros de histórico (amostra):");
-    errosHistorico.slice(0, 10).forEach((e) => console.log(`  - Linha ${e.linha} (${e.nome}): ${e.motivo}`));
+    errosHistorico
+      .slice(0, 10)
+      .forEach((e) => console.log(`  - Linha ${e.linha} (${e.nome}): ${e.motivo}`));
   }
 
   const resultPath = `${logDir}/update-status-real-result-${stamp}.json`;
-  writeFileSync(resultPath, JSON.stringify({ atualizados, errosGravacao, historicoOk, errosHistorico }, null, 2), "utf8");
+  writeFileSync(
+    resultPath,
+    JSON.stringify({ atualizados, errosGravacao, historicoOk, errosHistorico }, null, 2),
+    "utf8",
+  );
   console.log(`\nResultado salvo em: ${resultPath}`);
 }
 

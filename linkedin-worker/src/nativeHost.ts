@@ -18,7 +18,13 @@
  * orquestrador.
  */
 import { randomUUID } from "node:crypto";
-import { COMANDOS, EVENTOS, montarMensagem, validarComando, type MensagemProtocolo } from "./protocol";
+import {
+  COMANDOS,
+  EVENTOS,
+  montarMensagem,
+  validarComando,
+  type MensagemProtocolo,
+} from "./protocol";
 import type { Orquestrador } from "./orchestrator";
 import type { Logger } from "./logger";
 
@@ -96,8 +102,17 @@ export class NativeHost {
       await this.despachar(msg);
     } catch (err) {
       const mensagem = err instanceof Error ? err.message : String(err);
-      this.logger.error({ componente: "nativeHost", acao: "tratar_mensagem", status: "erro", mensagem });
-      this.enviar(EVENTOS.ERROR, { code: "INTERNAL_ERROR", message: "Erro interno do worker." }, msg.id);
+      this.logger.error({
+        componente: "nativeHost",
+        acao: "tratar_mensagem",
+        status: "erro",
+        mensagem,
+      });
+      this.enviar(
+        EVENTOS.ERROR,
+        { code: "INTERNAL_ERROR", message: "Erro interno do worker." },
+        msg.id,
+      );
     }
   }
 
@@ -116,13 +131,21 @@ export class NativeHost {
       case COMANDOS.START_JOB: {
         const payload = (msg.payload ?? {}) as { empresas?: unknown; keywords?: unknown };
         const empresas = Array.isArray(payload.empresas)
-          ? payload.empresas.filter((e): e is string => typeof e === "string" && e.trim().length > 0)
+          ? payload.empresas.filter(
+              (e): e is string => typeof e === "string" && e.trim().length > 0,
+            )
           : [];
         const keywords = Array.isArray(payload.keywords)
-          ? payload.keywords.filter((k): k is string => typeof k === "string" && k.trim().length > 0)
+          ? payload.keywords.filter(
+              (k): k is string => typeof k === "string" && k.trim().length > 0,
+            )
           : [];
         if (empresas.length === 0) {
-          this.enviar(EVENTOS.ERROR, { code: "INVALID_PAYLOAD", message: "START_JOB exige ao menos 1 URL de empresa." }, msg.id);
+          this.enviar(
+            EVENTOS.ERROR,
+            { code: "INVALID_PAYLOAD", message: "START_JOB exige ao menos 1 URL de empresa." },
+            msg.id,
+          );
           return;
         }
         const idsIniciados = await this.orquestrador.startJob({ empresas, keywords });
@@ -146,7 +169,11 @@ export class NativeHost {
         return;
 
       default:
-        this.enviar(EVENTOS.ERROR, { code: "UNKNOWN_TYPE", message: `Comando não implementado: ${msg.type}` }, msg.id);
+        this.enviar(
+          EVENTOS.ERROR,
+          { code: "UNKNOWN_TYPE", message: `Comando não implementado: ${msg.type}` },
+          msg.id,
+        );
     }
   }
 }

@@ -25,7 +25,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inferirAreaContato, nivelConfianca, type NivelConfianca } from "./areaClassifier";
-import { classificarSenioridadeContato, classificarContato, type SenioridadeOficial } from "./classify";
+import {
+  classificarSenioridadeContato,
+  classificarContato,
+  type SenioridadeOficial,
+} from "./classify";
 import { AREAS, SENIORIDADES, type AreaOficial } from "./constants";
 
 function area(cargo: string) {
@@ -37,7 +41,11 @@ function senioridade(cargo: string): SenioridadeOficial {
 }
 
 /** Nunca "Outro", nunca confiança "baixa" quando há indício real específico — o piso mínimo que esta tarefa promete para os cargos-alvo. */
-function assertAreaConfiavel(cargo: string, esperada: AreaOficial, nivelMinimo: NivelConfianca = "media") {
+function assertAreaConfiavel(
+  cargo: string,
+  esperada: AreaOficial,
+  nivelMinimo: NivelConfianca = "media",
+) {
   const r = area(cargo);
   assert.notEqual(r.area, "Outro", `"${cargo}" não deveria cair em Outro`);
   assert.equal(r.area, esperada, `"${cargo}" deveria classificar como ${esperada}, veio ${r.area}`);
@@ -83,7 +91,11 @@ test("PT: Diretor de Engenharia → Engenharia (alta) + Diretor", () => {
 });
 
 test("PT: Especialista em Melhoria Contínua → Melhoria Contínua/Excelência Operacional (alta) + Especialista", () => {
-  assertAreaConfiavel("Especialista em Melhoria Contínua", "Melhoria Contínua/Excelência Operacional", "alta");
+  assertAreaConfiavel(
+    "Especialista em Melhoria Contínua",
+    "Melhoria Contínua/Excelência Operacional",
+    "alta",
+  );
   assert.equal(senioridade("Especialista em Melhoria Contínua"), "Especialista");
 });
 
@@ -109,7 +121,11 @@ test("EN: Project Engineering Manager → Projetos (ALTA, expressão composta es
 test("EN: Senior Manager, Operational Excellence & Lean Six Sigma → ALTA confiança em Melhoria Contínua/Excelência Operacional + Gerência (exemplo literal da Seção 6 do pedido — não pode cair em Outro)", () => {
   const cargo = "Senior Manager, Operational Excellence & Lean Six Sigma";
   assertAreaConfiavel(cargo, "Melhoria Contínua/Excelência Operacional", "alta");
-  assert.equal(senioridade(cargo), "Gerente", "senioridade principal é Gerência, não 'Sênior' isolado");
+  assert.equal(
+    senioridade(cargo),
+    "Gerente",
+    "senioridade principal é Gerência, não 'Sênior' isolado",
+  );
 });
 
 test("EN: PMO Director → Projetos + Diretor (PMO é sigla forte — Seção 5)", () => {
@@ -139,12 +155,19 @@ test("EN: S&OP Manager → Planejamento + Gerente (S&OP é sigla forte — Seç�
 });
 
 test("EN: Continuous Improvement Specialist → Melhoria Contínua/Excelência Operacional + Especialista", () => {
-  assertAreaConfiavel("Continuous Improvement Specialist", "Melhoria Contínua/Excelência Operacional");
+  assertAreaConfiavel(
+    "Continuous Improvement Specialist",
+    "Melhoria Contínua/Excelência Operacional",
+  );
   assert.equal(senioridade("Continuous Improvement Specialist"), "Especialista");
 });
 
 test("EN: Lean Six Sigma Black Belt → ALTA confiança em Melhoria Contínua + Especialista (Black Belt é certificação — sinal de senioridade E de área; antes caía em Outro na senioridade)", () => {
-  assertAreaConfiavel("Lean Six Sigma Black Belt", "Melhoria Contínua/Excelência Operacional", "alta");
+  assertAreaConfiavel(
+    "Lean Six Sigma Black Belt",
+    "Melhoria Contínua/Excelência Operacional",
+    "alta",
+  );
   assert.equal(senioridade("Lean Six Sigma Black Belt"), "Especialista");
 });
 
@@ -203,7 +226,10 @@ test("'&' é preservado e reconhecido (S&OP, Operational Excellence & Lean Six S
 });
 
 test("ordem diferente das mesmas palavras não muda o resultado — Senioridade é inequívoca independente da ordem (Seção 7 do pedido)", () => {
-  assert.equal(senioridade("Project Engineering Manager"), senioridade("Engineering Project Manager"));
+  assert.equal(
+    senioridade("Project Engineering Manager"),
+    senioridade("Engineering Project Manager"),
+  );
   assert.equal(senioridade("Project Engineering Manager"), "Gerente");
 });
 
@@ -232,7 +258,11 @@ test("siglas fortes e inequívocas (PMO/S&OP/LSS/SCM/CAPEX/PCP) nunca caem em Ou
 test("sigla genuinamente ambígua (OPEX/CI isolada) NUNCA classifica área com força — Seção 5: 'não faça classificação forte apenas pela sigla'", () => {
   // Nem "opex"/"ci" sozinhos aparecem no dicionário como termo — não há
   // nenhuma área que bata por causa só dessas 2 siglas.
-  assert.equal(area("OPEX Analyst").area, null, "OPEX isolado não deve virar Melhoria Contínua nem nenhuma área por si só");
+  assert.equal(
+    area("OPEX Analyst").area,
+    null,
+    "OPEX isolado não deve virar Melhoria Contínua nem nenhuma área por si só",
+  );
   assert.equal(area("CI Manager").matchedTerms.includes("ci"), false);
 });
 
@@ -301,7 +331,14 @@ test("Associate/Associado converge para Especialista", () => {
 });
 
 test("Master/Staff/Fellow/Principal/SME convergem para Especialista", () => {
-  for (const cargo of ["Master Black Belt", "Staff Engineer", "Fellow", "Principal Engineer", "SME - Reliability", "Subject Matter Expert"]) {
+  for (const cargo of [
+    "Master Black Belt",
+    "Staff Engineer",
+    "Fellow",
+    "Principal Engineer",
+    "SME - Reliability",
+    "Subject Matter Expert",
+  ]) {
     assert.equal(senioridade(cargo), "Especialista", `"${cargo}" deveria ser Especialista`);
   }
 });
@@ -338,9 +375,17 @@ test("modificadores (Junior/Pleno/Senior/Executive/Global/Regional) nunca são c
 
 test("todo resultado de senioridade pertence à lista oficial SENIORIDADES (constants.ts) — nenhuma categoria nova criada por esta tarefa", () => {
   const cargosNovos = [
-    "Associate Consultant", "Master Black Belt", "Staff Engineer", "Fellow",
-    "Principal Engineer", "SME - Reliability", "Team Lead", "Technical Lead",
-    "Team Leader", "Engenheiro de Processos", "Reliability Engineer",
+    "Associate Consultant",
+    "Master Black Belt",
+    "Staff Engineer",
+    "Fellow",
+    "Principal Engineer",
+    "SME - Reliability",
+    "Team Lead",
+    "Technical Lead",
+    "Team Leader",
+    "Engenheiro de Processos",
+    "Reliability Engineer",
   ];
   for (const cargo of cargosNovos) {
     assert.ok(
@@ -352,12 +397,18 @@ test("todo resultado de senioridade pertence à lista oficial SENIORIDADES (cons
 
 test("todo resultado de área pertence à lista oficial AREAS (constants.ts) — nenhuma categoria nova criada por esta tarefa", () => {
   const cargosNovos = [
-    "Manufacturing Engineer", "Sales & Operations Planning Manager", "SCM Manager",
-    "Lean Six Sigma Black Belt", "Automation Engineering Manager",
+    "Manufacturing Engineer",
+    "Sales & Operations Planning Manager",
+    "SCM Manager",
+    "Lean Six Sigma Black Belt",
+    "Automation Engineering Manager",
   ];
   for (const cargo of cargosNovos) {
     const a = area(cargo).area;
-    assert.ok(a === null || (AREAS as readonly string[]).includes(a), `"${cargo}" precisa cair numa das 7 áreas oficiais (ou null)`);
+    assert.ok(
+      a === null || (AREAS as readonly string[]).includes(a),
+      `"${cargo}" precisa cair numa das 7 áreas oficiais (ou null)`,
+    );
   }
 });
 

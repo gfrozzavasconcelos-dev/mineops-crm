@@ -55,13 +55,13 @@ delas tem hoje um "dono" por linha que justifique tratamento diferente antes de
 exigir só `auth.uid() IS NOT NULL`. A granularidade por tabela só entra na Fase 4
 (papéis), e é aí que a regra deve variar:
 
-| Fase | Tabelas | Regra proposta |
-|---|---|---|
-| 3 (autenticado) | Todas as 10, em bloco | `auth.uid() IS NOT NULL` em todas as operações, sem distinção de tabela ainda |
-| 4 (por papel) | `config_listas`, `responsaveis` | Só Administrador escreve; demais perfis só leem |
-| 4 (por papel) | `empresas`, `contatos`, `interacoes`, `tarefas`, `negocios`, `negocios_contatos`, `oportunidades` | Administrador e Comercial criam/editam; Diretor edita só campos estratégicos (observações), não os operacionais; Visualizador só lê |
-| 4 (por papel) | `modelos_mensagem` | Administrador e Comercial criam/editam; demais perfis só leem |
-| 5 (limpeza) | Todas as 10 | Revisão final, sem mudança de escopo por tabela |
+| Fase            | Tabelas                                                                                           | Regra proposta                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 3 (autenticado) | Todas as 10, em bloco                                                                             | `auth.uid() IS NOT NULL` em todas as operações, sem distinção de tabela ainda                                                       |
+| 4 (por papel)   | `config_listas`, `responsaveis`                                                                   | Só Administrador escreve; demais perfis só leem                                                                                     |
+| 4 (por papel)   | `empresas`, `contatos`, `interacoes`, `tarefas`, `negocios`, `negocios_contatos`, `oportunidades` | Administrador e Comercial criam/editam; Diretor edita só campos estratégicos (observações), não os operacionais; Visualizador só lê |
+| 4 (por papel)   | `modelos_mensagem`                                                                                | Administrador e Comercial criam/editam; demais perfis só leem                                                                       |
+| 5 (limpeza)     | Todas as 10                                                                                       | Revisão final, sem mudança de escopo por tabela                                                                                     |
 
 Essa divisão da Fase 4 é uma proposta inicial para orientar o desenho técnico — o
 detalhe fino de quem edita o quê em cada tabela é uma decisão de produto que deve
@@ -93,6 +93,7 @@ autenticação, e só então avançando para RLS mais restritiva.
 ## 6. Pré-requisitos de autenticação
 
 Antes de qualquer fase de RLS além da 0 (documentação):
+
 1. Implementar Supabase Auth (e-mail/senha, conforme já recomendado no `CLAUDE.md`
    seção 12) no frontend: tela de login, sessão persistente, logout, proteção de
    rotas.
@@ -107,6 +108,7 @@ Antes de qualquer fase de RLS além da 0 (documentação):
 
 Como fechar RLS agora quebraria o app, a mitigação possível **sem** autenticação é
 reduzir a superfície de risco por outros meios, não pelo banco:
+
 - Nunca usar `service_role key` em nenhum contexto de frontend ou notebook
   compartilhado (já é regra vigente, sem violações encontradas na auditoria).
 - Manter backups regulares (`npm run backup:supabase`) para poder recuperar dados
@@ -120,14 +122,14 @@ reduzir a superfície de risco por outros meios, não pelo banco:
 
 ## 8. Plano de implantação em fases
 
-| Fase | O que muda | Pré-requisito | Risco de quebrar o app |
-|---|---|---|---|
-| 0 (atual) | Nada — só este documento | — | Nenhum |
-| 1 | Implementar Supabase Auth (login, sessão, logout, rotas protegidas) | — | Baixo, é aditivo |
-| 2 | Vincular `responsaveis` a `auth.users`; modelar os 4 perfis | Fase 1 concluída e testada | Baixo |
-| 3 | RLS: exigir usuário autenticado (qualquer papel) em vez de `USING (true)` | Fases 1 e 2 concluídas, todo o time já loga no sistema | **Alto se aplicada antes da hora** — quebra o app para qualquer sessão anônima |
-| 4 | RLS: granularidade por papel (Administrador total; Diretor leitura + edição estratégica; Comercial cria/edita; Visualizador só leitura, sem excluir/exportar) | Fase 3 validada em produção por um período | Médio — exige testar cada fluxo de escrita por papel |
-| 5 | Revisão final: remover qualquer suposição de acesso anônimo remanescente (ex.: scripts locais que usam a anon key) | Fase 4 estável | Baixo |
+| Fase      | O que muda                                                                                                                                                    | Pré-requisito                                          | Risco de quebrar o app                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| 0 (atual) | Nada — só este documento                                                                                                                                      | —                                                      | Nenhum                                                                         |
+| 1         | Implementar Supabase Auth (login, sessão, logout, rotas protegidas)                                                                                           | —                                                      | Baixo, é aditivo                                                               |
+| 2         | Vincular `responsaveis` a `auth.users`; modelar os 4 perfis                                                                                                   | Fase 1 concluída e testada                             | Baixo                                                                          |
+| 3         | RLS: exigir usuário autenticado (qualquer papel) em vez de `USING (true)`                                                                                     | Fases 1 e 2 concluídas, todo o time já loga no sistema | **Alto se aplicada antes da hora** — quebra o app para qualquer sessão anônima |
+| 4         | RLS: granularidade por papel (Administrador total; Diretor leitura + edição estratégica; Comercial cria/edita; Visualizador só leitura, sem excluir/exportar) | Fase 3 validada em produção por um período             | Médio — exige testar cada fluxo de escrita por papel                           |
+| 5         | Revisão final: remover qualquer suposição de acesso anônimo remanescente (ex.: scripts locais que usam a anon key)                                            | Fase 4 estável                                         | Baixo                                                                          |
 
 **Não pular fases.** A Fase 3 é a única com risco real de quebra imediata — só deve
 ser aplicada depois que todo usuário real do CRM já estiver logando normalmente.

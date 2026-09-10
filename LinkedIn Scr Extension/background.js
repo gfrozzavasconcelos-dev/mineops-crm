@@ -505,7 +505,8 @@ async function iniciarFila(msg) {
     return {
       ok: false,
       code: "WORKER_EM_ANDAMENTO",
-      message: "O worker local já está processando um job. Cancele-o (ou espere terminar) antes de usar o modo legado.",
+      message:
+        "O worker local já está processando um job. Cancele-o (ou espere terminar) antes de usar o modo legado.",
     };
   }
   const config = { ...(await lerConfig()), ...(msg.config || {}) };
@@ -1096,13 +1097,25 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     // --- Worker local (Native Messaging) — modo de execução novo ----------
     SCR_WORKER_STATUS: async () => {
       const disponivel = await workerEstaDisponivel();
-      if (!disponivel) return { ok: true, disponivel: false, sessionState: "desconhecida", jobs: [] };
+      if (!disponivel)
+        return { ok: true, disponivel: false, sessionState: "desconhecida", jobs: [] };
       try {
         const resp = await workerEnviarComando(WORKER_COMANDOS.GET_STATUS, {});
         const payload = resp.payload || {};
-        return { ok: true, disponivel: true, sessionState: payload.sessionState || "desconhecida", jobs: payload.jobs || [] };
+        return {
+          ok: true,
+          disponivel: true,
+          sessionState: payload.sessionState || "desconhecida",
+          jobs: payload.jobs || [],
+        };
       } catch (err) {
-        return { ok: true, disponivel: false, sessionState: "desconhecida", jobs: [], message: String((err && err.message) || err) };
+        return {
+          ok: true,
+          disponivel: false,
+          sessionState: "desconhecida",
+          jobs: [],
+          message: String((err && err.message) || err),
+        };
       }
     },
     SCR_WORKER_START: async () => {
@@ -1110,21 +1123,37 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return {
           ok: false,
           code: "MODO_LEGADO_EM_ANDAMENTO",
-          message: "O modo legado (janela do navegador) já está coletando. Pare-o antes de usar o worker.",
+          message:
+            "O modo legado (janela do navegador) já está coletando. Pare-o antes de usar o worker.",
         };
       }
       const empresas = (msg.empresas || []).map((e) => scrUrlPessoasDaEmpresa(e)).filter(Boolean);
       if (!empresas.length) {
-        return { ok: false, code: "SEM_EMPRESAS_VALIDAS", message: "Nenhuma URL de empresa válida." };
+        return {
+          ok: false,
+          code: "SEM_EMPRESAS_VALIDAS",
+          message: "Nenhuma URL de empresa válida.",
+        };
       }
       try {
-        const resp = await workerEnviarComando(WORKER_COMANDOS.START_JOB, { empresas, keywords: msg.keywords || [] });
+        const resp = await workerEnviarComando(WORKER_COMANDOS.START_JOB, {
+          empresas,
+          keywords: msg.keywords || [],
+        });
         if (resp.type === WORKER_EVENTOS.ERROR) {
-          return { ok: false, code: (resp.payload && resp.payload.code) || "ERRO", message: (resp.payload && resp.payload.message) || "Falha ao iniciar o worker." };
+          return {
+            ok: false,
+            code: (resp.payload && resp.payload.code) || "ERRO",
+            message: (resp.payload && resp.payload.message) || "Falha ao iniciar o worker.",
+          };
         }
         return { ok: true, jobsIniciados: (resp.payload && resp.payload.jobsIniciados) || [] };
       } catch (err) {
-        return { ok: false, code: "WORKER_INDISPONIVEL", message: String((err && err.message) || err) };
+        return {
+          ok: false,
+          code: "WORKER_INDISPONIVEL",
+          message: String((err && err.message) || err),
+        };
       }
     },
     SCR_WORKER_STOP: async () => {
@@ -1132,7 +1161,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await workerEnviarComando(WORKER_COMANDOS.STOP_JOB, {});
         return { ok: true };
       } catch (err) {
-        return { ok: false, code: "WORKER_INDISPONIVEL", message: String((err && err.message) || err) };
+        return {
+          ok: false,
+          code: "WORKER_INDISPONIVEL",
+          message: String((err && err.message) || err),
+        };
       }
     },
     SCR_WORKER_CANCEL: async () => {
@@ -1140,7 +1173,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await workerEnviarComando(WORKER_COMANDOS.CANCEL_JOB, {});
         return { ok: true };
       } catch (err) {
-        return { ok: false, code: "WORKER_INDISPONIVEL", message: String((err && err.message) || err) };
+        return {
+          ok: false,
+          code: "WORKER_INDISPONIVEL",
+          message: String((err && err.message) || err),
+        };
       }
     },
     SCR_WORKER_OPEN_LOGIN: async () => {
@@ -1148,7 +1185,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await workerEnviarComando(WORKER_COMANDOS.OPEN_LOGIN, {});
         return { ok: true };
       } catch (err) {
-        return { ok: false, code: "WORKER_INDISPONIVEL", message: String((err && err.message) || err) };
+        return {
+          ok: false,
+          code: "WORKER_INDISPONIVEL",
+          message: String((err && err.message) || err),
+        };
       }
     },
 

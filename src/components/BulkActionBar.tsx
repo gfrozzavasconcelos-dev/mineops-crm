@@ -1,13 +1,23 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Trash2, X } from "lucide-react";
 
 export function BulkActionBar({
-  count, label, onClear, onDeleteConfirmed, isPending,
+  count,
+  label,
+  onClear,
+  onDeleteConfirmed,
+  isPending,
 }: {
   count: number;
   label: string;
@@ -29,21 +39,41 @@ export function BulkActionBar({
   return (
     <>
       <div className="flex items-center justify-between gap-2 mb-3 px-3 py-2 rounded-md border bg-muted/40 text-sm">
-        <span>{count} {label}{count > 1 ? "s" : ""} selecionado{count > 1 ? "s" : ""}</span>
+        <span>
+          {count} {label}
+          {count > 1 ? "s" : ""} selecionado{count > 1 ? "s" : ""}
+        </span>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={onClear} disabled={isPending}><X className="h-4 w-4 mr-1" />Limpar seleção</Button>
-          <Button variant="destructive" size="sm" onClick={() => setConfirmOpen(true)} disabled={isPending}><Trash2 className="h-4 w-4 mr-1" />Excluir selecionados</Button>
+          <Button variant="outline" size="sm" onClick={onClear} disabled={isPending}>
+            <X className="h-4 w-4 mr-1" />
+            Limpar seleção
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => setConfirmOpen(true)}
+            disabled={isPending}
+          >
+            <Trash2 className="h-4 w-4 mr-1" />
+            Excluir selecionados
+          </Button>
         </div>
       </div>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Excluir {count} {label}{count > 1 ? "s" : ""}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Excluir {count} {label}
+              {count > 1 ? "s" : ""}?
+            </AlertDialogTitle>
             <AlertDialogDescription>Esta ação não pode ser desfeita.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isPending}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction disabled={isPending} onClick={() => onDeleteConfirmed(() => setConfirmOpen(false))}>
+            <AlertDialogAction
+              disabled={isPending}
+              onClick={() => onDeleteConfirmed(() => setConfirmOpen(false))}
+            >
               {isPending ? "Excluindo…" : "Excluir"}
             </AlertDialogAction>
           </AlertDialogFooter>

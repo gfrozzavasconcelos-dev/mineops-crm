@@ -418,7 +418,13 @@ test("heading de card da BARRA LATERAL com top menor que o do perfil é ignorado
         filhos: [
           { tag: "h1", texto: "Salatiel Ferreira Junior", top: 100, left: 0 },
           { tag: "div", texto: "Engenheiro Mecânico", top: 130, left: 0 },
-          { tag: "a", href: "/overlay/contact-info/", texto: "Dados de contato", top: 190, left: 0 },
+          {
+            tag: "a",
+            href: "/overlay/contact-info/",
+            texto: "Dados de contato",
+            top: 190,
+            left: 0,
+          },
         ],
       },
     ],

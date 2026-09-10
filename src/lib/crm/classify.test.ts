@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classificarAreaContato, classificarAreaContatoDetalhado, classificarContato } from "./classify.ts";
+import {
+  classificarAreaContato,
+  classificarAreaContatoDetalhado,
+  classificarContato,
+} from "./classify.ts";
 
 // classificarAreaContato/classificarAreaContatoDetalhado agora delegam 100%
 // para inferirAreaPorCargo (areaClassifier.ts) — cargo é a única fonte da
@@ -36,7 +40,10 @@ test("classificarContato (Prioridade) continua funcionando após o cargo-only da
 
 test("classificarContato (Prioridade): cargo sem indício de área (agora 'Outro') não quebra a régua de prioridade", () => {
   const resultado = classificarContato("Assistente Administrativo Júnior");
-  assert.ok(["Média", "Descartar"].includes(resultado), `esperado Média ou Descartar, veio ${resultado}`);
+  assert.ok(
+    ["Média", "Descartar"].includes(resultado),
+    `esperado Média ou Descartar, veio ${resultado}`,
+  );
 });
 
 // Achado real (2026-08-22, ao ligar "Cargo incompatível com SIMUL8" no BI):

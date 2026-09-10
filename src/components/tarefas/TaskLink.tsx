@@ -13,7 +13,10 @@ import type { ReactNode } from "react";
  * clique do meio) já funcionam nativamente, sem nenhum código extra aqui.
  */
 export function TaskLink({
-  taskId, titulo, children, className,
+  taskId,
+  titulo,
+  children,
+  className,
 }: {
   taskId: string;
   /** Usado só para montar o aria-label — não precisa bater com `children`. */

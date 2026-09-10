@@ -25,8 +25,22 @@ export function normalizarEmpresaChaveEstrita(nome: string | null | undefined): 
 // só para o SCORE de "empresa normalizada exata" na resolução (Seção 9), não
 // para escolher automaticamente entre candidatos.
 const SUFIXOS_JURIDICOS = [
-  "s\\.?a\\.?", "ltda\\.?", "eireli", "me", "epp", "sociedade anônima", "sociedade limitada",
-  "inc\\.?", "corp\\.?", "corporation", "llc", "ltd\\.?", "co\\.?", "company", "group", "holding",
+  "s\\.?a\\.?",
+  "ltda\\.?",
+  "eireli",
+  "me",
+  "epp",
+  "sociedade anônima",
+  "sociedade limitada",
+  "inc\\.?",
+  "corp\\.?",
+  "corporation",
+  "llc",
+  "ltd\\.?",
+  "co\\.?",
+  "company",
+  "group",
+  "holding",
 ];
 const REGEX_SUFIXO_JURIDICO = new RegExp(`\\b(${SUFIXOS_JURIDICOS.join("|")})\\b\\.?\\s*$`, "gi");
 
@@ -44,19 +58,17 @@ const REGEX_SUFIXO_JURIDICO = new RegExp(`\\b(${SUFIXOS_JURIDICOS.join("|")})\\b
  */
 export function normalizarEmpresaChaveComparacao(nome: string | null | undefined): string | null {
   if (!nome) return null;
-  let v = nome
-    .normalize("NFKC")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .trim()
-    .toLowerCase();
+  let v = nome.normalize("NFKC").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
   // Remove sufixo jurídico repetidamente (ex.: "Ero Brasil Ltda. ME" -> duas passadas).
   for (let i = 0; i < 3; i++) {
     const sem = v.replace(REGEX_SUFIXO_JURIDICO, "").trim();
     if (sem === v) break;
     v = sem;
   }
-  v = v.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  v = v
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   return v || null;
 }
 

@@ -44,7 +44,12 @@ async function montarAmbiente(overrides: Partial<DependenciasOrquestrador> = {})
 
   const orquestrador = new Orquestrador(deps);
   await orquestrador.iniciar();
-  return { orquestrador, eventos, filaArquivo, limpar: () => rm(dir, { recursive: true, force: true }) };
+  return {
+    orquestrador,
+    eventos,
+    filaArquivo,
+    limpar: () => rm(dir, { recursive: true, force: true }),
+  };
 }
 
 test("startJob: processa a fila e emite JOB_STARTED/JOB_RESULT/JOB_DONE, na ordem", async () => {
@@ -68,7 +73,11 @@ test("startJob: falha retenta até maxTentativas, depois emite JOB_FAILED (nunca
       throw new Error("falha simulada de rede");
     },
   });
-  await orquestrador.startJob({ empresas: ["https://linkedin.com/company/acme"], keywords: [], maxTentativas: 2 });
+  await orquestrador.startJob({
+    empresas: ["https://linkedin.com/company/acme"],
+    keywords: [],
+    maxTentativas: 2,
+  });
   await new Promise((r) => setTimeout(r, 100));
 
   assert.equal(chamadas, 2, "deveria ter tentado exatamente maxTentativas vezes");
@@ -83,7 +92,13 @@ test("cancelJob: job cancelado no meio da execução emite JOB_CANCELLED, nunca 
       // Simula a extração detectando o cancelamento sozinha (mesma
       // referência de `sinal` que o orquestrador passou).
       if (opts.sinal) opts.sinal.cancelado = true;
-      return { empresaUrl: opts.empresaUrl, leads: [], parcial: true, motivoParcial: "CANCELADO", extractorVersion: "test-fake" };
+      return {
+        empresaUrl: opts.empresaUrl,
+        leads: [],
+        parcial: true,
+        motivoParcial: "CANCELADO",
+        extractorVersion: "test-fake",
+      };
     },
   });
   await orquestrador.startJob({ empresas: ["https://linkedin.com/company/acme"], keywords: [] });
@@ -105,7 +120,13 @@ test("startJob chamado duas vezes seguidas não inicia dois loops de processamen
       maximoObservado = Math.max(maximoObservado, jobsRodandoAoMesmoTempo);
       await new Promise((r) => setTimeout(r, 10));
       jobsRodandoAoMesmoTempo--;
-      return { empresaUrl: opts.empresaUrl, leads: [], parcial: false, motivoParcial: null, extractorVersion: "test-fake" };
+      return {
+        empresaUrl: opts.empresaUrl,
+        leads: [],
+        parcial: false,
+        motivoParcial: null,
+        extractorVersion: "test-fake",
+      };
     },
   });
   const p1 = orquestrador.startJob({ empresas: ["https://a", "https://b"], keywords: [] });
@@ -113,12 +134,18 @@ test("startJob chamado duas vezes seguidas não inicia dois loops de processamen
   await Promise.all([p1, p2]);
   await new Promise((r) => setTimeout(r, 100));
 
-  assert.equal(maximoObservado, 1, "nunca deveria haver 2 jobs sendo coletados ao mesmo tempo (processamento sequencial)");
+  assert.equal(
+    maximoObservado,
+    1,
+    "nunca deveria haver 2 jobs sendo coletados ao mesmo tempo (processamento sequencial)",
+  );
   await limpar();
 });
 
 test("getStatus: reflete o estado da sessão e a lista de jobs da fila", async () => {
-  const { orquestrador, limpar } = await montarAmbiente({ verificarEstadoSessaoFn: async () => "expirada" });
+  const { orquestrador, limpar } = await montarAmbiente({
+    verificarEstadoSessaoFn: async () => "expirada",
+  });
   await orquestrador.startJob({ empresas: ["https://linkedin.com/company/acme"], keywords: [] });
   await new Promise((r) => setTimeout(r, 50));
 
@@ -135,12 +162,21 @@ test("iniciar(): recupera job 'running' de uma execução anterior (worker encer
   // Simula uma execução anterior que pegou um job e nunca voltou (crash).
   const filaAnterior = new FilaPersistente(filaArquivo);
   await filaAnterior.carregar();
-  await filaAnterior.enfileirar({ id: "j1", idempotencyKey: "k1", empresaUrl: "https://x", keywords: [] });
+  await filaAnterior.enfileirar({
+    id: "j1",
+    idempotencyKey: "k1",
+    empresaUrl: "https://x",
+    keywords: [],
+  });
   await filaAnterior.proximo();
 
   const { orquestrador, limpar } = await montarAmbiente({ filaArquivo });
   const status = await orquestrador.getStatus();
-  assert.equal(status.jobs[0].status, "queued", "job órfão deveria voltar para 'queued' na inicialização");
+  assert.equal(
+    status.jobs[0].status,
+    "queued",
+    "job órfão deveria voltar para 'queued' na inicialização",
+  );
   await orquestrador.startJob({ empresas: [], keywords: [] }); // não adiciona nada novo, só garante que o loop processa o órfão
   await new Promise((r) => setTimeout(r, 50));
   await limpar();
@@ -169,7 +205,13 @@ test("encerrar(): sinaliza cancelamento e espera a sessão do job em andamento f
         await new Promise((r) => setTimeout(r, 5));
       }
       cancelamentoVistoPeloJob = opts.sinal?.cancelado ?? false;
-      return { empresaUrl: opts.empresaUrl, leads: [], parcial: true, motivoParcial: "CANCELADO", extractorVersion: "test-fake" };
+      return {
+        empresaUrl: opts.empresaUrl,
+        leads: [],
+        parcial: true,
+        motivoParcial: "CANCELADO",
+        extractorVersion: "test-fake",
+      };
     },
   });
   await orquestrador.startJob({ empresas: ["https://linkedin.com/company/acme"], keywords: [] });
@@ -177,8 +219,16 @@ test("encerrar(): sinaliza cancelamento e espera a sessão do job em andamento f
 
   await orquestrador.encerrar();
 
-  assert.equal(cancelamentoVistoPeloJob, true, "encerrar() deveria sinalizar cancelamento cooperativo ao job em andamento");
-  assert.equal(sessaoFechada, true, "encerrar() só deveria resolver depois que a sessão Playwright do job foi fechada");
+  assert.equal(
+    cancelamentoVistoPeloJob,
+    true,
+    "encerrar() deveria sinalizar cancelamento cooperativo ao job em andamento",
+  );
+  assert.equal(
+    sessaoFechada,
+    true,
+    "encerrar() só deveria resolver depois que a sessão Playwright do job foi fechada",
+  );
   await limpar();
 });
 
@@ -193,7 +243,10 @@ test("abrirParaLogin: nunca automatiza login/MFA — só abre a página de login
   const { orquestrador, limpar } = await montarAmbiente({
     abrirParaLoginFn: async () => {
       chamouAbrirLogin = true;
-      return { context: { newPage: async () => ({ goto: async () => {} }) as never }, fechar: async () => {} };
+      return {
+        context: { newPage: async () => ({ goto: async () => {} }) as never },
+        fechar: async () => {},
+      };
     },
   });
   await orquestrador.abrirParaLogin();

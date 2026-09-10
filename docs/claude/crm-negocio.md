@@ -62,13 +62,13 @@ removido na auditoria de 2026-09-10 — as correções de régua abaixo
 permanecem em `classify.ts`/`areaClassifier.ts`, que são a implementação
 vigente), medindo cargo por cargo contra o texto desta seção:
 
-| Cargo | Antes | Depois | Causa |
-|---|---|---|---|
-| `Gerente de Manutenção` | Média | **Alta** | "manutenção" não existia em nenhum dicionário de área |
-| `Gerente de Confiabilidade` | Média | **Alta** | idem "confiabilidade" |
-| `Gerente de Logística` / `Supply Chain` / `Suprimentos` | Média | **Alta** | idem "logística"/"supply chain" |
-| `Gerente de Serviços Técnicos` | **Baixa** | **Alta** | dupla: área ausente + rebaixamento por "técnic" |
-| `Gerente de Performance Operacional` | Média | **Alta** | "performance operacional" não existia |
+| Cargo                                                   | Antes     | Depois   | Causa                                                 |
+| ------------------------------------------------------- | --------- | -------- | ----------------------------------------------------- |
+| `Gerente de Manutenção`                                 | Média     | **Alta** | "manutenção" não existia em nenhum dicionário de área |
+| `Gerente de Confiabilidade`                             | Média     | **Alta** | idem "confiabilidade"                                 |
+| `Gerente de Logística` / `Supply Chain` / `Suprimentos` | Média     | **Alta** | idem "logística"/"supply chain"                       |
+| `Gerente de Serviços Técnicos`                          | **Baixa** | **Alta** | dupla: área ausente + rebaixamento por "técnic"       |
+| `Gerente de Performance Operacional`                    | Média     | **Alta** | "performance operacional" não existia                 |
 
 Todos esses temas estão listados **explicitamente** como Alta prioridade no
 texto acima, mas caíam em `fallback` → área `"Outro"` → prioridade `"Média"`.

@@ -114,7 +114,11 @@ export function podeRegistrarVerificacaoAceite(status: string): boolean {
  * `verificacaoAceiteDevidaExt`/uso em content.js, LinkedIn Profile Extension).
  */
 export function verificacaoAceiteDevida(
-  contato: { status: string; verificacoes_convite?: number | null; proximo_followup?: string | null },
+  contato: {
+    status: string;
+    verificacoes_convite?: number | null;
+    proximo_followup?: string | null;
+  },
   hoje: string = hojeISO(),
 ): boolean {
   if (!podeRegistrarVerificacaoAceite(contato.status)) return false;

@@ -93,14 +93,29 @@ export function parseCSV(text: string): Record<string, string>[] {
   for (let i = 0; i < semCR.length; i++) {
     const ch = semCR[i];
     if (inQuotes) {
-      if (ch === '"' && semCR[i + 1] === '"') { cur += '"'; i++; }
-      else if (ch === '"') inQuotes = false;
+      if (ch === '"' && semCR[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') inQuotes = false;
       else cur += ch;
       continue;
     }
-    if (ch === '"') { inQuotes = true; continue; }
-    if (ch === ",") { linhaAtual.push(cur); cur = ""; continue; }
-    if (ch === "\n") { linhaAtual.push(cur); linhas.push(linhaAtual); linhaAtual = []; cur = ""; continue; }
+    if (ch === '"') {
+      inQuotes = true;
+      continue;
+    }
+    if (ch === ",") {
+      linhaAtual.push(cur);
+      cur = "";
+      continue;
+    }
+    if (ch === "\n") {
+      linhaAtual.push(cur);
+      linhas.push(linhaAtual);
+      linhaAtual = [];
+      cur = "";
+      continue;
+    }
     cur += ch;
   }
   // Última linha, se o arquivo não terminar com quebra de linha.
@@ -117,7 +132,9 @@ export function parseCSV(text: string): Record<string, string>[] {
   const headers = linhasComDado[0].map((h) => h.trim());
   return linhasComDado.slice(1).map((cols) => {
     const row: Record<string, string> = {};
-    headers.forEach((h, i) => { row[h] = (cols[i] ?? "").trim(); });
+    headers.forEach((h, i) => {
+      row[h] = (cols[i] ?? "").trim();
+    });
     return row;
   });
 }

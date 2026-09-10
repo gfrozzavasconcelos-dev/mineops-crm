@@ -17,7 +17,14 @@
     {
       "name": "MineOps CRM web",
       "dir": "src/",
-      "stack": ["TanStack Start", "React 19", "TanStack Router", "TanStack Query v5", "Supabase-js", "Tailwind v4"],
+      "stack": [
+        "TanStack Start",
+        "React 19",
+        "TanStack Router",
+        "TanStack Query v5",
+        "Supabase-js",
+        "Tailwind v4"
+      ],
       "talks_to_supabase": true,
       "state": "active, primary product"
     },
@@ -63,9 +70,17 @@
     "auth": "Supabase Auth (email/password), localStorage session, RouteGuard protects all but 3 public routes"
   },
   "extensions": [
-    {"name": "LinkedIn Profile Extension", "tests": {"total": 444, "pass": 444, "fail": 0}},
-    {"name": "LinkedIn Scr Extension", "tests": {"total": 107, "pass": 107, "fail": 0}},
-    {"name": "linkedin-worker", "tests": {"total": 40, "pass": 36, "fail": 4, "note": "failures in orchestrator.test.ts, likely timing flakiness, not confirmed logic bug"}}
+    { "name": "LinkedIn Profile Extension", "tests": { "total": 444, "pass": 444, "fail": 0 } },
+    { "name": "LinkedIn Scr Extension", "tests": { "total": 107, "pass": 107, "fail": 0 } },
+    {
+      "name": "linkedin-worker",
+      "tests": {
+        "total": 40,
+        "pass": 36,
+        "fail": 4,
+        "note": "failures in orchestrator.test.ts, likely timing flakiness, not confirmed logic bug"
+      }
+    }
   ],
   "stack": {
     "crm_package_name": "tanstack_start_ts",
@@ -79,7 +94,15 @@
   },
   "business": {
     "domain": "B2B CRM for EC Projetos selling SIMUL8 simulation software to mining/industrial companies",
-    "core_entities": ["Empresa", "Contato", "Oportunidade", "Negocio", "Tarefa", "Interacao", "HistoricoTransicaoStatus"],
+    "core_entities": [
+      "Empresa",
+      "Contato",
+      "Oportunidade",
+      "Negocio",
+      "Tarefa",
+      "Interacao",
+      "HistoricoTransicaoStatus"
+    ],
     "oportunidade_vs_negocio": "deliberately distinct funnels/vocabularies, never unified"
   },
   "database": {
@@ -94,8 +117,15 @@
   },
   "metrics": {
     "core_layer": "src/lib/crm/indicadores.ts",
-    "funnel_modes": ["dated cohort (calcularConversaoEtapa)", "accumulated stock (calcularFunilAcumulado)"],
-    "never_sum": ["Contato perdidos", "Oportunidade perdidas", "Negocio perdidos — always distinct populations"]
+    "funnel_modes": [
+      "dated cohort (calcularConversaoEtapa)",
+      "accumulated stock (calcularFunilAcumulado)"
+    ],
+    "never_sum": [
+      "Contato perdidos",
+      "Oportunidade perdidas",
+      "Negocio perdidos — always distinct populations"
+    ]
   },
   "security": {
     "service_role_client_side_exposure": false,
@@ -105,7 +135,12 @@
     "known_schema_finding": "historico_transicoes_status.contato_id is ON DELETE CASCADE, contradicting its documented append-only/never-erased purpose"
   },
   "testing": {
-    "test_crm": {"total": 1431, "pass": 1430, "fail": 1, "known_failure": "importacao-empresas-integracao.test.ts — comment-string drift, not a logic bug"},
+    "test_crm": {
+      "total": 1431,
+      "pass": 1430,
+      "fail": 1,
+      "known_failure": "importacao-empresas-integracao.test.ts — comment-string drift, not a logic bug"
+    },
     "typecheck": "pass",
     "build": "pass",
     "ci": ".github/workflows/ci.yml — single job: typecheck, test:crm, test:linkedin-extension, test:scr-extension, build, npm audit"
@@ -133,15 +168,36 @@
     "MIGRACAO_SUPABASE.md ends in an alarming unresolved state that was resolved without updating the doc"
   ],
   "risks": [
-    {"item": "2 npm HIGH vulnerabilities (js-yaml, nanoid) in CRM transitive deps", "severity": "medium"},
-    {"item": "historico_transicoes_status CASCADE deletion undermines audit-trail purpose", "severity": "medium"},
-    {"item": "RLS/migration application state not independently confirmed live", "severity": "informational — requires live DB check"},
-    {"item": "No RBAC — all authenticated users equal privilege", "severity": "informational — deliberate decision"}
+    {
+      "item": "2 npm HIGH vulnerabilities (js-yaml, nanoid) in CRM transitive deps",
+      "severity": "medium"
+    },
+    {
+      "item": "historico_transicoes_status CASCADE deletion undermines audit-trail purpose",
+      "severity": "medium"
+    },
+    {
+      "item": "RLS/migration application state not independently confirmed live",
+      "severity": "informational — requires live DB check"
+    },
+    {
+      "item": "No RBAC — all authenticated users equal privilege",
+      "severity": "informational — deliberate decision"
+    }
   ],
   "technical_debt": [
-    {"item": "src/lib/crm/linkedinResolucao.ts confirmed dead code", "pending": "explicit authorization to delete per CLAUDE.md"},
-    {"item": "client.server.ts (service_role client) has zero current importers", "pending": "decision to keep or remove"},
-    {"item": "minor UI inconsistencies (filter banners, chip styling, empty-state duplication)", "pending": "low priority consolidation"}
+    {
+      "item": "src/lib/crm/linkedinResolucao.ts confirmed dead code",
+      "pending": "explicit authorization to delete per CLAUDE.md"
+    },
+    {
+      "item": "client.server.ts (service_role client) has zero current importers",
+      "pending": "decision to keep or remove"
+    },
+    {
+      "item": "minor UI inconsistencies (filter banners, chip styling, empty-state duplication)",
+      "pending": "low priority consolidation"
+    }
   ],
   "open_questions": [
     "Is RLS auth.uid() IS NOT NULL actually live in production right now?",

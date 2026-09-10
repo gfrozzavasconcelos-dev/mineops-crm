@@ -879,10 +879,7 @@ test("contatoAlcancouAbordagemBI: grafia legada (normalizarStatusAbordagem) é r
   assert.equal(contatoAlcancouAbordagemBI("Abordado"), true);
 });
 
-function seq(
-  contatoId: string,
-  eventos: SequenciaContato["eventos"],
-): SequenciaContato {
+function seq(contatoId: string, eventos: SequenciaContato["eventos"]): SequenciaContato {
   return { contatoId, statusAtual: eventos[eventos.length - 1].status, eventos };
 }
 
@@ -1042,12 +1039,14 @@ test("contarEstoqueAtualPorEtapa: status 'Agendado' conta até Agendado — nunc
 
 test("contarEstoqueAtualPorEtapa: status 'Em proposta' conta em TODAS as 7 etapas (topo da cadência ativa)", () => {
   const contagem = contarEstoqueAtualPorEtapa([{ status: "Em proposta" }]);
-  for (const etapa of CADENCIA_ATIVA) assert.equal(contagem.get(etapa), 1, `deveria contar em ${etapa}`);
+  for (const etapa of CADENCIA_ATIVA)
+    assert.equal(contagem.get(etapa), 1, `deveria contar em ${etapa}`);
 });
 
 test("contarEstoqueAtualPorEtapa: status 'Perdido' NÃO conta em NENHUMA etapa da cadência ativa — nunca reconstruído via histórico/trajetória", () => {
   const contagem = contarEstoqueAtualPorEtapa([{ status: "Perdido" }]);
-  for (const etapa of CADENCIA_ATIVA) assert.equal(contagem.get(etapa), 0, `Perdido não deveria contar em ${etapa}`);
+  for (const etapa of CADENCIA_ATIVA)
+    assert.equal(contagem.get(etapa), 0, `Perdido não deveria contar em ${etapa}`);
 });
 
 test("contarEstoqueAtualPorEtapa: status posterior implica TODAS as anteriores — nunca uma etapa anterior implica uma posterior (assimetria fundamental)", () => {
@@ -1067,7 +1066,11 @@ test("TESTE CRÍTICO — histórico mostra 'Em proposta' mas status ATUAL é 'Em
   assert.equal(contagem.get("Em nutrição"), 1, "Em nutrição = sim");
   assert.equal(contagem.get("Em agendamento"), 1, "Em agendamento = sim");
   assert.equal(contagem.get("Agendado"), 0, "Agendado = NÃO — histórico antigo nunca conta aqui");
-  assert.equal(contagem.get("Em proposta"), 0, "Em proposta = NÃO — histórico antigo nunca conta aqui");
+  assert.equal(
+    contagem.get("Em proposta"),
+    0,
+    "Em proposta = NÃO — histórico antigo nunca conta aqui",
+  );
 });
 
 test("contarEstoqueAtualPorEtapa: evento histórico antigo de 'Agendado' com status atual 'Em agendamento' NÃO conta em Agendado (a função nem aceita histórico como argumento — impossível contaminar)", () => {
@@ -1087,12 +1090,20 @@ test("contarEstoqueAtualPorEtapa: nenhum contato com status atual Agendado/Em pr
   ];
   const contagem = contarEstoqueAtualPorEtapa(contatos);
   assert.equal(contagem.get("Agendado"), 0, "ninguém está Agendado ou além — 0, nunca inventado");
-  assert.equal(contagem.get("Em proposta"), 0, "ninguém está Em proposta ou além — 0, nunca inventado");
+  assert.equal(
+    contagem.get("Em proposta"),
+    0,
+    "ninguém está Em proposta ou além — 0, nunca inventado",
+  );
 });
 
 test("contarEstoqueAtualPorEtapa: status legado reconhecido como alias (ex.: 'E-mail enviado' → 'Em nutrição' via situacao.ts) conta pela etapa NORMALIZADA — mesma fonte central de normalização usada em todo o CRM, nunca uma segunda regra aqui", () => {
   const contagem = contarEstoqueAtualPorEtapa([{ status: "E-mail enviado" }]);
-  assert.equal(contagem.get("Em nutrição"), 1, "'E-mail enviado' normaliza para 'Em nutrição' (situacao.ts)");
+  assert.equal(
+    contagem.get("Em nutrição"),
+    1,
+    "'E-mail enviado' normaliza para 'Em nutrição' (situacao.ts)",
+  );
   assert.equal(contagem.get("Em agendamento"), 0);
 });
 
@@ -1134,10 +1145,16 @@ test("calcularFunilEstoqueAtual: conjuntos aninhados — todo contato que conta 
   for (const c of contatos) {
     const rankAtual = CADENCIA_ATIVA.indexOf(c.status);
     for (let i = 0; i <= rankAtual; i++) {
-      assert.ok(contatoContaNaEtapaAtual(c.status, CADENCIA_ATIVA[i]), `${c.status} deveria contar em ${CADENCIA_ATIVA[i]}`);
+      assert.ok(
+        contatoContaNaEtapaAtual(c.status, CADENCIA_ATIVA[i]),
+        `${c.status} deveria contar em ${CADENCIA_ATIVA[i]}`,
+      );
     }
     for (let i = rankAtual + 1; i < CADENCIA_ATIVA.length; i++) {
-      assert.ok(!contatoContaNaEtapaAtual(c.status, CADENCIA_ATIVA[i]), `${c.status} NUNCA deveria contar em ${CADENCIA_ATIVA[i]}`);
+      assert.ok(
+        !contatoContaNaEtapaAtual(c.status, CADENCIA_ATIVA[i]),
+        `${c.status} NUNCA deveria contar em ${CADENCIA_ATIVA[i]}`,
+      );
     }
   }
 });
@@ -1158,7 +1175,10 @@ test("calcularFunilEstoqueAtual: conversões NUNCA excedem 100% (convertidos é 
       assert.ok(f.percentual <= 100, `${f.de} -> ${f.para}: ${f.percentual}% excede 100%`);
       assert.ok(f.percentual >= 0, `${f.de} -> ${f.para}: ${f.percentual}% é negativo`);
     }
-    assert.ok(f.convertidos <= f.origem, `${f.de} -> ${f.para}: convertidos (${f.convertidos}) > origem (${f.origem})`);
+    assert.ok(
+      f.convertidos <= f.origem,
+      `${f.de} -> ${f.para}: convertidos (${f.convertidos}) > origem (${f.origem})`,
+    );
   }
 });
 
@@ -1188,11 +1208,19 @@ test("PARIDADE — card (contarEstoqueAtualPorEtapa) == funil (calcularFunilEsto
     assert.equal(doDrillDown, doCard, `drill-down diverge do card em "${etapa}"`);
     const parEmQueEtapaEhDe = funil.find((f) => f.de === etapa);
     if (parEmQueEtapaEhDe) {
-      assert.equal(parEmQueEtapaEhDe.origem, doCard, `funil (origem) diverge do card em "${etapa}"`);
+      assert.equal(
+        parEmQueEtapaEhDe.origem,
+        doCard,
+        `funil (origem) diverge do card em "${etapa}"`,
+      );
     }
     const parEmQueEtapaEhPara = funil.find((f) => f.para === etapa);
     if (parEmQueEtapaEhPara) {
-      assert.equal(parEmQueEtapaEhPara.convertidos, doCard, `funil (convertidos) diverge do card em "${etapa}"`);
+      assert.equal(
+        parEmQueEtapaEhPara.convertidos,
+        doCard,
+        `funil (convertidos) diverge do card em "${etapa}"`,
+      );
     }
   }
 });
@@ -1235,7 +1263,11 @@ test("calcularConversaoEtapa: SEMÂNTICA CONFIRMADA (auditoria de fechamento da 
     1,
     "'Em agendamento' PROVA 'Em nutrição' pela régua linear obrigatória — a data usada é a do evento mais antigo que já comprova 'Em nutrição' (o próprio 'Em agendamento', já que não há evento anterior mais específico)",
   );
-  assert.equal(r.convertidos, 1, "o mesmo evento comprova 'de' e 'para' simultaneamente — conversão imediata");
+  assert.equal(
+    r.convertidos,
+    1,
+    "o mesmo evento comprova 'de' e 'para' simultaneamente — conversão imediata",
+  );
 });
 
 test("calcularConversaoEtapa: perda de quem avançou direto a uma etapa mais alta (Conectado -> Em agendamento, sem linha própria de 'Em nutrição') é atribuída ao par IMEDIATAMENTE após o maior estágio real — nunca a um par anterior já convertido pela régua linear", () => {
@@ -1318,13 +1350,25 @@ test("calcularConversaoEtapa: mudança manual de status (salto sem passar pelas 
     ]),
   ];
   const conviteConectado = calcularConversaoEtapa(seqs, "Convite enviado", "Conectado");
-  assert.equal(conviteConectado.origem, 1, "'Em proposta' prova 'Convite enviado' pela régua linear");
-  assert.equal(conviteConectado.convertidos, 1, "e prova 'Conectado' também — conversão, não perda");
+  assert.equal(
+    conviteConectado.origem,
+    1,
+    "'Em proposta' prova 'Convite enviado' pela régua linear",
+  );
+  assert.equal(
+    conviteConectado.convertidos,
+    1,
+    "e prova 'Conectado' também — conversão, não perda",
+  );
   assert.equal(conviteConectado.perdas, 0, "nunca perda num par já convertido pela régua linear");
   const conectadoNutricao = calcularConversaoEtapa(seqs, "Conectado", "Em nutrição");
   assert.equal(conectadoNutricao.origem, 1);
   assert.equal(conectadoNutricao.perdas, 0);
-  assert.equal(calcularConversaoEtapa(seqs, "Em proposta", "Ganho").perdas, 1, "a perda real é sobre o par IMEDIATAMENTE após o maior estágio comprovado (Em proposta)");
+  assert.equal(
+    calcularConversaoEtapa(seqs, "Em proposta", "Ganho").perdas,
+    1,
+    "a perda real é sobre o par IMEDIATAMENTE após o maior estágio comprovado (Em proposta)",
+  );
 });
 
 test("calcularConversaoEtapa: contato recuperado (voltou a progredir depois de reentrar) conta como convertido, nunca como perda", () => {
@@ -1623,7 +1667,7 @@ test("identificarReversoesDeEtapa: contato sem histórico (sem sequência) ou se
   assert.deepEqual(identificarReversoesDeEtapa([{ id: "c1", status: "Conectado" }], new Map()), []);
 });
 
-test("identificarReversoesDeEtapa DIVERGE de calcularOrigemAcumuladaEtapa por design (correção de semântica, 2026-09-04): identificarReversoesDeEtapa continua sinalizando a reversão para revisão OPERACIONAL, mas o KPI acumulado agora inclui o fato histórico real — as duas respondem perguntas diferentes (\"vale revisar operacionalmente?\" × \"isso já aconteceu alguma vez, de verdade?\"), nunca mais a mesma população", () => {
+test('identificarReversoesDeEtapa DIVERGE de calcularOrigemAcumuladaEtapa por design (correção de semântica, 2026-09-04): identificarReversoesDeEtapa continua sinalizando a reversão para revisão OPERACIONAL, mas o KPI acumulado agora inclui o fato histórico real — as duas respondem perguntas diferentes ("vale revisar operacionalmente?" × "isso já aconteceu alguma vez, de verdade?"), nunca mais a mesma população', () => {
   const contatos = [
     { id: "c1", status: "Convite enviado" }, // regrediu de Em nutrição, SEM anula_transicao_id
     { id: "c2", status: "Em nutrição" }, // sem regressão
@@ -1648,7 +1692,11 @@ test("identificarReversoesDeEtapa DIVERGE de calcularOrigemAcumuladaEtapa por de
   // 2026-08-03 aconteceu de fato, mesmo com a regressão sem correção
   // explícita registrada depois.
   const acumulado = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Em nutrição");
-  assert.equal(acumulado.total, 2, "c1 (evento real) E c2 contam — a reversão não apaga o fato histórico de c1");
+  assert.equal(
+    acumulado.total,
+    2,
+    "c1 (evento real) E c2 contam — a reversão não apaga o fato histórico de c1",
+  );
 });
 
 test("identificarReversoesDeEtapa (integração ponta a ponta com agruparHistoricoPorContato): correção operacional (Caso 1) some da lista; reversão real (Caso 3) continua aparecendo — mesmo motor central, nenhuma exceção própria da feature", () => {
@@ -1800,18 +1848,46 @@ test("calcularOrigemAcumuladaEtapa: inferência segura (Nível C) — status atu
 
 test("agruparHistoricoPorContato + calcularOrigemAcumuladaEtapa: linha de histórico DUPLICADA (mesmo contato, mesma transição, inserida 2x) nunca infla a contagem — COUNT(DISTINCT contato), não COUNT(linhas de histórico) (auditoria de reconciliação, 2026-09-04)", () => {
   const historicoDuplicado: TransicaoStatus[] = [
-    { contato_id: "c1", status_anterior: "Não conectado", status_novo: "Convite enviado", data_transicao: "2026-01-01T10:00:00Z" },
-    { contato_id: "c1", status_anterior: "Não conectado", status_novo: "Convite enviado", data_transicao: "2026-01-01T10:00:00Z" },
-    { contato_id: "c1", status_anterior: "Convite enviado", status_novo: "Conectado", data_transicao: "2026-01-05T10:00:00Z" },
-    { contato_id: "c1", status_anterior: "Convite enviado", status_novo: "Conectado", data_transicao: "2026-01-05T10:00:00Z" },
+    {
+      contato_id: "c1",
+      status_anterior: "Não conectado",
+      status_novo: "Convite enviado",
+      data_transicao: "2026-01-01T10:00:00Z",
+    },
+    {
+      contato_id: "c1",
+      status_anterior: "Não conectado",
+      status_novo: "Convite enviado",
+      data_transicao: "2026-01-01T10:00:00Z",
+    },
+    {
+      contato_id: "c1",
+      status_anterior: "Convite enviado",
+      status_novo: "Conectado",
+      data_transicao: "2026-01-05T10:00:00Z",
+    },
+    {
+      contato_id: "c1",
+      status_anterior: "Convite enviado",
+      status_novo: "Conectado",
+      data_transicao: "2026-01-05T10:00:00Z",
+    },
   ];
   const sequencias = agruparHistoricoPorContato(historicoDuplicado);
   const sequenciasPorContato = new Map(sequencias.map((s) => [s.contatoId, s]));
   const contatos = [{ id: "c1", status: "Conectado" }];
   const convites = calcularOrigemAcumuladaEtapa(contatos, sequenciasPorContato, "Convite enviado");
   const aceites = calcularOrigemAcumuladaEtapa(contatos, sequenciasPorContato, "Conectado");
-  assert.equal(convites.total, 1, "1 contato distinto, mesmo com linha duplicada no histórico bruto");
-  assert.equal(aceites.total, 1, "1 contato distinto, mesmo com linha duplicada no histórico bruto");
+  assert.equal(
+    convites.total,
+    1,
+    "1 contato distinto, mesmo com linha duplicada no histórico bruto",
+  );
+  assert.equal(
+    aceites.total,
+    1,
+    "1 contato distinto, mesmo com linha duplicada no histórico bruto",
+  );
 });
 
 test("bug real corrigido (2026-08-27): status legado AMBÍGUO ('Em conversa'/'Respondeu') conta em 'Conectado' E em 'Convite enviado' — nunca infla um sem o outro (Taxa de aceite nunca > 100% por essa causa)", () => {
@@ -1834,7 +1910,11 @@ test("calcularOrigemAcumuladaEtapa: SEMÂNTICA CONFIRMADA — 'Em agendamento' P
   const contatos = [{ id: "c1", status: "Em agendamento" }];
   const sequencias = new Map<string, SequenciaContato>();
   const r = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Em nutrição");
-  assert.equal(r.inferidoNivelC, 1, "'Em agendamento' garante deterministicamente 'Em nutrição' pela régua linear");
+  assert.equal(
+    r.inferidoNivelC,
+    1,
+    "'Em agendamento' garante deterministicamente 'Em nutrição' pela régua linear",
+  );
   assert.equal(r.total, 1);
 });
 
@@ -2008,7 +2088,11 @@ test("F.2 — Conectado → Em nutrição → regressão para Convite enviado: A
   const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
   const conectado = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Conectado");
   const nutricao = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Em nutrição");
-  assert.equal(conectado.comprovado, 1, "chegou a Conectado de fato em 08-01 — a regressão em 08-10 não apaga esse fato");
+  assert.equal(
+    conectado.comprovado,
+    1,
+    "chegou a Conectado de fato em 08-01 — a regressão em 08-10 não apaga esse fato",
+  );
   assert.equal(nutricao.comprovado, 1, "chegou a Em nutrição de fato em 08-05 — mesma regra");
 });
 
@@ -2030,7 +2114,11 @@ test("F.9 — Taxa de aceite: contato reconciliado 'Não conectado' → 'Conecta
     "o evento REAL 'Conectado' prova 'Convite enviado' pela régua linear (rank 2 >= rank 1) — evidência real, não inferência Nível C",
   );
   assert.equal(aceites.total, 1);
-  assert.equal(aceites.comprovado, 1, "'Conectado' É evento real (a reconciliação comprova a conexão) — só a DATA que não é confiável");
+  assert.equal(
+    aceites.comprovado,
+    1,
+    "'Conectado' É evento real (a reconciliação comprova a conexão) — só a DATA que não é confiável",
+  );
 });
 
 test("F.5/F.7/F.8 — evento com origem 'reconciliacao_linkedin_docs' conta no acumulado ('Todo o período') mas NUNCA aparece em nenhum período datado específico — nem no dia da correção, nem em nenhum outro (não temos uma data real confiável para atribuí-lo a período nenhum, incluindo o período real da conexão que o arquivo do LinkedIn comprova mas o CRM não grava)", () => {
@@ -2050,28 +2138,49 @@ test("F.5/F.7/F.8 — evento com origem 'reconciliacao_linkedin_docs' conta no a
 
   // Período = exatamente o dia da correção (2026-09-04) — NUNCA conta aqui.
   const hoje = calcularEntradasEtapaNoPeriodo(
-    contatos, sequencias, "Conectado",
-    new Date("2026-09-04T00:00:00Z"), new Date("2026-09-04T23:59:59Z"),
+    contatos,
+    sequencias,
+    "Conectado",
+    new Date("2026-09-04T00:00:00Z"),
+    new Date("2026-09-04T23:59:59Z"),
   );
   assert.equal(hoje.noPeriodo, 0, "nunca atribui o evento ao dia da correção");
   assert.equal(hoje.totalSnapshot, 1);
-  assert.equal(hoje.semDataConhecida, 1, "aparece como 'sem data conhecida' — mesmo tratamento de Nível C, nunca escondido");
+  assert.equal(
+    hoje.semDataConhecida,
+    1,
+    "aparece como 'sem data conhecida' — mesmo tratamento de Nível C, nunca escondido",
+  );
 
   // Período = uma data anterior plausível (a conexão real do LinkedIn pode ter
   // acontecido meses antes) — TAMBÉM nunca conta, porque o CRM não tem essa
   // data confiável registrada (nunca inventamos uma).
   const marco = calcularEntradasEtapaNoPeriodo(
-    contatos, sequencias, "Conectado",
-    new Date("2026-03-01T00:00:00Z"), new Date("2026-03-31T23:59:59Z"),
+    contatos,
+    sequencias,
+    "Conectado",
+    new Date("2026-03-01T00:00:00Z"),
+    new Date("2026-03-31T23:59:59Z"),
   );
-  assert.equal(marco.noPeriodo, 0, "sem data confiável registrada, nunca 'adivinha' que caiu em março");
+  assert.equal(
+    marco.noPeriodo,
+    0,
+    "sem data confiável registrada, nunca 'adivinha' que caiu em março",
+  );
 
   // Intervalo gigantesco (cobriria qualquer data real possível) — ainda 0.
   const qualquerEpoca = calcularEntradasEtapaNoPeriodo(
-    contatos, sequencias, "Conectado",
-    new Date("2000-01-01"), new Date("2100-01-01"),
+    contatos,
+    sequencias,
+    "Conectado",
+    new Date("2000-01-01"),
+    new Date("2100-01-01"),
   );
-  assert.equal(qualquerEpoca.noPeriodo, 0, "nenhum período, por maior que seja, atribui este evento — só 'Todo o período' o representa");
+  assert.equal(
+    qualquerEpoca.noPeriodo,
+    0,
+    "nenhum período, por maior que seja, atribui este evento — só 'Todo o período' o representa",
+  );
 });
 
 test("F.10 — paridade estrutural: calcularOrigemAcumuladaEtapa(...).total é SEMPRE igual a filtrarContatosQueAlcancaramEtapa(...).length para a mesma população — card (usa a 1ª) e drill-down (usa a 2ª) nunca podem divergir, mesmo com eventos sem data confiável misturados", () => {
@@ -2090,7 +2199,11 @@ test("F.10 — paridade estrutural: calcularOrigemAcumuladaEtapa(...).total é S
   const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
   const acumulado = calcularOrigemAcumuladaEtapa(contatos, sequencias, "Conectado");
   const listaDrillDown = filtrarContatosQueAlcancaramEtapa(contatos, sequencias, "Conectado");
-  assert.equal(acumulado.total, listaDrillDown.length, "card e drill-down precisam contar exatamente a mesma população");
+  assert.equal(
+    acumulado.total,
+    listaDrillDown.length,
+    "card e drill-down precisam contar exatamente a mesma população",
+  );
   assert.equal(acumulado.total, 3, "c1, c2 e c3 contam; c4 não");
 });
 
@@ -2447,7 +2560,13 @@ test("'Entrou em agendamento': entrada seguida de REGRESSÃO IMEDIATA (Em nutri�
   const desde = new Date("2026-08-01");
   const ate = new Date("2026-08-31");
   const resumo = calcularEntradasEtapaNoPeriodo(contatos, sequencias, "Em agendamento", desde, ate);
-  const lista = filtrarContatosQueAlcancaramEtapaNoPeriodo(contatos, sequencias, "Em agendamento", desde, ate);
+  const lista = filtrarContatosQueAlcancaramEtapaNoPeriodo(
+    contatos,
+    sequencias,
+    "Em agendamento",
+    desde,
+    ate,
+  );
   assert.equal(resumo.noPeriodo, 0, "regressão imediata invalida a entrada — nunca conta");
   assert.equal(lista.length, resumo.noPeriodo, "card e drill-down nunca podem divergir");
 });
@@ -2472,7 +2591,13 @@ for (const destino of ["Agendado", "Em proposta", "Ganho"]) {
     const sequencias = new Map(agruparHistoricoPorContato(historico).map((s) => [s.contatoId, s]));
     const desde = new Date("2026-08-01");
     const ate = new Date("2026-08-31");
-    const resumo = calcularEntradasEtapaNoPeriodo(contatos, sequencias, "Em agendamento", desde, ate);
+    const resumo = calcularEntradasEtapaNoPeriodo(
+      contatos,
+      sequencias,
+      "Em agendamento",
+      desde,
+      ate,
+    );
     assert.equal(resumo.noPeriodo, 1, `progresso para '${destino}' nunca invalida a entrada`);
   });
 }
@@ -2502,7 +2627,11 @@ test("'Entrou em agendamento': REGRESSÃO longe da entrada (não a transição i
   const desde = new Date("2026-08-01");
   const ate = new Date("2026-08-31");
   const resumo = calcularEntradasEtapaNoPeriodo(contatos, sequencias, "Em agendamento", desde, ate);
-  assert.equal(resumo.noPeriodo, 1, "a entrada em 'Em agendamento' progrediu de verdade — a regressão posterior é sobre outra etapa");
+  assert.equal(
+    resumo.noPeriodo,
+    1,
+    "a entrada em 'Em agendamento' progrediu de verdade — a regressão posterior é sobre outra etapa",
+  );
 });
 
 test("'Entrou em agendamento': MÚLTIPLAS entradas no período — usa a PRIMEIRA entrada VÁLIDA, não a primeira entrada sem checar nem a última", () => {
@@ -2517,9 +2646,23 @@ test("'Entrou em agendamento': MÚLTIPLAS entradas no período — usa a PRIMEIR
   const desde = new Date("2026-08-01");
   const ate = new Date("2026-08-31");
   const resumo = calcularEntradasEtapaNoPeriodo(contatos, sequencias, "Em agendamento", desde, ate);
-  const lista = filtrarContatosQueAlcancaramEtapaNoPeriodo(contatos, sequencias, "Em agendamento", desde, ate);
-  assert.equal(resumo.noPeriodo, 1, "conta uma vez só, pela 2ª (primeira VÁLIDA), nunca duas vezes");
-  assert.equal(lista[0].data, "2026-08-15", "a data reportada é a da entrada válida, não da inválida");
+  const lista = filtrarContatosQueAlcancaramEtapaNoPeriodo(
+    contatos,
+    sequencias,
+    "Em agendamento",
+    desde,
+    ate,
+  );
+  assert.equal(
+    resumo.noPeriodo,
+    1,
+    "conta uma vez só, pela 2ª (primeira VÁLIDA), nunca duas vezes",
+  );
+  assert.equal(
+    lista[0].data,
+    "2026-08-15",
+    "a data reportada é a da entrada válida, não da inválida",
+  );
 });
 
 test("'Entrou em agendamento': todas as entradas do período foram desfeitas imediatamente — não conta nenhuma, mesmo havendo mais de uma tentativa real", () => {
@@ -2991,7 +3134,9 @@ test("permanência: mediana de vários contatos com durações diferentes (quant
     t("c2", null, "Convite enviado", "2026-02-01T00:00:00Z"),
     t("c2", "Convite enviado", "Conectado", "2026-02-06T00:00:00Z"),
   ]);
-  const convite = calcularTempoPermanenciaPorEtapa(seqs).find((x) => x.etapa === "Convite enviado")!;
+  const convite = calcularTempoPermanenciaPorEtapa(seqs).find(
+    (x) => x.etapa === "Convite enviado",
+  )!;
   assert.equal(convite.medianaDias, 3);
   assert.equal(convite.avancaram, 2);
 });
@@ -3120,7 +3265,9 @@ test("permanência: CORREÇÃO não é passagem comercial — não vira avanço 
     }),
     t("c1", "Convite enviado", "Conectado", "2026-01-11T00:00:00Z", { id: "r3" }),
   ]);
-  const convite = calcularTempoPermanenciaPorEtapa(seqs).find((x) => x.etapa === "Convite enviado")!;
+  const convite = calcularTempoPermanenciaPorEtapa(seqs).find(
+    (x) => x.etapa === "Convite enviado",
+  )!;
   assert.equal(
     convite.medianaDias,
     10,
@@ -3257,7 +3404,9 @@ test("agruparHistoricoPorContato: linha ÓRFÃ (contato_id nulo, contato excluí
     ["c1"],
     "só o contato real vira sequência",
   );
-  const convite = calcularTempoPermanenciaPorEtapa(seqs).find((x) => x.etapa === "Convite enviado")!;
+  const convite = calcularTempoPermanenciaPorEtapa(seqs).find(
+    (x) => x.etapa === "Convite enviado",
+  )!;
   assert.equal(convite.avancaram, 1, "o fantasma não pode inflar a amostra");
   assert.equal(convite.medianaDias, 2, "nem contaminar a mediana com uma duração costurada");
 });

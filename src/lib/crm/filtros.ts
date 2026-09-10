@@ -10,7 +10,12 @@
 /** Converte o valor de um parâmetro de busca (string separada por vírgula) numa lista de
  * valores selecionados. `undefined`/vazio vira lista vazia (nenhum filtro aplicado). */
 export function parseListaFiltro(valor: string | undefined): string[] {
-  return valor ? valor.split(",").map((v) => v.trim()).filter(Boolean) : [];
+  return valor
+    ? valor
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean)
+    : [];
 }
 
 /** Serializa a lista selecionada de volta para o formato salvo na URL — `undefined`

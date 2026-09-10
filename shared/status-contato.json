@@ -30,12 +30,7 @@
       "Convite recusado",
       "Ainda não aceitou"
     ],
-    "Conectado": [
-      "Conectado",
-      "Conexão aceita",
-      "Convite aceito",
-      "Conectado aguardando mensagem"
-    ],
+    "Conectado": ["Conectado", "Conexão aceita", "Convite aceito", "Conectado aguardando mensagem"],
     "Em nutrição": [
       "Em nutrição",
       "Abordado",
@@ -57,22 +52,9 @@
       "Follow up",
       "Follow-up"
     ],
-    "Em agendamento": [
-      "Em agendamento",
-      "Apresentação enviada",
-      "Apresentacao enviada"
-    ],
-    "Agendado": [
-      "Agendado",
-      "Reunião agendada",
-      "Reuniao agendada"
-    ],
-    "Em proposta": [
-      "Em proposta",
-      "Reunião realizada",
-      "Reuniao realizada",
-      "Oportunidade criada"
-    ],
+    "Em agendamento": ["Em agendamento", "Apresentação enviada", "Apresentacao enviada"],
+    "Agendado": ["Agendado", "Reunião agendada", "Reuniao agendada"],
+    "Em proposta": ["Em proposta", "Reunião realizada", "Reuniao realizada", "Oportunidade criada"],
     "Perdido": [
       "Perdido",
       "Fechado — Perdido",
@@ -89,19 +71,9 @@
       "Sem aderência",
       "Sem sinergia"
     ],
-    "Ganho": [
-      "Ganho",
-      "Cliente",
-      "Fechado — Ganho",
-      "Fechado - Ganho"
-    ]
+    "Ganho": ["Ganho", "Cliente", "Fechado — Ganho", "Fechado - Ganho"]
   },
-  "prioridadeOficiais": [
-    "Alta",
-    "Média",
-    "Baixa",
-    "Descartar"
-  ],
+  "prioridadeOficiais": ["Alta", "Média", "Baixa", "Descartar"],
   "motivosPerda": [
     "sem_fit",
     "sem_interesse",

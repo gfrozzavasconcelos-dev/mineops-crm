@@ -208,7 +208,13 @@ test("empresa SEM NENHUM contato NUNCA entra em 'sem-abordagem' (Seção 12) —
 
 test("empresa com QUALQUER evidência de comunicação (conversa ativa, mensagem, ou mista) NUNCA entra em 'sem-abordagem' — basta um único contato", () => {
   const ids = resolverIdsListagem("sem-abordagem", EMPRESAS, CONTATOS);
-  for (const id of ["e-conversa-1", "e-conversa-multi", "e-mista", "e-abordagem-1", "e-abordagem-multi"]) {
+  for (const id of [
+    "e-conversa-1",
+    "e-conversa-multi",
+    "e-mista",
+    "e-abordagem-1",
+    "e-abordagem-multi",
+  ]) {
     assert.ok(!ids.includes(id), `"${id}" não deveria constar em 'sem-abordagem'`);
   }
 });
@@ -473,7 +479,11 @@ const CONTATOS_CONEXAO: ContatoFixture[] = [
 ];
 
 test("Dashboard.sem-conexao === listagem /empresas?view=sem-conexao (paridade total)", () => {
-  const totalDashboard = calcularTotalDashboard(EMPRESAS_CONEXAO, CONTATOS_CONEXAO, isEmpresaSemConexao);
+  const totalDashboard = calcularTotalDashboard(
+    EMPRESAS_CONEXAO,
+    CONTATOS_CONEXAO,
+    isEmpresaSemConexao,
+  );
   const totalListagemView = totalListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
   assert.equal(totalDashboard, totalListagemView);
   // c-nao-conectado, c-perdido — c-sem-contatos não entra (exige contatos
@@ -503,10 +513,7 @@ test("contato que avançou de 'Conectado' para um status posterior (ex.: '1º ME
 test("empresa com múltiplos contatos em status diferentes (não conectado + convite enviado + conectado) sai de 'sem-conexao' por um único contato conectado — some(), não soma ocorrências", () => {
   const ids = resolverIdsListagem("sem-conexao", EMPRESAS_CONEXAO, CONTATOS_CONEXAO);
   assert.ok(!ids.includes("c-multi"));
-  assert.equal(
-    ids.filter((id) => id === "c-multi").length,
-    0,
-  );
+  assert.equal(ids.filter((id) => id === "c-multi").length, 0);
 });
 
 test("DOCUMENTADO: empresa cujo único contato está 'Perdido' entra em 'sem-conexao' — limitação já conhecida e deliberada (Perdido é alcançável de qualquer etapa, inclusive sem nunca ter conectado), não uma regressão desta métrica", () => {
@@ -560,7 +567,11 @@ test("Dashboard.sem-agendamento === listagem /empresas?view=sem-agendamento (par
     CONTATOS_AGENDAMENTO,
     isEmpresaSemAgendamento,
   );
-  const totalListagemView = totalListagem("sem-agendamento", EMPRESAS_AGENDAMENTO, CONTATOS_AGENDAMENTO);
+  const totalListagemView = totalListagem(
+    "sem-agendamento",
+    EMPRESAS_AGENDAMENTO,
+    CONTATOS_AGENDAMENTO,
+  );
   assert.equal(totalDashboard, totalListagemView);
   // a-nao-agendado, a-agendado-nao-conta — a-sem-contatos não entra (vacuamente
   // fora, mesma regra de sem-conexao/sem-abordagem); a-em-agendamento/a-multi

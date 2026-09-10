@@ -40,7 +40,9 @@ const SUPABASE_KEY =
   envDotEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (.env.local ou .env).");
+  console.error(
+    "Faltam variáveis VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (.env.local ou .env).",
+  );
   process.exit(1);
 }
 
@@ -66,7 +68,8 @@ async function supaGetContatosPorStatus(status: string): Promise<ContatoStatusAn
       `${SUPABASE_URL}/rest/v1/contatos?select=id,nome,status,empresa_id&status=eq.${encodeURIComponent(status)}&order=id`,
       { headers: { ...restHeaders, Range: `${offset}-${offset + pageSize - 1}` } },
     );
-    if (!res.ok) throw new Error(`GET contatos (status=${status}) falhou: ${res.status} ${await res.text()}`);
+    if (!res.ok)
+      throw new Error(`GET contatos (status=${status}) falhou: ${res.status} ${await res.text()}`);
     const page = (await res.json()) as ContatoStatusAntigo[];
     all.push(...page);
     if (page.length < pageSize) break;
@@ -110,10 +113,17 @@ async function supaInsertHistorico(
       observacao: `Backfill: migração do status legado "${statusAnterior}" para "Perdido" (backfill-perdidos-contatos.ts).`,
     }),
   });
-  if (!res.ok) throw new Error(`POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`);
+  if (!res.ok)
+    throw new Error(
+      `POST historico_transicoes_status (contato ${contatoId}) falhou: ${res.status} ${await res.text()}`,
+    );
 }
 
-async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
+async function pMap<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, idx: number) => Promise<R>,
+): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
   async function worker() {
@@ -129,7 +139,9 @@ async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) 
 
 async function main() {
   const inicio = Date.now();
-  console.log(`${APLICAR ? "[REAL] " : "[DRY-RUN] "}Migrando contatos "Sem fit"/"Sem interesse" para "Perdido"…\n`);
+  console.log(
+    `${APLICAR ? "[REAL] " : "[DRY-RUN] "}Migrando contatos "Sem fit"/"Sem interesse" para "Perdido"…\n`,
+  );
 
   const porStatusAntigo: Record<string, ContatoStatusAntigo[]> = {};
   for (const statusAntigo of Object.keys(MAPEAMENTO)) {
@@ -163,7 +175,11 @@ async function main() {
         porStatusAntigo: Object.fromEntries(
           Object.entries(porStatusAntigo).map(([status, contatos]) => [
             status,
-            { quantidade: contatos.length, motivoProposto: MAPEAMENTO[status], amostra: contatos.slice(0, 200) },
+            {
+              quantidade: contatos.length,
+              motivoProposto: MAPEAMENTO[status],
+              amostra: contatos.slice(0, 200),
+            },
           ]),
         ),
       },
@@ -175,7 +191,9 @@ async function main() {
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (!APLICAR) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para aplicar de verdade.");
+    console.log(
+      "\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para aplicar de verdade.",
+    );
     console.log("[DRY-RUN] Lembrete: --apply só funciona depois que a migration");
     console.log("          20260713100000_perda_motivos.sql for aplicada ao banco.");
     return;
@@ -197,7 +215,10 @@ async function main() {
           await supaInsertHistorico(c.id, c.empresa_id, statusAntigo);
           historicoOk++;
         } catch (eHist) {
-          errosHistorico.push({ id: c.id, motivo: eHist instanceof Error ? eHist.message : String(eHist) });
+          errosHistorico.push({
+            id: c.id,
+            motivo: eHist instanceof Error ? eHist.message : String(eHist),
+          });
         }
       } catch (e) {
         erros.push({ id: c.id, motivo: e instanceof Error ? e.message : String(e) });

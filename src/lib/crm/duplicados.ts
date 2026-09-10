@@ -391,7 +391,9 @@ export type ResumoDuplicadosPorNivel = Record<
 >;
 
 /** Mesma entrada de resumirDuplicados, agregada pelos 2 níveis de confiança (fonte única — nunca duas réguas de contagem). */
-export function resumirDuplicadosPorNivel(grupos: readonly GrupoDuplicado[]): ResumoDuplicadosPorNivel {
+export function resumirDuplicadosPorNivel(
+  grupos: readonly GrupoDuplicado[],
+): ResumoDuplicadosPorNivel {
   const resumo: ResumoDuplicadosPorNivel = {
     confirmado: { grupos: 0, contatosEnvolvidos: 0 },
     possivel: { grupos: 0, contatosEnvolvidos: 0 },

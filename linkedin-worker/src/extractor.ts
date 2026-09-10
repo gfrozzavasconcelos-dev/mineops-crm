@@ -25,7 +25,8 @@ export type PerfilExtraido = {
   identidadeInstavel: boolean;
 };
 
-export type MotivoParcial = "TIMEOUT" | "CANCELADO" | "TETO_SEGURANCA" | "PAGINA_INVALIDA" | "LOGIN" | "AUTHWALL";
+export type MotivoParcial =
+  "TIMEOUT" | "CANCELADO" | "TETO_SEGURANCA" | "PAGINA_INVALIDA" | "LOGIN" | "AUTHWALL";
 
 export type ResultadoExtracaoEmpresa = {
   empresaUrl: string;
@@ -54,7 +55,9 @@ const CONFIRMACOES_FIM = 6;
 const INTERVALO_POLL_MS = 250;
 const MAX_RODADAS_CARREGAMENTO = 400;
 
-export async function validarPagina(pagina: PaginaExtracao): Promise<"ok" | "login" | "authwall" | "pagina_invalida"> {
+export async function validarPagina(
+  pagina: PaginaExtracao,
+): Promise<"ok" | "login" | "authwall" | "pagina_invalida"> {
   const url = pagina.url();
   if (/\/(login|uas\/login|checkpoint)\b/i.test(url)) return "login";
   if (/authwall/i.test(url)) return "authwall";
@@ -76,7 +79,8 @@ export async function esperarCardsEstabilizar(
 
   for (let rodada = 0; rodada < MAX_RODADAS_CARREGAMENTO; rodada++) {
     if (sinal?.cancelado) return { estavel: false, total: Math.max(ultimaContagem, 0) };
-    if (Date.now() - inicio > timeoutMs) return { estavel: false, total: Math.max(ultimaContagem, 0) };
+    if (Date.now() - inicio > timeoutMs)
+      return { estavel: false, total: Math.max(ultimaContagem, 0) };
 
     const total = await pagina.contarPerfisRenderizados();
     if (total === ultimaContagem) {
@@ -115,7 +119,10 @@ export type OpcoesColeta = {
  * interrompe a coleta inteira (nunca insiste), resultado parcial nunca
  * escondido (marcado explicitamente, nunca uma lista vazia sem explicação).
  */
-export async function coletarEmpresa(pagina: PaginaExtracao, opts: OpcoesColeta): Promise<ResultadoExtracaoEmpresa> {
+export async function coletarEmpresa(
+  pagina: PaginaExtracao,
+  opts: OpcoesColeta,
+): Promise<ResultadoExtracaoEmpresa> {
   const { empresaUrl, keywords, maxCliques = 1500, timeoutPorEtapaMs = 60_000, sinal } = opts;
   const leadsPorSlug = new Map<string, PerfilExtraido>();
   let parcial = false;
@@ -133,7 +140,8 @@ export async function coletarEmpresa(pagina: PaginaExtracao, opts: OpcoesColeta)
     const validacao = await validarPagina(pagina);
     if (validacao !== "ok") {
       parcial = true;
-      motivoParcial = validacao === "login" ? "LOGIN" : validacao === "authwall" ? "AUTHWALL" : "PAGINA_INVALIDA";
+      motivoParcial =
+        validacao === "login" ? "LOGIN" : validacao === "authwall" ? "AUTHWALL" : "PAGINA_INVALIDA";
       break;
     }
 
@@ -144,7 +152,10 @@ export async function coletarEmpresa(pagina: PaginaExtracao, opts: OpcoesColeta)
         motivoParcial = "CANCELADO";
         break;
       }
-      const { estavel } = await esperarCardsEstabilizar(pagina, { timeoutMs: timeoutPorEtapaMs, sinal });
+      const { estavel } = await esperarCardsEstabilizar(pagina, {
+        timeoutMs: timeoutPorEtapaMs,
+        sinal,
+      });
       if (!estavel) {
         parcial = true;
         motivoParcial = "TIMEOUT";

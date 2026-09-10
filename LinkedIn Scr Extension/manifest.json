@@ -3,16 +3,8 @@
   "name": "EC Projetos — Extrator LinkedIn",
   "version": "4.0.0",
   "description": "Extrai nome, cargo e perfil da aba Pessoas de empresas no LinkedIn, em fila. EC Projetos.",
-  "permissions": [
-    "scripting",
-    "storage",
-    "alarms",
-    "downloads",
-    "nativeMessaging"
-  ],
-  "host_permissions": [
-    "https://www.linkedin.com/*"
-  ],
+  "permissions": ["scripting", "storage", "alarms", "downloads", "nativeMessaging"],
+  "host_permissions": ["https://www.linkedin.com/*"],
   "action": {
     "default_popup": "popup.html",
     "default_title": "Extrator LinkedIn — EC Projetos"
@@ -25,10 +17,7 @@
         "https://www.linkedin.com/showcase/*",
         "https://www.linkedin.com/search/results/people/*"
       ],
-      "js": [
-        "scraper-core.js",
-        "content.js"
-      ],
+      "js": ["scraper-core.js", "content.js"],
       "run_at": "document_idle"
     }
   ],

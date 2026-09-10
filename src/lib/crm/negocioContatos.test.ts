@@ -21,7 +21,12 @@ function supabaseFake({
   erroDelete = null,
   erroInsert = null,
 }: { erroDelete?: { message: string } | null; erroInsert?: { message: string } | null } = {}) {
-  const chamadas: { tipo: "delete" | "insert"; tabela: string; negocioId?: string; linhas?: unknown }[] = [];
+  const chamadas: {
+    tipo: "delete" | "insert";
+    tabela: string;
+    negocioId?: string;
+    linhas?: unknown;
+  }[] = [];
   const client = {
     from(tabela: string) {
       return {
@@ -54,7 +59,11 @@ test("queryKeyNegocioContatos: chave inclui o id do negócio", () => {
 });
 
 test("queryKeyNegocioContatosPorPagina: chave inclui a lista de ids da página", () => {
-  assert.deepEqual(queryKeyNegocioContatosPorPagina(["a", "b"]), ["negocio-contatos", "por-pagina", ["a", "b"]]);
+  assert.deepEqual(queryKeyNegocioContatosPorPagina(["a", "b"]), [
+    "negocio-contatos",
+    "por-pagina",
+    ["a", "b"],
+  ]);
 });
 
 test("substituirVinculosNegocioContato: remove vínculos antigos e insere os novos, nessa ordem", async () => {
@@ -104,14 +113,21 @@ test("substituirVinculosNegocioContato: falha no insert lança erro que deixa cl
 // ---------------------------------------------------------------------------
 
 test("substituirVinculosNegocioContato: a mensagem de erro NUNCA inclui o texto cru do driver Postgres (nunca vaza pro toast do usuário)", async () => {
-  const textoTecnicoDoDriver = "violates foreign key constraint \"negocios_contatos_contato_id_fkey\"";
+  const textoTecnicoDoDriver =
+    'violates foreign key constraint "negocios_contatos_contato_id_fkey"';
   const { client } = supabaseFake({ erroDelete: { message: textoTecnicoDoDriver } });
   try {
     await substituirVinculosNegocioContato(client, "n1", ["c1"]);
     assert.fail("deveria ter lançado");
   } catch (e) {
     const mensagem = (e as Error).message;
-    assert.ok(!mensagem.includes(textoTecnicoDoDriver), "a mensagem de erro não pode conter o texto cru do Postgres");
-    assert.ok(!("code" in (e as Error)), "o erro lançado precisa ser um Error puro (sem .code) — senão mensagemErroAmigavel mudaria de comportamento");
+    assert.ok(
+      !mensagem.includes(textoTecnicoDoDriver),
+      "a mensagem de erro não pode conter o texto cru do Postgres",
+    );
+    assert.ok(
+      !("code" in (e as Error)),
+      "o erro lançado precisa ser um Error puro (sem .code) — senão mensagemErroAmigavel mudaria de comportamento",
+    );
   }
 });

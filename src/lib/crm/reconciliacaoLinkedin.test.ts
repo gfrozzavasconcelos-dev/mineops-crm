@@ -8,17 +8,39 @@ import {
   type CandidatoContatoLinkedin,
 } from "./reconciliacaoLinkedin";
 
-function candidato(over: Partial<CandidatoContatoLinkedin> & { id: string }): CandidatoContatoLinkedin {
-  return { nome: "Fulano", status: "Não conectado", linkedin: null, linkedinNormalizado: null, ...over };
+function candidato(
+  over: Partial<CandidatoContatoLinkedin> & { id: string },
+): CandidatoContatoLinkedin {
+  return {
+    nome: "Fulano",
+    status: "Não conectado",
+    linkedin: null,
+    linkedinNormalizado: null,
+    ...over,
+  };
 }
-function registro(over: Partial<RegistroConexaoExterna> & { idExterno: string }): RegistroConexaoExterna {
+function registro(
+  over: Partial<RegistroConexaoExterna> & { idExterno: string },
+): RegistroConexaoExterna {
   return { nome: "Fulano", url: "https://www.linkedin.com/in/fulano/", ...over };
 }
 
 test("match seguro por URL exata — resolve a um único contato do CRM", () => {
   const [r] = classificarRegistrosReconciliacaoLinkedin(
-    [registro({ idExterno: "1", nome: "João Silva", url: "https://www.linkedin.com/in/joao-silva/" })],
-    [candidato({ id: "c1", nome: "João Silva", linkedinNormalizado: "https://www.linkedin.com/in/joao-silva/" })],
+    [
+      registro({
+        idExterno: "1",
+        nome: "João Silva",
+        url: "https://www.linkedin.com/in/joao-silva/",
+      }),
+    ],
+    [
+      candidato({
+        id: "c1",
+        nome: "João Silva",
+        linkedinNormalizado: "https://www.linkedin.com/in/joao-silva/",
+      }),
+    ],
   );
   assert.equal(r.classificacao, "match_seguro");
   assert.equal(r.contatoId, "c1");
@@ -28,8 +50,20 @@ test("match seguro por URL exata — resolve a um único contato do CRM", () => 
 
 test("match seguro por chave de comparação (acento/pontuação equivalente) quando não há URL idêntica", () => {
   const [r] = classificarRegistrosReconciliacaoLinkedin(
-    [registro({ idExterno: "1", nome: "Jose Henrique", url: "https://www.linkedin.com/in/jos%C3%A9-henrique/" })],
-    [candidato({ id: "c1", nome: "José Henrique", linkedinNormalizado: "https://www.linkedin.com/in/jose-henrique/" })],
+    [
+      registro({
+        idExterno: "1",
+        nome: "Jose Henrique",
+        url: "https://www.linkedin.com/in/jos%C3%A9-henrique/",
+      }),
+    ],
+    [
+      candidato({
+        id: "c1",
+        nome: "José Henrique",
+        linkedinNormalizado: "https://www.linkedin.com/in/jose-henrique/",
+      }),
+    ],
   );
   assert.equal(r.classificacao, "match_seguro");
   assert.equal(r.contatoId, "c1");
@@ -71,8 +105,16 @@ test("deduplicação: MESMO slug canônico cadastrado em DOIS contatos do CRM �
   const [r] = classificarRegistrosReconciliacaoLinkedin(
     [registro({ idExterno: "1", url: "https://www.linkedin.com/in/joao-silva/" })],
     [
-      candidato({ id: "c1", nome: "João Silva", linkedinNormalizado: "https://www.linkedin.com/in/joao-silva/" }),
-      candidato({ id: "c2", nome: "João Silva (duplicado)", linkedinNormalizado: "https://www.linkedin.com/in/joao-silva/" }),
+      candidato({
+        id: "c1",
+        nome: "João Silva",
+        linkedinNormalizado: "https://www.linkedin.com/in/joao-silva/",
+      }),
+      candidato({
+        id: "c2",
+        nome: "João Silva (duplicado)",
+        linkedinNormalizado: "https://www.linkedin.com/in/joao-silva/",
+      }),
     ],
   );
   assert.equal(r.classificacao, "duplicidade_crm");
@@ -83,12 +125,27 @@ test("deduplicação: MESMO slug canônico cadastrado em DOIS contatos do CRM �
 
 test("match por URL exata mas nome MUITO divergente do CRM — sinalizado, nunca elegível para correção automática (possível URL errada no cadastro)", () => {
   const [r] = classificarRegistrosReconciliacaoLinkedin(
-    [registro({ idExterno: "1", nome: "Solange Jaqueline Garay", url: "https://www.linkedin.com/in/solange-garay/" })],
-    [candidato({ id: "c1", nome: "Cemex México", linkedinNormalizado: "https://www.linkedin.com/in/solange-garay/" })],
+    [
+      registro({
+        idExterno: "1",
+        nome: "Solange Jaqueline Garay",
+        url: "https://www.linkedin.com/in/solange-garay/",
+      }),
+    ],
+    [
+      candidato({
+        id: "c1",
+        nome: "Cemex México",
+        linkedinNormalizado: "https://www.linkedin.com/in/solange-garay/",
+      }),
+    ],
   );
   assert.equal(r.classificacao, "match_seguro");
   assert.equal(r.nomeDivergente, true);
-  assert.ok(!elegivelParaCorrecaoAutomatica(r), "nome totalmente diferente nunca deve ser elegível para correção automática, mesmo com URL batendo");
+  assert.ok(
+    !elegivelParaCorrecaoAutomatica(r),
+    "nome totalmente diferente nunca deve ser elegível para correção automática, mesmo com URL batendo",
+  );
 });
 
 test("posicaoRelativaAConectado: contato atualmente 'Convite enviado' está ANTES de Conectado — candidato a correção", () => {
@@ -131,7 +188,11 @@ test("elegivelParaCorrecaoAutomatica: apenas match_seguro sem nome divergente é
     registro({ idExterno: "2", url: "https://www.linkedin.com/in/nao-existe/" }),
   ];
   const [seguro, naoEncontrado] = classificarRegistrosReconciliacaoLinkedin(registros, [
-    candidato({ id: "c1", nome: "Fulano", linkedinNormalizado: "https://www.linkedin.com/in/existe/" }),
+    candidato({
+      id: "c1",
+      nome: "Fulano",
+      linkedinNormalizado: "https://www.linkedin.com/in/existe/",
+    }),
   ]);
   assert.ok(elegivelParaCorrecaoAutomatica(seguro));
   assert.ok(!elegivelParaCorrecaoAutomatica(naoEncontrado));

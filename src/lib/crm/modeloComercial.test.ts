@@ -298,10 +298,9 @@ test("'Convite enviado' com verificações no teto também reconhece sem_aceite_
 });
 
 test("'Convite enviado' com 1 verificação (ainda ativa) continua 'convite_enviado', nunca 'sem_aceite_encerrado'", () => {
-  const m = derivarModeloComercial(
-    { status: "Convite enviado", verificacoes_convite: 1 },
-    [ev("convite_enviado", "2026-08-01")],
-  );
+  const m = derivarModeloComercial({ status: "Convite enviado", verificacoes_convite: 1 }, [
+    ev("convite_enviado", "2026-08-01"),
+  ]);
   assert.equal(m.conexao.estado, "convite_enviado");
   assert.deepEqual(acoesSugeridas(m), ["Verificar aceite"]);
 });
@@ -379,7 +378,9 @@ test("eventos técnicos de execução de cadência (verificacao_aceite_executada
     ev("resposta_recebida", "2026-07-30"),
     // Mais recentes que a resposta acima, mas técnicos — nunca deveriam
     // "vencer" na última interação.
-    ev("verificacao_aceite_executada", "2026-08-20", { resultado: "Sem retorno — verificação 1 de 2" }),
+    ev("verificacao_aceite_executada", "2026-08-20", {
+      resultado: "Sem retorno — verificação 1 de 2",
+    }),
     ev("followup_reagendado", "2026-08-25", { resultado: "Reagendado" }),
   ]);
   assert.equal(m.ultimaInteracao?.em, "2026-07-30");
@@ -655,7 +656,9 @@ test("nenhum chip por modelo.situacao — a situação continua disponível no m
     assert.notEqual(modelo.situacao, "Sem abordagem comercial", `${status} deveria ter situação`);
     const marcos = derivarMarcosJornada(modelo, false);
     assert.equal(
-      marcos.some((m) => ["Reunião agendada", "Oportunidade", "Ganho", "Encerrado"].includes(m.rotulo)),
+      marcos.some((m) =>
+        ["Reunião agendada", "Oportunidade", "Ganho", "Encerrado"].includes(m.rotulo),
+      ),
       false,
       `${status} não deveria gerar chip de situação — modelo.situacao já basta`,
     );
@@ -726,7 +729,11 @@ test("A) histórico real de 'Em nutrição' antes de 'Perdido', sem nenhuma inte
     [{ status_novo: "Em nutrição", data_transicao: "2026-07-01T10:00:00Z" }],
   );
   assert.equal(modelo.abordado, true);
-  assert.equal(modelo.conexao.estado, "conectado", "histórico prova conexão mesmo sem evento e sem status atual conectado");
+  assert.equal(
+    modelo.conexao.estado,
+    "conectado",
+    "histórico prova conexão mesmo sem evento e sem status atual conectado",
+  );
   assert.equal(modelo.conexao.aceite.origem, "transicao");
   assert.equal(modelo.conexao.aceite.em, "2026-07-01T10:00:00Z");
 });
@@ -735,7 +742,13 @@ test("B) status terminal 'Perdido' com histórico de 'Em proposta' anterior — 
   const modelo = derivarModeloComercial(
     { status: "Perdido" },
     [],
-    [{ status_novo: "Em proposta", data_transicao: "2026-06-15T09:00:00Z", responsavel_id: "resp-x" }],
+    [
+      {
+        status_novo: "Em proposta",
+        data_transicao: "2026-06-15T09:00:00Z",
+        responsavel_id: "resp-x",
+      },
+    ],
   );
   assert.equal(modelo.abordagem.ocorreu, true);
   assert.equal(modelo.abordagem.origem, "transicao");
@@ -748,7 +761,11 @@ test("C) sem histórico e sem interação — nunca inventa apresentação/abord
   assert.equal(modelo.apresentacao.ocorreu, false);
   assert.equal(modelo.abordagem.ocorreu, false);
   assert.equal(modelo.conexao.estado, "nao_convidado");
-  assert.equal(modelo.abordado, true, "regra pré-existente: 'Perdido' sempre pressupõe trabalho prévio, não depende de invenção de evento");
+  assert.equal(
+    modelo.abordado,
+    true,
+    "regra pré-existente: 'Perdido' sempre pressupõe trabalho prévio, não depende de invenção de evento",
+  );
 });
 
 test("D) histórico parcial (só prova conexão) — usa somente o que pode ser provado, nunca infere apresentação/abordagem junto", () => {
@@ -759,7 +776,11 @@ test("D) histórico parcial (só prova conexão) — usa somente o que pode ser 
   );
   assert.equal(modelo.conexao.estado, "conectado");
   assert.equal(modelo.apresentacao.ocorreu, false, "histórico só prova conexão, não apresentação");
-  assert.equal(modelo.abordagem.ocorreu, false, "histórico só prova conexão, não abordagem comercial");
+  assert.equal(
+    modelo.abordagem.ocorreu,
+    false,
+    "histórico só prova conexão, não abordagem comercial",
+  );
 });
 
 test("histórico de transição: entre múltiplas transições que provam o mesmo fato, usa a mais antiga (data real do primeiro alcance)", () => {
@@ -772,7 +793,11 @@ test("histórico de transição: entre múltiplas transições que provam o mesm
       { status_novo: "Em nutrição", data_transicao: "2026-07-01T00:00:00Z" },
     ],
   );
-  assert.equal(modelo.abordagem.em, "2026-06-01T00:00:00Z", "deve usar a transição mais antiga que prova o fato, não a mais recente");
+  assert.equal(
+    modelo.abordagem.em,
+    "2026-06-01T00:00:00Z",
+    "deve usar a transição mais antiga que prova o fato, não a mais recente",
+  );
 });
 
 test("evidência real por EVENTO nunca é sobreposta por evidência de histórico (evento tem prioridade)", () => {

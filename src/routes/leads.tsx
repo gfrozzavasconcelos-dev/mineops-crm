@@ -311,7 +311,9 @@ function LeadsPage() {
         key: `empresa-${v}`,
         label: `Empresa: ${empresaMap[v] ?? "—"}`,
         onRemove: () =>
-          setFiltro({ empresaId: serializarListaFiltro(alternarValorLista(filtros.empresaIds, v)) }),
+          setFiltro({
+            empresaId: serializarListaFiltro(alternarValorLista(filtros.empresaIds, v)),
+          }),
       }),
     );
     filtros.areas.forEach((v) =>
@@ -649,7 +651,6 @@ function ModoTabs({ modo, onChange }: { modo: Modo; onChange: (m: Modo) => void 
   );
 }
 
-
 /** As 2 etapas terminais — nunca fazem parte da progressão "em andamento". */
 const ETAPAS_RESULTADO = ["Perdido", "Ganho"] as const;
 
@@ -760,7 +761,10 @@ function ResumoBar({
                   onClick={() => onSelecionar(status)}
                 />
                 {i < pipelineAtivo.length - 1 && (
-                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" aria-hidden="true" />
+                  <ChevronRight
+                    className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0"
+                    aria-hidden="true"
+                  />
                 )}
               </div>
             ))}
@@ -1091,7 +1095,9 @@ function LeadCard({
           </DropdownMenu>
         </div>
       </div>
-      {empresaNome && <div className="text-muted-foreground text-xs truncate mt-0.5">{empresaNome}</div>}
+      {empresaNome && (
+        <div className="text-muted-foreground text-xs truncate mt-0.5">{empresaNome}</div>
+      )}
       {(contato.cargo || produtos) && (
         <div className="text-muted-foreground text-xs truncate">
           {[contato.cargo, produtos].filter(Boolean).join(" · ")}

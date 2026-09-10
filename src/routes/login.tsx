@@ -40,7 +40,10 @@ function LoginPage() {
     setErro(null);
     setEnviando(true);
 
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: senha });
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password: senha,
+    });
 
     setEnviando(false);
     if (error) {

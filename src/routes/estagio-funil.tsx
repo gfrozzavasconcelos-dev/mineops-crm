@@ -38,7 +38,7 @@ const CONFIG_POR_ETAPA: Record<
     descricaoPeriodo:
       "Contatos cuja primeira passagem real por 'Não conectado' caiu dentro do período selecionado — mesmo contato da barra \"Não conectado\" do funil de conversão.",
     descricaoAcumulado:
-      "Status atual em qualquer etapa da cadência ativa (Não conectado ou posterior) — nunca histórico. Mesmo total da barra \"Não conectado\" em \"Todo o período\".",
+      'Status atual em qualquer etapa da cadência ativa (Não conectado ou posterior) — nunca histórico. Mesmo total da barra "Não conectado" em "Todo o período".',
     colunaData: "Entrou em Não conectado em",
     emptyDescription: "Nenhum contato passou por 'Não conectado'.",
   },
@@ -161,7 +161,9 @@ function EstagioFunilPage() {
       // comprovação/data, essa continua só em
       // filtrarContatosQueAlcancaramEtapa (ver calcularPerdidosAtuais,
       // indicadores.ts, fonte do número do card equivalente).
-      filtroAdicional={etapa === "Perdido" ? (item) => item.contato.status === "Perdido" : undefined}
+      filtroAdicional={
+        etapa === "Perdido" ? (item) => item.contato.status === "Perdido" : undefined
+      }
       // "Perdido" NUNCA é uma etapa do funil sequencial ativo (auditoria de
       // fechamento da cadência, 2026-09-04, segunda revisão) — continua
       // usando a régua histórica original (`fonteAcumulado="historico"`). As

@@ -80,7 +80,12 @@ export function analisarBackfillLinkedin(
   const jaPreenchidos: ContatoLinkedinBackfill[] = [];
   const semLinkedin: ContatoLinkedinBackfill[] = [];
   const invalidos: ContatoLinkedinBackfill[] = [];
-  const candidatos: { contato: ContatoLinkedinBackfill; slug: string; chave: string; correcoes: string[] }[] = [];
+  const candidatos: {
+    contato: ContatoLinkedinBackfill;
+    slug: string;
+    chave: string;
+    correcoes: string[];
+  }[] = [];
 
   // Slugs/chaves já em uso por contatos que JÁ têm linkedin_normalizado
   // preenchido — usado abaixo para detectar colisão de uma linha nova contra
@@ -112,7 +117,12 @@ export function analisarBackfillLinkedin(
       invalidos.push(c);
       continue;
     }
-    candidatos.push({ contato: c, slug: parse.slugCanonico, chave: parse.chaveComparacao, correcoes: parse.correcoes });
+    candidatos.push({
+      contato: c,
+      slug: parse.slugCanonico,
+      chave: parse.chaveComparacao,
+      correcoes: parse.correcoes,
+    });
   }
 
   const porSlugCandidatos = new Map<string, typeof candidatos>();
@@ -138,7 +148,10 @@ export function analisarBackfillLinkedin(
       colisoes.push({
         tipo: "slug",
         chave: slug,
-        contatos: [...existente, ...lista.map((l) => l.contato)].map((c) => ({ id: c.id, nome: c.nome })),
+        contatos: [...existente, ...lista.map((l) => l.contato)].map((c) => ({
+          id: c.id,
+          nome: c.nome,
+        })),
       });
       assinaturasJaReportadas.add(assinatura(todosIds));
       lista.forEach((l) => idsAmbiguos.add(l.contato.id));
@@ -158,7 +171,10 @@ export function analisarBackfillLinkedin(
       colisoes.push({
         tipo: "chave",
         chave,
-        contatos: [...existente, ...lista.map((l) => l.contato)].map((c) => ({ id: c.id, nome: c.nome })),
+        contatos: [...existente, ...lista.map((l) => l.contato)].map((c) => ({
+          id: c.id,
+          nome: c.nome,
+        })),
       });
       lista.forEach((l) => idsAmbiguos.add(l.contato.id));
     }

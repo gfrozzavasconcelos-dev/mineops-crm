@@ -189,7 +189,11 @@ test("LinkedIn Profile Extension: handleUpdateStatus delega a transição de sta
   const inicio = fonte.indexOf("async function handleUpdateStatus");
   const fim = fonte.indexOf("\nasync function", inicio + 10);
   const corpo = fonte.slice(inicio, fim === -1 ? undefined : fim);
-  assert.match(corpo, /rpc\/crm_transicao_status_contato/, "handleUpdateStatus precisa delegar a transição à RPC atômica");
+  assert.match(
+    corpo,
+    /rpc\/crm_transicao_status_contato/,
+    "handleUpdateStatus precisa delegar a transição à RPC atômica",
+  );
   assert.doesNotMatch(
     corpo,
     /registrarTransicaoStatusExt/,
@@ -241,7 +245,11 @@ test("contatos/index.tsx: dropdown inline de Status (listagem) passa historicoSt
   // outro endereço no arquivo.
   const fonte = ler("src/routes/contatos/index.tsx");
   const inicio = fonte.indexOf("onMudarStatus: (c, v) => {");
-  assert.notEqual(inicio, -1, "handler onMudarStatus não encontrado — call site pode ter sido renomeado/movido");
+  assert.notEqual(
+    inicio,
+    -1,
+    "handler onMudarStatus não encontrado — call site pode ter sido renomeado/movido",
+  );
   const fim = fonte.indexOf("onEdit: (c) => {", inicio);
   const trecho = fonte.slice(inicio, fim === -1 ? inicio + 800 : fim);
   assert.match(
@@ -269,7 +277,11 @@ test("LinkedIn Profile Extension: handleCreateContactPayload registra a transiç
     /registrarTransicaoStatusExt\(/,
     "criação de contato pela extensão precisa registrar a transição inicial",
   );
-  assert.match(corpo, /statusAnterior:\s*null/, "status inicial é statusAnterior null — contato nunca existiu antes");
+  assert.match(
+    corpo,
+    /statusAnterior:\s*null/,
+    "status inicial é statusAnterior null — contato nunca existiu antes",
+  );
   assert.match(corpo, /statusNovo:\s*"Não conectado"/);
 });
 
@@ -289,7 +301,11 @@ test("oportunidades.tsx: saveMut (diálogo geral) usa crm_transicao_etapa_oportu
   assert.notEqual(inicio, -1);
   const fim = fonte.indexOf("\n  const ", inicio + 10);
   const corpo = fonte.slice(inicio, fim === -1 ? undefined : fim);
-  assert.match(corpo, /crm_transicao_etapa_oportunidade/, "saveMut precisa delegar a mudança de etapa à RPC atômica");
+  assert.match(
+    corpo,
+    /crm_transicao_etapa_oportunidade/,
+    "saveMut precisa delegar a mudança de etapa à RPC atômica",
+  );
   assert.match(corpo, /atualizarPerda/i);
 });
 
@@ -299,7 +315,11 @@ test("negocios/index.tsx: saveMut (diálogo geral) usa crm_transicao_status_nego
   assert.notEqual(inicio, -1);
   const fim = fonte.indexOf("\n  const ", inicio + 10);
   const corpo = fonte.slice(inicio, fim === -1 ? undefined : fim);
-  assert.match(corpo, /crm_transicao_status_negocio/, "saveMut precisa delegar a mudança de status à RPC atômica");
+  assert.match(
+    corpo,
+    /crm_transicao_status_negocio/,
+    "saveMut precisa delegar a mudança de status à RPC atômica",
+  );
 });
 
 test("tarefas.tsx: toggleMut e saveMut (diálogo geral) usam crm_transicao_tarefa, nunca um .update() direto de status/data_vencimento (GAP 3)", () => {
@@ -352,7 +372,11 @@ test("importar.tsx: importOportunidades registra a etapa inicial em historico_tr
   const inicio = fonte.indexOf("async function importOportunidades");
   const fim = fonte.indexOf("\n  // Exportação e importação", inicio + 10);
   const corpo = fonte.slice(inicio, fim === -1 ? undefined : fim);
-  assert.match(corpo, /retornarLinhas:\s*true/, "precisa do id real devolvido pelo insert, nunca de `payloads`");
+  assert.match(
+    corpo,
+    /retornarLinhas:\s*true/,
+    "precisa do id real devolvido pelo insert, nunca de `payloads`",
+  );
   assert.match(corpo, /historico_transicoes_oportunidade/);
   assert.match(corpo, /etapa_anterior:\s*null/);
 });
@@ -383,7 +407,11 @@ test("scripts/import-contatos.ts: grava a transição inicial (null -> status) e
   const corpo = fonte.slice(inicio, fim === -1 ? undefined : fim);
   assert.match(corpo, /historico_transicoes_status/);
   assert.match(corpo, /status_anterior:\s*null/);
-  assert.match(corpo, /contato_id:\s*criado\.id/, "precisa usar o id REAL devolvido pelo insert, nunca um id ainda não confirmado");
+  assert.match(
+    corpo,
+    /contato_id:\s*criado\.id/,
+    "precisa usar o id REAL devolvido pelo insert, nunca um id ainda não confirmado",
+  );
 });
 
 test("scripts/normalize-etapa-oportunidades.ts: grava historico_transicoes_oportunidade após cada PATCH de etapa (GAP 4)", () => {

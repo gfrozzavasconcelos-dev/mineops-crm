@@ -49,17 +49,22 @@ const rel = (f: string) => path.relative(RAIZ, f).split(path.sep).join("/");
 
 test("supabaseAdmin (service_role, bypassa RLS) não tem NENHUM importador em todo o repositório, exceto seu próprio arquivo", () => {
   const candidatos = TODOS.filter((f) => f !== ARQUIVO_ADMIN && f !== ESTE_TESTE);
-  assert.ok(candidatos.length > 200, "sanity check: o scan deveria alcançar centenas de arquivos reais do repositório");
+  assert.ok(
+    candidatos.length > 200,
+    "sanity check: o scan deveria alcançar centenas de arquivos reais do repositório",
+  );
 
   const violacoes: { arquivo: string; trecho: string }[] = [];
   for (const arquivo of candidatos) {
     const fonte = fs.readFileSync(arquivo, "utf8");
     // Import/require do módulo (caminho relativo ou alias @/...), estático ou dinâmico.
-    const importaModulo = /(?:from\s+["'][^"']*\bclient\.server["']|require\(\s*["'][^"']*\bclient\.server["']\s*\)|import\(\s*["'][^"']*\bclient\.server["']\s*\))/;
+    const importaModulo =
+      /(?:from\s+["'][^"']*\bclient\.server["']|require\(\s*["'][^"']*\bclient\.server["']\s*\)|import\(\s*["'][^"']*\bclient\.server["']\s*\))/;
     // Uso do identificador exportado, em qualquer forma (import nomeado, acesso de propriedade, etc.).
     const usaIdentificador = /\bsupabaseAdmin\b/;
     if (importaModulo.test(fonte) || usaIdentificador.test(fonte)) {
-      const linha = fonte.split("\n").findIndex((l) => importaModulo.test(l) || usaIdentificador.test(l)) + 1;
+      const linha =
+        fonte.split("\n").findIndex((l) => importaModulo.test(l) || usaIdentificador.test(l)) + 1;
       violacoes.push({ arquivo: rel(arquivo), trecho: `linha ${linha}` });
     }
   }

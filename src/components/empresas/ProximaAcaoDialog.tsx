@@ -1,10 +1,22 @@
 import { useEffect, useState } from "react";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 
 export type ProximaAcaoFormValues = {
@@ -70,10 +82,21 @@ export function ProximaAcaoDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) fechar(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) fechar();
+      }}
+    >
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{modoReagendar ? "Reagendar próxima ação" : valorInicial ? "Editar próxima ação" : "Nova próxima ação"}</DialogTitle>
+          <DialogTitle>
+            {modoReagendar
+              ? "Reagendar próxima ação"
+              : valorInicial
+                ? "Editar próxima ação"
+                : "Nova próxima ação"}
+          </DialogTitle>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
@@ -93,11 +116,15 @@ export function ProximaAcaoDialog({
               value={valores.contato_id ?? "none"}
               onValueChange={(v) => setValores({ ...valores, contato_id: v === "none" ? null : v })}
             >
-              <SelectTrigger aria-labelledby="proxima-acao-contato-label"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="proxima-acao-contato-label">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Nenhum</SelectItem>
                 {contatos.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.nome}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -106,13 +133,19 @@ export function ProximaAcaoDialog({
             <Label id="proxima-acao-proximo-contato-label">Próximo contato sugerido</Label>
             <Select
               value={valores.proximo_contato_sugerido_id ?? "none"}
-              onValueChange={(v) => setValores({ ...valores, proximo_contato_sugerido_id: v === "none" ? null : v })}
+              onValueChange={(v) =>
+                setValores({ ...valores, proximo_contato_sugerido_id: v === "none" ? null : v })
+              }
             >
-              <SelectTrigger aria-labelledby="proxima-acao-proximo-contato-label"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="proxima-acao-proximo-contato-label">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Nenhum</SelectItem>
                 {contatos.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.nome}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -139,24 +172,37 @@ export function ProximaAcaoDialog({
             <Label id="proxima-acao-responsavel-label">Responsável</Label>
             <Select
               value={valores.responsavel_id ?? "none"}
-              onValueChange={(v) => setValores({ ...valores, responsavel_id: v === "none" ? null : v })}
+              onValueChange={(v) =>
+                setValores({ ...valores, responsavel_id: v === "none" ? null : v })
+              }
             >
-              <SelectTrigger aria-labelledby="proxima-acao-responsavel-label"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-labelledby="proxima-acao-responsavel-label">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Sem responsável</SelectItem>
                 {responsaveis.map((r) => (
-                  <SelectItem key={r.id} value={r.id}>{r.nome}</SelectItem>
+                  <SelectItem key={r.id} value={r.id}>
+                    {r.nome}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div>
             <Label id="proxima-acao-prioridade-label">Prioridade</Label>
-            <Select value={valores.prioridade} onValueChange={(v) => setValores({ ...valores, prioridade: v })}>
-              <SelectTrigger aria-labelledby="proxima-acao-prioridade-label"><SelectValue /></SelectTrigger>
+            <Select
+              value={valores.prioridade}
+              onValueChange={(v) => setValores({ ...valores, prioridade: v })}
+            >
+              <SelectTrigger aria-labelledby="proxima-acao-prioridade-label">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
                 {PRIORIDADE_EMPRESA.map((p) => (
-                  <SelectItem key={p} value={p}>{p}</SelectItem>
+                  <SelectItem key={p} value={p}>
+                    {p}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -172,8 +218,13 @@ export function ProximaAcaoDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={fechar}>Cancelar</Button>
-          <Button disabled={!valido || pending} onClick={() => onConfirm({ ...valores, descricao: valores.descricao.trim() })}>
+          <Button variant="ghost" onClick={fechar}>
+            Cancelar
+          </Button>
+          <Button
+            disabled={!valido || pending}
+            onClick={() => onConfirm({ ...valores, descricao: valores.descricao.trim() })}
+          >
             {pending ? "Salvando…" : modoReagendar ? "Reagendar" : "Salvar"}
           </Button>
         </DialogFooter>

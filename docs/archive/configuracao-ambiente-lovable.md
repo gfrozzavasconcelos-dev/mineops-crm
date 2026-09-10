@@ -11,12 +11,12 @@
 Confirmado por leitura de código (`src/integrations/supabase/client.ts`,
 `client.server.ts`, `auth-middleware.ts`):
 
-| Variável | Onde é lida | Sensível? | Pode ir no frontend? |
-|---|---|---|---|
-| `SUPABASE_URL` **ou** `VITE_SUPABASE_URL` | Cliente e servidor — o app tenta as duas formas, nessa ordem de preferência (ver Seção 1.1) | Não (é a URL pública da API) | Sim |
-| `SUPABASE_PUBLISHABLE_KEY` **ou** `VITE_SUPABASE_PUBLISHABLE_KEY` | Cliente e servidor — mesma lógica de fallback | Baixa (chave pública/anon, protegida por RLS) | Sim |
-| `SUPABASE_SERVICE_ROLE_KEY` | **Só** `client.server.ts` (nunca importado por rotas/frontend) | **Alta — bypassa RLS** | **Nunca** |
-| `VITE_SUPABASE_PROJECT_ID` / `SUPABASE_PROJECT_ID` | Não lida diretamente pelo código do app hoje (presente por convenção do Lovable Cloud) | Baixa | Indiferente |
+| Variável                                                          | Onde é lida                                                                                 | Sensível?                                     | Pode ir no frontend? |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------- |
+| `SUPABASE_URL` **ou** `VITE_SUPABASE_URL`                         | Cliente e servidor — o app tenta as duas formas, nessa ordem de preferência (ver Seção 1.1) | Não (é a URL pública da API)                  | Sim                  |
+| `SUPABASE_PUBLISHABLE_KEY` **ou** `VITE_SUPABASE_PUBLISHABLE_KEY` | Cliente e servidor — mesma lógica de fallback                                               | Baixa (chave pública/anon, protegida por RLS) | Sim                  |
+| `SUPABASE_SERVICE_ROLE_KEY`                                       | **Só** `client.server.ts` (nunca importado por rotas/frontend)                              | **Alta — bypassa RLS**                        | **Nunca**            |
+| `VITE_SUPABASE_PROJECT_ID` / `SUPABASE_PROJECT_ID`                | Não lida diretamente pelo código do app hoje (presente por convenção do Lovable Cloud)      | Baixa                                         | Indiferente          |
 
 `VITE_*` é a convenção do Vite para expor uma variável ao bundle do navegador
 — qualquer variável com esse prefixo vai para o JavaScript público. Por isso

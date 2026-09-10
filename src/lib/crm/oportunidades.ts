@@ -29,17 +29,26 @@ export const ETAPA_ALIASES: Record<Etapa, string[]> = {
     "Agendado",
     // Legado (régua de 9 etapas, até 2026-08-27) — pré-reunião/pré-proposta,
     // sem coluna própria na régua de 4 macroetapas.
-    "Apresentação inicial enviada", "Apresentacao inicial enviada",
-    "Apresentação realizada", "Apresentacao realizada",
-    "Interesse confirmado", "Lead identificado", "Abordagem iniciada",
-    "Reunião agendada", "Reuniao agendada",
-    "Diagnóstico em andamento", "Diagnostico em andamento",
+    "Apresentação inicial enviada",
+    "Apresentacao inicial enviada",
+    "Apresentação realizada",
+    "Apresentacao realizada",
+    "Interesse confirmado",
+    "Lead identificado",
+    "Abordagem iniciada",
+    "Reunião agendada",
+    "Reuniao agendada",
+    "Diagnóstico em andamento",
+    "Diagnostico em andamento",
   ],
   "Em proposta": [
     "Em proposta",
     // Legado — "solicitada"/"enviada"/"negociação" são todas variações de
     // "proposta em avaliação", já cobertas pela definição de "Em proposta".
-    "Proposta solicitada", "Proposta enviada", "Negociação", "Negociacao",
+    "Proposta solicitada",
+    "Proposta enviada",
+    "Negociação",
+    "Negociacao",
   ],
   Ganho: ["Ganho", "Ganha"],
   Perdido: ["Perdido", "Perdida"],
@@ -94,7 +103,9 @@ export function getOpcoesEtapaComLegado(valorAtual: string | null | undefined): 
  * chave no payload; o PostgREST rejeitava com "Could not find the 'etapaFoiNormalizada'
  * column... in the schema cache".
  */
-export function removerFlagClienteOportunidade<T extends Record<string, unknown>>(o: T): Omit<T, "etapaFoiNormalizada"> {
+export function removerFlagClienteOportunidade<T extends Record<string, unknown>>(
+  o: T,
+): Omit<T, "etapaFoiNormalizada"> {
   const limpo = { ...o };
   delete (limpo as Record<string, unknown>).etapaFoiNormalizada;
   return limpo;
@@ -113,7 +124,9 @@ type OportunidadeMin = { etapa: string; valor_estimado: number | null };
  * Kanban de 4 macroetapas — `normalizarEtapaOportunidade` garante que ela
  * sempre caia na macroetapa correta.
  */
-export function agruparOportunidadesPorEtapa<T extends OportunidadeMin>(oportunidades: T[]): Map<string, T[]> {
+export function agruparOportunidadesPorEtapa<T extends OportunidadeMin>(
+  oportunidades: T[],
+): Map<string, T[]> {
   const mapa = new Map<string, T[]>();
   for (const o of oportunidades) {
     const etapa = normalizarEtapaOportunidade(o.etapa);
@@ -125,7 +138,9 @@ export function agruparOportunidadesPorEtapa<T extends OportunidadeMin>(oportuni
 }
 
 /** Pipeline = soma de tudo que não é Ganho nem Perdido (etapa normalizada); Ganho = soma só da macroetapa "Ganho". */
-export function calcularTotaisPipeline<T extends OportunidadeMin>(oportunidades: T[]): { totalPipeline: number; ganho: number } {
+export function calcularTotaisPipeline<T extends OportunidadeMin>(
+  oportunidades: T[],
+): { totalPipeline: number; ganho: number } {
   let totalPipeline = 0;
   let ganho = 0;
   for (const o of oportunidades) {

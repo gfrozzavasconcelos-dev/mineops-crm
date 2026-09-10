@@ -37,11 +37,11 @@ Nenhum secret exposto encontrado (código ou histórico lido nesta sessão). Nen
 
 ## Dependências (npm audit, executado nesta sessão)
 
-| Pacote | Onde | Severidade | Status |
-|---|---|---|---|
-| `js-yaml` (4.0.0–4.3.0) | CRM (transitiva) | HIGH | fix disponível (`npm audit fix`), não aplicado |
-| `nanoid` (&lt;3.3.18) | CRM (transitiva) | HIGH | fix disponível, não aplicado |
-| — | `linkedin-worker/` | — | **0 vulnerabilidades** |
+| Pacote                  | Onde               | Severidade | Status                                         |
+| ----------------------- | ------------------ | ---------- | ---------------------------------------------- |
+| `js-yaml` (4.0.0–4.3.0) | CRM (transitiva)   | HIGH       | fix disponível (`npm audit fix`), não aplicado |
+| `nanoid` (&lt;3.3.18)   | CRM (transitiva)   | HIGH       | fix disponível, não aplicado                   |
+| —                       | `linkedin-worker/` | —          | **0 vulnerabilidades**                         |
 
 ## Achados de segurança correlatos (schema, ver PROJECT_DATABASE.md)
 
@@ -49,12 +49,12 @@ Nenhum secret exposto encontrado (código ou histórico lido nesta sessão). Nen
 
 ## Classificação de proteções
 
-| Proteção | Tipo |
-|---|---|
-| RLS `auth.uid() IS NOT NULL` | Ativa (declarativa no banco), aplicação real em produção NÃO CONFIRMADA nesta sessão |
-| Bloqueio de `service_role`/secret na config da extensão | Ativa (heurística em runtime) |
-| `escapeHtml`/`escaparHtml` antes de `innerHTML` | Ativa |
-| Validação de hostname antes de tratar string como URL LinkedIn | Ativa |
-| Native Messaging `allowed_origins` | Ativa (garantida pelo Chrome) |
-| RBAC | **Não implementado** (decisão, não risco) |
-| Validação de `sender` em mensagens internas da extensão | Ausente, risco teórico baixo |
+| Proteção                                                       | Tipo                                                                                 |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| RLS `auth.uid() IS NOT NULL`                                   | Ativa (declarativa no banco), aplicação real em produção NÃO CONFIRMADA nesta sessão |
+| Bloqueio de `service_role`/secret na config da extensão        | Ativa (heurística em runtime)                                                        |
+| `escapeHtml`/`escaparHtml` antes de `innerHTML`                | Ativa                                                                                |
+| Validação de hostname antes de tratar string como URL LinkedIn | Ativa                                                                                |
+| Native Messaging `allowed_origins`                             | Ativa (garantida pelo Chrome)                                                        |
+| RBAC                                                           | **Não implementado** (decisão, não risco)                                            |
+| Validação de `sender` em mensagens internas da extensão        | Ausente, risco teórico baixo                                                         |

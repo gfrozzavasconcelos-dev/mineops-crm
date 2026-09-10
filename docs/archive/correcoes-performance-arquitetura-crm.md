@@ -11,7 +11,7 @@
   ao Supabase **antigo**) não pode ser confirmado nem descartado a partir do
   código — só o painel do Lovable Cloud tem essa informação. Ficou
   **mitigado**: agora há um log de diagnóstico no console (`src/lib/
-  supabase-env-check.ts`) e um guia (`docs/configuracao-ambiente-lovable.md`)
+supabase-env-check.ts`) e um guia (`docs/configuracao-ambiente-lovable.md`)
   para o usuário confirmar em segundos, sem precisar deste ambiente.
 - **Confirmada como causa real, e corrigida**: múltiplas páginas buscavam a
   tabela `contatos` inteira mais de uma vez, com pequenas variações de
@@ -25,6 +25,7 @@
 ## 2. O que foi corrigido
 
 ### Escopo 1 — risco de Supabase errado no Lovable
+
 - `docs/configuracao-ambiente-lovable.md` (novo): lista as variáveis reais
   lidas pelo código (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
   `SUPABASE_SERVICE_ROLE_KEY` só server-side), como confirmar no painel do
@@ -44,6 +45,7 @@
   confirmar (Seção 3 do guia).
 
 ### Escopo 4 — invalidação de cache do Dashboard
+
 - `src/routes/index.tsx`: as 3 query keys do Dashboard passaram de string
   simples (`"dashboard-empresas"`, `"dashboard-contatos"`,
   `"dashboard-tarefas"`) para array com prefixo comum
@@ -59,9 +61,10 @@
   `staleTime` de 30s expirar por conta própria.
 
 ### Escopo 5 — `empresas-min2` vs `empresas-min`
+
 - `src/routes/tarefas.tsx`, `src/routes/interacoes.tsx`,
   `src/routes/oportunidades.tsx`: as 3 ocorrências de `queryKey:
-  ["empresas-min2"]` (mesmo formato de dado — `select("id,nome").order("nome")`
+["empresas-min2"]` (mesmo formato de dado — `select("id,nome").order("nome")`
   — que `"empresas-min"` já usado em Contatos/Negócios) foram renomeadas para
   `["empresas-min"]`.
 - Não existe mais nenhuma chave `"empresas-min2"` no código. As 7 telas que
@@ -70,6 +73,7 @@
   compartilham uma única busca em cache.
 
 ### Escopo 2 — queries que buscam `contatos` inteiro para contagem
+
 1. **`src/lib/crm/fetchAll.ts`** (a função usada por Dashboard, Empresas,
    Oportunidades, Tarefas, Interações, Negócios e Importar/Exportar para
    contornar o limite de 1000 linhas do PostgREST): a paginação passou de
@@ -109,6 +113,7 @@ diagnóstico original — não foi tocado para não arriscar regressão nos
 formulários de Oportunidade/Tarefa/Interação/Negócio.
 
 ### Escopo 3 — índices de performance
+
 - Comparado o pedido desta tarefa com as 5 migrations já existentes em
   `supabase/migrations/` — praticamente toda a lista já estava coberta
   (schema base, `indices_adicionais`, `indices_performance`, `negocios`). O
@@ -129,7 +134,7 @@ formulários de Oportunidade/Tarefa/Interação/Negócio.
 
 - **Confirmar/reconectar o Supabase certo** (achado #1) — só o usuário tem
   acesso ao painel do Lovable Cloud; ver `docs/configuracao-ambiente-
-  lovable.md`, Seções 3 e 4.
+lovable.md`, Seções 3 e 4.
 - **Aplicar as migrations de índice** (`indices_adicionais`,
   `indices_performance`, `indice_primeira_abordagem`) ao projeto Supabase
   correto — via `supabase db push` (com CLI autenticada) ou pelo painel do
@@ -137,14 +142,14 @@ formulários de Oportunidade/Tarefa/Interação/Negócio.
 
 ## 4. Queries otimizadas
 
-| Arquivo | O que mudou |
-|---|---|
-| `src/lib/crm/fetchAll.ts` | Paginação sequencial → paralela (`Promise.all`), afeta 8 telas |
-| `src/routes/empresas/index.tsx` | `"contatos-situacao"` unificada com `["dashboard","contatos"]` |
-| `src/routes/index.tsx` | Query keys do Dashboard em formato de prefixo (`["dashboard", entidade]`) |
-| `src/routes/tarefas.tsx` | `"empresas-min2"` → `"empresas-min"` |
-| `src/routes/interacoes.tsx` | `"empresas-min2"` → `"empresas-min"` |
-| `src/routes/oportunidades.tsx` | `"empresas-min2"` → `"empresas-min"` |
+| Arquivo                         | O que mudou                                                               |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `src/lib/crm/fetchAll.ts`       | Paginação sequencial → paralela (`Promise.all`), afeta 8 telas            |
+| `src/routes/empresas/index.tsx` | `"contatos-situacao"` unificada com `["dashboard","contatos"]`            |
+| `src/routes/index.tsx`          | Query keys do Dashboard em formato de prefixo (`["dashboard", entidade]`) |
+| `src/routes/tarefas.tsx`        | `"empresas-min2"` → `"empresas-min"`                                      |
+| `src/routes/interacoes.tsx`     | `"empresas-min2"` → `"empresas-min"`                                      |
+| `src/routes/oportunidades.tsx`  | `"empresas-min2"` → `"empresas-min"`                                      |
 
 ## 5. Índices criados ou confirmados
 
@@ -153,9 +158,9 @@ formulários de Oportunidade/Tarefa/Interação/Negócio.
 - **Confirmados por inspeção de arquivo** (já existiam em migrations
   anteriores, ver `docs/diagnostico-performance-arquitetura-crm.md` Seção 6
   para a tabela completa): `contatos.empresa_id/status/prioridade/area/
-  senioridade/responsavel_id/proximo_followup`, `empresas.nome/status/
-  prioridade`, `tarefas.status/data_vencimento`, `oportunidades.empresa_id/
-  etapa`, `negocios.empresa_id/status`.
+senioridade/responsavel_id/proximo_followup`, `empresas.nome/status/
+prioridade`, `tarefas.status/data_vencimento`, `oportunidades.empresa_id/
+etapa`, `negocios.empresa_id/status`.
 - **Não confirmado se aplicado ao banco real em uso** — ver Seção 2, Escopo 3,
   e achado #2 do diagnóstico.
 
@@ -163,6 +168,7 @@ formulários de Oportunidade/Tarefa/Interação/Negócio.
 
 Mesmo depois de todas as correções desta tarefa, dois fatores fora do
 controle do código continuam podendo causar lentidão perceptível:
+
 - **Cold start do Lovable Preview** (sandbox de dev, plugin de "component
   tagger", não é o runtime de produção) — não é algo que se corrija no
   código do app.
@@ -185,8 +191,9 @@ confirmar o projeto certo, publicar é seguro.
 ## 8. Checklist para testar
 
 ### No Lovable Preview
+
 - [ ] Abrir o console do navegador e confirmar a linha `[Supabase] Host
-      conectado: ...` — comparar com o ref de `mineops-crm`.
+conectado: ...` — comparar com o ref de `mineops-crm`.
 - [ ] Dashboard: carrega e os KPIs aparecem corretos.
 - [ ] Editar um contato (mudar status) e voltar ao Dashboard — o número
       correspondente deve refletir a mudança sem precisar de F5 forçado.
@@ -204,6 +211,7 @@ confirmar o projeto certo, publicar é seguro.
       1-2 minutos antes desta tarefa).
 
 ### Depois, no Publish
+
 - [ ] Repetir a confirmação do host no console.
 - [ ] Repetir os mesmos testes de navegação acima.
 - [ ] Medir o tempo do primeiro carregamento publicado — se ainda estiver

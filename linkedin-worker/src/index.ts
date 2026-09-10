@@ -25,11 +25,15 @@ const FILA_ARQUIVO = path.join(DIR_DADOS, "fila.json");
 const LOG_ARQUIVO = path.join(DIR_DADOS, "worker.log");
 
 async function modoLogin(): Promise<void> {
-  process.stdout.write(`Abrindo o navegador dedicado para login manual (perfil em: ${USER_DATA_DIR})...\n`);
+  process.stdout.write(
+    `Abrindo o navegador dedicado para login manual (perfil em: ${USER_DATA_DIR})...\n`,
+  );
   const sessao = await abrirParaLogin(USER_DATA_DIR);
   const page = await sessao.context.newPage();
   await page.goto("https://www.linkedin.com/login");
-  process.stdout.write("Faça login normalmente na janela aberta. Feche a janela quando terminar.\n");
+  process.stdout.write(
+    "Faça login normalmente na janela aberta. Feche a janela quando terminar.\n",
+  );
 }
 
 async function modoNativeMessaging(): Promise<void> {
@@ -89,12 +93,16 @@ async function modoNativeMessaging(): Promise<void> {
 const argv = process.argv.slice(2);
 if (argv.includes("--login")) {
   modoLogin().catch((err) => {
-    process.stderr.write(`Falha ao abrir o navegador para login: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.stderr.write(
+      `Falha ao abrir o navegador para login: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
     process.exitCode = 1;
   });
 } else {
   modoNativeMessaging().catch((err) => {
-    process.stderr.write(`Falha ao iniciar o worker: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.stderr.write(
+      `Falha ao iniciar o worker: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
     process.exitCode = 1;
   });
 }

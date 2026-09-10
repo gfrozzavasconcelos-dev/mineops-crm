@@ -22,7 +22,15 @@ test("empresa já cadastrada (nome exato) resolve como 'existing', reaproveitand
 });
 
 test("empresa AUSENTE do CRM nunca é inválida — resolve como 'new' (achado real do bug: Fogas/Foundever/Brasil Port etc.)", () => {
-  const nomes = ["Fogas", "Foundever", "Brasil Port", "Norac Foods Brasil", "Seara", "Leggio Group", "Kohler"];
+  const nomes = [
+    "Fogas",
+    "Foundever",
+    "Brasil Port",
+    "Norac Foods Brasil",
+    "Seara",
+    "Leggio Group",
+    "Kohler",
+  ];
   const resultados = resolverEmpresasDaImportacao(nomes, EXISTENTES);
   assert.equal(resultados.length, nomes.length);
   for (const r of resultados) {
@@ -36,22 +44,43 @@ test("várias linhas com o mesmo nome (qualquer variação de caixa/espaço) pro
     ["Foundever", "FOUNDEVER", "foundever", " Foundever "],
     EXISTENTES,
   );
-  assert.equal(resultados.length, 1, "20 linhas de Foundever devem virar 1 única empresa nova, nunca 20");
+  assert.equal(
+    resultados.length,
+    1,
+    "20 linhas de Foundever devem virar 1 única empresa nova, nunca 20",
+  );
   assert.equal(resultados[0].status, "new");
-  assert.equal(resultados[0].nomeExibicao, "Foundever", "usa a primeira grafia encontrada no arquivo");
+  assert.equal(
+    resultados[0].nomeExibicao,
+    "Foundever",
+    "usa a primeira grafia encontrada no arquivo",
+  );
 });
 
 test("variação de caixa/acento/espaço duplicado/sufixo jurídico de empresa JÁ cadastrada resolve como 'existing' (Seção 4 — equivalência segura)", () => {
-  const casos = ["FRESENIUS KABI", "Fresenius  Kabi ", "Fresenius Kabi S.A.", "fresenius kábi", "Fresenius Kabi Ltda."];
+  const casos = [
+    "FRESENIUS KABI",
+    "Fresenius  Kabi ",
+    "Fresenius Kabi S.A.",
+    "fresenius kábi",
+    "Fresenius Kabi Ltda.",
+  ];
   for (const nome of casos) {
     const [r] = resolverEmpresasDaImportacao([nome], EXISTENTES);
-    assert.equal(r.status, "existing", `"${nome}" deveria casar com a Fresenius Kabi já cadastrada`);
+    assert.equal(
+      r.status,
+      "existing",
+      `"${nome}" deveria casar com a Fresenius Kabi já cadastrada`,
+    );
     assert.equal(r.empresaId, "e2");
   }
 });
 
 test("EroBrasil / Ero Brasil / Ero Copper Brasil NUNCA são fundidas automaticamente (Seção 13) — cada uma é resolvida independentemente", () => {
-  const resultados = resolverEmpresasDaImportacao(["EroBrasil", "Ero Brasil", "Ero Copper Brasil"], []);
+  const resultados = resolverEmpresasDaImportacao(
+    ["EroBrasil", "Ero Brasil", "Ero Copper Brasil"],
+    [],
+  );
   assert.equal(resultados.length, 3, "nomes comerciais distintos nunca colapsam em 1 só");
   assert.ok(resultados.every((r) => r.status === "new"));
 });
@@ -82,7 +111,10 @@ test("alias confirmado explícito resolve como 'existing' mesmo quando a chave s
   // nomes comerciais genuinamente diferentes continuam "new" — comportamento
   // documentado aqui para deixar claro que a ausência de alias é uma escolha,
   // não uma lacuna.
-  const resultados = resolverEmpresasDaImportacao(["Ero Copper Brasil"], [{ id: "ero1", nome: "EroBrasil" }]);
+  const resultados = resolverEmpresasDaImportacao(
+    ["Ero Copper Brasil"],
+    [{ id: "ero1", nome: "EroBrasil" }],
+  );
   assert.equal(resultados[0].status, "new");
 });
 

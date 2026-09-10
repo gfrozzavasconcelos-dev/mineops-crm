@@ -43,7 +43,10 @@ import { cn } from "@/lib/utils";
  * 2026-09-10 e foi removida a pedido explícito — nenhuma tela oferece mais
  * essa edição; ver histórico do commit se precisar recuperar.
  */
-const NAV_GROUPS: { label: string; items: { title: string; url: string; icon: typeof LayoutDashboard }[] }[] = [
+const NAV_GROUPS: {
+  label: string;
+  items: { title: string; url: string; icon: typeof LayoutDashboard }[];
+}[] = [
   {
     label: "Visão geral",
     items: [
@@ -100,7 +103,10 @@ function SidebarToggleButton() {
       className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/60 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
     >
       <ChevronLeft
-        className={cn("h-4 w-4 transition-transform duration-300 ease-out", collapsed && "rotate-180")}
+        className={cn(
+          "h-4 w-4 transition-transform duration-300 ease-out",
+          collapsed && "rotate-180",
+        )}
       />
     </button>
   );

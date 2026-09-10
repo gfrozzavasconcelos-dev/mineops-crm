@@ -115,11 +115,15 @@ export function formatarContatosResumo(contatos: { nome: string }[]): string {
  * pelo próprio app (ex.: `throw new Error("Nome obrigatório")`, sem código do
  * Postgres) são exibidos como estão — só mensagem vinda do banco é filtrada.
  */
-export function mensagemErroAmigavel(erro: unknown, generica = "Não foi possível completar a ação."): string {
+export function mensagemErroAmigavel(
+  erro: unknown,
+  generica = "Não foi possível completar a ação.",
+): string {
   const e = erro as { code?: string; message?: string } | null | undefined;
   if (!e?.code) return e?.message || generica;
   if (e.code === "23505") return "Já existe um registro com esse mesmo valor.";
-  if (e.code === "23503") return "Não é possível concluir: este registro está vinculado a outro dado do sistema.";
+  if (e.code === "23503")
+    return "Não é possível concluir: este registro está vinculado a outro dado do sistema.";
   return generica;
 }
 
@@ -127,7 +131,11 @@ export function mensagemErroAmigavel(erro: unknown, generica = "Não foi possív
 export function formatMoeda(valor: number | null | undefined, moeda: string = "BRL"): string {
   if (valor == null) return "—";
   try {
-    return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: moeda || "BRL", maximumFractionDigits: 0 });
+    return Number(valor).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: moeda || "BRL",
+      maximumFractionDigits: 0,
+    });
   } catch {
     return `${moeda} ${Number(valor).toLocaleString("pt-BR")}`;
   }

@@ -14,10 +14,19 @@ import { analisarBackfillLinkedin } from "./backfillLinkedin";
 test("classifica corretamente: já normalizado, sem linkedin, inválido e candidato seguro", () => {
   const resultado = analisarBackfillLinkedin(
     [
-      { id: "a", nome: "Já Normalizado", linkedin: "https://www.linkedin.com/in/ja-normalizado", linkedin_normalizado: "ja-normalizado" },
+      {
+        id: "a",
+        nome: "Já Normalizado",
+        linkedin: "https://www.linkedin.com/in/ja-normalizado",
+        linkedin_normalizado: "ja-normalizado",
+      },
       { id: "b", nome: "Sem LinkedIn", linkedin: null },
       { id: "c", nome: "LinkedIn Inválido", linkedin: "https://www.linkedin.com/company/acme" },
-      { id: "d", nome: "Candidato Seguro", linkedin: "https://www.linkedin.com/in/candidato-seguro/?trk=x" },
+      {
+        id: "d",
+        nome: "Candidato Seguro",
+        linkedin: "https://www.linkedin.com/in/candidato-seguro/?trk=x",
+      },
     ],
     true,
   );
@@ -29,14 +38,26 @@ test("classifica corretamente: já normalizado, sem linkedin, inválido e candid
   assert.equal(resultado.invalidos[0].id, "c");
   assert.equal(resultado.pendentes, 2); // 1 inválido + 1 candidato
   assert.equal(resultado.atualizacoesPrevistas.length, 1);
-  assert.deepEqual(resultado.atualizacoesPrevistas[0], { id: "d", nome: "Candidato Seguro", slug: "candidato-seguro", correcoes: [] });
+  assert.deepEqual(resultado.atualizacoesPrevistas[0], {
+    id: "d",
+    nome: "Candidato Seguro",
+    slug: "candidato-seguro",
+    correcoes: [],
+  });
   assert.equal(resultado.colisoes.length, 0);
   assert.deepEqual(resultado.erros, []);
 });
 
 test("nunca sobrescreve um contato que já tem linkedin_normalizado preenchido", () => {
   const resultado = analisarBackfillLinkedin(
-    [{ id: "a", nome: "X", linkedin: "https://www.linkedin.com/in/outro-slug", linkedin_normalizado: "slug-antigo" }],
+    [
+      {
+        id: "a",
+        nome: "X",
+        linkedin: "https://www.linkedin.com/in/outro-slug",
+        linkedin_normalizado: "slug-antigo",
+      },
+    ],
     true,
   );
   assert.equal(resultado.jaNormalizados, 1);
@@ -46,8 +67,16 @@ test("nunca sobrescreve um contato que já tem linkedin_normalizado preenchido",
 test("colisão entre duas linhas AINDA não normalizadas com o mesmo slug — nenhuma das duas entra em atualizacoesPrevistas", () => {
   const resultado = analisarBackfillLinkedin(
     [
-      { id: "a", nome: "Capstone Copper", linkedin: "http://www.linkedin.com/in/carzinocelsolopes123" },
-      { id: "b", nome: "Carzino Celso Lopes", linkedin: "https://www.linkedin.com/in/carzinocelsolopes123" },
+      {
+        id: "a",
+        nome: "Capstone Copper",
+        linkedin: "http://www.linkedin.com/in/carzinocelsolopes123",
+      },
+      {
+        id: "b",
+        nome: "Carzino Celso Lopes",
+        linkedin: "https://www.linkedin.com/in/carzinocelsolopes123",
+      },
     ],
     true,
   );
@@ -62,7 +91,12 @@ test("colisão entre duas linhas AINDA não normalizadas com o mesmo slug — ne
 test("colisão de um candidato novo contra um slug JÁ usado por um contato normalizado (gap corrigido nesta auditoria)", () => {
   const resultado = analisarBackfillLinkedin(
     [
-      { id: "existente", nome: "Já Cadastrado", linkedin: "https://www.linkedin.com/in/mesmo-slug", linkedin_normalizado: "mesmo-slug" },
+      {
+        id: "existente",
+        nome: "Já Cadastrado",
+        linkedin: "https://www.linkedin.com/in/mesmo-slug",
+        linkedin_normalizado: "mesmo-slug",
+      },
       { id: "novo", nome: "Linha Nova", linkedin: "https://www.linkedin.com/in/mesmo-slug/?trk=y" },
     ],
     true,
@@ -71,10 +105,7 @@ test("colisão de um candidato novo contra um slug JÁ usado por um contato norm
   assert.equal(resultado.colisoes.length, 1);
   assert.equal(resultado.colisoes[0].tipo, "slug");
   assert.equal(resultado.colisoes[0].chave, "mesmo-slug");
-  assert.deepEqual(
-    resultado.colisoes[0].contatos.map((c) => c.id).sort(),
-    ["existente", "novo"],
-  );
+  assert.deepEqual(resultado.colisoes[0].contatos.map((c) => c.id).sort(), ["existente", "novo"]);
   assert.equal(
     resultado.atualizacoesPrevistas.length,
     0,
@@ -98,17 +129,33 @@ test("colisão de CHAVE agressiva (slugs diferentes, mesma identidade após norm
 
 test("diagnóstico (correcoes) reporta o encoding decodificado quando o valor salvo precisou de correção", () => {
   const resultado = analisarBackfillLinkedin(
-    [{ id: "a", nome: "Adilson Júnior", linkedin: "https://www.linkedin.com/in/adilson-j%C3%BAnior-5941b2231" }],
+    [
+      {
+        id: "a",
+        nome: "Adilson Júnior",
+        linkedin: "https://www.linkedin.com/in/adilson-j%C3%BAnior-5941b2231",
+      },
+    ],
     true,
   );
   assert.equal(resultado.atualizacoesPrevistas.length, 1);
   assert.equal(resultado.atualizacoesPrevistas[0].slug, "adilson-júnior-5941b2231");
-  assert.ok(resultado.atualizacoesPrevistas[0].correcoes.length > 0, "deveria reportar que o encoding foi decodificado");
+  assert.ok(
+    resultado.atualizacoesPrevistas[0].correcoes.length > 0,
+    "deveria reportar que o encoding foi decodificado",
+  );
 });
 
 test("colunaExiste=false: nunca trata nenhuma linha como já normalizada (mesmo com linkedin_normalizado presente no objeto)", () => {
   const resultado = analisarBackfillLinkedin(
-    [{ id: "a", nome: "X", linkedin: "https://www.linkedin.com/in/algum-slug", linkedin_normalizado: "algum-slug" }],
+    [
+      {
+        id: "a",
+        nome: "X",
+        linkedin: "https://www.linkedin.com/in/algum-slug",
+        linkedin_normalizado: "algum-slug",
+      },
+    ],
     false,
   );
   assert.equal(resultado.jaNormalizados, 0);

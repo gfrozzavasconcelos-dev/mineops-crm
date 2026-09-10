@@ -8,6 +8,7 @@
 ## 1. O que foi corrigido nesta rodada
 
 ### F-04 — Deduplicação na importação via UI
+
 - Criada `src/lib/crm/dedupe.ts`: funções puras de análise (sem escrita no banco)
   `analisarContatosParaImportar()` e `analisarEmpresasParaImportar()`.
 - Contatos: casamento por LinkedIn → e-mail → Nome+Empresa (só quando inequívoco),
@@ -22,6 +23,7 @@
   dados reais.
 
 ### F-07 — Regras de prioridade divergentes
+
 - `classificarContato()` em `src/lib/crm/classify.ts` foi reescrita para reusar
   `classificarSenioridadeContato()` e `classificarAreaContatoDetalhado()` — os
   mesmos classificadores já usados pela importação CSV e por Contatos —, em vez
@@ -43,6 +45,7 @@
   classificação futura em telas e importações.
 
 ### F-09 — Colisão de cache "contatos-min"
+
 - 5 arquivos usavam `queryKey: ["contatos-min"]` ou `["contatos-min-empresa"]`
   com formatos de dados (`select()`) diferentes, arriscando um contaminar o
   cache do outro.
@@ -53,6 +56,7 @@
   esses 4 continuam compartilhando cache entre si, já que o formato é idêntico).
 
 ### F-11/F-12 — Referências mortas
+
 - Removida a string `"Conexão aceita"` do array `positive` em
   `src/components/StatusBadge.tsx` — status retirado do vocabulário oficial,
   confirmado sem nenhum caminho de código vivo que ainda produza esse valor
@@ -64,6 +68,7 @@
   página de detalhe somente-leitura do contato. Não foi alterado.
 
 ### F-14/F-15 — Ruído de lint
+
 - Corrigidos os 4 problemas reais identificados na auditoria:
   - `scripts/import-contatos.ts:226` — `let` trocado por `const` (variável
     nunca reatribuída).
@@ -75,6 +80,7 @@
   definido para esta tarefa.
 
 ### F-08 — Componentes grandes
+
 - Extraídos os formulários de diálogo dos 3 maiores arquivos de rota, sem
   alterar nenhuma lógica (mudança mecânica de local do código):
   - `contatos/index.tsx` (743 → 639 linhas) → `contatos/ContatoDialog.tsx`
@@ -84,6 +90,7 @@
   (abertura do diálogo "Novo negócio" após a extração) — sem regressão.
 
 ### Escopo 7 — Plano de RLS
+
 - `docs/plano-rls-crm-simul8.md` atualizado: adicionada a Seção 3.1 (quebra de
   quais tabelas mudam em qual fase, com proposta de regras por tabela na
   Fase 4) e a Seção 13 (lista explícita das decisões que o usuário precisa
@@ -134,6 +141,7 @@
 ## 4. Arquivos alterados
 
 **Criados:**
+
 - `src/lib/crm/dedupe.ts`
 - `src/routes/contatos/ContatoDialog.tsx`
 - `src/routes/empresas/EmpresaDialog.tsx`
@@ -141,6 +149,7 @@
 - `docs/correcoes-pendentes-crm-simul8.md` (este arquivo)
 
 **Modificados:**
+
 - `src/components/StatusBadge.tsx`
 - `src/lib/crm/classify.ts`
 - `src/routes/importar.tsx`

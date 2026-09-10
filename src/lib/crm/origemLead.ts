@@ -93,6 +93,7 @@ export type ClausulaFiltroOrigem =
 
 export function construirClausulaFiltroOrigem(fonteSelecionada: string): ClausulaFiltroOrigem {
   if (fonteSelecionada === "all") return { tipo: "nenhuma" };
-  if (fonteSelecionada === FONTE_PRM_MINITAB) return { tipo: "ilike_or", grafias: ALIASES_FONTE_PRM_MINITAB };
+  if (fonteSelecionada === FONTE_PRM_MINITAB)
+    return { tipo: "ilike_or", grafias: ALIASES_FONTE_PRM_MINITAB };
   return { tipo: "igual", valor: fonteSelecionada };
 }

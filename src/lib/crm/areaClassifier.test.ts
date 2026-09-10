@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inferirAreaPorCargo, inferirAreaContato, normalizarTextoProfissional } from "./areaClassifier.ts";
+import {
+  inferirAreaPorCargo,
+  inferirAreaContato,
+  normalizarTextoProfissional,
+} from "./areaClassifier.ts";
 
 // ---------------------------------------------------------------------------
 // 1-17: cargos reais em PT/ES/EN, um por área oficial — lista obrigatória.
@@ -45,10 +49,16 @@ test("13. Process Engineer → Engenharia", () => {
   assert.equal(inferirAreaPorCargo("Process Engineer"), "Engenharia");
 });
 test("14. Continuous Improvement Manager → Melhoria Contínua", () => {
-  assert.equal(inferirAreaPorCargo("Continuous Improvement Manager"), "Melhoria Contínua/Excelência Operacional");
+  assert.equal(
+    inferirAreaPorCargo("Continuous Improvement Manager"),
+    "Melhoria Contínua/Excelência Operacional",
+  );
 });
 test("15. Operational Excellence Manager → Melhoria Contínua (não Operações)", () => {
-  assert.equal(inferirAreaPorCargo("Operational Excellence Manager"), "Melhoria Contínua/Excelência Operacional");
+  assert.equal(
+    inferirAreaPorCargo("Operational Excellence Manager"),
+    "Melhoria Contínua/Excelência Operacional",
+  );
 });
 test("16. Digital Transformation Manager → TI/Inovação", () => {
   assert.equal(inferirAreaPorCargo("Digital Transformation Manager"), "TI/Inovação");
@@ -60,45 +70,72 @@ test("17. Automation Manager → TI/Inovação", () => {
 // Exemplos adicionais explicitamente citados no pedido, mesmo fora da lista numerada.
 test("Jefe de Proyectos / Coordinador de Proyectos / Gestión de Proyectos / PMO Manager / Program Manager / Programme Manager → Projetos", () => {
   for (const cargo of [
-    "Jefe de Proyectos", "Coordinador de Proyectos", "Gestión de Proyectos",
-    "PMO Manager", "Program Manager", "Programme Manager",
+    "Jefe de Proyectos",
+    "Coordinador de Proyectos",
+    "Gestión de Proyectos",
+    "PMO Manager",
+    "Program Manager",
+    "Programme Manager",
   ]) {
     assert.equal(inferirAreaPorCargo(cargo), "Projetos", cargo);
   }
 });
 test("Director of Operations / Mine Operations Manager / Plant Manager / Production Manager → Operações", () => {
-  for (const cargo of ["Director of Operations", "Mine Operations Manager", "Plant Manager", "Production Manager"]) {
+  for (const cargo of [
+    "Director of Operations",
+    "Mine Operations Manager",
+    "Plant Manager",
+    "Production Manager",
+  ]) {
     assert.equal(inferirAreaPorCargo(cargo), "Operações", cargo);
   }
 });
 test("Gerente de Planeamiento / Business Planning Manager / Operational Planning Manager / S&OP Manager / Integrated Planning Manager → Planejamento", () => {
   for (const cargo of [
-    "Gerente de Planeamiento", "Business Planning Manager", "Operational Planning Manager",
-    "S&OP Manager", "Integrated Planning Manager",
+    "Gerente de Planeamiento",
+    "Business Planning Manager",
+    "Operational Planning Manager",
+    "S&OP Manager",
+    "Integrated Planning Manager",
   ]) {
     assert.equal(inferirAreaPorCargo(cargo), "Planejamento", cargo);
   }
 });
 test("Gerente de Engenharia / Gerente de Ingeniería / Engineering Manager / Mechanical/Electrical/Industrial Engineer → Engenharia", () => {
   for (const cargo of [
-    "Gerente de Engenharia", "Gerente de Ingeniería", "Engineering Manager",
-    "Mechanical Engineer", "Electrical Engineer", "Industrial Engineer",
+    "Gerente de Engenharia",
+    "Gerente de Ingeniería",
+    "Engineering Manager",
+    "Mechanical Engineer",
+    "Electrical Engineer",
+    "Industrial Engineer",
   ]) {
     assert.equal(inferirAreaPorCargo(cargo), "Engenharia", cargo);
   }
 });
 test("Gerente de TI / Gerente de Tecnología / IT Manager / Information Technology Manager / Innovation Manager / Data & Analytics Manager / Systems Manager / Software Manager → TI/Inovação", () => {
   for (const cargo of [
-    "Gerente de TI", "Gerente de Tecnología", "IT Manager", "Information Technology Manager",
-    "Innovation Manager", "Data & Analytics Manager", "Systems Manager", "Software Manager",
+    "Gerente de TI",
+    "Gerente de Tecnología",
+    "IT Manager",
+    "Information Technology Manager",
+    "Innovation Manager",
+    "Data & Analytics Manager",
+    "Systems Manager",
+    "Software Manager",
   ]) {
     assert.equal(inferirAreaPorCargo(cargo), "TI/Inovação", cargo);
   }
 });
 test("Gerente de Melhoria Contínua / Gerente de Mejora Continua / Excelencia Operacional / Excelencia Operativa / Lean Manager / Six Sigma Lead / Process Improvement Manager / Business Excellence Manager → Melhoria Contínua", () => {
   for (const cargo of [
-    "Gerente de Melhoria Contínua", "Gerente de Mejora Continua", "Excelencia Operacional",
-    "Excelencia Operativa", "Lean Manager", "Six Sigma Lead", "Process Improvement Manager",
+    "Gerente de Melhoria Contínua",
+    "Gerente de Mejora Continua",
+    "Excelencia Operacional",
+    "Excelencia Operativa",
+    "Lean Manager",
+    "Six Sigma Lead",
+    "Process Improvement Manager",
     "Business Excellence Manager",
   ]) {
     assert.equal(inferirAreaPorCargo(cargo), "Melhoria Contínua/Excelência Operacional", cargo);
@@ -117,7 +154,10 @@ test("18. Caixa alta ou baixa não altera o resultado", () => {
 test("19. Acentos não alteram o resultado", () => {
   assert.equal(inferirAreaPorCargo("Gerente de Planificacion"), "Planejamento");
   assert.equal(inferirAreaPorCargo("Gerente de Planificación"), "Planejamento");
-  assert.equal(inferirAreaPorCargo("Ingeniero de Procesos"), inferirAreaPorCargo("Ingeniero de Procesós"));
+  assert.equal(
+    inferirAreaPorCargo("Ingeniero de Procesos"),
+    inferirAreaPorCargo("Ingeniero de Procesós"),
+  );
 });
 
 test("20. Expressão específica vence palavra genérica (Project Engineer → Projetos, não Engenharia)", () => {
@@ -130,7 +170,10 @@ test("20. Expressão específica vence palavra genérica (Project Engineer → P
 });
 
 test("20b. Operational Excellence Manager nunca cai em Operações mesmo contendo 'operational'", () => {
-  assert.equal(inferirAreaPorCargo("Operational Excellence Manager"), "Melhoria Contínua/Excelência Operacional");
+  assert.equal(
+    inferirAreaPorCargo("Operational Excellence Manager"),
+    "Melhoria Contínua/Excelência Operacional",
+  );
 });
 
 test("21. Cargo desconhecido/sem indício → Outro (nunca inventa uma das 6 áreas reais)", () => {
@@ -179,7 +222,10 @@ test("inferirAreaContato: sem nenhum campo preenchido, devolve area null e confi
 });
 
 test("inferirAreaContato: campos além de cargo (headline/funcao/departamento) também contribuem, com peso menor", () => {
-  const r = inferirAreaContato({ cargo: "Analista", headline: "Especialista em gestão de projetos" });
+  const r = inferirAreaContato({
+    cargo: "Analista",
+    headline: "Especialista em gestão de projetos",
+  });
   assert.equal(r.area, "Projetos");
   assert.equal(r.source, "headline");
 });

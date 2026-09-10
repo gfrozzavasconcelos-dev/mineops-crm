@@ -102,7 +102,9 @@
   letter-spacing: 0.02em;
   cursor: pointer;
   box-shadow: 0 4px 14px rgba(11, 61, 145, 0.35);
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition:
+    background 0.15s ease,
+    transform 0.1s ease;
 }
 
 #mineops-crm-toggle:hover {
@@ -119,17 +121,23 @@
    piscando a cada consulta seria ruído visual sem informação nova. */
 #mineops-crm-toggle[data-fase="found"],
 #mineops-crm-toggle[data-fase="found_by_name_company"] {
-  box-shadow: 0 4px 14px rgba(11, 61, 145, 0.35), 0 0 0 3px rgba(22, 163, 74, 0.65);
+  box-shadow:
+    0 4px 14px rgba(11, 61, 145, 0.35),
+    0 0 0 3px rgba(22, 163, 74, 0.65);
 }
 
 #mineops-crm-toggle[data-fase="error"] {
-  box-shadow: 0 4px 14px rgba(11, 61, 145, 0.35), 0 0 0 3px rgba(220, 38, 38, 0.65);
+  box-shadow:
+    0 4px 14px rgba(11, 61, 145, 0.35),
+    0 0 0 3px rgba(220, 38, 38, 0.65);
 }
 
 #mineops-crm-toggle[data-fase="not_found"],
 #mineops-crm-toggle[data-fase="possible_match"],
 #mineops-crm-toggle[data-fase="ambiguous"] {
-  box-shadow: 0 4px 14px rgba(11, 61, 145, 0.35), 0 0 0 3px rgba(217, 119, 6, 0.65);
+  box-shadow:
+    0 4px 14px rgba(11, 61, 145, 0.35),
+    0 0 0 3px rgba(217, 119, 6, 0.65);
 }
 
 #mineops-crm-panel {
@@ -463,15 +471,27 @@
   gap: 8px;
   margin-bottom: 4px;
 }
-.mineops-crm-jornada-topo strong { font-size: 13px; }
-.mineops-crm-jornada-topo span { color: #666; font-size: 11px; }
+.mineops-crm-jornada-topo strong {
+  font-size: 13px;
+}
+.mineops-crm-jornada-topo span {
+  color: #666;
+  font-size: 11px;
+}
 .mineops-crm-jornada-abordagem {
   font-weight: 600;
   margin-bottom: 4px;
 }
-.mineops-crm-jornada-ok { color: #0a7a3d; }
-.mineops-crm-jornada-duvida { color: #8a5a00; }
-.mineops-crm-jornada-verif { color: #8a5a00; margin-bottom: 4px; }
+.mineops-crm-jornada-ok {
+  color: #0a7a3d;
+}
+.mineops-crm-jornada-duvida {
+  color: #8a5a00;
+}
+.mineops-crm-jornada-verif {
+  color: #8a5a00;
+  margin-bottom: 4px;
+}
 .mineops-crm-jornada-marcos {
   list-style: none;
   margin: 4px 0;
@@ -483,15 +503,29 @@
   gap: 8px;
   padding: 1px 0;
 }
-.mineops-crm-jornada-marcos span { color: #666; font-size: 11px; white-space: nowrap; }
+.mineops-crm-jornada-marcos span {
+  color: #666;
+  font-size: 11px;
+  white-space: nowrap;
+}
 .mineops-crm-jornada-pendencia {
   margin-top: 4px;
   color: #a33;
   font-weight: 600;
 }
-.mineops-crm-jornada-proxima { margin-top: 4px; }
-.mineops-crm-jornada-sugestao { margin-top: 2px; color: #444; }
-.mineops-crm-jornada-nota { margin-top: 4px; color: #666; font-size: 11px; font-style: italic; }
+.mineops-crm-jornada-proxima {
+  margin-top: 4px;
+}
+.mineops-crm-jornada-sugestao {
+  margin-top: 2px;
+  color: #444;
+}
+.mineops-crm-jornada-nota {
+  margin-top: 4px;
+  color: #666;
+  font-size: 11px;
+  font-style: italic;
+}
 .mineops-crm-btn-link {
   background: none;
   border: none;

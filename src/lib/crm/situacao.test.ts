@@ -1245,10 +1245,7 @@ test("(28) empresa só com contatos perdidos -> 'Perdido' literal (nunca 'Sem ab
 });
 
 test("(29) 1 contato ativo mais avançado nunca fica escondido por outro contato perdido isolado", () => {
-  const situacao = statusComercialEmpresa([
-    { status: "Perdido" },
-    { status: "Em agendamento" },
-  ]);
+  const situacao = statusComercialEmpresa([{ status: "Perdido" }, { status: "Em agendamento" }]);
   assert.equal(situacao, "Em agendamento");
 });
 

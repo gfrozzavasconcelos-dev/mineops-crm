@@ -9,7 +9,10 @@ import { Download } from "lucide-react";
 import { downloadCSV, parseCSV, validarTamanhoArquivoCSV, validarLinhasCSV } from "@/lib/crm/csv";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { supabase } from "@/integrations/supabase/client";
-import { prepararLinhaContatoCSV, type LinhaContatoPreparada } from "@/lib/crm/prepararContatoImportacao";
+import {
+  prepararLinhaContatoCSV,
+  type LinhaContatoPreparada,
+} from "@/lib/crm/prepararContatoImportacao";
 import { analisarContatosParaImportar, type ResultadoAnaliseContato } from "@/lib/crm/dedupe";
 import { inserirEmLotes } from "@/lib/crm/importLotes";
 import { protegerPatchServicosProduto } from "@/lib/crm/schemaFlags";
@@ -23,7 +26,13 @@ import {
 import { PreviewImportacao } from "./PreviewImportacao";
 import { useResponsaveis } from "@/hooks/useResponsaveis";
 
-type ContatoExistenteMin = { id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null };
+type ContatoExistenteMin = {
+  id: string;
+  nome: string;
+  linkedin: string | null;
+  email: string | null;
+  empresa_id: string | null;
+};
 
 type PreviewContatosEmpresa = {
   linhas: LinhaContatoPreparada[];
@@ -36,8 +45,7 @@ type PreviewContatosEmpresa = {
 // importação (mesma régua de /importar, ver prepararLinhaContatoCSV/
 // classify.ts). Nunca colunas do CSV.
 const MODELO_CSV =
-  "Nome,Cargo,LinkedIn\n"
-  + "Exemplo Silva,Gerente de Planejamento,https://linkedin.com/in/exemplo";
+  "Nome,Cargo,LinkedIn\n" + "Exemplo Silva,Gerente de Planejamento,https://linkedin.com/in/exemplo";
 
 /**
  * Importação de contatos direto da página de uma empresa (Seções 12-22 do
@@ -49,7 +57,10 @@ const MODELO_CSV =
  * resolve nem substitui o destino (só gera aviso quando diverge).
  */
 export function ImportarContatosEmpresaDialog({
-  open, onOpenChange, empresaId, empresaNome,
+  open,
+  onOpenChange,
+  empresaId,
+  empresaNome,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -117,17 +128,31 @@ export function ImportarContatosEmpresaDialog({
       // desta empresa, para o dedup/conflito da Seção 16-17 funcionar. Select
       // enxuto (5 colunas) + paginado (fetchAllRows) para não truncar acima
       // de 1000 linhas nem pesar na análise.
-      const existentes = await fetchAllRows<ContatoExistenteMin>("contatos", "id,nome,linkedin,email,empresa_id");
+      const existentes = await fetchAllRows<ContatoExistenteMin>(
+        "contatos",
+        "id,nome,linkedin,email,empresa_id",
+      );
 
       const resultados = analisarContatosParaImportar(
-        linhas.filter((l) => l.payload).map((l) => ({ linha: l.linha, nome: l.nome, linkedin: l.linkedin, email: l.email, empresaId: l.empresaId })),
+        linhas
+          .filter((l) => l.payload)
+          .map((l) => ({
+            linha: l.linha,
+            nome: l.nome,
+            linkedin: l.linkedin,
+            email: l.email,
+            empresaId: l.empresaId,
+          })),
         existentes,
       );
       const invalidas: ResultadoAnaliseContato[] = linhas
         .filter((l) => !l.payload)
         .map((l) => ({ linha: l.linha, nome: l.nome, acao: "invalido", motivo: l.motivoInvalido }));
 
-      setPreview({ linhas, resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha) });
+      setPreview({
+        linhas,
+        resultados: [...resultados, ...invalidas].sort((a, b) => a.linha - b.linha),
+      });
     } catch (e) {
       toast.error(mensagemErroAmigavel(e, "Falha ao ler o arquivo CSV"));
     } finally {
@@ -171,17 +196,19 @@ export function ImportarContatosEmpresaDialog({
           })),
       );
       setResultado(
-        `${ok} importados, ${fail} falharam ao gravar, `
-        + `${preview.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados), `
-        + `${preview.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados), `
-        + `${preview.resultados.filter((r) => r.acao === "conflito").length} em conflito — LinkedIn já cadastrado em outra empresa (ignorados), `
-        + `${preview.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
+        `${ok} importados, ${fail} falharam ao gravar, ` +
+          `${preview.resultados.filter((r) => r.acao === "existente").length} já existiam (ignorados), ` +
+          `${preview.resultados.filter((r) => r.acao === "ambiguo").length} ambíguos (ignorados), ` +
+          `${preview.resultados.filter((r) => r.acao === "conflito").length} em conflito — LinkedIn já cadastrado em outra empresa (ignorados), ` +
+          `${preview.resultados.filter((r) => r.acao === "invalido").length} inválidos (ignorados).`,
       );
       setPreview(null);
       // Uma única invalidação por cache ao final — nunca por linha. Mesmo
       // conjunto usado por contatos/index.tsx/importar.tsx (fonte única).
       invalidarCacheContatos(qc);
-      toast.success(`${ok} contato${ok === 1 ? "" : "s"} importado${ok === 1 ? "" : "s"} para ${empresaNome}`);
+      toast.success(
+        `${ok} contato${ok === 1 ? "" : "s"} importado${ok === 1 ? "" : "s"} para ${empresaNome}`,
+      );
     } catch (e) {
       // Sem isso, uma falha aqui (rede/RLS) deixava o botão preso em
       // "Importando…" para sempre, sem nenhum aviso ao usuário (achado desta
@@ -193,17 +220,29 @@ export function ImportarContatosEmpresaDialog({
   }
 
   const avisosDivergencia = preview
-    ? preview.linhas.filter((l) => l.avisoEmpresaDivergente).map((l) => `Linha ${l.linha}: ${l.avisoEmpresaDivergente}`)
+    ? preview.linhas
+        .filter((l) => l.avisoEmpresaDivergente)
+        .map((l) => `Linha ${l.linha}: ${l.avisoEmpresaDivergente}`)
     : [];
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) fechar(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        if (!v) fechar();
+      }}
+    >
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>Importar contatos para {empresaNome}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>Importar contatos para {empresaNome}</DialogTitle>
+        </DialogHeader>
         <div className="space-y-3">
           <div className="text-xs text-muted-foreground space-y-1.5">
             <p>Todo contato deste arquivo será vinculado a {empresaNome}.</p>
-            <p>Colunas esperadas: Nome, Cargo e LinkedIn — Área e Senioridade são identificados automaticamente pelo Cargo.</p>
+            <p>
+              Colunas esperadas: Nome, Cargo e LinkedIn — Área e Senioridade são identificados
+              automaticamente pelo Cargo.
+            </p>
             <p>
               Uma coluna "Empresa" no arquivo é ignorada: o destino é sempre {empresaNome}. Todo
               contato importado entra com Prioridade Média, produto de interesse SIMUL8, canal
@@ -213,8 +252,8 @@ export function ImportarContatosEmpresaDialog({
           </div>
           {!responsavelImportacao && (
             <div className="text-sm rounded-md border border-destructive/40 bg-destructive/10 text-destructive px-3 py-2">
-              Importação bloqueada: não foi possível identificar de forma inequívoca o responsável
-              "{RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" cadastrado em Configurações → Responsáveis.
+              Importação bloqueada: não foi possível identificar de forma inequívoca o responsável "
+              {RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" cadastrado em Configurações → Responsáveis.
             </div>
           )}
           {!preview && (
@@ -226,13 +265,24 @@ export function ImportarContatosEmpresaDialog({
                   type="file"
                   accept=".csv"
                   disabled={analisando || !responsavelImportacao}
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) analisar(f); e.target.value = ""; }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) analisar(f);
+                    e.target.value = "";
+                  }}
                 />
               </div>
-              <Button variant="outline" size="sm" onClick={() => downloadCSV("modelo_contatos_empresa.csv", MODELO_CSV)}>
-                <Download className="h-4 w-4 mr-2" />Baixar modelo CSV
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => downloadCSV("modelo_contatos_empresa.csv", MODELO_CSV)}
+              >
+                <Download className="h-4 w-4 mr-2" />
+                Baixar modelo CSV
               </Button>
-              {analisando && <div className="text-sm text-muted-foreground">Analisando arquivo…</div>}
+              {analisando && (
+                <div className="text-sm text-muted-foreground">Analisando arquivo…</div>
+              )}
             </>
           )}
           {resultado && <div className="text-sm text-muted-foreground">{resultado}</div>}
@@ -241,15 +291,36 @@ export function ImportarContatosEmpresaDialog({
               titulo={`Prévia da importação de contatos`}
               bannerEmpresaDestino={`Empresa de destino: ${empresaNome}`}
               itens={[
-                { label: "Novos (serão importados)", qtd: preview.resultados.filter((r) => r.acao === "novo").length, tone: "success" },
-                { label: "Já existentes (ignorados)", qtd: preview.resultados.filter((r) => r.acao === "existente").length },
-                { label: "Ambíguos (ignorados)", qtd: preview.resultados.filter((r) => r.acao === "ambiguo").length, tone: "warning" },
-                { label: "Em conflito de empresa (ignorados)", qtd: preview.resultados.filter((r) => r.acao === "conflito").length, tone: "danger" },
-                { label: "Inválidos (ignorados)", qtd: preview.resultados.filter((r) => r.acao === "invalido").length, tone: "warning" },
+                {
+                  label: "Novos (serão importados)",
+                  qtd: preview.resultados.filter((r) => r.acao === "novo").length,
+                  tone: "success",
+                },
+                {
+                  label: "Já existentes (ignorados)",
+                  qtd: preview.resultados.filter((r) => r.acao === "existente").length,
+                },
+                {
+                  label: "Ambíguos (ignorados)",
+                  qtd: preview.resultados.filter((r) => r.acao === "ambiguo").length,
+                  tone: "warning",
+                },
+                {
+                  label: "Em conflito de empresa (ignorados)",
+                  qtd: preview.resultados.filter((r) => r.acao === "conflito").length,
+                  tone: "danger",
+                },
+                {
+                  label: "Inválidos (ignorados)",
+                  qtd: preview.resultados.filter((r) => r.acao === "invalido").length,
+                  tone: "warning",
+                },
               ]}
               amostraProblemas={[
                 ...preview.resultados
-                  .filter((r) => r.acao === "ambiguo" || r.acao === "invalido" || r.acao === "conflito")
+                  .filter(
+                    (r) => r.acao === "ambiguo" || r.acao === "invalido" || r.acao === "conflito",
+                  )
                   .slice(0, 8)
                   .map((r) => `Linha ${r.linha} (${r.nome || "—"}): ${r.motivo ?? r.acao}`),
                 ...avisosDivergencia.slice(0, 8),

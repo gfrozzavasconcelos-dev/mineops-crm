@@ -109,8 +109,10 @@ export function useHistoricoTransicoesDeContatos(contatoIds: readonly string[]) 
     enabled: idsOrdenados.length > 0,
     staleTime: 2 * 60_000,
     queryFn: () =>
-      fetchAllRows<TransicaoStatusComEmpresa>("historico_transicoes_status", COLUNAS_HISTORICO, (q) =>
-        q.in("contato_id", idsOrdenados).order("data_transicao", { ascending: true }),
+      fetchAllRows<TransicaoStatusComEmpresa>(
+        "historico_transicoes_status",
+        COLUNAS_HISTORICO,
+        (q) => q.in("contato_id", idsOrdenados).order("data_transicao", { ascending: true }),
       ),
   });
 }

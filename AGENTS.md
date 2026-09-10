@@ -76,6 +76,7 @@ Exigem autorização explícita:
 Descubra scripts reais no `package.json`.
 
 Valide proporcionalmente:
+
 - testes específicos;
 - suítes afetadas;
 - typecheck;
@@ -88,6 +89,7 @@ Falha preexistente fora do escopo deve ser registrada e isolada.
 ## Relatório
 
 Informe:
+
 - o que mudou;
 - arquivos;
 - comandos/resultados;

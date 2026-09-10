@@ -5,7 +5,12 @@ import type { ReactNode } from "react";
  * Mantém consistência visual entre Interações, Negócios, Tarefas etc. em vez de
  * cada página escrever seu próprio texto solto dentro de uma célula de tabela.
  */
-export function EmptyState({ icon: Icon, title, description, action }: {
+export function EmptyState({
+  icon: Icon,
+  title,
+  description,
+  action,
+}: {
   icon?: React.ComponentType<{ className?: string }>;
   title: string;
   description?: string;
@@ -19,7 +24,9 @@ export function EmptyState({ icon: Icon, title, description, action }: {
         </div>
       )}
       <div className="text-sm font-medium">{title}</div>
-      {description && <div className="text-xs text-muted-foreground mt-1 max-w-sm">{description}</div>}
+      {description && (
+        <div className="text-xs text-muted-foreground mt-1 max-w-sm">{description}</div>
+      )}
       {action && <div className="mt-3">{action}</div>}
     </div>
   );

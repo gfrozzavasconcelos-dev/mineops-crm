@@ -379,7 +379,13 @@ export function calcularFunilEstoqueAtual(
   return pares.map(([de, para]) => {
     const origem = contagem.get(de) ?? 0;
     const convertidos = contagem.get(para) ?? 0;
-    return { de, para, origem, convertidos, percentual: calcularTaxaPercentual(convertidos, origem) };
+    return {
+      de,
+      para,
+      origem,
+      convertidos,
+      percentual: calcularTaxaPercentual(convertidos, origem),
+    };
   });
 }
 

@@ -37,11 +37,17 @@ const fileEnv = loadDotEnv();
 // .env) têm prioridade — convenção da migração para o Supabase da empresa (EC
 // Data). VITE_SUPABASE_URL/VITE_SUPABASE_PUBLISHABLE_KEY continuam funcionando
 // como antes, para não quebrar o uso local já estabelecido deste script.
-const SUPABASE_URL = process.env.OLD_SUPABASE_URL || process.env.VITE_SUPABASE_URL || fileEnv.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.OLD_SUPABASE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
+const SUPABASE_URL =
+  process.env.OLD_SUPABASE_URL || process.env.VITE_SUPABASE_URL || fileEnv.VITE_SUPABASE_URL;
+const SUPABASE_KEY =
+  process.env.OLD_SUPABASE_KEY ||
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis de ambiente OLD_SUPABASE_URL / OLD_SUPABASE_KEY (ou VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY). Nenhum valor será impresso.");
+  console.error(
+    "Faltam variáveis de ambiente OLD_SUPABASE_URL / OLD_SUPABASE_KEY (ou VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY). Nenhum valor será impresso.",
+  );
   process.exit(1);
 }
 
@@ -53,7 +59,7 @@ const PROJETO_ESPERADO_HOJE = "biwzcyeziuggvnsvyyks";
 if (!SUPABASE_URL.includes(PROJETO_ESPERADO_HOJE)) {
   console.warn(
     `AVISO: a URL resolvida não contém o project ref esperado hoje (${PROJETO_ESPERADO_HOJE} / CRM EC Projetos). ` +
-    "Confirme que OLD_SUPABASE_URL (ou VITE_SUPABASE_URL) está correta antes de confiar neste backup.",
+      "Confirme que OLD_SUPABASE_URL (ou VITE_SUPABASE_URL) está correta antes de confiar neste backup.",
   );
 }
 
@@ -125,12 +131,20 @@ async function main() {
       writeFileSync(`${outDir}/${tabela}.json`, JSON.stringify(rows, null, 2), "utf8");
       writeFileSync(`${outDir}/${tabela}.csv`, toCSV(rows), "utf8");
       console.log(`ok (${rows.length} registro${rows.length === 1 ? "" : "s"})`);
-      resultados.push({ tabela, acessivel: true, totalRegistros: rows.length, erro: null, observacao: null });
+      resultados.push({
+        tabela,
+        acessivel: true,
+        totalRegistros: rows.length,
+        erro: null,
+        observacao: null,
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       const semPermissao = /401|403/.test(msg);
       const naoExiste = /404|PGRST20[45]|does not exist|schema cache/i.test(msg);
-      console.log(`FALHOU (${naoExiste ? "tabela não existe / não está no schema cache" : semPermissao ? "sem permissão" : "erro"})`);
+      console.log(
+        `FALHOU (${naoExiste ? "tabela não existe / não está no schema cache" : semPermissao ? "sem permissão" : "erro"})`,
+      );
       resultados.push({
         tabela,
         acessivel: false,

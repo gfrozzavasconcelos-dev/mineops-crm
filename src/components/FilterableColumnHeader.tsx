@@ -164,7 +164,9 @@ export function MultiSelectFilterList({
             <span
               className={cn(
                 "h-3.5 w-3.5 shrink-0 rounded-sm border flex items-center justify-center",
-                checked ? "bg-accent border-accent text-accent-foreground" : "border-muted-foreground/40",
+                checked
+                  ? "bg-accent border-accent text-accent-foreground"
+                  : "border-muted-foreground/40",
               )}
             >
               {checked && <Check className="h-2.5 w-2.5" />}

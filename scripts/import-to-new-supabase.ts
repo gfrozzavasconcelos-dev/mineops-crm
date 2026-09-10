@@ -84,35 +84,43 @@ function loadDotEnvFile(path: string): Record<string, string> {
   return out;
 }
 const env = { ...loadDotEnvFile(".env"), ...loadDotEnvFile(".env.local") };
-const SUPABASE_URL = process.env.NEW_SUPABASE_URL || process.env.VITE_SUPABASE_URL || env.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.NEW_SUPABASE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const SUPABASE_URL =
+  process.env.NEW_SUPABASE_URL || process.env.VITE_SUPABASE_URL || env.VITE_SUPABASE_URL;
+const SUPABASE_KEY =
+  process.env.NEW_SUPABASE_KEY ||
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam NEW_SUPABASE_URL / NEW_SUPABASE_KEY (ou VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY em .env.local).");
+  console.error(
+    "Faltam NEW_SUPABASE_URL / NEW_SUPABASE_KEY (ou VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY em .env.local).",
+  );
   process.exit(1);
 }
 const refDeOrigemEncontrado = PROJECT_REFS_DE_ORIGEM.find((ref) => SUPABASE_URL.includes(ref));
 if (refDeOrigemEncontrado) {
   console.error(
     `ABORTADO: a conexão resolvida aponta para um projeto de ORIGEM (${refDeOrigemEncontrado}), não o destino. ` +
-    "Defina NEW_SUPABASE_URL para o projeto de destino (CRM EC Projetos) antes de rodar este script.",
+      "Defina NEW_SUPABASE_URL para o projeto de destino (CRM EC Projetos) antes de rodar este script.",
   );
   process.exit(1);
 }
-const refProibidoEncontrado = Object.entries(PROJECT_REFS_PROIBIDOS_COMO_DESTINO).find(([ref]) => SUPABASE_URL.includes(ref));
+const refProibidoEncontrado = Object.entries(PROJECT_REFS_PROIBIDOS_COMO_DESTINO).find(([ref]) =>
+  SUPABASE_URL.includes(ref),
+);
 if (refProibidoEncontrado) {
   const [ref, nomeProjeto] = refProibidoEncontrado;
   console.error(
     `ABORTADO: a conexão resolvida aponta para "${nomeProjeto}" (${ref}), um projeto compartilhado da empresa que ` +
-    "nunca deve ser destino desta migração (pode ter outros dados/sistemas). " +
-    "Defina NEW_SUPABASE_URL para o projeto exclusivo do CRM (CRM EC Projetos / biwzcyeziuggvnsvyyks).",
+      "nunca deve ser destino desta migração (pode ter outros dados/sistemas). " +
+      "Defina NEW_SUPABASE_URL para o projeto exclusivo do CRM (CRM EC Projetos / biwzcyeziuggvnsvyyks).",
   );
   process.exit(1);
 }
 if (!SUPABASE_URL.includes(DESTINO_ESPERADO_NESTA_MIGRACAO)) {
   console.warn(
     `AVISO: a URL resolvida não contém o project ref de destino esperado desta migração (${DESTINO_ESPERADO_NESTA_MIGRACAO} / EC Data). ` +
-    "Confirme NEW_SUPABASE_URL antes de rodar com --apply.",
+      "Confirme NEW_SUPABASE_URL antes de rodar com --apply.",
   );
 }
 
@@ -127,12 +135,18 @@ const restHeaders = {
 // ---------------------------------------------------------------------------
 function localizarBackupMaisRecente(): string {
   const base = "backups/supabase-current";
-  if (!existsSync(base)) throw new Error(`Pasta de backup não encontrada: ${base}. Rode "npm run backup:supabase" primeiro.`);
+  if (!existsSync(base))
+    throw new Error(
+      `Pasta de backup não encontrada: ${base}. Rode "npm run backup:supabase" primeiro.`,
+    );
   const pastas = readdirSync(base, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort();
-  if (pastas.length === 0) throw new Error(`Nenhum backup encontrado em ${base}. Rode "npm run backup:supabase" primeiro.`);
+  if (pastas.length === 0)
+    throw new Error(
+      `Nenhum backup encontrado em ${base}. Rode "npm run backup:supabase" primeiro.`,
+    );
   return `${base}/${pastas[pastas.length - 1]}`;
 }
 
@@ -213,7 +227,14 @@ function validarLinha(tabela: string, row: Row): string | null {
   return null;
 }
 
-async function inserirLote(tabela: string, rows: Row[]): Promise<{ inseridos: number; jaExistiam: number; erros: { motivo: string; amostraId?: unknown }[] }> {
+async function inserirLote(
+  tabela: string,
+  rows: Row[],
+): Promise<{
+  inseridos: number;
+  jaExistiam: number;
+  erros: { motivo: string; amostraId?: unknown }[];
+}> {
   if (rows.length === 0) return { inseridos: 0, jaExistiam: 0, erros: [] };
   const BATCH = 500;
   let inseridos = 0;
@@ -252,7 +273,16 @@ async function main() {
     const rowsBrutas = lerTabelaDoBackup(tabela);
     if (rowsBrutas === null) {
       console.log(`"${tabela}": não presente no backup — ignorando (aceitável).`);
-      resultados.push({ tabela, presenteNoBackup: false, totalNoBackup: 0, validos: 0, invalidos: 0, inseridos: 0, jaExistiam: 0, erros: [] });
+      resultados.push({
+        tabela,
+        presenteNoBackup: false,
+        totalNoBackup: 0,
+        validos: 0,
+        invalidos: 0,
+        inseridos: 0,
+        jaExistiam: 0,
+        erros: [],
+      });
       continue;
     }
 
@@ -271,13 +301,20 @@ async function main() {
       validas.push(row);
     }
 
-    console.log(`"${tabela}": ${rowsBrutas.length} no backup, ${validas.length} válidas, ${invalidasMotivos.length} inválidas`);
+    console.log(
+      `"${tabela}": ${rowsBrutas.length} no backup, ${validas.length} válidas, ${invalidasMotivos.length} inválidas`,
+    );
 
     if (DRY_RUN) {
       resultados.push({
-        tabela, presenteNoBackup: true, totalNoBackup: rowsBrutas.length,
-        validos: validas.length, invalidos: invalidasMotivos.length,
-        inseridos: 0, jaExistiam: 0, erros: invalidasMotivos,
+        tabela,
+        presenteNoBackup: true,
+        totalNoBackup: rowsBrutas.length,
+        validos: validas.length,
+        invalidos: invalidasMotivos.length,
+        inseridos: 0,
+        jaExistiam: 0,
+        erros: invalidasMotivos,
       });
       continue;
     }
@@ -285,9 +322,14 @@ async function main() {
     const { inseridos, jaExistiam, erros } = await inserirLote(tabela, validas);
     console.log(`  → gravados: ${inseridos}, já existiam: ${jaExistiam}, erros: ${erros.length}`);
     resultados.push({
-      tabela, presenteNoBackup: true, totalNoBackup: rowsBrutas.length,
-      validos: validas.length, invalidos: invalidasMotivos.length,
-      inseridos, jaExistiam, erros: [...invalidasMotivos, ...erros],
+      tabela,
+      presenteNoBackup: true,
+      totalNoBackup: rowsBrutas.length,
+      validos: validas.length,
+      invalidos: invalidasMotivos.length,
+      inseridos,
+      jaExistiam,
+      erros: [...invalidasMotivos, ...erros],
     });
   }
 
@@ -296,11 +338,18 @@ async function main() {
   mkdirSync(logDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const logPath = `${logDir}/import-${DRY_RUN ? "dryrun" : "real"}-${stamp}.json`;
-  writeFileSync(logPath, JSON.stringify({ backupDir, destino: SUPABASE_URL, dryRun: DRY_RUN, resultados }, null, 2), "utf8");
+  writeFileSync(
+    logPath,
+    JSON.stringify({ backupDir, destino: SUPABASE_URL, dryRun: DRY_RUN, resultados }, null, 2),
+    "utf8",
+  );
 
   console.log("\n================ RESUMO ================");
   resultados.forEach((r) => {
-    if (!r.presenteNoBackup) { console.log(`  ${r.tabela.padEnd(20)} ausente no backup`); return; }
+    if (!r.presenteNoBackup) {
+      console.log(`  ${r.tabela.padEnd(20)} ausente no backup`);
+      return;
+    }
     console.log(
       DRY_RUN
         ? `  ${r.tabela.padEnd(20)} ${String(r.validos).padStart(6)} seriam importados (${r.invalidos} inválidos)`
@@ -308,7 +357,8 @@ async function main() {
     );
   });
   console.log(`\nRelatório salvo em: ${logPath}`);
-  if (DRY_RUN) console.log("\n[DRY-RUN] Nenhum dado foi gravado. Rode com --apply para importar de verdade.");
+  if (DRY_RUN)
+    console.log("\n[DRY-RUN] Nenhum dado foi gravado. Rode com --apply para importar de verdade.");
 }
 
 main().catch((e) => {

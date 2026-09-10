@@ -64,7 +64,7 @@ test("content_scripts declara panel.css (entrega SÍNCRONA e garantida do CSS �
   assert.deepEqual(css, ["panel.css"]);
 });
 
-test("todo arquivo referenciado pelo manifest existe de verdade na pasta \"LinkedIn Profile Extension/\"", () => {
+test('todo arquivo referenciado pelo manifest existe de verdade na pasta "LinkedIn Profile Extension/"', () => {
   const arquivosDeclarados = [
     manifest.background?.service_worker,
     manifest.options_page,
@@ -72,7 +72,10 @@ test("todo arquivo referenciado pelo manifest existe de verdade na pasta \"Linke
     ...(manifest.content_scripts?.[0]?.css ?? []),
   ].filter(Boolean);
 
-  assert.ok(arquivosDeclarados.length >= 4, "deveria haver ao menos 4 arquivos declarados no manifest");
+  assert.ok(
+    arquivosDeclarados.length >= 4,
+    "deveria haver ao menos 4 arquivos declarados no manifest",
+  );
   for (const arquivo of arquivosDeclarados) {
     const caminho = path.join(__dirname, arquivo);
     assert.ok(existsSync(caminho), `arquivo declarado no manifest não existe: ${arquivo}`);
@@ -123,8 +126,14 @@ test("panel.css: #mineops-crm-widget usa right/bottom em px pequenos o bastante 
   const regraWidget = panelCss.match(/#mineops-crm-widget\s*\{[^}]*\}/)?.[0] ?? "";
   const right = Number(regraWidget.match(/right:\s*(\d+)px/)?.[1]);
   const bottom = Number(regraWidget.match(/bottom:\s*(\d+)px/)?.[1]);
-  assert.ok(Number.isFinite(right) && right >= 0 && right < 200, `right deveria ser um offset pequeno: ${right}`);
-  assert.ok(Number.isFinite(bottom) && bottom >= 0 && bottom < 200, `bottom deveria ser um offset pequeno: ${bottom}`);
+  assert.ok(
+    Number.isFinite(right) && right >= 0 && right < 200,
+    `right deveria ser um offset pequeno: ${right}`,
+  );
+  assert.ok(
+    Number.isFinite(bottom) && bottom >= 0 && bottom < 200,
+    `bottom deveria ser um offset pequeno: ${bottom}`,
+  );
 });
 
 test("panel.css: nenhuma regra do widget usa display:none, opacity:0 ou visibility:hidden por padrão", () => {

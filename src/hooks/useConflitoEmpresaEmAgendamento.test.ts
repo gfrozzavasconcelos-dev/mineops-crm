@@ -37,9 +37,20 @@ test("useConflitoEmpresaEmAgendamento: a consulta busca contatos da MESMA empres
 });
 
 test("useConflitoEmpresaEmAgendamento: uma falha na checagem (rede/RLS) segue sem o aviso — nunca bloqueia a transição normal (nunca é uma trava de integridade)", () => {
-  const corpoCatch = fonteHook.slice(fonteHook.indexOf("} catch"), fonteHook.indexOf("} finally") + 1);
-  assert.match(corpoCatch, /prosseguir\(\)/, "erro na checagem precisa seguir para prosseguir(), nunca travar");
-  assert.doesNotMatch(corpoCatch, /\bthrow\b/, "o catch não pode relançar para fora do hook — só decide, nunca propaga erro de checagem acessória para o chamador");
+  const corpoCatch = fonteHook.slice(
+    fonteHook.indexOf("} catch"),
+    fonteHook.indexOf("} finally") + 1,
+  );
+  assert.match(
+    corpoCatch,
+    /prosseguir\(\)/,
+    "erro na checagem precisa seguir para prosseguir(), nunca travar",
+  );
+  assert.doesNotMatch(
+    corpoCatch,
+    /\bthrow\b/,
+    "o catch não pode relançar para fora do hook — só decide, nunca propaga erro de checagem acessória para o chamador",
+  );
 });
 
 test("useConflitoEmpresaEmAgendamento: 'Cancelar' nunca persiste nada — só descarta o estado pendente, nunca chama prosseguir()", () => {
@@ -106,10 +117,16 @@ test("a transição para 'Perdido' nunca passa pelo gate de conflito de empresa 
   // index.tsx — mesmo comportamento, outro endereço no arquivo.
   const fonte = fs.readFileSync(path.join(ROOT, "src/routes/contatos/index.tsx"), "utf8");
   const inicio = fonte.indexOf("onMudarStatus: (c, v) => {");
-  assert.ok(inicio >= 0, "handler onMudarStatus não encontrado — ajuste este teste se a estrutura mudou");
+  assert.ok(
+    inicio >= 0,
+    "handler onMudarStatus não encontrado — ajuste este teste se a estrutura mudou",
+  );
   const fim = fonte.indexOf("}}", fonte.indexOf("conflitoEmpresa.solicitarTransicao", inicio));
   const corpo = fonte.slice(inicio, fim);
   const idxPerdido = corpo.indexOf('"Perdido"');
   const idxSolicitar = corpo.indexOf("solicitarTransicao");
-  assert.ok(idxPerdido >= 0 && idxSolicitar >= 0 && idxPerdido < idxSolicitar, "o ramo 'Perdido' precisa retornar ANTES de chegar em solicitarTransicao");
+  assert.ok(
+    idxPerdido >= 0 && idxSolicitar >= 0 && idxPerdido < idxSolicitar,
+    "o ramo 'Perdido' precisa retornar ANTES de chegar em solicitarTransicao",
+  );
 });

@@ -17,11 +17,11 @@
 - **Importação**: `npm run migrate:new-supabase` (dry-run e depois
   `--apply`), com `NEW_SUPABASE_URL`/`NEW_SUPABASE_KEY` apontando para o
   destino. O script confirmou nos logs: `Destino: CRM EC Projetos
-  (biwzcyeziuggvnsvyyks)`.
+(biwzcyeziuggvnsvyyks)`.
 - **Validação**: como a API REST do destino estava indisponível no momento
   da execução (ver "Bloqueio encontrado" abaixo), a comparação origem vs.
   destino foi feita por **acesso direto ao Postgres** (`supabase db query
-  --linked`), não pela API REST.
+--linked`), não pela API REST.
 
 ## ⚠️ Bloqueio encontrado durante a importação
 
@@ -36,14 +36,14 @@ execução — mesmo após:
 
 Verificado, por acesso direto ao Postgres, que **nada disso é causa raiz**:
 
-| Verificação | Resultado |
-|---|---|
-| Tabelas existem no schema `public` | Sim, todas as 10 |
-| `db_schema` do Data API inclui `public` | Sim (`public,graphql_public`) |
-| Grants `SELECT/INSERT/UPDATE/DELETE` para `anon`/`authenticated` | Sim, em todas as tabelas |
-| `USAGE` no schema `public` para `anon`/`authenticated` | Sim |
-| Event triggers `pgrst_ddl_watch`/`pgrst_drop_watch` | Existem e habilitados |
-| Projeto ativo (`status`) | `ACTIVE_HEALTHY` |
+| Verificação                                                      | Resultado                     |
+| ---------------------------------------------------------------- | ----------------------------- |
+| Tabelas existem no schema `public`                               | Sim, todas as 10              |
+| `db_schema` do Data API inclui `public`                          | Sim (`public,graphql_public`) |
+| Grants `SELECT/INSERT/UPDATE/DELETE` para `anon`/`authenticated` | Sim, em todas as tabelas      |
+| `USAGE` no schema `public` para `anon`/`authenticated`           | Sim                           |
+| Event triggers `pgrst_ddl_watch`/`pgrst_drop_watch`              | Existem e habilitados         |
+| Projeto ativo (`status`)                                         | `ACTIVE_HEALTHY`              |
 
 Por eliminação, isso indica uma falha da própria plataforma Supabase neste
 projeto específico (possivelmente ligada ao provisionamento do novo sistema
@@ -65,39 +65,39 @@ Supabase — não é algo que se resolve rodando os scripts de novo.
 
 ## Contagens por tabela — origem vs. destino
 
-| Tabela | Origem | Destino | Bate? |
-|---|---|---|---|
-| empresas | 45 | 45 | ✅ |
-| contatos | 2.866 | 2.866 | ✅ |
-| responsaveis | 3 | 3 | ✅ |
-| interacoes | 0 | 0 | ✅ |
-| tarefas | 1 | 1 | ✅ |
-| oportunidades | 2 | 2 | ✅ |
-| negocios | 0 | 0 | ✅ |
-| negocios_contatos | 0 | 0 | ✅ |
-| modelos_mensagem | 4 | 4 | ✅ |
-| config_listas | 40 | 40 | ✅ |
+| Tabela            | Origem | Destino | Bate? |
+| ----------------- | ------ | ------- | ----- |
+| empresas          | 45     | 45      | ✅    |
+| contatos          | 2.866  | 2.866   | ✅    |
+| responsaveis      | 3      | 3       | ✅    |
+| interacoes        | 0      | 0       | ✅    |
+| tarefas           | 1      | 1       | ✅    |
+| oportunidades     | 2      | 2       | ✅    |
+| negocios          | 0      | 0       | ✅    |
+| negocios_contatos | 0      | 0       | ✅    |
+| modelos_mensagem  | 4      | 4       | ✅    |
+| config_listas     | 40     | 40      | ✅    |
 
 ## Contatos por status — origem vs. destino
 
-| Status | Origem | Destino | Bate? |
-|---|---|---|---|
-| Não abordado | 2.618 | 2.618 | ✅ |
-| Convite enviado | 224 | 224 | ✅ |
-| Mensagem enviada | 19 | 19 | ✅ |
-| Respondeu | 4 | 4 | ✅ |
-| Sem interesse | 1 | 1 | ✅ |
+| Status           | Origem | Destino | Bate? |
+| ---------------- | ------ | ------- | ----- |
+| Não abordado     | 2.618  | 2.618   | ✅    |
+| Convite enviado  | 224    | 224     | ✅    |
+| Mensagem enviada | 19     | 19      | ✅    |
+| Respondeu        | 4      | 4       | ✅    |
+| Sem interesse    | 1      | 1       | ✅    |
 
 ## Outras verificações
 
-| Verificação | Origem | Destino | Bate? |
-|---|---|---|---|
-| Contatos sem empresa vinculada | 0 | 0 | ✅ |
-| Contatos sem LinkedIn | 0 | 0 | ✅ |
-| Grupos de LinkedIn duplicado | 0 | — (nada a checar, origem já é 0) | ✅ |
-| Contatos com `empresa_id` inválido (FK quebrada) | — | 0 | ✅ |
-| `empresas.nome_normalizado` gerado corretamente | — | Sim (ex.: "Vale" → "vale") | ✅ |
-| Top 5 empresas por nº de contatos, mesma ordem e contagem | Mineração Usiminas (323), Antofagasta Minerals (254), Codelco (250), Norsk Hydro (190), Nexa Resources (142) | Idêntico | ✅ |
+| Verificação                                               | Origem                                                                                                       | Destino                          | Bate? |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------- | ----- |
+| Contatos sem empresa vinculada                            | 0                                                                                                            | 0                                | ✅    |
+| Contatos sem LinkedIn                                     | 0                                                                                                            | 0                                | ✅    |
+| Grupos de LinkedIn duplicado                              | 0                                                                                                            | — (nada a checar, origem já é 0) | ✅    |
+| Contatos com `empresa_id` inválido (FK quebrada)          | —                                                                                                            | 0                                | ✅    |
+| `empresas.nome_normalizado` gerado corretamente           | —                                                                                                            | Sim (ex.: "Vale" → "vale")       | ✅    |
+| Top 5 empresas por nº de contatos, mesma ordem e contagem | Mineração Usiminas (323), Antofagasta Minerals (254), Codelco (250), Norsk Hydro (190), Nexa Resources (142) | Idêntico                         | ✅    |
 
 ## Tabelas principais do CRM — presença confirmada
 

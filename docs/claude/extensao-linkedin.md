@@ -46,7 +46,7 @@ Dois endurecimentos entraram com a remoção:
   `tabs.onUpdated`/`onActivated`/`onInstalled`/`onStartup` e pelo clique no
   ícone). A homologação de navegador real (2026-09-08) mostrou o efeito
   concreto de uma 2ª injeção: `SyntaxError: Identifier ... has already been
-  declared` **no console da página** — as duas injeções compartilham o escopo
+declared` **no console da página** — as duas injeções compartilham o escopo
   lexical global do mundo isolado, e o erro acontece na instanciação do script,
   antes de qualquer statement. Ou seja, um guard dentro do arquivo nunca chega
   a rodar numa 2ª cópia.
@@ -186,7 +186,7 @@ real do host).
 - **Correção de um achado anterior (2026-08-19, mesmo dia): existe sim um
   mecanismo oficial para o agente usar o Chrome padrão já aberto/logado do
   usuário para HOMOLOGAÇÃO/DEBUG** — `chrome-devtools-mcp@latest
-  --autoConnect` (Chrome ≥144; confirmado nesta máquina, Chrome 151).
+--autoConnect` (Chrome ≥144; confirmado nesta máquina, Chrome 151).
   Diferente do `--remote-debugging-port`/`--remote-debugging-pipe`
   (bloqueados no diretório padrão desde o Chrome 136 — essa parte do
   achado anterior continua correta) — o auto-connect é iniciado de DENTRO
@@ -218,10 +218,10 @@ real do host).
 Decisão explícita do usuário: **não** unificar as duas numa só. Cada uma tem um
 papel distinto e as duas são mantidas e melhoradas em paralelo.
 
-| Pasta | Papel | Fala com o CRM? |
-|---|---|---|
+| Pasta                         | Papel                                                | Fala com o CRM?                |
+| ----------------------------- | ---------------------------------------------------- | ------------------------------ |
 | `LinkedIn Profile Extension/` | conector individual LinkedIn ↔ CRM, 1 perfil por vez | **sim** (Supabase Auth + REST) |
-| `LinkedIn Scr Extension/` | scraping da aba "Pessoas" de empresas, em fila | **não** (CSV) |
+| `LinkedIn Scr Extension/`     | scraping da aba "Pessoas" de empresas, em fila       | **não** (CSV)                  |
 
 Histórico: entre 2026-07-29 e 2026-08-03 houve um plano de **fundir** as duas
 numa extensão única de prospecção (colher → triar → comprometer). Esse plano foi
@@ -245,6 +245,7 @@ resultado só em memória do popup, `content.js` inerte). Reescrita absorvendo o
 que prestava da `extension-v3` e da `eexxx`, com os bugs conhecidos corrigidos.
 
 **Arquitetura** (script clássico sem bundler):
+
 - `scraper-core.js` — regras PURAS (sem `chrome.*`, sem DOM global): canonização
   de URL, rejeição de lixo, fronteira de card, escolha de cargo, dedupe,
   validação de página, CSV. Testável em node (`npm run test:scr-extension`).
@@ -264,6 +265,7 @@ que prestava da `extension-v3` e da `eexxx`, com os bugs conhecidos corrigidos.
   popup — fechar durante a extração perdia tudo).
 
 **Precisão:**
+
 - **Fronteira de card auto-calibrada** (`scrEncontrarCartao`): sobe no DOM
   enquanto o ancestral contiver apenas aquele perfil e para antes de englobar um
   segundo link `/in/`. Substitui o "sobe 4 `parentElement` fixos" das três
@@ -285,6 +287,7 @@ que prestava da `extension-v3` e da `eexxx`, com os bugs conhecidos corrigidos.
   em silêncio.
 
 **Automação:**
+
 - Fila multiempresa persistida em storage, com heartbeat via `chrome.alarms`:
   sobrevive ao encerramento do service worker (MV3), que era o modo de falha
   mais comum das antigas ("fila para em silêncio, UI diz em andamento").
@@ -299,6 +302,7 @@ que prestava da `extension-v3` e da `eexxx`, com os bugs conhecidos corrigidos.
   do Chrome e sub-coleta em silêncio (a v3 usava `active:false`).
 
 **Bugs corrigidos (os 10 catalogados em `extensions/archive/README.md`):**
+
 - **Race condition da v3**: `TIMEOUT_EMPRESA = 90s` era menor que o tempo real
   de coleta → timeout e conclusão tardia avançavam o índice os DOIS. Corrigido
   com `passoId` (avanço idempotente) e prazo **derivado do ritmo configurado**
@@ -451,12 +455,12 @@ Antes desta data este documento afirmava que o extrator multiempresa estava
 "descontinuado, sem substituto". **Isso era falso** — existiam três variantes
 vivas numa pasta do Desktop, fora do Git. Inventário verificado:
 
-| Extensão | Onde | Git | Testes | Fala com o CRM? |
-|---|---|---|---|---|
-| `LinkedIn Profile Extension/` | repo (raiz) | sim | 274 | **sim** (Supabase Auth + REST) |
-| `extensions/archive/extension-v3/` | repo (arquivo) | sim | 0 | não |
-| `extensions/archive/linkedin-scr-v2/` | repo (arquivo) | sim | 0 | não |
-| `extensions/archive/eexxx-experimental/` | repo (arquivo) | sim | 0 | não |
+| Extensão                                 | Onde           | Git | Testes | Fala com o CRM?                |
+| ---------------------------------------- | -------------- | --- | ------ | ------------------------------ |
+| `LinkedIn Profile Extension/`            | repo (raiz)    | sim | 274    | **sim** (Supabase Auth + REST) |
+| `extensions/archive/extension-v3/`       | repo (arquivo) | sim | 0      | não                            |
+| `extensions/archive/linkedin-scr-v2/`    | repo (arquivo) | sim | 0      | não                            |
+| `extensions/archive/eexxx-experimental/` | repo (arquivo) | sim | 0      | não                            |
 
 As três de `extensions/archive/` foram trazidas para o Git em 2026-07-29 (Fase
 0 da unificação) — antes viviam só em
@@ -604,6 +608,7 @@ regressão: `test:crm`, `test:linkedin-extension`, `typecheck`, `build`.
 `ALIASES_EMPRESA_CONFIRMADOS_EXT`, `resolverAliasEmpresaConfirmadoExt`.
 
 **Correção do bug** (`background.js`):
+
 - `buscarContatoPorLinkedinBruto` usa `extrairAncoraAsciiSlug` (maior trecho
   puramente ASCII do slug) como âncora do `ILIKE`, em vez do slug decodificado
   inteiro — percent-encoding nunca altera caracteres ASCII, só os não-ASCII,

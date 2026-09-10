@@ -33,22 +33,37 @@ export async function inserirEmLotes(
     const lote = payloads.slice(i, i + TAMANHO_LOTE_IMPORTACAO);
     if (!retornar) {
       const { error } = await supabase.from(tabela).insert(lote as never);
-      if (!error) { ok += lote.length; continue; }
+      if (!error) {
+        ok += lote.length;
+        continue;
+      }
       for (const item of lote) {
         const { error: erroLinha } = await supabase.from(tabela).insert(item as never);
-        if (erroLinha) fail++; else ok++;
+        if (erroLinha) fail++;
+        else ok++;
       }
       continue;
     }
-    const { data, error } = await supabase.from(tabela).insert(lote as never).select();
+    const { data, error } = await supabase
+      .from(tabela)
+      .insert(lote as never)
+      .select();
     if (!error) {
       ok += lote.length;
       if (data) linhas.push(...(data as Record<string, unknown>[]));
       continue;
     }
     for (const item of lote) {
-      const { data: dataLinha, error: erroLinha } = await supabase.from(tabela).insert(item as never).select();
-      if (erroLinha) { fail++; } else { ok++; if (dataLinha) linhas.push(...(dataLinha as Record<string, unknown>[])); }
+      const { data: dataLinha, error: erroLinha } = await supabase
+        .from(tabela)
+        .insert(item as never)
+        .select();
+      if (erroLinha) {
+        fail++;
+      } else {
+        ok++;
+        if (dataLinha) linhas.push(...(dataLinha as Record<string, unknown>[]));
+      }
     }
   }
   return { ok, fail, linhas };

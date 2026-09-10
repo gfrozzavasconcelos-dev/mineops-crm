@@ -12,9 +12,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  normalizarEtapaOportunidade, isEtapaOficial, getOpcoesEtapaComLegado, removerFlagClienteOportunidade,
-  agruparOportunidadesPorEtapa, calcularTotaisPipeline,
-  isOportunidadeAtiva, validarPrazoOportunidade, proximaAcaoOportunidade,
+  normalizarEtapaOportunidade,
+  isEtapaOficial,
+  getOpcoesEtapaComLegado,
+  removerFlagClienteOportunidade,
+  agruparOportunidadesPorEtapa,
+  calcularTotaisPipeline,
+  isOportunidadeAtiva,
+  validarPrazoOportunidade,
+  proximaAcaoOportunidade,
 } from "./oportunidades";
 import { ETAPAS_FUNIL } from "./constants";
 
@@ -37,19 +43,33 @@ test("ETAPAS_FUNIL: primeira etapa é 'Agendado', última é 'Perdido', Ganho ve
 
 test("normalizarEtapaOportunidade: etapas legadas pré-reunião/pré-proposta mapeiam para 'Agendado'", () => {
   for (const legado of [
-    "Apresentação inicial enviada", "Apresentacao inicial enviada",
-    "Apresentação realizada", "Apresentacao realizada",
-    "Interesse confirmado", "Lead identificado", "Abordagem iniciada",
-    "Reunião agendada", "Reuniao agendada",
-    "Diagnóstico em andamento", "Diagnostico em andamento",
+    "Apresentação inicial enviada",
+    "Apresentacao inicial enviada",
+    "Apresentação realizada",
+    "Apresentacao realizada",
+    "Interesse confirmado",
+    "Lead identificado",
+    "Abordagem iniciada",
+    "Reunião agendada",
+    "Reuniao agendada",
+    "Diagnóstico em andamento",
+    "Diagnostico em andamento",
   ]) {
-    assert.equal(normalizarEtapaOportunidade(legado), "Agendado", `"${legado}" deveria virar "Agendado"`);
+    assert.equal(
+      normalizarEtapaOportunidade(legado),
+      "Agendado",
+      `"${legado}" deveria virar "Agendado"`,
+    );
   }
 });
 
 test("normalizarEtapaOportunidade: etapas legadas de proposta/negociação mapeiam para 'Em proposta'", () => {
   for (const legado of ["Proposta solicitada", "Proposta enviada", "Negociação", "Negociacao"]) {
-    assert.equal(normalizarEtapaOportunidade(legado), "Em proposta", `"${legado}" deveria virar "Em proposta"`);
+    assert.equal(
+      normalizarEtapaOportunidade(legado),
+      "Em proposta",
+      `"${legado}" deveria virar "Em proposta"`,
+    );
   }
 });
 
@@ -69,7 +89,13 @@ test("normalizarEtapaOportunidade nunca lança e cai no fallback 'Agendado' para
 
 test("isEtapaOficial aceita só as 4 macroetapas — nenhuma etapa legada é oficial", () => {
   for (const oficial of ETAPAS_FUNIL) assert.equal(isEtapaOficial(oficial), true);
-  for (const legado of ["Proposta enviada", "Lead identificado", "Negociação", "Ganha", "Perdida"]) {
+  for (const legado of [
+    "Proposta enviada",
+    "Lead identificado",
+    "Negociação",
+    "Ganha",
+    "Perdida",
+  ]) {
     assert.equal(isEtapaOficial(legado), false, `"${legado}" não deveria ser oficial`);
   }
 });
@@ -77,11 +103,19 @@ test("isEtapaOficial aceita só as 4 macroetapas — nenhuma etapa legada é ofi
 test("getOpcoesEtapaComLegado: sem valor legado, devolve só as 4 oficiais; com legado, acrescenta só o valor atual", () => {
   assert.deepEqual(getOpcoesEtapaComLegado(null), ETAPAS_FUNIL);
   assert.deepEqual(getOpcoesEtapaComLegado("Agendado"), ETAPAS_FUNIL);
-  assert.deepEqual(getOpcoesEtapaComLegado("Proposta enviada"), [...ETAPAS_FUNIL, "Proposta enviada"]);
+  assert.deepEqual(getOpcoesEtapaComLegado("Proposta enviada"), [
+    ...ETAPAS_FUNIL,
+    "Proposta enviada",
+  ]);
 });
 
 test("removerFlagClienteOportunidade remove etapaFoiNormalizada sem afetar os demais campos", () => {
-  const decorada = { id: "1", nome: "SIMUL8 - X", etapa: "Interesse confirmado", etapaFoiNormalizada: true };
+  const decorada = {
+    id: "1",
+    nome: "SIMUL8 - X",
+    etapa: "Interesse confirmado",
+    etapaFoiNormalizada: true,
+  };
   const limpa = removerFlagClienteOportunidade(decorada);
   assert.deepEqual(limpa, { id: "1", nome: "SIMUL8 - X", etapa: "Interesse confirmado" });
   assert.ok(!("etapaFoiNormalizada" in limpa));
@@ -108,8 +142,14 @@ test("agruparOportunidadesPorEtapa agrupa cada oportunidade na sua MACROETAPA no
   ];
   const mapa = agruparOportunidadesPorEtapa(ops);
   // "Proposta enviada" (legado) e "Negociação" (legado) caem na MESMA coluna "Em proposta".
-  assert.deepEqual(mapa.get("Em proposta")?.map((o) => o.id), ["1", "3"]);
-  assert.deepEqual(mapa.get("Ganho")?.map((o) => o.id), ["2"]);
+  assert.deepEqual(
+    mapa.get("Em proposta")?.map((o) => o.id),
+    ["1", "3"],
+  );
+  assert.deepEqual(
+    mapa.get("Ganho")?.map((o) => o.id),
+    ["2"],
+  );
   assert.equal(mapa.get("Perdido"), undefined);
 });
 
@@ -119,7 +159,9 @@ test("agruparOportunidadesPorEtapa com lista vazia devolve mapa vazio (coluna 'S
 
 test("agruparOportunidadesPorEtapa nunca perde nem duplica oportunidades — soma das colunas = total de entrada", () => {
   const ops = Array.from({ length: 20 }, (_, i) => ({
-    id: String(i), etapa: i % 3 === 0 ? "Ganho" : i % 3 === 1 ? "Perdido" : "Negociação", valor_estimado: i,
+    id: String(i),
+    etapa: i % 3 === 0 ? "Ganho" : i % 3 === 1 ? "Perdido" : "Negociação",
+    valor_estimado: i,
   }));
   const mapa = agruparOportunidadesPorEtapa(ops);
   const totalAgrupado = [...mapa.values()].reduce((s, lista) => s + lista.length, 0);
@@ -137,7 +179,10 @@ test("calcularTotaisPipeline: pipeline soma tudo exceto Ganho/Perdido (etapa nor
 });
 
 test("calcularTotaisPipeline trata valor_estimado nulo como 0, nunca gera NaN", () => {
-  const ops = [{ etapa: "Agendado", valor_estimado: null }, { etapa: "Ganho", valor_estimado: null }];
+  const ops = [
+    { etapa: "Agendado", valor_estimado: null },
+    { etapa: "Ganho", valor_estimado: null },
+  ];
   const totais = calcularTotaisPipeline(ops);
   assert.deepEqual(totais, { totalPipeline: 0, ganho: 0 });
   assert.ok(!Number.isNaN(totais.totalPipeline) && !Number.isNaN(totais.ganho));
@@ -168,16 +213,27 @@ test("(1/2/3) validarPrazoOportunidade: oportunidade ATIVA exige próxima ação
   const base = { etapa: "Em proposta" };
   assert.match(validarPrazoOportunidade(base)!, /próxima ação/i);
   assert.match(validarPrazoOportunidade({ ...base, proxima_acao: "Ligar" })!, /data/i);
-  assert.match(validarPrazoOportunidade({ ...base, proxima_acao: "Ligar", proximo_followup: "2026-07-20" })!, /prioridade/i);
+  assert.match(
+    validarPrazoOportunidade({ ...base, proxima_acao: "Ligar", proximo_followup: "2026-07-20" })!,
+    /prioridade/i,
+  );
   assert.equal(
-    validarPrazoOportunidade({ ...base, proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Alta" }),
+    validarPrazoOportunidade({
+      ...base,
+      proxima_acao: "Ligar",
+      proximo_followup: "2026-07-20",
+      prioridade: "Alta",
+    }),
     null,
   );
 });
 
 test("validarPrazoOportunidade: prioridade fora da lista oficial (Alta/Média/Baixa) é rejeitada", () => {
   const erro = validarPrazoOportunidade({
-    etapa: "Em proposta", proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Urgente",
+    etapa: "Em proposta",
+    proxima_acao: "Ligar",
+    proximo_followup: "2026-07-20",
+    prioridade: "Urgente",
   });
   assert.match(erro!, /prioridade/i);
 });
@@ -190,7 +246,12 @@ test("(4) validarPrazoOportunidade: oportunidade ENCERRADA (Ganho/Perdido) nunca
 test("(15) proximaAcaoOportunidade: NUNCA lê data_prevista_fechamento — a assinatura da função nem aceita esse campo", () => {
   // Mesmo passando um objeto que TAMBÉM tem data_prevista_fechamento (como viria
   // direto do banco), o resultado depende só de proximo_followup/prioridade.
-  const comForecast = { proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Alta", data_prevista_fechamento: "2026-12-31" };
+  const comForecast = {
+    proxima_acao: "Ligar",
+    proximo_followup: "2026-07-20",
+    prioridade: "Alta",
+    data_prevista_fechamento: "2026-12-31",
+  };
   const resultado = proximaAcaoOportunidade(comForecast, true);
   assert.equal(resultado.dataPrevista, "2026-07-20");
   assert.notEqual(resultado.dataPrevista, comForecast.data_prevista_fechamento);
@@ -207,7 +268,11 @@ test("proximaAcaoOportunidade: com a flag false, dataPrevista/prioridade são SE
 
 test("proximaAcaoOportunidade: com a flag true, usa proximo_followup/prioridade reais", () => {
   const o = { proxima_acao: "Ligar", proximo_followup: "2026-07-20", prioridade: "Alta" };
-  assert.deepEqual(proximaAcaoOportunidade(o, true), { dataPrevista: "2026-07-20", prioridade: "Alta", proximoPasso: "Ligar" });
+  assert.deepEqual(proximaAcaoOportunidade(o, true), {
+    dataPrevista: "2026-07-20",
+    prioridade: "Alta",
+    proximoPasso: "Ligar",
+  });
 });
 
 test("proximaAcaoOportunidade: proxima_acao ausente nunca lança, proximoPasso vira null", () => {

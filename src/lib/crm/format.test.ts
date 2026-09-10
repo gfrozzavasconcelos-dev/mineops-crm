@@ -7,7 +7,15 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeSearchText, escapeIlike, getLinkedinHref, sanitizeRedirectPath, formatarContatosResumo, mensagemErroAmigavel, isValidEmail } from "./format";
+import {
+  sanitizeSearchText,
+  escapeIlike,
+  getLinkedinHref,
+  sanitizeRedirectPath,
+  formatarContatosResumo,
+  mensagemErroAmigavel,
+  isValidEmail,
+} from "./format";
 
 test("sanitizeSearchText remove vírgulas e parênteses (delimitadores do .or())", () => {
   assert.equal(sanitizeSearchText("Silva, (Vale)"), "Silva   Vale");
@@ -36,15 +44,24 @@ test("escapeIlike não afeta texto sem curingas", () => {
 // ---------------------------------------------------------------------------
 
 test("getLinkedinHref aceita URL completa com https://www.linkedin.com", () => {
-  assert.equal(getLinkedinHref("https://www.linkedin.com/in/aaron-draper"), "https://www.linkedin.com/in/aaron-draper");
+  assert.equal(
+    getLinkedinHref("https://www.linkedin.com/in/aaron-draper"),
+    "https://www.linkedin.com/in/aaron-draper",
+  );
 });
 
 test("getLinkedinHref aceita linkedin.com sem www", () => {
-  assert.equal(getLinkedinHref("https://linkedin.com/in/aaron-draper"), "https://linkedin.com/in/aaron-draper");
+  assert.equal(
+    getLinkedinHref("https://linkedin.com/in/aaron-draper"),
+    "https://linkedin.com/in/aaron-draper",
+  );
 });
 
 test("getLinkedinHref completa https:// quando o valor está sem protocolo", () => {
-  assert.equal(getLinkedinHref("www.linkedin.com/in/aaron-draper"), "https://www.linkedin.com/in/aaron-draper");
+  assert.equal(
+    getLinkedinHref("www.linkedin.com/in/aaron-draper"),
+    "https://www.linkedin.com/in/aaron-draper",
+  );
 });
 
 test("getLinkedinHref retorna null para null/undefined/vazio", () => {
@@ -68,7 +85,10 @@ test("getLinkedinHref rejeita host fora de linkedin.com (ex.: phishing/typosquat
 });
 
 test("getLinkedinHref aceita subdomínio regional (ex.: br.linkedin.com) — mesma regra de host da identidade canônica (linkedinIdentity.ts), a extensão já reconhece essa variação", () => {
-  assert.equal(getLinkedinHref("https://br.linkedin.com/in/aaron-draper"), "https://br.linkedin.com/in/aaron-draper");
+  assert.equal(
+    getLinkedinHref("https://br.linkedin.com/in/aaron-draper"),
+    "https://br.linkedin.com/in/aaron-draper",
+  );
 });
 
 test("getLinkedinHref não modifica o texto do caminho — só garante protocolo/host seguros", () => {
@@ -135,7 +155,11 @@ test("formatarContatosResumo retorna só o nome quando há 1 contato", () => {
 
 test("formatarContatosResumo mostra 'Nome +N' quando há vários contatos", () => {
   assert.equal(
-    formatarContatosResumo([{ nome: "Camilo Cavalcanti" }, { nome: "Maria Souza" }, { nome: "João Silva" }]),
+    formatarContatosResumo([
+      { nome: "Camilo Cavalcanti" },
+      { nome: "Maria Souza" },
+      { nome: "João Silva" },
+    ]),
     "Camilo Cavalcanti +2",
   );
 });
@@ -202,7 +226,10 @@ test("mensagemErroAmigavel: código 23503 (chave estrangeira) retorna mensagem e
     hint: null,
   };
   const resultado = mensagemErroAmigavel(erroSupabase);
-  assert.equal(resultado, "Não é possível concluir: este registro está vinculado a outro dado do sistema.");
+  assert.equal(
+    resultado,
+    "Não é possível concluir: este registro está vinculado a outro dado do sistema.",
+  );
   // Garantia explícita: nenhum fragmento do erro bruto (nome de tabela/constraint/coluna) sobrevive.
   assert.equal(/constraint|empresas_nome|contatos_empresa_id_fkey|table "/.test(resultado), false);
 });
@@ -214,7 +241,10 @@ test("mensagemErroAmigavel: code presente mas desconhecido cai na mensagem gené
 
 test("mensagemErroAmigavel: Error genérico lançado pelo próprio app (sem code) é exibido como está", () => {
   assert.equal(mensagemErroAmigavel(new Error("Nome é obrigatório")), "Nome é obrigatório");
-  assert.equal(mensagemErroAmigavel(new Error("E-mail em formato inválido")), "E-mail em formato inválido");
+  assert.equal(
+    mensagemErroAmigavel(new Error("E-mail em formato inválido")),
+    "E-mail em formato inválido",
+  );
 });
 
 test("mensagemErroAmigavel: objeto sem code nem message cai na mensagem genérica", () => {
@@ -235,7 +265,10 @@ test("mensagemErroAmigavel: null e undefined nunca lançam, sempre caem na mensa
 });
 
 test("mensagemErroAmigavel: aceita mensagem genérica customizada via 2º parâmetro (contrato público)", () => {
-  assert.equal(mensagemErroAmigavel({ code: "40001" }, "Tente novamente em instantes."), "Tente novamente em instantes.");
+  assert.equal(
+    mensagemErroAmigavel({ code: "40001" }, "Tente novamente em instantes."),
+    "Tente novamente em instantes.",
+  );
   assert.equal(mensagemErroAmigavel(null, "Falha ao salvar."), "Falha ao salvar.");
 });
 

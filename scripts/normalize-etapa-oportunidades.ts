@@ -33,10 +33,13 @@ function loadDotEnv(): Record<string, string> {
 }
 const fileEnv = loadDotEnv();
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || fileEnv.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
+const SUPABASE_KEY =
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis de ambiente VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique o .env).");
+  console.error(
+    "Faltam variáveis de ambiente VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique o .env).",
+  );
   process.exit(1);
 }
 
@@ -46,16 +49,24 @@ const restHeaders = {
   "Content-Type": "application/json",
 };
 
-type OportunidadeEtapa = { id: string; etapa: string; empresa_id: string | null; contato_id: string | null };
+type OportunidadeEtapa = {
+  id: string;
+  etapa: string;
+  empresa_id: string | null;
+  contato_id: string | null;
+};
 
 async function supaGetAllOportunidades(): Promise<OportunidadeEtapa[]> {
   const pageSize = 1000;
   let offset = 0;
   const all: OportunidadeEtapa[] = [];
   for (;;) {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/oportunidades?select=id,etapa,empresa_id,contato_id&order=id`, {
-      headers: { ...restHeaders, Range: `${offset}-${offset + pageSize - 1}` },
-    });
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/oportunidades?select=id,etapa,empresa_id,contato_id&order=id`,
+      {
+        headers: { ...restHeaders, Range: `${offset}-${offset + pageSize - 1}` },
+      },
+    );
     if (!res.ok) throw new Error(`GET oportunidades falhou: ${res.status} ${await res.text()}`);
     const page = (await res.json()) as OportunidadeEtapa[];
     all.push(...page);
@@ -71,7 +82,8 @@ async function supaUpdateEtapa(id: string, etapa: string): Promise<void> {
     headers: restHeaders,
     body: JSON.stringify({ etapa }),
   });
-  if (!res.ok) throw new Error(`PATCH oportunidades/${id} falhou: ${res.status} ${await res.text()}`);
+  if (!res.ok)
+    throw new Error(`PATCH oportunidades/${id} falhou: ${res.status} ${await res.text()}`);
 }
 
 /**
@@ -93,14 +105,20 @@ async function supaInsertHistoricoEtapa(o: OportunidadeEtapa, etapaNova: string)
       etapa_anterior: o.etapa,
       etapa_nova: etapaNova,
       origem_alteracao: "automacao",
-      observacao: "normalize-etapa-oportunidades.ts: normalização de etapa legada/fora da régua oficial.",
+      observacao:
+        "normalize-etapa-oportunidades.ts: normalização de etapa legada/fora da régua oficial.",
     }),
   });
-  if (!res.ok) throw new Error(`POST historico_transicoes_oportunidade (oportunidade ${o.id}) falhou: ${res.status} ${await res.text()}`);
+  if (!res.ok)
+    throw new Error(
+      `POST historico_transicoes_oportunidade (oportunidade ${o.id}) falhou: ${res.status} ${await res.text()}`,
+    );
 }
 
 async function main() {
-  console.log(`${APLICAR ? "[REAL] " : "[DRY-RUN] "}Normalizando Etapa de oportunidades existentes no Supabase…\n`);
+  console.log(
+    `${APLICAR ? "[REAL] " : "[DRY-RUN] "}Normalizando Etapa de oportunidades existentes no Supabase…\n`,
+  );
 
   const oportunidades = await supaGetAllOportunidades();
   console.log(`Oportunidades no banco: ${oportunidades.length}\n`);
@@ -108,15 +126,30 @@ async function main() {
   const contagemAtual = new Map<string, number>();
   for (const o of oportunidades) contagemAtual.set(o.etapa, (contagemAtual.get(o.etapa) ?? 0) + 1);
   console.log("Etapas distintas encontradas hoje:");
-  Array.from(contagemAtual.entries()).sort((a, b) => b[1] - a[1]).forEach(([etapa, qtd]) => {
-    console.log(`  - "${etapa}": ${qtd} oportunidade(s)`);
-  });
+  Array.from(contagemAtual.entries())
+    .sort((a, b) => b[1] - a[1])
+    .forEach(([etapa, qtd]) => {
+      console.log(`  - "${etapa}": ${qtd} oportunidade(s)`);
+    });
 
-  const mudancas: { id: string; de: string; para: string; empresa_id: string | null; contato_id: string | null }[] = [];
+  const mudancas: {
+    id: string;
+    de: string;
+    para: string;
+    empresa_id: string | null;
+    contato_id: string | null;
+  }[] = [];
   const semMudanca: string[] = [];
   for (const o of oportunidades) {
     const nova = normalizarEtapaOportunidade(o.etapa);
-    if (nova !== o.etapa) mudancas.push({ id: o.id, de: o.etapa, para: nova, empresa_id: o.empresa_id, contato_id: o.contato_id });
+    if (nova !== o.etapa)
+      mudancas.push({
+        id: o.id,
+        de: o.etapa,
+        para: nova,
+        empresa_id: o.empresa_id,
+        contato_id: o.contato_id,
+      });
     else semMudanca.push(o.id);
   }
 
@@ -132,18 +165,28 @@ async function main() {
   if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const logPath = `${logDir}/normalize-etapa-${APLICAR ? "real" : "dryrun"}-${stamp}.json`;
-  writeFileSync(logPath, JSON.stringify({
-    aplicado: APLICAR,
-    totalOportunidades: oportunidades.length,
-    contagemAtual: Object.fromEntries(contagemAtual),
-    totalMudancas: mudancas.length,
-    totalSemMudanca: semMudanca.length,
-    mudancas,
-  }, null, 2), "utf8");
+  writeFileSync(
+    logPath,
+    JSON.stringify(
+      {
+        aplicado: APLICAR,
+        totalOportunidades: oportunidades.length,
+        contagemAtual: Object.fromEntries(contagemAtual),
+        totalMudancas: mudancas.length,
+        totalSemMudanca: semMudanca.length,
+        mudancas,
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (!APLICAR) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para normalizar de verdade.");
+    console.log(
+      "\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para normalizar de verdade.",
+    );
     return;
   }
 
@@ -156,16 +199,24 @@ async function main() {
       await supaUpdateEtapa(m.id, m.para);
       atualizados++;
       try {
-        await supaInsertHistoricoEtapa({ id: m.id, etapa: m.de, empresa_id: m.empresa_id, contato_id: m.contato_id }, m.para);
+        await supaInsertHistoricoEtapa(
+          { id: m.id, etapa: m.de, empresa_id: m.empresa_id, contato_id: m.contato_id },
+          m.para,
+        );
       } catch (eHistorico) {
-        errosHistorico.push({ id: m.id, motivo: eHistorico instanceof Error ? eHistorico.message : String(eHistorico) });
+        errosHistorico.push({
+          id: m.id,
+          motivo: eHistorico instanceof Error ? eHistorico.message : String(eHistorico),
+        });
       }
     } catch (e) {
       erros.push({ id: m.id, motivo: e instanceof Error ? e.message : String(e) });
     }
   }
   if (errosHistorico.length > 0) {
-    console.log(`\n[aviso] histórico não registrado para ${errosHistorico.length} oportunidade(s) (PATCH já confirmado, não bloqueante):`);
+    console.log(
+      `\n[aviso] histórico não registrado para ${errosHistorico.length} oportunidade(s) (PATCH já confirmado, não bloqueante):`,
+    );
     errosHistorico.slice(0, 10).forEach((e) => console.log(`  - ${e.id}: ${e.motivo}`));
   }
 

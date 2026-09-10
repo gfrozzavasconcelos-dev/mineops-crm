@@ -37,17 +37,17 @@ posterior à `2.0.0`.
 
 ## Quadro comparativo
 
-| | linkedin-scr-v2 | extension-v3 | eexxx-experimental |
-|---|---|---|---|
-| Manifest version | 2.0.0 | **3.0.0** | 1.0.0 (enganoso) |
-| Página alvo | qualquer LinkedIn | qualquer + fila de empresas | só `/company/*/people/*` |
-| Fila multiempresa | não | **sim**, persistida | sim, com bug travante |
-| Filtro por keyword | não | não | **sim** (`'gerente'` hardcoded) |
-| Entrega | clipboard | CSV único | 2 CSVs (leads + falhas) |
-| Integração CRM/Supabase | **não** | **não** | **não** |
-| Testes | 0 | 0 | 0 |
-| Parada real (kill switch) | sim (`__EC_STOP`) | sim (`__EC_STOP`) | **não** |
-| Teto de cliques | 200 | 200 | **nenhum** (`while(true)`) |
+|                           | linkedin-scr-v2   | extension-v3                | eexxx-experimental              |
+| ------------------------- | ----------------- | --------------------------- | ------------------------------- |
+| Manifest version          | 2.0.0             | **3.0.0**                   | 1.0.0 (enganoso)                |
+| Página alvo               | qualquer LinkedIn | qualquer + fila de empresas | só `/company/*/people/*`        |
+| Fila multiempresa         | não               | **sim**, persistida         | sim, com bug travante           |
+| Filtro por keyword        | não               | não                         | **sim** (`'gerente'` hardcoded) |
+| Entrega                   | clipboard         | CSV único                   | 2 CSVs (leads + falhas)         |
+| Integração CRM/Supabase   | **não**           | **não**                     | **não**                         |
+| Testes                    | 0                 | 0                           | 0                               |
+| Parada real (kill switch) | sim (`__EC_STOP`) | sim (`__EC_STOP`)           | **não**                         |
+| Teto de cliques           | 200               | 200                         | **nenhum** (`while(true)`)      |
 
 **Mais completa: `extension-v3`.** É a única que soma os dois modos de operação
 (aba única + fila), fila persistida em `chrome.storage.local` com `currentIndex`
@@ -58,6 +58,7 @@ configuráveis na UI.
 ## O que vale salvar de cada
 
 **`extension-v3`** — a base da colheita:
+
 - Modelo de fila com `currentIndex` + `failedCompanies` + `startedAt/finishedAt`.
 - `validarPagina()` — detecta `/login`, `/authwall`, 404 e `body.length < 500`
   antes de tentar extrair (evita gravar lixo silenciosamente).
@@ -65,11 +66,12 @@ configuráveis na UI.
 - Geração de CSV com BOM (`﻿`) — abre correto no Excel pt-BR.
 
 **`eexxx-experimental`** — duas ideias boas, isoladas:
+
 - **Etapa 0 / busca por keyword**: preenche o campo de busca de funcionários da
   empresa usando o native setter
   (`Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set`)
-  + `KeyboardEvent` Enter. Delega o filtro ao próprio LinkedIn em vez de baixar
-  a empresa inteira e filtrar depois — muito mais eficiente.
+  - `KeyboardEvent` Enter. Delega o filtro ao próprio LinkedIn em vez de baixar
+    a empresa inteira e filtrar depois — muito mais eficiente.
 - **`aguardarPaginaPronta()`**: watchdog com polling de 500ms esperando o React
   do LinkedIn montar de fato, em vez de confiar num `sleep` fixo. É a resposta
   certa para a classe de bug "extraiu antes de renderizar".
@@ -98,7 +100,7 @@ Registrados para não serem reintroduzidos na extensão unificada:
 4. **`extension-v3` — aba com `active: false`.** O Chrome faz throttling de
    timers em aba oculta (mínimo ~1s), então os `sleep(100)` da Etapa 2 viram
    ~1s e o lazy-load por viewport pode não disparar → sub-coleta silenciosa
-   *e* estouro do `TIMEOUT_EMPRESA`.
+   _e_ estouro do `TIMEOUT_EMPRESA`.
 5. **`extension-v3` — `normalizarUrl()` não remove querystring.**
    `.../company/vale/?trk=x` vira `.../company/vale/?trk=x/people/`, URL
    inválida → falha sem causa aparente. `eexxx` trata isso corretamente.

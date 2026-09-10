@@ -63,15 +63,29 @@ export type ItemAltaPrioridade = {
 };
 
 type ContatoAltaPrioridadeInput = {
-  id: string; nome: string; status: string; prioridade: string;
-  empresa_id: string | null; proximo_followup: string | null; responsavel_id: string | null;
+  id: string;
+  nome: string;
+  status: string;
+  prioridade: string;
+  empresa_id: string | null;
+  proximo_followup: string | null;
+  responsavel_id: string | null;
 };
 type EmpresaAltaPrioridadeInput = {
-  id: string; nome: string; status: string; prioridade: string; responsavel_id: string | null;
+  id: string;
+  nome: string;
+  status: string;
+  prioridade: string;
+  responsavel_id: string | null;
 };
 type TarefaAltaPrioridadeInput = {
-  id: string; titulo: string; status: string; prioridade: string;
-  empresa_id: string | null; data_vencimento: string | null; responsavel_id: string | null;
+  id: string;
+  titulo: string;
+  status: string;
+  prioridade: string;
+  empresa_id: string | null;
+  data_vencimento: string | null;
+  responsavel_id: string | null;
 };
 
 /**
@@ -102,7 +116,7 @@ export function obterItensAltaPrioridade(dados: {
       id: c.id,
       tipo: "contato",
       nome: c.nome,
-      empresaNome: c.empresa_id ? dados.empresaMap[c.empresa_id] ?? null : null,
+      empresaNome: c.empresa_id ? (dados.empresaMap[c.empresa_id] ?? null) : null,
       responsavelNome: dados.respMap[c.responsavel_id ?? ""] ?? "—",
       status: c.status,
       proximaAcaoOuVencimento: c.proximo_followup,
@@ -126,7 +140,7 @@ export function obterItensAltaPrioridade(dados: {
       id: t.id,
       tipo: "tarefa",
       nome: t.titulo,
-      empresaNome: t.empresa_id ? dados.empresaMap[t.empresa_id] ?? null : null,
+      empresaNome: t.empresa_id ? (dados.empresaMap[t.empresa_id] ?? null) : null,
       responsavelNome: dados.respMap[t.responsavel_id ?? ""] ?? "—",
       status: t.status,
       proximaAcaoOuVencimento: t.data_vencimento,

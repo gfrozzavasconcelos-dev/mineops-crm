@@ -290,7 +290,10 @@ export function getOpcoesTipoInteracaoComLegado(
   if (!valorAtual || TIPOS_INTERACAO_OFICIAIS.some((o) => o.value === valorAtual)) {
     return TIPOS_INTERACAO_OFICIAIS;
   }
-  return [...TIPOS_INTERACAO_OFICIAIS, { value: valorAtual, label: rotuloTipoInteracao(valorAtual) }];
+  return [
+    ...TIPOS_INTERACAO_OFICIAIS,
+    { value: valorAtual, label: rotuloTipoInteracao(valorAtual) },
+  ];
 }
 
 /**
@@ -301,11 +304,15 @@ export function getOpcoesTipoInteracaoComLegado(
  * evidência objetiva de que uma mensagem foi enviada pela EC.
  */
 export const TIPOS_COMUNICACAO_AMBIGUA = new Set(
-  ["Mensagem LinkedIn", "E-mail", "Ligação", "Follow-up", "Outro", "Contato de relacionamento"].map(normalizar),
+  ["Mensagem LinkedIn", "E-mail", "Ligação", "Follow-up", "Outro", "Contato de relacionamento"].map(
+    normalizar,
+  ),
 );
 
 /** Tipos genéricos que só podem ter acontecido depois de uma abordagem comercial. */
-export const TIPOS_POS_ABORDAGEM = new Set(["Reunião", "Demonstração", "Proposta", "Negociação"].map(normalizar));
+export const TIPOS_POS_ABORDAGEM = new Set(
+  ["Reunião", "Demonstração", "Proposta", "Negociação"].map(normalizar),
+);
 
 function maisRecente(a: InteracaoModelo | null, b: InteracaoModelo): InteracaoModelo {
   if (!a) return b;
@@ -337,7 +344,13 @@ function marcoDeStatus(): MarcoComercial {
  * registrou um. Nunca canal (transição de status não é interação tipada).
  */
 function marcoDeTransicao(t: TransicaoStatusModelo): MarcoComercial {
-  return { ocorreu: true, em: t.data_transicao, responsavelId: t.responsavel_id ?? null, canal: null, origem: "transicao" };
+  return {
+    ocorreu: true,
+    em: t.data_transicao,
+    responsavelId: t.responsavel_id ?? null,
+    canal: null,
+    origem: "transicao",
+  };
 }
 
 /**
@@ -587,7 +600,8 @@ export function derivarModeloComercial(
   )
     estado = "sem_aceite_encerrado";
   else if (status === "Não aceitou") estado = "nao_aceitou";
-  else if (marcoConvite.ocorreu && !conviteSemEvidenciaRealAposEncerramento) estado = "convite_enviado";
+  else if (marcoConvite.ocorreu && !conviteSemEvidenciaRealAposEncerramento)
+    estado = "convite_enviado";
   else estado = "nao_convidado";
 
   // --- APRESENTAÇÃO --------------------------------------------------------
@@ -644,7 +658,10 @@ export function derivarModeloComercial(
   const respostaPorStatusAtual = status === "Respondeu" || status === "Em conversa";
   const transicaoResposta = respostaPorStatusAtual
     ? null
-    : statusJaAlcancadoViaHistorico((s) => s === "Respondeu" || s === "Em conversa", historicoStatus);
+    : statusJaAlcancadoViaHistorico(
+        (s) => s === "Respondeu" || s === "Em conversa",
+        historicoStatus,
+      );
   const marcoResposta = resposta
     ? marcoDeInteracao(resposta)
     : respostaPorStatusAtual

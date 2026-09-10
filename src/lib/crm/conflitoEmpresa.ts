@@ -43,6 +43,9 @@ export function encontrarConflitoUmPorEmpresa(
 }
 
 /** Texto único do aviso — nunca montado em duas telas de formas diferentes. */
-export function mensagemConflitoEmpresa(conflito: ContatoConflitoEmpresa, novoStatus: string): string {
+export function mensagemConflitoEmpresa(
+  conflito: ContatoConflitoEmpresa,
+  novoStatus: string,
+): string {
   return `Já existe outro contato desta empresa em ${novoStatus}: ${conflito.nome}. Deseja continuar mesmo assim?`;
 }

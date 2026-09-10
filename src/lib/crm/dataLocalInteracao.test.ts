@@ -22,7 +22,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { normalizarParaData, agoraParaDatetimeLocal, prepararRegistroInteracao } from "./registrarInteracao";
+import {
+  normalizarParaData,
+  agoraParaDatetimeLocal,
+  prepararRegistroInteracao,
+} from "./registrarInteracao";
 import { hojeISO } from "./atividades";
 
 const RAIZ = process.cwd();
@@ -46,7 +50,11 @@ test("interação próxima de 00:00 (local): dia local preservado, nunca volta p
 
 test("timestamp com offset explícito (-03:00) perto da meia-noite: normalizarParaData preserva o dia LOCAL — prova do bug antigo, reproduzível em QUALQUER fuso da máquina que roda o teste (o offset está explícito na string, então new Date(...) é determinístico)", () => {
   const comOffset = "2026-08-12T23:30:00-03:00";
-  assert.equal(normalizarParaData(comOffset), "2026-08-12", "dia local correto — nunca deslocado por conversão UTC");
+  assert.equal(
+    normalizarParaData(comOffset),
+    "2026-08-12",
+    "dia local correto — nunca deslocado por conversão UTC",
+  );
 
   // Prova de que o cálculo ANTIGO (buggy) realmente deslocava o dia: mesma
   // entrada, passando pelo caminho antigo (new Date(...).toISOString()).
@@ -99,14 +107,28 @@ test("agoraParaDatetimeLocal nunca usa new Date().toISOString() internamente —
 
 test("interacoes.tsx não usa mais new Date(...).toISOString().slice(...) em nenhum ponto — nem no prefill de 'agora', nem em data_ultima_interacao", () => {
   const fonte = ler("src", "routes", "interacoes.tsx");
-  assert.ok(!/toISOString\(\)\.slice\(/.test(fonte), "não pode restar nenhum corte de toISOString() nesta tela");
-  assert.match(fonte, /agoraParaDatetimeLocal\(\)/, "o prefill de 'agora' precisa usar o helper local-safe");
-  assert.match(fonte, /normalizarParaData\(validado\.payload\.data\)/, "data_ultima_interacao precisa usar normalizarParaData, nunca new Date(...).toISOString()");
+  assert.ok(
+    !/toISOString\(\)\.slice\(/.test(fonte),
+    "não pode restar nenhum corte de toISOString() nesta tela",
+  );
+  assert.match(
+    fonte,
+    /agoraParaDatetimeLocal\(\)/,
+    "o prefill de 'agora' precisa usar o helper local-safe",
+  );
+  assert.match(
+    fonte,
+    /normalizarParaData\(validado\.payload\.data\)/,
+    "data_ultima_interacao precisa usar normalizarParaData, nunca new Date(...).toISOString()",
+  );
 });
 
 test("registrarInteracao.ts (o módulo de domínio) também não usa toISOString() para extrair dia de calendário", () => {
   const fonte = ler("src", "lib", "crm", "registrarInteracao.ts");
-  assert.ok(!/normalizarParaData[\s\S]{0,200}toISOString/.test(fonte), "normalizarParaData não pode usar toISOString internamente");
+  assert.ok(
+    !/normalizarParaData[\s\S]{0,200}toISOString/.test(fonte),
+    "normalizarParaData não pode usar toISOString internamente",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -116,14 +138,20 @@ test("registrarInteracao.ts (o módulo de domínio) também não usa toISOString
 
 test("o raio (AcoesRapidasContato) não grava/calcula data própria — só navega; quem decide 'agora' é sempre EMPTY em interacoes.tsx, para os dois pontos de entrada", () => {
   const raio = ler("src", "components", "comercial", "AcoesRapidasContato.tsx");
-  assert.ok(!/toISOString|agoraParaDatetimeLocal|new Date\(/.test(raio), "o raio não deveria calcular nenhuma data — isso é responsabilidade de /interacoes");
+  assert.ok(
+    !/toISOString|agoraParaDatetimeLocal|new Date\(/.test(raio),
+    "o raio não deveria calcular nenhuma data — isso é responsabilidade de /interacoes",
+  );
 
   const interacoes = ler("src", "routes", "interacoes.tsx");
   // A mesma constante EMPTY alimenta tanto o botão "Nova interação" quanto o
   // useEffect que abre o diálogo quando chega pelo raio (?novo=1) — uma única
   // fonte para "agora", nunca duas.
   const ocorrenciasDeEmpty = interacoes.match(/\.\.\.EMPTY/g) ?? [];
-  assert.ok(ocorrenciasDeEmpty.length >= 2, "EMPTY precisa alimentar tanto o botão normal quanto o auto-open do raio");
+  assert.ok(
+    ocorrenciasDeEmpty.length >= 2,
+    "EMPTY precisa alimentar tanto o botão normal quanto o auto-open do raio",
+  );
 });
 
 // ---------------------------------------------------------------------------

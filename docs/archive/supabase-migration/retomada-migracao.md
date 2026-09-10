@@ -13,13 +13,13 @@ commits desde `d1f05a8` (`git log` confirmado abaixo).
 
 ## 1. Arquivos locais da migração encontrados
 
-| Item esperado pela tarefa anterior | Estado encontrado |
-|---|---|
-| `.local-migration/` | **Não existe** — nunca foi criada |
-| `scripts/supabase-migration/*.sh`/`.ps1` | **Não existem** — pasta `scripts/supabase-migration/` nunca foi criada |
-| Dumps (`.dump`/`.sql`/`.backup`) fora de `supabase/migrations/` | **Nenhum encontrado** em busca no repositório inteiro |
-| Logs técnicos locais da migração | **Nenhum encontrado** |
-| `docs/supabase-migration/` | Existe, mas só com os arquivos já commitados na tarefa anterior a esta (`README.md`, `checklist-pre-migracao.md`, `checklist-validacao-pos-migracao.md`, `plano-rollback.md`, `comandos-sugeridos.md`, `env-template.md` — commit `d1f05a8`). `resultado-validacao.md` e `teste-local-novo-supabase.md` (que seriam criados na tarefa interrompida) **não existem**. |
+| Item esperado pela tarefa anterior                              | Estado encontrado                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.local-migration/`                                             | **Não existe** — nunca foi criada                                                                                                                                                                                                                                                                                                                                    |
+| `scripts/supabase-migration/*.sh`/`.ps1`                        | **Não existem** — pasta `scripts/supabase-migration/` nunca foi criada                                                                                                                                                                                                                                                                                               |
+| Dumps (`.dump`/`.sql`/`.backup`) fora de `supabase/migrations/` | **Nenhum encontrado** em busca no repositório inteiro                                                                                                                                                                                                                                                                                                                |
+| Logs técnicos locais da migração                                | **Nenhum encontrado**                                                                                                                                                                                                                                                                                                                                                |
+| `docs/supabase-migration/`                                      | Existe, mas só com os arquivos já commitados na tarefa anterior a esta (`README.md`, `checklist-pre-migracao.md`, `checklist-validacao-pos-migracao.md`, `plano-rollback.md`, `comandos-sugeridos.md`, `env-template.md` — commit `d1f05a8`). `resultado-validacao.md` e `teste-local-novo-supabase.md` (que seriam criados na tarefa interrompida) **não existem**. |
 
 **Conclusão**: a tarefa anterior foi interrompida **antes** de criar qualquer
 arquivo novo — a última ação registrada foi uma checagem de disponibilidade
@@ -41,14 +41,14 @@ continuam sendo os 6 já existentes em `scripts/` (`backup-supabase-data.ts`,
 
 **Não verificável a partir deste ambiente.** Checado, sem imprimir valores:
 
-| Variável | Estado |
-|---|---|
-| `OLD_DB_URL` | Não definida |
-| `NEW_DB_URL` | Não definida |
-| `NEW_SUPABASE_URL` | Não definida |
-| `NEW_SUPABASE_ANON_KEY` | Não definida |
+| Variável                       | Estado       |
+| ------------------------------ | ------------ |
+| `OLD_DB_URL`                   | Não definida |
+| `NEW_DB_URL`                   | Não definida |
+| `NEW_SUPABASE_URL`             | Não definida |
+| `NEW_SUPABASE_ANON_KEY`        | Não definida |
 | `NEW_SUPABASE_PUBLISHABLE_KEY` | Não definida |
-| `NEW_PROJECT_REF` | Não definida |
+| `NEW_PROJECT_REF`              | Não definida |
 
 Nenhuma dessas variáveis foi definida em nenhum momento desta sessão (também
 confirmado na tarefa anterior, antes da interrupção). Sem `NEW_DB_URL` (ou
@@ -67,6 +67,7 @@ antes instalar essas ferramentas (ou usar uma alternativa, ver Seção 6).
 ## **Situação A — Backup não foi criado.**
 
 Evidências:
+
 - `.local-migration/` nunca existiu.
 - Nenhum script de backup/restore foi criado ou executado.
 - Nenhuma variável de conexão (`OLD_DB_URL`/`NEW_DB_URL`) jamais foi definida
@@ -91,7 +92,7 @@ a tarefa anterior não chegou a concluir:
      do PostgreSQL) para viabilizar os scripts `.sh`/`.ps1` de
      backup/restore via `pg_dump`/`pg_restore`.
    - **Ou usar a alternativa já existente no projeto**: `npm run
-     backup:supabase` (script `scripts/backup-supabase-data.ts`), que já
+backup:supabase` (script `scripts/backup-supabase-data.ts`), que já
      funciona hoje sem precisar de `pg_dump` — usa a API REST do Supabase
      (`VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY`), só não gera um
      dump binário/schema completo (ver limitação documentada em
@@ -168,7 +169,7 @@ executados).
 ## 8. Próximos passos
 
 1. Decidir: instalar `pg_dump`/`psql` neste ambiente, ou seguir com `npm run
-   backup:supabase` (REST) como método de backup — ambos são válidos, o
+backup:supabase` (REST) como método de backup — ambos são válidos, o
    segundo já está pronto e testado neste projeto.
 2. Definir `OLD_DB_URL` (ou confirmar `VITE_SUPABASE_URL`/
    `VITE_SUPABASE_PUBLISHABLE_KEY` corretas em `.env.local`, se for usar o

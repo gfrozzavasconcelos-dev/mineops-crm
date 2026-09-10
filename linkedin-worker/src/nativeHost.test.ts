@@ -67,7 +67,11 @@ test("DecodificadorFrames: cabeçalho declarando corpo acima do teto do protocol
 
 test("NativeHost: PING responde PONG com o mesmo id", async () => {
   const { escrever, mensagensEnviadas } = capturarEnvios();
-  const host = new NativeHost(criarOrquestradorFake(), criarLogger(() => {}), escrever);
+  const host = new NativeHost(
+    criarOrquestradorFake(),
+    criarLogger(() => {}),
+    escrever,
+  );
   await host.tratarMensagemCrua(montarMensagem(COMANDOS.PING, "req-1"));
   const [resposta] = mensagensEnviadas() as Array<{ type: string; id: string }>;
   assert.equal(resposta.type, EVENTOS.PONG);
@@ -76,9 +80,18 @@ test("NativeHost: PING responde PONG com o mesmo id", async () => {
 
 test("NativeHost: nunca confia no payload cru — mensagem inválida gera WORKER_ERROR, nunca chama o orquestrador", async () => {
   let chamouOrquestrador = false;
-  const orquestrador = criarOrquestradorFake({ ping: () => { chamouOrquestrador = true; return { ok: true as const }; } });
+  const orquestrador = criarOrquestradorFake({
+    ping: () => {
+      chamouOrquestrador = true;
+      return { ok: true as const };
+    },
+  });
   const { escrever, mensagensEnviadas } = capturarEnvios();
-  const host = new NativeHost(orquestrador, criarLogger(() => {}), escrever);
+  const host = new NativeHost(
+    orquestrador,
+    criarLogger(() => {}),
+    escrever,
+  );
 
   await host.tratarMensagemCrua({ tipo_errado: true });
   await host.tratarMensagemCrua("string qualquer");
@@ -92,7 +105,11 @@ test("NativeHost: nunca confia no payload cru — mensagem inválida gera WORKER
 
 test("NativeHost: version mismatch nunca é aceito silenciosamente", async () => {
   const { escrever, mensagensEnviadas } = capturarEnvios();
-  const host = new NativeHost(criarOrquestradorFake(), criarLogger(() => {}), escrever);
+  const host = new NativeHost(
+    criarOrquestradorFake(),
+    criarLogger(() => {}),
+    escrever,
+  );
   await host.tratarMensagemCrua({ v: PROTOCOL_VERSION + 5, id: "x", type: COMANDOS.PING });
   const [resposta] = mensagensEnviadas() as Array<{ type: string; payload?: { code?: string } }>;
   assert.equal(resposta.type, EVENTOS.ERROR);
@@ -101,11 +118,22 @@ test("NativeHost: version mismatch nunca é aceito silenciosamente", async () =>
 
 test("NativeHost: START_JOB sem nenhuma empresa é rejeitado (payload inválido), nunca inicia job vazio", async () => {
   let chamou = false;
-  const orquestrador = criarOrquestradorFake({ startJob: async () => { chamou = true; return []; } });
+  const orquestrador = criarOrquestradorFake({
+    startJob: async () => {
+      chamou = true;
+      return [];
+    },
+  });
   const { escrever, mensagensEnviadas } = capturarEnvios();
-  const host = new NativeHost(orquestrador, criarLogger(() => {}), escrever);
+  const host = new NativeHost(
+    orquestrador,
+    criarLogger(() => {}),
+    escrever,
+  );
 
-  await host.tratarMensagemCrua(montarMensagem(COMANDOS.START_JOB, "x", { empresas: [], keywords: [] }));
+  await host.tratarMensagemCrua(
+    montarMensagem(COMANDOS.START_JOB, "x", { empresas: [], keywords: [] }),
+  );
   const [resposta] = mensagensEnviadas() as Array<{ type: string; payload?: { code?: string } }>;
   assert.equal(resposta.type, EVENTOS.ERROR);
   assert.equal(resposta.payload?.code, "INVALID_PAYLOAD");
@@ -115,9 +143,15 @@ test("NativeHost: START_JOB sem nenhuma empresa é rejeitado (payload inválido)
 test("NativeHost: START_JOB válido delega ao orquestrador e devolve os ids iniciados", async () => {
   const orquestrador = criarOrquestradorFake({ startJob: async () => ["j1", "j2"] });
   const { escrever, mensagensEnviadas } = capturarEnvios();
-  const host = new NativeHost(orquestrador, criarLogger(() => {}), escrever);
+  const host = new NativeHost(
+    orquestrador,
+    criarLogger(() => {}),
+    escrever,
+  );
 
-  await host.tratarMensagemCrua(montarMensagem(COMANDOS.START_JOB, "x", { empresas: ["https://a"], keywords: [] }));
+  await host.tratarMensagemCrua(
+    montarMensagem(COMANDOS.START_JOB, "x", { empresas: ["https://a"], keywords: [] }),
+  );
   const [resposta] = mensagensEnviadas() as Array<{ payload?: { jobsIniciados?: string[] } }>;
   assert.deepEqual(resposta.payload?.jobsIniciados, ["j1", "j2"]);
 });
@@ -129,7 +163,11 @@ test("NativeHost: uma exceção interna nunca derruba o host — vira WORKER_ERR
     },
   });
   const { escrever, mensagensEnviadas } = capturarEnvios();
-  const host = new NativeHost(orquestrador, criarLogger(() => {}), escrever);
+  const host = new NativeHost(
+    orquestrador,
+    criarLogger(() => {}),
+    escrever,
+  );
 
   await host.tratarMensagemCrua(montarMensagem(COMANDOS.GET_STATUS, "x"));
   const [resposta] = mensagensEnviadas() as Array<{ type: string; payload?: { code?: string } }>;

@@ -29,7 +29,15 @@ export type CampoLogEvento = {
 
 export type Sink = (linha: string) => void;
 
-const CHAVES_PROIBIDAS = ["token", "senha", "password", "cookie", "authorization", "secret", "credential"];
+const CHAVES_PROIBIDAS = [
+  "token",
+  "senha",
+  "password",
+  "cookie",
+  "authorization",
+  "secret",
+  "credential",
+];
 
 function contemChaveProibida(texto: string): boolean {
   const baixo = texto.toLowerCase();
@@ -42,9 +50,18 @@ export function criarLogger(sink: Sink = (linha) => process.stdout.write(linha +
     // na lista aceita acima, qualquer valor de `alvo`/`mensagem` que pareça
     // conter uma dessas palavras é cortado antes de sair — nunca confia só na
     // disciplina de quem chama.
-    const alvo = campos.alvo && !contemChaveProibida(campos.alvo) ? campos.alvo : campos.alvo ? "[redigido]" : null;
+    const alvo =
+      campos.alvo && !contemChaveProibida(campos.alvo)
+        ? campos.alvo
+        : campos.alvo
+          ? "[redigido]"
+          : null;
     const mensagem =
-      campos.mensagem && !contemChaveProibida(campos.mensagem) ? campos.mensagem : campos.mensagem ? "[redigido]" : null;
+      campos.mensagem && !contemChaveProibida(campos.mensagem)
+        ? campos.mensagem
+        : campos.mensagem
+          ? "[redigido]"
+          : null;
     const evento = {
       timestamp: new Date().toISOString(),
       nivel,

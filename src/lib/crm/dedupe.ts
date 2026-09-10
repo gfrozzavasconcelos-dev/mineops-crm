@@ -11,7 +11,9 @@
 import { SERVICOS_PRODUTOS_CONTATO, type ServicoProdutoContato } from "./constants";
 import { normalizarUrlLinkedin } from "./linkedinIdentity";
 import {
-  normalizarEmpresaChaveEstrita, normalizarEmpresaChaveComparacao, resolverAliasEmpresaConfirmado,
+  normalizarEmpresaChaveEstrita,
+  normalizarEmpresaChaveComparacao,
+  resolverAliasEmpresaConfirmado,
 } from "./identidadeEmpresa";
 
 /**
@@ -71,11 +73,15 @@ export function extrairSlugLinkedin(raw: string | null | undefined): string | nu
  * `invalidos` (nunca inventa um valor aproximado, nunca bloqueia os tokens
  * reconhecidos da mesma célula). Nunca duplica um valor já presente.
  */
-export function normalizarServicosProduto(
-  raw: string | null | undefined,
-): { valores: ServicoProdutoContato[]; invalidos: string[] } {
+export function normalizarServicosProduto(raw: string | null | undefined): {
+  valores: ServicoProdutoContato[];
+  invalidos: string[];
+} {
   if (!raw) return { valores: [], invalidos: [] };
-  const tokens = raw.split(/[;,]/).map((t) => t.trim()).filter(Boolean);
+  const tokens = raw
+    .split(/[;,]/)
+    .map((t) => t.trim())
+    .filter(Boolean);
   const reconhecidos = new Set<ServicoProdutoContato>();
   const invalidos: string[] = [];
   for (const t of tokens) {
@@ -91,7 +97,13 @@ export function normalizarServicosProduto(
 // Contatos
 // ---------------------------------------------------------------------------
 
-export type ContatoExistenteMin = { id: string; nome: string; linkedin: string | null; email: string | null; empresa_id: string | null };
+export type ContatoExistenteMin = {
+  id: string;
+  nome: string;
+  linkedin: string | null;
+  email: string | null;
+  empresa_id: string | null;
+};
 
 export type LinhaContatoParaAnalise = {
   linha: number;
@@ -145,7 +157,12 @@ export function analisarContatosParaImportar(
   const resultados: ResultadoAnaliseContato[] = [];
   for (const l of linhas) {
     if (!l.nome || l.nome.trim().length < 2) {
-      resultados.push({ linha: l.linha, nome: l.nome, acao: "invalido", motivo: "Nome vazio ou inválido" });
+      resultados.push({
+        linha: l.linha,
+        nome: l.nome,
+        acao: "invalido",
+        motivo: "Nome vazio ou inválido",
+      });
       continue;
     }
 
@@ -153,18 +170,34 @@ export function analisarContatosParaImportar(
     const em = normalizeEmailChave(l.email);
 
     if (lk && linkedinVistoNoLote.has(lk)) {
-      resultados.push({ linha: l.linha, nome: l.nome, acao: "ambiguo", motivo: `Mesmo LinkedIn da linha ${linkedinVistoNoLote.get(lk)} deste arquivo` });
+      resultados.push({
+        linha: l.linha,
+        nome: l.nome,
+        acao: "ambiguo",
+        motivo: `Mesmo LinkedIn da linha ${linkedinVistoNoLote.get(lk)} deste arquivo`,
+      });
       continue;
     }
     if (em && emailVistoNoLote.has(em)) {
-      resultados.push({ linha: l.linha, nome: l.nome, acao: "ambiguo", motivo: `Mesmo e-mail da linha ${emailVistoNoLote.get(em)} deste arquivo` });
+      resultados.push({
+        linha: l.linha,
+        nome: l.nome,
+        acao: "ambiguo",
+        motivo: `Mesmo e-mail da linha ${emailVistoNoLote.get(em)} deste arquivo`,
+      });
       continue;
     }
 
     let candidatos: ContatoExistenteMin[] = [];
     let metodo: ResultadoAnaliseContato["metodo"];
-    if (lk) { candidatos = porLinkedin.get(lk) ?? []; if (candidatos.length > 0) metodo = "linkedin"; }
-    if (candidatos.length === 0 && em) { candidatos = porEmail.get(em) ?? []; if (candidatos.length > 0) metodo = "email"; }
+    if (lk) {
+      candidatos = porLinkedin.get(lk) ?? [];
+      if (candidatos.length > 0) metodo = "linkedin";
+    }
+    if (candidatos.length === 0 && em) {
+      candidatos = porEmail.get(em) ?? [];
+      if (candidatos.length > 0) metodo = "email";
+    }
     if (candidatos.length === 0 && l.empresaId) {
       const nm = normalizeNomeChave(l.nome);
       if (nm) {
@@ -175,7 +208,12 @@ export function analisarContatosParaImportar(
     }
 
     if (candidatos.length > 1) {
-      resultados.push({ linha: l.linha, nome: l.nome, acao: "ambiguo", motivo: `${candidatos.length} contatos já cadastrados correspondem (${metodo})` });
+      resultados.push({
+        linha: l.linha,
+        nome: l.nome,
+        acao: "ambiguo",
+        motivo: `${candidatos.length} contatos já cadastrados correspondem (${metodo})`,
+      });
       continue;
     }
     if (candidatos.length === 1) {
@@ -185,7 +223,12 @@ export function analisarContatosParaImportar(
       // conflito para revisão manual (Seção 17 do pedido). Só se aplica
       // quando a linha tem um destino conhecido (empresaId) — sem isso, não
       // há "outra empresa" para comparar.
-      if (metodo === "linkedin" && l.empresaId && existente.empresa_id && existente.empresa_id !== l.empresaId) {
+      if (
+        metodo === "linkedin" &&
+        l.empresaId &&
+        existente.empresa_id &&
+        existente.empresa_id !== l.empresaId
+      ) {
         resultados.push({
           linha: l.linha,
           nome: l.nome,
@@ -196,7 +239,13 @@ export function analisarContatosParaImportar(
         });
         continue;
       }
-      resultados.push({ linha: l.linha, nome: l.nome, acao: "existente", contatoExistenteId: existente.id, metodo });
+      resultados.push({
+        linha: l.linha,
+        nome: l.nome,
+        acao: "existente",
+        contatoExistenteId: existente.id,
+        metodo,
+      });
       continue;
     }
 
@@ -213,7 +262,12 @@ export function analisarContatosParaImportar(
 
 export type EmpresaExistenteMin = { id: string; nome: string };
 export type AcaoEmpresa = "nova" | "existente" | "invalida" | "ambigua";
-export type ResultadoAnaliseEmpresa = { linha: number; nome: string; acao: AcaoEmpresa; empresaExistenteId?: string };
+export type ResultadoAnaliseEmpresa = {
+  linha: number;
+  nome: string;
+  acao: AcaoEmpresa;
+  empresaExistenteId?: string;
+};
 
 /** Classifica cada linha de empresa a importar como nova / já existente / inválida, por nome normalizado. */
 export function analisarEmpresasParaImportar(
@@ -329,7 +383,10 @@ export function resolverEmpresasDaImportacao(
   for (const { primeiraOcorrencia, chave } of vistos.values()) {
     if (!chave) {
       resultados.push({
-        chave: null, nomeExibicao: primeiraOcorrencia, status: "invalid", empresaId: null,
+        chave: null,
+        nomeExibicao: primeiraOcorrencia,
+        status: "invalid",
+        empresaId: null,
         motivo: "Nome de empresa sem conteúdo útil (só pontuação/símbolos)",
       });
       continue;
@@ -339,7 +396,10 @@ export function resolverEmpresasDaImportacao(
     const existenteExata = estrita ? porChaveEstrita.get(estrita) : undefined;
     if (existenteExata) {
       resultados.push({
-        chave, nomeExibicao: primeiraOcorrencia, status: "existing", empresaId: existenteExata.id,
+        chave,
+        nomeExibicao: primeiraOcorrencia,
+        status: "existing",
+        empresaId: existenteExata.id,
         motivo: "Nome já cadastrado (correspondência exata)",
       });
       continue;
@@ -349,7 +409,10 @@ export function resolverEmpresasDaImportacao(
     const empresaAlias = aliasId ? empresasExistentes.find((e) => e.id === aliasId) : undefined;
     if (empresaAlias) {
       resultados.push({
-        chave, nomeExibicao: primeiraOcorrencia, status: "existing", empresaId: empresaAlias.id,
+        chave,
+        nomeExibicao: primeiraOcorrencia,
+        status: "existing",
+        empresaId: empresaAlias.id,
         motivo: `Alias confirmado para "${empresaAlias.nome}"`,
       });
       continue;
@@ -358,21 +421,31 @@ export function resolverEmpresasDaImportacao(
     const candidatosSoltos = porChaveSolta.get(chave) ?? [];
     if (candidatosSoltos.length === 1) {
       resultados.push({
-        chave, nomeExibicao: primeiraOcorrencia, status: "existing", empresaId: candidatosSoltos[0].id,
+        chave,
+        nomeExibicao: primeiraOcorrencia,
+        status: "existing",
+        empresaId: candidatosSoltos[0].id,
         motivo: `Equivalente a "${candidatosSoltos[0].nome}" já cadastrada (variação segura de grafia — caixa/acento/pontuação/sufixo jurídico/espaço)`,
       });
       continue;
     }
     if (candidatosSoltos.length > 1) {
       resultados.push({
-        chave, nomeExibicao: primeiraOcorrencia, status: "ambiguous", empresaId: null, candidatos: candidatosSoltos,
+        chave,
+        nomeExibicao: primeiraOcorrencia,
+        status: "ambiguous",
+        empresaId: null,
+        candidatos: candidatosSoltos,
         motivo: `${candidatosSoltos.length} empresas cadastradas são parecidas — revisão manual necessária`,
       });
       continue;
     }
 
     resultados.push({
-      chave, nomeExibicao: primeiraOcorrencia, status: "new", empresaId: null,
+      chave,
+      nomeExibicao: primeiraOcorrencia,
+      status: "new",
+      empresaId: null,
       motivo: "Empresa nova — será criada automaticamente",
     });
   }

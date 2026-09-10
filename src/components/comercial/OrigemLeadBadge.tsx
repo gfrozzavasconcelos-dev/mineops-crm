@@ -30,10 +30,20 @@ const CAMINHO_SIMBOLO = "/marcas/minitab-prm-blue.svg";
  * (nunca um ícone quebrado se o arquivo falhar ao carregar) — nunca duplicar
  * o caminho do símbolo em outro componente.
  */
-export function MinitabSimboloIcon({ tamanho = 16, className }: { tamanho?: number; className?: string }) {
+export function MinitabSimboloIcon({
+  tamanho = 16,
+  className,
+}: {
+  tamanho?: number;
+  className?: string;
+}) {
   const [falhou, setFalhou] = useState(false);
   if (falhou) {
-    return <span className={`text-[9px] font-semibold leading-none text-[#0A84FF] ${className ?? ""}`}>PRM</span>;
+    return (
+      <span className={`text-[9px] font-semibold leading-none text-[#0A84FF] ${className ?? ""}`}>
+        PRM
+      </span>
+    );
   }
   return (
     <img

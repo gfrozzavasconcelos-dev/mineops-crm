@@ -1,6 +1,12 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ExternalLink } from "lucide-react";
 import {
   coletarLinkedinsUnicos,
@@ -20,7 +26,9 @@ import {
  */
 export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinkedin[] }) {
   const [open, setOpen] = useState(false);
-  const [fase, setFase] = useState<"confirmando" | "abrindo" | "concluido" | "bloqueado" | "vazio">("confirmando");
+  const [fase, setFase] = useState<"confirmando" | "abrindo" | "concluido" | "bloqueado" | "vazio">(
+    "confirmando",
+  );
   const [confirmarTodos, setConfirmarTodos] = useState(false);
   const [loteIndex, setLoteIndex] = useState(0);
   const [bloqueadas, setBloqueadas] = useState(0);
@@ -109,11 +117,18 @@ export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinked
         {rotuloBotaoPrincipal}
       </Button>
 
-      <Dialog open={open} onOpenChange={(o) => { if (!o) setOpen(false); }}>
+      <Dialog
+        open={open}
+        onOpenChange={(o) => {
+          if (!o) setOpen(false);
+        }}
+      >
         <DialogContent>
           {fase === "vazio" && (
             <>
-              <DialogHeader><DialogTitle>Nenhum LinkedIn encontrado</DialogTitle></DialogHeader>
+              <DialogHeader>
+                <DialogTitle>Nenhum LinkedIn encontrado</DialogTitle>
+              </DialogHeader>
               <p className="text-sm text-muted-foreground">
                 Nenhum contato no resultado filtrado atual tem um LinkedIn válido cadastrado.
               </p>
@@ -125,10 +140,15 @@ export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinked
 
           {fase === "confirmando" && !confirmarTodos && (
             <>
-              <DialogHeader><DialogTitle>Abrir perfis do LinkedIn?</DialogTitle></DialogHeader>
+              <DialogHeader>
+                <DialogTitle>Abrir perfis do LinkedIn?</DialogTitle>
+              </DialogHeader>
               <p className="text-sm">
                 Serão abertas {Math.min(total, TAMANHO_LOTE_LINKEDIN)} páginas em novas abas
-                {total > TAMANHO_LOTE_LINKEDIN ? ` (primeiro lote de ${TAMANHO_LOTE_LINKEDIN} de ${total} encontrados)` : ""}.
+                {total > TAMANHO_LOTE_LINKEDIN
+                  ? ` (primeiro lote de ${TAMANHO_LOTE_LINKEDIN} de ${total} encontrados)`
+                  : ""}
+                .
               </p>
               <div className="text-xs text-muted-foreground space-y-0.5">
                 <div>Contatos filtrados: {contatos.length}</div>
@@ -138,18 +158,23 @@ export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinked
               </div>
               {total > TAMANHO_LOTE_LINKEDIN && (
                 <p className="text-sm text-muted-foreground">
-                  Foram encontrados {total} perfis. Abrir o primeiro lote de {TAMANHO_LOTE_LINKEDIN}?
+                  Foram encontrados {total} perfis. Abrir o primeiro lote de {TAMANHO_LOTE_LINKEDIN}
+                  ?
                 </p>
               )}
               <DialogFooter>
-                <Button variant="ghost" onClick={() => setOpen(false)}>Cancelar</Button>
+                <Button variant="ghost" onClick={() => setOpen(false)}>
+                  Cancelar
+                </Button>
                 {total > TAMANHO_LOTE_LINKEDIN && (
                   <Button variant="outline" onClick={() => setConfirmarTodos(true)}>
                     Abrir todos ({total})
                   </Button>
                 )}
                 <Button onClick={() => abrirLote(0)}>
-                  {total > TAMANHO_LOTE_LINKEDIN ? `Abrir ${TAMANHO_LOTE_LINKEDIN}` : `Abrir ${total} perfis`}
+                  {total > TAMANHO_LOTE_LINKEDIN
+                    ? `Abrir ${TAMANHO_LOTE_LINKEDIN}`
+                    : `Abrir ${total} perfis`}
                 </Button>
               </DialogFooter>
             </>
@@ -157,13 +182,17 @@ export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinked
 
           {fase === "confirmando" && confirmarTodos && (
             <>
-              <DialogHeader><DialogTitle>Abrir todos os {total} perfis?</DialogTitle></DialogHeader>
+              <DialogHeader>
+                <DialogTitle>Abrir todos os {total} perfis?</DialogTitle>
+              </DialogHeader>
               <p className="text-sm text-muted-foreground">
-                Isto abre {lotes.length} lotes de até {TAMANHO_LOTE_LINKEDIN} abas seguidos, sem pausa entre eles —
-                pode deixar o navegador lento por alguns segundos.
+                Isto abre {lotes.length} lotes de até {TAMANHO_LOTE_LINKEDIN} abas seguidos, sem
+                pausa entre eles — pode deixar o navegador lento por alguns segundos.
               </p>
               <DialogFooter>
-                <Button variant="ghost" onClick={() => setConfirmarTodos(false)}>Voltar</Button>
+                <Button variant="ghost" onClick={() => setConfirmarTodos(false)}>
+                  Voltar
+                </Button>
                 <Button onClick={() => abrirTodosOsLotes(0)}>Abrir todos</Button>
               </DialogFooter>
             </>
@@ -171,16 +200,23 @@ export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinked
 
           {fase === "abrindo" && (
             <>
-              <DialogHeader><DialogTitle>{rotuloBotaoPrincipal}</DialogTitle></DialogHeader>
+              <DialogHeader>
+                <DialogTitle>{rotuloBotaoPrincipal}</DialogTitle>
+              </DialogHeader>
               {bloqueadas > 0 && (
                 <p className="text-sm text-destructive">
-                  O navegador bloqueou algumas abas. Autorize pop-ups para este CRM e tente novamente.
+                  O navegador bloqueou algumas abas. Autorize pop-ups para este CRM e tente
+                  novamente.
                 </p>
               )}
               <DialogFooter>
-                <Button variant="ghost" onClick={() => setOpen(false)}>Fechar</Button>
+                <Button variant="ghost" onClick={() => setOpen(false)}>
+                  Fechar
+                </Button>
                 {loteIndex < lotes.length && (
-                  <Button onClick={() => abrirLote(loteIndex)}>Próximo lote ({Math.min(restantes, TAMANHO_LOTE_LINKEDIN)})</Button>
+                  <Button onClick={() => abrirLote(loteIndex)}>
+                    Próximo lote ({Math.min(restantes, TAMANHO_LOTE_LINKEDIN)})
+                  </Button>
                 )}
               </DialogFooter>
             </>
@@ -188,13 +224,16 @@ export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinked
 
           {fase === "concluido" && (
             <>
-              <DialogHeader><DialogTitle>Concluído</DialogTitle></DialogHeader>
+              <DialogHeader>
+                <DialogTitle>Concluído</DialogTitle>
+              </DialogHeader>
               <p className="text-sm text-muted-foreground">
                 {aberturasRealizadas} de {total} perfis abertos.
               </p>
               {bloqueadas > 0 && (
                 <p className="text-sm text-destructive">
-                  O navegador bloqueou algumas abas. Autorize pop-ups para este CRM e tente novamente.
+                  O navegador bloqueou algumas abas. Autorize pop-ups para este CRM e tente
+                  novamente.
                 </p>
               )}
               <DialogFooter>
@@ -205,7 +244,9 @@ export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinked
 
           {fase === "bloqueado" && (
             <>
-              <DialogHeader><DialogTitle>Algumas abas foram bloqueadas</DialogTitle></DialogHeader>
+              <DialogHeader>
+                <DialogTitle>Algumas abas foram bloqueadas</DialogTitle>
+              </DialogHeader>
               <p className="text-sm text-destructive">
                 O navegador bloqueou algumas abas. Autorize pop-ups para este CRM e tente novamente.
               </p>

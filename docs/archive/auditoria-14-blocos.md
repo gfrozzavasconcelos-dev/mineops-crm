@@ -11,13 +11,13 @@
 
 ## Legenda das camadas
 
-| Camada | O que significa |
-|---|---|
-| **D** Domínio | regra pura implementada e testada |
-| **U** UI | existe tela/controle que o operador usa |
-| **P** Persistência | o banco guarda o que a regra precisa |
+| Camada               | O que significa                            |
+| -------------------- | ------------------------------------------ |
+| **D** Domínio        | regra pura implementada e testada          |
+| **U** UI             | existe tela/controle que o operador usa    |
+| **P** Persistência   | o banco guarda o que a regra precisa       |
 | **V** Fluxo validado | exercitado de ponta a ponta, com evidência |
-| **Pub** Publicado | está rodando em produção (`main` + deploy) |
+| **Pub** Publicado    | está rodando em produção (`main` + deploy) |
 
 `✔` pronto · `~` parcial · `✖` ausente · `—` não se aplica
 
@@ -27,9 +27,9 @@
 
 ### 1. Controle comercial e cadência
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | ~ | ~ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | ~   | ~   | ✖   |
 
 **Evidência.** `modeloComercial.ts` (derivação completa), `situacao.ts` (D9),
 `atividades.ts` (cadência), `cadenciaSync.test.ts` (16×16 transições CRM ↔
@@ -49,9 +49,9 @@ nunca foi exercitado (bloco 13).
 
 ### 2. Verificações de aceite
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | ✔ | ~ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | ✔   | ~   | ✖   |
 
 **Evidência.** `verificacoesAceite.ts` (2 verificações: +2 dias, +7 dias, nenhuma
 terceira), `montarPatchVerificacaoAceite` extraído e testado, 4 garantias
@@ -71,9 +71,9 @@ especial nunca foi exercida com dado real.
 
 ### 3. Visualização operacional
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | — | ~ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | —   | ~   | ✖   |
 
 **Evidência.** `JornadaCelula` em Atividades (hoje/atrasadas e central) e
 Tarefas; Interações auditável (canal "não informado", selo de data manual, selo
@@ -96,9 +96,9 @@ checklist).
 
 ### 4. Origem PRM Minitab
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | ✔ | ✔ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | ✔   | ✔   | ✖   |
 
 **Evidência.** `FONTE_PRM_MINITAB` em `constants.ts`, `OrigemLeadBadge`,
 `/origem-prm` com filtro server-side, card no Dashboard, exibição somente
@@ -114,9 +114,9 @@ Minitab ainda não foi fornecido**.
 
 ### 5. Áreas cumulativas e senioridade
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | ✖ | ~ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | ✖   | ~   | ✖   |
 
 **Evidência.** `areaClassifier.ts`, `explicarClassificacaoCargo.ts`
 (confiança, evidências, ambiguidade, `areasNaoPersistidas`), senioridade
@@ -138,9 +138,9 @@ honesta sobre isso, mas a limitação continua inteira.
 
 ### 6. Importação e vínculo de empresas
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | ~ | ~ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | ~   | ~   | ✖   |
 
 **Evidência.** `vinculoEmpresa.ts` classifica em confirmada / provável /
 possível / ambígua / não encontrada, com evidências e até 3 candidatos. Só
@@ -182,9 +182,9 @@ precisa do universo), mas é o fluxo mais lento do sistema.
 
 ### 7. CSV da extensão Scr
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | — | ✔ | ✔ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | —   | ✔   | ✔   |
 
 **Evidência.** Ordem e nomes de coluna exatos; `Prioridade = Média`;
 `Serviço/Produto = SIMUL8`; `Status abordagem = Não abordado`; UTF-8 com BOM.
@@ -205,9 +205,9 @@ Agora travado por teste que compara o array de cabeçalhos real.
 
 ### 8. Filtro semântico (Scr)
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | — | ✔ | ✔ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | —   | ✔   | ✔   |
 
 **Evidência.** `semantica.js` com 19 grupos multilíngues, preset SIMUL8 por
 referência de grupo, classificação Incluído / Revisar / Excluído, nenhuma
@@ -217,9 +217,9 @@ exclusão silenciosa (tudo com motivo). 150 testes.
 
 ### 9. Reconhecimento de contatos
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | — | ✔ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | —   | ✔   | ✖   |
 
 **Evidência.** `resolverContato.ts` decide o caminho operacional da extensão
 (commit `98cb9a9`); paridade CRM ↔ extensão em 24 casos; desempate por nome
@@ -236,9 +236,9 @@ fixtures cobrem as formas de DOM, não a página servida hoje.
 
 ### 10. Sincronização CRM ↔ extensão
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | — | ✔ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | —   | ✔   | ✖   |
 
 **Evidência.** Quatro blocos gerados, cada um com teste de defasagem:
 `STATUS_CONTATO`, `AREA_CONTATO`, `CADENCIA_CONTATO`, `MODELO_COMERCIAL`
@@ -251,9 +251,9 @@ cadência divergia (`"Não aceitou"` faltava) e foi corrigida em `4e17d2c`.
 
 ### 11. Duplicados
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | ✖ | ~ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | ✖   | ~   | ✖   |
 
 **Evidência — contatos.** `duplicados.ts` (union-find, 19 testes: nome sozinho
 não agrupa, sufixo geracional não agrupa, acento normalizado, conflito impede
@@ -295,9 +295,9 @@ uma empresa carrega a carteira inteira de contatos.
 
 ### 12. Indicadores e contadores
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | ✔ | — | ~ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | ✔   | —   | ~   | ✖   |
 
 **Evidência.** Cards de empresa e de contato com paridade testada; os três
 conjuntos de abordagem **particionam** os status oficiais (teste); apresentação
@@ -312,9 +312,9 @@ página carregada. Depende da proposta B.
 
 ### 13. Segurança e implantação controlada
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | — | ✔ | ~ | ✖ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | —   | ✔   | ~   | ✖   |
 
 **Evidência.** RLS exige autenticação; `service_role` nunca no cliente; nenhuma
 credencial no repositório; gravação da extensão bloqueada por flag; `.gitignore`
@@ -332,9 +332,9 @@ validação; o asset oficial da Minitab continua pendente.
 
 ### 14. Caveman permanente
 
-| D | U | P | V | Pub |
-|---|---|---|---|---|
-| ✔ | — | ✔ | ✔ | ✔ |
+| D   | U   | P   | V   | Pub |
+| --- | --- | --- | --- | --- |
+| ✔   | —   | ✔   | ✔   | ✔   |
 
 **Evidência.** `~/.claude/skills/caveman/SKILL.md` instalada, regra permanente em
 `~/.claude/CLAUDE.md`, memória `caveman-sempre-ativo.md`. Ativa desde a
@@ -344,22 +344,22 @@ instalação, incluindo esta resposta.
 
 ## Resumo por camada
 
-| Bloco | D | U | P | V | Pub |
-|---|---|---|---|---|---|
-| 1 controle comercial | ✔ | ✔ | ~ | ~ | ✖ |
-| 2 verificações | ✔ | ✔ | ✔ | ~ | ✖ |
-| 3 visualização | ✔ | ✔ | — | ~ | ✖ |
-| 4 origem PRM | ✔ | ✔ | ✔ | ✔ | ✖ |
-| 5 áreas/senioridade | ✔ | ✔ | ✖ | ~ | ✖ |
-| 6 importação/empresas (alias sem persistência) | ✔ | ✔ | ~ | ~ | ✖ |
-| 7 CSV Scr | ✔ | ✔ | — | ✔ | ✔ |
-| 8 filtro semântico | ✔ | ✔ | — | ✔ | ✔ |
-| 9 reconhecimento | ✔ | ✔ | — | ✔ | ✖ |
-| 10 sincronização | ✔ | ✔ | — | ✔ | ✖ |
-| 11 duplicados (contatos **e** empresas) | ✔ | ✔ | ✖ | ~ | ✖ |
-| 12 indicadores | ✔ | ✔ | — | ~ | ✖ |
-| 13 segurança | ✔ | — | ✔ | ~ | ✖ |
-| 14 Caveman | ✔ | — | ✔ | ✔ | ✔ |
+| Bloco                                          | D   | U   | P   | V   | Pub |
+| ---------------------------------------------- | --- | --- | --- | --- | --- |
+| 1 controle comercial                           | ✔   | ✔   | ~   | ~   | ✖   |
+| 2 verificações                                 | ✔   | ✔   | ✔   | ~   | ✖   |
+| 3 visualização                                 | ✔   | ✔   | —   | ~   | ✖   |
+| 4 origem PRM                                   | ✔   | ✔   | ✔   | ✔   | ✖   |
+| 5 áreas/senioridade                            | ✔   | ✔   | ✖   | ~   | ✖   |
+| 6 importação/empresas (alias sem persistência) | ✔   | ✔   | ~   | ~   | ✖   |
+| 7 CSV Scr                                      | ✔   | ✔   | —   | ✔   | ✔   |
+| 8 filtro semântico                             | ✔   | ✔   | —   | ✔   | ✔   |
+| 9 reconhecimento                               | ✔   | ✔   | —   | ✔   | ✖   |
+| 10 sincronização                               | ✔   | ✔   | —   | ✔   | ✖   |
+| 11 duplicados (contatos **e** empresas)        | ✔   | ✔   | ✖   | ~   | ✖   |
+| 12 indicadores                                 | ✔   | ✔   | —   | ~   | ✖   |
+| 13 segurança                                   | ✔   | —   | ✔   | ~   | ✖   |
+| 14 Caveman                                     | ✔   | —   | ✔   | ✔   | ✔   |
 
 **Leitura honesta:** domínio e UI estão praticamente completos. O que trava o
 projeto não é código — é **persistência** (propostas A, C, D, F não autorizadas)

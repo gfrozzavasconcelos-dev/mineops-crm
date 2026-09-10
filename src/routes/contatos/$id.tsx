@@ -819,7 +819,11 @@ function ContatoDetailPage() {
                     }
                     if (edit.status === "Em agendamento" && edit.status !== contato?.status) {
                       conflitoEmpresa.solicitarTransicao(
-                        { contatoId: id, empresaId: contato?.empresa_id ?? null, novoStatus: edit.status },
+                        {
+                          contatoId: id,
+                          empresaId: contato?.empresa_id ?? null,
+                          novoStatus: edit.status,
+                        },
                         () => saveMut.mutate(edit),
                       );
                       return;
@@ -904,399 +908,413 @@ function ContatoDetailPage() {
 
       <Tabs value={aba} onValueChange={(v) => setAba(v as typeof aba)}>
         <TabsList variant="primary">
-          <TabsTrigger value="visao-geral" variant="primary">Visão geral</TabsTrigger>
-          <TabsTrigger value="atividades" variant="primary">Atividades</TabsTrigger>
-          <TabsTrigger value="mensagens" variant="primary">Mensagens</TabsTrigger>
-          <TabsTrigger value="historico" variant="primary">Histórico</TabsTrigger>
+          <TabsTrigger value="visao-geral" variant="primary">
+            Visão geral
+          </TabsTrigger>
+          <TabsTrigger value="atividades" variant="primary">
+            Atividades
+          </TabsTrigger>
+          <TabsTrigger value="mensagens" variant="primary">
+            Mensagens
+          </TabsTrigger>
+          <TabsTrigger value="historico" variant="primary">
+            Histórico
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="visao-geral" className="pt-4">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Dados principais</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm space-y-3">
-            <FieldGroup label="Contato">
-              <Field label="Empresa">
-                <InlineSelect
-                  value={contato.empresa_id ?? ""}
-                  placeholder="Selecionar"
-                  options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
-                  disabled={salvandoCampo.has("empresa_id")}
-                  ariaLabel="Alterar empresa"
-                  onSave={(v) => salvarCampo("empresa_id", { empresa_id: v })}
-                />
-              </Field>
-              <Field label="Cargo">
-                <InlineText
-                  value={contato.cargo}
-                  disabled={salvandoCampo.has("cargo")}
-                  onSave={(v) => {
-                    const cargoNovo = v.trim();
-                    if (!cargoNovo) {
-                      toast.error("Cargo não pode ficar vazio");
-                      return;
-                    }
-                    // Ao editar o cargo, recalcula e aplica a sugestão de área — mas
-                    // sempre avisando (nunca troca em silêncio); o campo Área abaixo
-                    // continua editável para o usuário corrigir manualmente se precisar.
-                    const areaSugerida = inferirAreaPorCargo(cargoNovo);
-                    salvarCampo("cargo", { cargo: cargoNovo, area: areaSugerida });
-                    toast.info(
-                      `Área atualizada automaticamente para "${areaSugerida}" com base no novo cargo. Ajuste abaixo se necessário.`,
-                    );
-                  }}
-                />
-              </Field>
-              <Field label="Área principal">
-                <InlineSelect
-                  value={contato.area ?? ""}
-                  placeholder="Selecionar"
-                  options={AREAS.map((a) => ({ value: a, label: a }))}
-                  disabled={salvandoCampo.has("area")}
-                  ariaLabel="Alterar área"
-                  onSave={(v) => salvarCampo("area", { area: v })}
-                />
-              </Field>
-              {/* ÁREAS CUMULATIVAS: um contato pode pertencer a várias ao mesmo
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Dados principais</CardTitle>
+              </CardHeader>
+              <CardContent className="text-sm space-y-3">
+                <FieldGroup label="Contato">
+                  <Field label="Empresa">
+                    <InlineSelect
+                      value={contato.empresa_id ?? ""}
+                      placeholder="Selecionar"
+                      options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
+                      disabled={salvandoCampo.has("empresa_id")}
+                      ariaLabel="Alterar empresa"
+                      onSave={(v) => salvarCampo("empresa_id", { empresa_id: v })}
+                    />
+                  </Field>
+                  <Field label="Cargo">
+                    <InlineText
+                      value={contato.cargo}
+                      disabled={salvandoCampo.has("cargo")}
+                      onSave={(v) => {
+                        const cargoNovo = v.trim();
+                        if (!cargoNovo) {
+                          toast.error("Cargo não pode ficar vazio");
+                          return;
+                        }
+                        // Ao editar o cargo, recalcula e aplica a sugestão de área — mas
+                        // sempre avisando (nunca troca em silêncio); o campo Área abaixo
+                        // continua editável para o usuário corrigir manualmente se precisar.
+                        const areaSugerida = inferirAreaPorCargo(cargoNovo);
+                        salvarCampo("cargo", { cargo: cargoNovo, area: areaSugerida });
+                        toast.info(
+                          `Área atualizada automaticamente para "${areaSugerida}" com base no novo cargo. Ajuste abaixo se necessário.`,
+                        );
+                      }}
+                    />
+                  </Field>
+                  <Field label="Área principal">
+                    <InlineSelect
+                      value={contato.area ?? ""}
+                      placeholder="Selecionar"
+                      options={AREAS.map((a) => ({ value: a, label: a }))}
+                      disabled={salvandoCampo.has("area")}
+                      ariaLabel="Alterar área"
+                      onSave={(v) => salvarCampo("area", { area: v })}
+                    />
+                  </Field>
+                  {/* ÁREAS CUMULATIVAS: um contato pode pertencer a várias ao mesmo
                   tempo ("Gerente de Planejamento e Projetos"). Derivadas da área
                   principal (que pode ser manual e NUNCA é descartada) mais o que
                   o cargo sustenta — ver areasEfetivasContato. Só aparece quando
                   há mais de uma, para não repetir a linha acima. */}
-              {areasContato.length > 1 && (
-                <Field label="Áreas">
-                  <span className="flex flex-wrap gap-1">
-                    {areasContato.map((a) => {
-                      const naoSalva = areasNaoPersistidas.includes(a);
-                      return (
-                        <Badge
-                          key={a}
-                          variant="outline"
-                          className={
-                            a === contato.area
-                              ? "bg-primary/10 border-primary/30"
-                              : naoSalva
-                                ? "border-dashed text-muted-foreground"
-                                : ""
-                          }
-                          title={
-                            a === contato.area
-                              ? "Área principal — é a única salva no cadastro, exportada e usada nos filtros"
-                              : naoSalva
-                                ? "Identificada no cargo, mas NÃO salva no cadastro — hoje só é possível guardar uma área por contato"
-                                : "Área identificada no cargo"
-                          }
-                        >
-                          {a}
-                          {naoSalva && <span aria-hidden="true"> *</span>}
-                        </Badge>
-                      );
-                    })}
-                  </span>
-                  {/* A limitação fica em TEXTO, não só no tooltip: quem vê três
+                  {areasContato.length > 1 && (
+                    <Field label="Áreas">
+                      <span className="flex flex-wrap gap-1">
+                        {areasContato.map((a) => {
+                          const naoSalva = areasNaoPersistidas.includes(a);
+                          return (
+                            <Badge
+                              key={a}
+                              variant="outline"
+                              className={
+                                a === contato.area
+                                  ? "bg-primary/10 border-primary/30"
+                                  : naoSalva
+                                    ? "border-dashed text-muted-foreground"
+                                    : ""
+                              }
+                              title={
+                                a === contato.area
+                                  ? "Área principal — é a única salva no cadastro, exportada e usada nos filtros"
+                                  : naoSalva
+                                    ? "Identificada no cargo, mas NÃO salva no cadastro — hoje só é possível guardar uma área por contato"
+                                    : "Área identificada no cargo"
+                              }
+                            >
+                              {a}
+                              {naoSalva && <span aria-hidden="true"> *</span>}
+                            </Badge>
+                          );
+                        })}
+                      </span>
+                      {/* A limitação fica em TEXTO, não só no tooltip: quem vê três
                       badges assume que as três estão no cadastro, e agiria sobre
                       uma informação que a exportação e os filtros não têm. */}
-                  {areasNaoPersistidas.length > 0 && (
-                    <span className="block text-xs text-muted-foreground mt-1">
-                      * {areasNaoPersistidas.join(", ")} —{" "}
-                      {areasNaoPersistidas.length === 1 ? "identificada" : "identificadas"} no
-                      cargo, mas não {areasNaoPersistidas.length === 1 ? "salva" : "salvas"}: hoje o
-                      cadastro guarda uma área só, então essas não aparecem na exportação nem nos
-                      filtros.
+                      {areasNaoPersistidas.length > 0 && (
+                        <span className="block text-xs text-muted-foreground mt-1">
+                          * {areasNaoPersistidas.join(", ")} —{" "}
+                          {areasNaoPersistidas.length === 1 ? "identificada" : "identificadas"} no
+                          cargo, mas não {areasNaoPersistidas.length === 1 ? "salva" : "salvas"}:
+                          hoje o cadastro guarda uma área só, então essas não aparecem na exportação
+                          nem nos filtros.
+                        </span>
+                      )}
+                    </Field>
+                  )}
+                  <Field label="Senioridade">
+                    <span
+                      title={
+                        contato.senioridade
+                          ? undefined
+                          : "Senioridade sugerida automaticamente a partir do cargo — clique para ajustar"
+                      }
+                    >
+                      <InlineSelect
+                        value={
+                          contato.senioridade ||
+                          classificarSenioridadeContato({
+                            cargo: contato.cargo,
+                            areaOriginal: contato.area,
+                            observacoes: contato.observacoes,
+                          })
+                        }
+                        placeholder="Selecionar"
+                        options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
+                        disabled={salvandoCampo.has("senioridade")}
+                        ariaLabel="Alterar senioridade"
+                        onSave={(v) => salvarCampo("senioridade", { senioridade: v })}
+                      />
                     </span>
-                  )}
-                </Field>
-              )}
-              <Field label="Senioridade">
-                <span
-                  title={
-                    contato.senioridade
-                      ? undefined
-                      : "Senioridade sugerida automaticamente a partir do cargo — clique para ajustar"
-                  }
-                >
-                  <InlineSelect
-                    value={
-                      contato.senioridade ||
-                      classificarSenioridadeContato({
-                        cargo: contato.cargo,
-                        areaOriginal: contato.area,
-                        observacoes: contato.observacoes,
-                      })
-                    }
-                    placeholder="Selecionar"
-                    options={SENIORIDADES.map((s) => ({ value: s, label: s }))}
-                    disabled={salvandoCampo.has("senioridade")}
-                    ariaLabel="Alterar senioridade"
-                    onSave={(v) => salvarCampo("senioridade", { senioridade: v })}
-                  />
-                </span>
-              </Field>
-              <Field label="LinkedIn">
-                <InlineText
-                  value={contato.linkedin}
-                  placeholder="—"
-                  disabled={salvandoCampo.has("linkedin")}
-                  onSave={(v) => {
-                    const trimmed = v.trim();
-                    if (!trimmed) {
-                      salvarCampo("linkedin", { linkedin: null, linkedin_normalizado: null });
-                      return;
-                    }
-                    if (!isValidUrl(trimmed)) {
-                      toast.error(
-                        "LinkedIn deve ser uma URL válida (ex: https://linkedin.com/in/...)",
-                      );
-                      return;
-                    }
-                    // Grava também linkedin_normalizado (fonte única:
-                    // normalizarUrlLinkedin, linkedinIdentity.ts) — sem isso, o
-                    // valor digitado/colado manualmente aqui fica invisível
-                    // para a LinkedIn Profile Extension (nível 1 de busca) até
-                    // alguém rodar o backfill manual. Perfis que não são
-                    // /in/<slug> (URL de empresa, texto solto etc.) gravam a
-                    // URL exatamente como digitada e linkedin_normalizado
-                    // fica null — mesmo comportamento de antes para esse caso.
-                    const normalizado = normalizarUrlLinkedin(trimmed);
-                    salvarCampo("linkedin", {
-                      linkedin: normalizado.valido ? normalizado.urlCanonica : trimmed,
-                      linkedin_normalizado: normalizado.slugCanonico,
-                    });
-                  }}
-                />
-              </Field>
-              <Field label="E-mail">
-                <InlineText
-                  value={contato.email}
-                  placeholder="—"
-                  disabled={salvandoCampo.has("email")}
-                  onSave={(v) => {
-                    const trimmed = v.trim();
-                    if (trimmed && !isValidEmail(trimmed)) {
-                      toast.error("E-mail em formato inválido");
-                      return;
-                    }
-                    salvarCampo("email", { email: trimmed || null });
-                  }}
-                />
-              </Field>
-              <Field label="Telefone">
-                <InlineText
-                  value={contato.telefone}
-                  placeholder="—"
-                  disabled={salvandoCampo.has("telefone")}
-                  onSave={(v) => salvarCampo("telefone", { telefone: v.trim() || null })}
-                />
-              </Field>
-            </FieldGroup>
-
-            <FieldGroup label="Status comercial">
-              <Field label="Status da abordagem">
-                <InlineSelect
-                  value={contato.status}
-                  options={getOpcoesStatusComLegado(contato.status).map((s) => ({
-                    value: s,
-                    label: s,
-                  }))}
-                  disabled={salvandoCampo.has("status")}
-                  ariaLabel="Alterar status da abordagem"
-                  onSave={(v) => {
-                    if (v === "Perdido") {
-                      const patch = aplicarRegraFollowupPorStatus(contato, v);
-                      setPerdaPendente({ patch, statusAnterior: contato.status });
-                      return;
-                    }
-                    conflitoEmpresa.solicitarTransicao(
-                      { contatoId: id, empresaId: contato.empresa_id, novoStatus: v },
-                      () => {
-                        const patch = aplicarRegraFollowupPorStatus(contato, v);
-                        salvarCampo("status", { ...patch, historicoStatusAnterior: contato.status });
-                      },
-                    );
-                  }}
-                />
-              </Field>
-              {isContatoEncerrado(contato) && (
-                <>
-                  <Field label="Motivo da perda">
-                    <InlineMultiSelect
-                      value={contato.perda_motivos ?? []}
-                      options={MOTIVOS_PERDA}
-                      labels={MOTIVO_PERDA_LABEL}
-                      align="start"
-                      disabled={salvandoCampo.has("perda_motivos")}
-                      ariaLabel="Alterar motivo da perda"
-                      onSave={(v) => salvarCampo("perda_motivos", { perda_motivos: v })}
-                    />
                   </Field>
-                  <Field label="Observação da perda">
+                  <Field label="LinkedIn">
                     <InlineText
-                      value={contato.motivo_perda}
+                      value={contato.linkedin}
                       placeholder="—"
-                      disabled={salvandoCampo.has("motivo_perda")}
-                      onSave={(v) => salvarCampo("motivo_perda", { motivo_perda: v || null })}
+                      disabled={salvandoCampo.has("linkedin")}
+                      onSave={(v) => {
+                        const trimmed = v.trim();
+                        if (!trimmed) {
+                          salvarCampo("linkedin", { linkedin: null, linkedin_normalizado: null });
+                          return;
+                        }
+                        if (!isValidUrl(trimmed)) {
+                          toast.error(
+                            "LinkedIn deve ser uma URL válida (ex: https://linkedin.com/in/...)",
+                          );
+                          return;
+                        }
+                        // Grava também linkedin_normalizado (fonte única:
+                        // normalizarUrlLinkedin, linkedinIdentity.ts) — sem isso, o
+                        // valor digitado/colado manualmente aqui fica invisível
+                        // para a LinkedIn Profile Extension (nível 1 de busca) até
+                        // alguém rodar o backfill manual. Perfis que não são
+                        // /in/<slug> (URL de empresa, texto solto etc.) gravam a
+                        // URL exatamente como digitada e linkedin_normalizado
+                        // fica null — mesmo comportamento de antes para esse caso.
+                        const normalizado = normalizarUrlLinkedin(trimmed);
+                        salvarCampo("linkedin", {
+                          linkedin: normalizado.valido ? normalizado.urlCanonica : trimmed,
+                          linkedin_normalizado: normalizado.slugCanonico,
+                        });
+                      }}
                     />
                   </Field>
-                </>
-              )}
-              <Field label="Prioridade">
-                <InlineSelect
-                  value={contato.prioridade}
-                  options={PRIORIDADE_CONTATO.map((s) => ({ value: s, label: s }))}
-                  disabled={salvandoCampo.has("prioridade")}
-                  ariaLabel="Alterar prioridade"
-                  onSave={(v) => salvarCampo("prioridade", { prioridade: v })}
-                />
-              </Field>
-              <Field label="Origem do lead">
-                <InlineSelect
-                  value={contato.fonte ?? "none"}
-                  placeholder="Selecionar"
-                  options={[
-                    { value: "none", label: "Não informada" },
-                    ...FONTES.map((f) => ({ value: f, label: f })),
-                  ]}
-                  disabled={salvandoCampo.has("fonte")}
-                  ariaLabel="Alterar origem do lead"
-                  onSave={(v) => salvarCampo("fonte", { fonte: v === "none" ? null : v })}
-                />
-              </Field>
-              <Field label="Serviço/Produto">
-                <InlineMultiSelect
-                  value={contato.servicos_produtos ?? []}
-                  options={SERVICOS_PRODUTOS_CONTATO}
-                  emptyLabel="Não definido"
-                  align="start"
-                  disabled={salvandoCampo.has("servicos_produtos")}
-                  ariaLabel="Alterar Serviço/Produto"
-                  onSave={(v) =>
-                    salvarCampo("servicos_produtos", {
-                      servicos_produtos: normalizarArrayServicosProduto(v),
-                    })
-                  }
-                />
-              </Field>
-              <Field label="Canais de conversa">
-                <InlineMultiSelect
-                  value={contato.canais_conversa ?? []}
-                  options={CANAIS_CONVERSA}
-                  disabled={salvandoCampo.has("canais_conversa")}
-                  ariaLabel="Alterar canais de conversa"
-                  onSave={(v) => salvarCampo("canais_conversa", { canais_conversa: v })}
-                />
-              </Field>
-              <Field label="Responsável">
-                <InlineSelect
-                  value={contato.responsavel_id ?? "none"}
-                  options={[
-                    { value: "none", label: "Sem responsável" },
-                    ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
-                  ]}
-                  disabled={salvandoCampo.has("responsavel_id")}
-                  ariaLabel="Alterar responsável"
-                  onSave={(v) =>
-                    salvarCampo("responsavel_id", { responsavel_id: v === "none" ? null : v })
-                  }
-                />
-              </Field>
-            </FieldGroup>
+                  <Field label="E-mail">
+                    <InlineText
+                      value={contato.email}
+                      placeholder="—"
+                      disabled={salvandoCampo.has("email")}
+                      onSave={(v) => {
+                        const trimmed = v.trim();
+                        if (trimmed && !isValidEmail(trimmed)) {
+                          toast.error("E-mail em formato inválido");
+                          return;
+                        }
+                        salvarCampo("email", { email: trimmed || null });
+                      }}
+                    />
+                  </Field>
+                  <Field label="Telefone">
+                    <InlineText
+                      value={contato.telefone}
+                      placeholder="—"
+                      disabled={salvandoCampo.has("telefone")}
+                      onSave={(v) => salvarCampo("telefone", { telefone: v.trim() || null })}
+                    />
+                  </Field>
+                </FieldGroup>
 
-            <FieldGroup label="Datas e follow-up">
-              <Field label="1ª abordagem">
-                <InlineText
-                  type="date"
-                  value={contato.data_primeira_abordagem}
-                  disabled={salvandoCampo.has("data_primeira_abordagem")}
-                  onSave={(v) =>
-                    salvarCampo("data_primeira_abordagem", { data_primeira_abordagem: v || null })
-                  }
-                />
-              </Field>
-              <Field label="Última interação">
-                <InlineText
-                  type="date"
-                  value={contato.data_ultima_interacao}
-                  disabled={salvandoCampo.has("data_ultima_interacao")}
-                  onSave={(v) =>
-                    salvarCampo("data_ultima_interacao", { data_ultima_interacao: v || null })
-                  }
-                />
-              </Field>
-              <Field label="Próximo follow-up">
-                <InlineText
-                  type="date"
-                  value={contato.proximo_followup}
-                  disabled={salvandoCampo.has("proximo_followup")}
-                  valueClassName={vencido ? "text-destructive font-medium" : ""}
-                  onSave={(v) => salvarCampo("proximo_followup", { proximo_followup: v || null })}
-                />
-              </Field>
-            </FieldGroup>
-          </CardContent>
-        </Card>
+                <FieldGroup label="Status comercial">
+                  <Field label="Status da abordagem">
+                    <InlineSelect
+                      value={contato.status}
+                      options={getOpcoesStatusComLegado(contato.status).map((s) => ({
+                        value: s,
+                        label: s,
+                      }))}
+                      disabled={salvandoCampo.has("status")}
+                      ariaLabel="Alterar status da abordagem"
+                      onSave={(v) => {
+                        if (v === "Perdido") {
+                          const patch = aplicarRegraFollowupPorStatus(contato, v);
+                          setPerdaPendente({ patch, statusAnterior: contato.status });
+                          return;
+                        }
+                        conflitoEmpresa.solicitarTransicao(
+                          { contatoId: id, empresaId: contato.empresa_id, novoStatus: v },
+                          () => {
+                            const patch = aplicarRegraFollowupPorStatus(contato, v);
+                            salvarCampo("status", {
+                              ...patch,
+                              historicoStatusAnterior: contato.status,
+                            });
+                          },
+                        );
+                      }}
+                    />
+                  </Field>
+                  {isContatoEncerrado(contato) && (
+                    <>
+                      <Field label="Motivo da perda">
+                        <InlineMultiSelect
+                          value={contato.perda_motivos ?? []}
+                          options={MOTIVOS_PERDA}
+                          labels={MOTIVO_PERDA_LABEL}
+                          align="start"
+                          disabled={salvandoCampo.has("perda_motivos")}
+                          ariaLabel="Alterar motivo da perda"
+                          onSave={(v) => salvarCampo("perda_motivos", { perda_motivos: v })}
+                        />
+                      </Field>
+                      <Field label="Observação da perda">
+                        <InlineText
+                          value={contato.motivo_perda}
+                          placeholder="—"
+                          disabled={salvandoCampo.has("motivo_perda")}
+                          onSave={(v) => salvarCampo("motivo_perda", { motivo_perda: v || null })}
+                        />
+                      </Field>
+                    </>
+                  )}
+                  <Field label="Prioridade">
+                    <InlineSelect
+                      value={contato.prioridade}
+                      options={PRIORIDADE_CONTATO.map((s) => ({ value: s, label: s }))}
+                      disabled={salvandoCampo.has("prioridade")}
+                      ariaLabel="Alterar prioridade"
+                      onSave={(v) => salvarCampo("prioridade", { prioridade: v })}
+                    />
+                  </Field>
+                  <Field label="Origem do lead">
+                    <InlineSelect
+                      value={contato.fonte ?? "none"}
+                      placeholder="Selecionar"
+                      options={[
+                        { value: "none", label: "Não informada" },
+                        ...FONTES.map((f) => ({ value: f, label: f })),
+                      ]}
+                      disabled={salvandoCampo.has("fonte")}
+                      ariaLabel="Alterar origem do lead"
+                      onSave={(v) => salvarCampo("fonte", { fonte: v === "none" ? null : v })}
+                    />
+                  </Field>
+                  <Field label="Serviço/Produto">
+                    <InlineMultiSelect
+                      value={contato.servicos_produtos ?? []}
+                      options={SERVICOS_PRODUTOS_CONTATO}
+                      emptyLabel="Não definido"
+                      align="start"
+                      disabled={salvandoCampo.has("servicos_produtos")}
+                      ariaLabel="Alterar Serviço/Produto"
+                      onSave={(v) =>
+                        salvarCampo("servicos_produtos", {
+                          servicos_produtos: normalizarArrayServicosProduto(v),
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label="Canais de conversa">
+                    <InlineMultiSelect
+                      value={contato.canais_conversa ?? []}
+                      options={CANAIS_CONVERSA}
+                      disabled={salvandoCampo.has("canais_conversa")}
+                      ariaLabel="Alterar canais de conversa"
+                      onSave={(v) => salvarCampo("canais_conversa", { canais_conversa: v })}
+                    />
+                  </Field>
+                  <Field label="Responsável">
+                    <InlineSelect
+                      value={contato.responsavel_id ?? "none"}
+                      options={[
+                        { value: "none", label: "Sem responsável" },
+                        ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
+                      ]}
+                      disabled={salvandoCampo.has("responsavel_id")}
+                      ariaLabel="Alterar responsável"
+                      onSave={(v) =>
+                        salvarCampo("responsavel_id", { responsavel_id: v === "none" ? null : v })
+                      }
+                    />
+                  </Field>
+                </FieldGroup>
 
-        <div className="space-y-4">
-          {isContatoEncerrado(contato) &&
-            (contato.perda_motivos?.length || contato.motivo_perda || ultimaPerda) && (
-              <Card>
+                <FieldGroup label="Datas e follow-up">
+                  <Field label="1ª abordagem">
+                    <InlineText
+                      type="date"
+                      value={contato.data_primeira_abordagem}
+                      disabled={salvandoCampo.has("data_primeira_abordagem")}
+                      onSave={(v) =>
+                        salvarCampo("data_primeira_abordagem", {
+                          data_primeira_abordagem: v || null,
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label="Última interação">
+                    <InlineText
+                      type="date"
+                      value={contato.data_ultima_interacao}
+                      disabled={salvandoCampo.has("data_ultima_interacao")}
+                      onSave={(v) =>
+                        salvarCampo("data_ultima_interacao", { data_ultima_interacao: v || null })
+                      }
+                    />
+                  </Field>
+                  <Field label="Próximo follow-up">
+                    <InlineText
+                      type="date"
+                      value={contato.proximo_followup}
+                      disabled={salvandoCampo.has("proximo_followup")}
+                      valueClassName={vencido ? "text-destructive font-medium" : ""}
+                      onSave={(v) =>
+                        salvarCampo("proximo_followup", { proximo_followup: v || null })
+                      }
+                    />
+                  </Field>
+                </FieldGroup>
+              </CardContent>
+            </Card>
+
+            <div className="space-y-4">
+              {isContatoEncerrado(contato) &&
+                (contato.perda_motivos?.length || contato.motivo_perda || ultimaPerda) && (
+                  <Card>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base">Perda comercial</CardTitle>
+                    </CardHeader>
+                    <CardContent className="text-sm space-y-3">
+                      {!!contato.perda_motivos?.length && (
+                        <div>
+                          <div className="text-xs text-muted-foreground">Motivo</div>
+                          <div>
+                            {contato.perda_motivos
+                              .map((m) => MOTIVO_PERDA_LABEL[m as MotivoPerda] ?? m)
+                              .join(", ")}
+                          </div>
+                        </div>
+                      )}
+                      {contato.motivo_perda && (
+                        <div>
+                          <div className="text-xs text-muted-foreground">Observação</div>
+                          <div className="whitespace-pre-wrap">{contato.motivo_perda}</div>
+                        </div>
+                      )}
+                      {ultimaPerda?.data_transicao && (
+                        <div>
+                          <div className="text-xs text-muted-foreground">Data</div>
+                          <div>{formatDateBR(ultimaPerda.data_transicao)}</div>
+                        </div>
+                      )}
+                      {ultimaPerda?.responsavel_id && respMap[ultimaPerda.responsavel_id] && (
+                        <div>
+                          <div className="text-xs text-muted-foreground">
+                            Responsável pela alteração
+                          </div>
+                          <div>{respMap[ultimaPerda.responsavel_id]}</div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
+              <Card
+                id="observacoes"
+                className={
+                  observacaoDestacada ? "ring-2 ring-accent transition-shadow" : "transition-shadow"
+                }
+              >
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-base">Perda comercial</CardTitle>
+                  <CardTitle className="text-base">Observações</CardTitle>
                 </CardHeader>
-                <CardContent className="text-sm space-y-3">
-                  {!!contato.perda_motivos?.length && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">Motivo</div>
-                      <div>
-                        {contato.perda_motivos
-                          .map((m) => MOTIVO_PERDA_LABEL[m as MotivoPerda] ?? m)
-                          .join(", ")}
-                      </div>
-                    </div>
-                  )}
-                  {contato.motivo_perda && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">Observação</div>
-                      <div className="whitespace-pre-wrap">{contato.motivo_perda}</div>
-                    </div>
-                  )}
-                  {ultimaPerda?.data_transicao && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">Data</div>
-                      <div>{formatDateBR(ultimaPerda.data_transicao)}</div>
-                    </div>
-                  )}
-                  {ultimaPerda?.responsavel_id && respMap[ultimaPerda.responsavel_id] && (
-                    <div>
-                      <div className="text-xs text-muted-foreground">
-                        Responsável pela alteração
-                      </div>
-                      <div>{respMap[ultimaPerda.responsavel_id]}</div>
-                    </div>
-                  )}
+                <CardContent className="text-sm">
+                  <InlineTextarea
+                    value={contato.observacoes}
+                    onSave={(v) => salvarCampo("observacoes", { observacoes: v || null })}
+                  />
                 </CardContent>
               </Card>
-            )}
-
-          <Card
-            id="observacoes"
-            className={
-              observacaoDestacada ? "ring-2 ring-accent transition-shadow" : "transition-shadow"
-            }
-          >
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Observações</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm">
-              <InlineTextarea
-                value={contato.observacoes}
-                onSave={(v) => salvarCampo("observacoes", { observacoes: v || null })}
-              />
-            </CardContent>
-          </Card>
-
-        </div>
-      </div>
+            </div>
+          </div>
         </TabsContent>
 
         <TabsContent value="atividades" className="pt-4 space-y-4">

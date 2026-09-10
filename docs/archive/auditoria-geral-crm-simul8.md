@@ -26,6 +26,7 @@ ficam presas em "Carregando…" ou mascaram erro como "vazio") e a **segurança*
 (RLS aberta — já conhecida, mas vale reforçar).
 
 **Principais riscos:**
+
 1. A exportação de Contatos em `/importar` carrega só os primeiros 1000 de 2866
    contatos (sem paginação) — quem usa esse botão pensando estar exportando a base
    toda está, na prática, perdendo ~65% dos dados silenciosamente.
@@ -53,24 +54,24 @@ base num número ou numa exportação incompleta.
 
 ## 2. Matriz de achados
 
-| ID | Módulo | Tipo | Severidade | Impacto comercial | Esforço | Risco de mexer |
-|---|---|---|---|---|---|---|
-| F-01 | Importar/Exportar | Dados / Bug | **Crítica** | Exportação de contatos incompleta e enganosa | Baixo | Baixo |
-| F-02 | Oportunidades / Importar | Regra comercial / Bug | **Crítica** | Pipeline com valor inflado por registros invisíveis | Baixo | Baixo |
-| F-03 | Segurança / Supabase | Segurança | Alta | Exposição total de dados comerciais via anon key | Alto (decisão de produto) | Alto |
-| F-04 | Importar/Exportar | Dados | Alta | Risco de contatos duplicados sem empresa/LinkedIn | Médio | Baixo |
-| F-05 | Dashboard / Empresas / Contatos / Negócios (detalhe) | Bug / Usabilidade | Alta | Tela presa em "Carregando…" sem explicação ao usuário | Baixo | Baixo |
-| F-06 | Dashboard | Bug | Alta | Números do Dashboard podem cair para 0 silenciosamente em erro de rede | Baixo | Baixo |
-| F-09 | Contatos / Tarefas / Oportunidades / Negócios / Interações | Arquitetura / Bug | Alta (agravado por F-perf anterior) | Dropdown de contato pode faltar `empresa_id` por até 30s após navegação | Baixo | Baixo |
-| F-07 | Contatos (classificação) | Arquitetura / Regra comercial | Média | Sugestão de prioridade pode divergir da classificação oficial | Médio | Médio |
-| F-08 | Contatos / Empresas / Negócios (arquivos) | Arquitetura | Média | Maior custo/risco de manutenção, não afeta usuário final | Alto | Médio |
-| F-10 | Oportunidades / Negócios | Performance / Arquitetura | Baixa (hoje) | Nenhum hoje — risco cresce com o volume | Médio | Médio |
-| F-11 | StatusBadge | Dados / Arquitetura | Baixa | Nenhum funcional — clareza de código | Baixo | Baixo |
-| F-12 | Contatos (schema) | Dados | Baixa | Nenhum — campo morto | Baixo | Baixo |
-| F-13 | Configurações | Usabilidade / Produto | Baixa/Média | Status não é autoadministrável como o CLAUDE.md prevê | Alto | Médio |
-| F-14 | Ferramental (lint) | Processo | Baixa | Lint hoje não é útil para pegar regressões reais | Baixo | Baixo |
-| F-15 | Contatos / Empresas / Negócios (hooks) | Bug (potencial) | Baixa | Casos extremos de estado desatualizado em filtros | Baixo | Baixo |
-| F-16 | Importar/Exportar | Segurança / Processo | Informativo | — | — | — |
+| ID   | Módulo                                                     | Tipo                          | Severidade                          | Impacto comercial                                                       | Esforço                   | Risco de mexer |
+| ---- | ---------------------------------------------------------- | ----------------------------- | ----------------------------------- | ----------------------------------------------------------------------- | ------------------------- | -------------- |
+| F-01 | Importar/Exportar                                          | Dados / Bug                   | **Crítica**                         | Exportação de contatos incompleta e enganosa                            | Baixo                     | Baixo          |
+| F-02 | Oportunidades / Importar                                   | Regra comercial / Bug         | **Crítica**                         | Pipeline com valor inflado por registros invisíveis                     | Baixo                     | Baixo          |
+| F-03 | Segurança / Supabase                                       | Segurança                     | Alta                                | Exposição total de dados comerciais via anon key                        | Alto (decisão de produto) | Alto           |
+| F-04 | Importar/Exportar                                          | Dados                         | Alta                                | Risco de contatos duplicados sem empresa/LinkedIn                       | Médio                     | Baixo          |
+| F-05 | Dashboard / Empresas / Contatos / Negócios (detalhe)       | Bug / Usabilidade             | Alta                                | Tela presa em "Carregando…" sem explicação ao usuário                   | Baixo                     | Baixo          |
+| F-06 | Dashboard                                                  | Bug                           | Alta                                | Números do Dashboard podem cair para 0 silenciosamente em erro de rede  | Baixo                     | Baixo          |
+| F-09 | Contatos / Tarefas / Oportunidades / Negócios / Interações | Arquitetura / Bug             | Alta (agravado por F-perf anterior) | Dropdown de contato pode faltar `empresa_id` por até 30s após navegação | Baixo                     | Baixo          |
+| F-07 | Contatos (classificação)                                   | Arquitetura / Regra comercial | Média                               | Sugestão de prioridade pode divergir da classificação oficial           | Médio                     | Médio          |
+| F-08 | Contatos / Empresas / Negócios (arquivos)                  | Arquitetura                   | Média                               | Maior custo/risco de manutenção, não afeta usuário final                | Alto                      | Médio          |
+| F-10 | Oportunidades / Negócios                                   | Performance / Arquitetura     | Baixa (hoje)                        | Nenhum hoje — risco cresce com o volume                                 | Médio                     | Médio          |
+| F-11 | StatusBadge                                                | Dados / Arquitetura           | Baixa                               | Nenhum funcional — clareza de código                                    | Baixo                     | Baixo          |
+| F-12 | Contatos (schema)                                          | Dados                         | Baixa                               | Nenhum — campo morto                                                    | Baixo                     | Baixo          |
+| F-13 | Configurações                                              | Usabilidade / Produto         | Baixa/Média                         | Status não é autoadministrável como o CLAUDE.md prevê                   | Alto                      | Médio          |
+| F-14 | Ferramental (lint)                                         | Processo                      | Baixa                               | Lint hoje não é útil para pegar regressões reais                        | Baixo                     | Baixo          |
+| F-15 | Contatos / Empresas / Negócios (hooks)                     | Bug (potencial)               | Baixa                               | Casos extremos de estado desatualizado em filtros                       | Baixo                     | Baixo          |
+| F-16 | Importar/Exportar                                          | Segurança / Processo          | Informativo                         | —                                                                       | —                         | —              |
 
 ---
 
@@ -79,12 +80,14 @@ base num número ou numa exportação incompleta.
 ### F-01 — Exportação de Contatos trunca em 1000 de 2866 registros
 
 **Evidência:** `src/routes/importar.tsx:26-29`
+
 ```ts
 const { data: contatos = [] } = useQuery({
   queryKey: ["contatos"],
   queryFn: async () => (await supabase.from("contatos").select("*").order("nome")).data ?? [],
 });
 ```
+
 Sem `.range()`, o PostgREST limita a resposta a 1000 linhas por padrão. A base tem
 2866 contatos — o botão "Exportar Contatos" gera um CSV com apenas os primeiros
 ~1000 por ordem alfabética de nome, sem qualquer aviso.
@@ -107,12 +110,14 @@ para o futuro).
 ### F-02 — Oportunidades importadas sem "Etapa" ficam invisíveis mas contam no pipeline
 
 **Evidência:** `src/routes/importar.tsx:230`
+
 ```ts
 etapa: r["Etapa"] ?? "Lead identificado",
 ```
+
 `"Lead identificado"` foi deliberadamente removida de `ETAPAS_FUNIL`
-(`src/lib/crm/constants.ts:84-88`, com comentário explícito: *"'Lead identificado' e
-'Abordagem iniciada' foram removidas por pertencerem à prospecção de Contatos"*).
+(`src/lib/crm/constants.ts:84-88`, com comentário explícito: _"'Lead identificado' e
+'Abordagem iniciada' foram removidas por pertencerem à prospecção de Contatos"_).
 
 O Kanban de `/oportunidades` (`src/routes/oportunidades.tsx:124`) renderiza uma
 coluna por item de `ETAPAS_FUNIL` e filtra `opsFiltradas.filter(o => o.etapa ===
@@ -120,9 +125,11 @@ etapa)` — uma oportunidade com etapa `"Lead identificado"` **não aparece em n
 coluna**.
 
 Porém, o cálculo do pipeline (`oportunidades.tsx:73`) é:
+
 ```ts
 const totalPipeline = opsFiltradas.filter((o) => !["Ganho","Perdido"].includes(o.etapa))...
 ```
+
 `"Lead identificado"` não está em `["Ganho","Perdido"]`, então **entra na soma do
 pipeline exibido no cabeçalho**, mesmo sem nenhum card visível representando-a.
 
@@ -186,7 +193,7 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
   uma sugestão de prioridade diferente ao clicar em "Sugerir" no formulário manual,
   porque o código que decide a prioridade nem olha para a área oficial — julga só
   palavras-chave de cargo. Contraria a diretriz do próprio `CLAUDE.md` (seção 6):
-  *"Evitar duplicação de listas de status, áreas, prioridades e segmentos"*.
+  _"Evitar duplicação de listas de status, áreas, prioridades e segmentos"_.
 - Contadores "Empresas sem abordagem", "Empresas sem contatos", "Empresas em
   conversa ativa", "Empresas sem conversa ativa" no Dashboard usam exatamente as
   mesmas funções (`isEmpresaSemAbordagem`, etc.) que a página `/empresas` usa nas
@@ -207,7 +214,7 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
   maior risco de segurança do sistema hoje — qualquer bug de frontend que rode um
   `.update()`/`.delete()` sem filtro adequado afeta a tabela inteira, sem nenhuma
   proteção de banco.
-- **`.env`/`.env.local`/backups/CSVs reais/logs**: confirmados fora do Git — 
+- **`.env`/`.env.local`/backups/CSVs reais/logs**: confirmados fora do Git —
   `git status --porcelain --ignored=matching` mostra `.env`, `.env.local`,
   `backups/`, `supabase/.temp/`, `imports/notion/*.csv` e `imports/notion/logs/`
   todos corretamente ignorados. Nenhum arquivo sensível está staged nesta sessão.
@@ -277,10 +284,10 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
 - **F-08 — Três "componentes gigantes".** `contatos/index.tsx` (740 linhas),
   `empresas/index.tsx` (598 linhas) e `negocios/index.tsx` (567 linhas) concentram,
   cada um, listagem + filtros + diálogo de criação/edição + confirmação de exclusão
-  + cálculos de negócio no mesmo arquivo. Funciona, mas qualquer alteração nesses
-  arquivos tem mais chance de causar uma regressão não relacionada, e a revisão de
-  código fica mais difícil. Não é urgente corrigir, mas é o principal fator de
-  risco de manutenção do projeto a médio prazo.
+  - cálculos de negócio no mesmo arquivo. Funciona, mas qualquer alteração nesses
+    arquivos tem mais chance de causar uma regressão não relacionada, e a revisão de
+    código fica mais difícil. Não é urgente corrigir, mas é o principal fator de
+    risco de manutenção do projeto a médio prazo.
 - **F-11 — Referência morta em `StatusBadge.tsx`.** O array `positive`
   (`src/components/StatusBadge.tsx:8`) ainda contém a string `"Conexão aceita"`,
   status oficialmente eliminado (substituído por "Convite enviado" numa tarefa
@@ -293,7 +300,7 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
   sem confirmar com o time comercial que não há uso previsto — apenas documentar.
 - **F-13 — `/configuracoes` não gerencia Status.** O comentário da migration base
   (`tipo TEXT NOT NULL, -- segmento, area, fonte, tag, status_empresa,
-  status_contato`) previa 6 tipos de lista editável; a tela hoje só expõe 4
+status_contato`) previa 6 tipos de lista editável; a tela hoje só expõe 4
   (`segmento`, `area`, `fonte`, `tag`). Os status de Contato e Empresa continuam
   fixos em `constants.ts`, não editáveis pela equipe — diverge do que o
   `CLAUDE.md` (seção 11) descreve como comportamento esperado da tela de
@@ -308,9 +315,9 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
   - 3 warnings reais de `react-hooks/exhaustive-deps`: `contatos/index.tsx:214`,
     `empresas/index.tsx:109` (falta `view` nas deps do `useEffect`), e
     `negocios/index.tsx:158` (falta `search.empresaId`).
-  Recomenda-se configurar o Prettier/ESLint para não brigar com o fim de linha do
-  Git neste ambiente (ex.: `endOfLine: "auto"` no `.prettierrc`), para que o lint
-  volte a ser útil para pegar regressões reais.
+    Recomenda-se configurar o Prettier/ESLint para não brigar com o fim de linha do
+    Git neste ambiente (ex.: `endOfLine: "auto"` no `.prettierrc`), para que o lint
+    volte a ser útil para pegar regressões reais.
 - **F-15** — os 3 warnings de `exhaustive-deps` acima são de baixo risco prático
   (o comportamento atual funciona), mas valem correção de baixo custo quando o
   F-14 for resolvido e o lint voltar a ser legível.
@@ -324,6 +331,7 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
 ## 9. Plano de correção priorizado
 
 ### Correções imediatas (baixo esforço, alto impacto)
+
 1. F-01 — trocar a query de `contatos` em `/importar` por `fetchAllRows`.
 2. F-02 — trocar o default de `etapa` na importação de oportunidades para
    `"Interesse confirmado"`.
@@ -332,6 +340,7 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
 4. F-06 — checar `error` nas consultas de `empresas`/`tarefas` do Dashboard.
 
 ### Correções importantes (médio esforço)
+
 5. F-09 — renomear as `queryKey`s de "contatos-min" para incluir as colunas
    buscadas, evitando colisão de cache entre páginas.
 6. F-04 — decidir se vale adicionar uma verificação de duplicidade explícita no
@@ -342,6 +351,7 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
    legível.
 
 ### Melhorias futuras (maior esforço, sem urgência)
+
 9. F-07 — unificar `classificarContato` com a régua oficial de área/senioridade.
 10. F-08 — dividir os 3 arquivos grandes em componentes menores (lista, filtros,
     diálogo) quando houver oportunidade de tocar neles por outro motivo.
@@ -353,6 +363,7 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
     `canal_principal`) quando o time confirmar que não há uso previsto.
 
 ### Itens que exigem decisão do usuário (não são "bugs" a corrigir sozinhos)
+
 - **F-03** — manter RLS aberta até a autenticação de usuários existir, ou investir
   agora em RLS por perfil mesmo sem login completo? É uma decisão de produto/prazo,
   não uma correção técnica isolada.
@@ -368,22 +379,22 @@ loading das páginas de listagem). Os itens abaixo são novos ou remanescentes:
 
 Prompts curtos, um por bloco de correção, para rodar quando o usuário autorizar:
 
-1. *"Corrija F-01 e F-02 do relatório de auditoria: troque a exportação de
+1. _"Corrija F-01 e F-02 do relatório de auditoria: troque a exportação de
    contatos em /importar para usar fetchAllRows, e corrija o default de etapa na
    importação de oportunidades para 'Interesse confirmado'. Rode build e valide
-   manualmente antes de commitar."*
-2. *"Corrija F-05 e F-06 do relatório de auditoria: adicione tratamento de isError
+   manualmente antes de commitar."_
+2. _"Corrija F-05 e F-06 do relatório de auditoria: adicione tratamento de isError
    no Dashboard, Contato individual, Empresa individual e Negócio individual,
-   seguindo o mesmo padrão já usado nas páginas de listagem."*
-3. *"Corrija F-09 do relatório de auditoria: renomeie as queryKeys 'contatos-min'
+   seguindo o mesmo padrão já usado nas páginas de listagem."_
+3. _"Corrija F-09 do relatório de auditoria: renomeie as queryKeys 'contatos-min'
    duplicadas em oportunidades.tsx, tarefas.tsx, interacoes.tsx, negocios/index.tsx
-   e negocios/$id.tsx para refletir exatamente as colunas buscadas em cada uma."*
-4. *"Avalie e corrija F-14 do relatório de auditoria: ajuste a configuração de fim
+   e negocios/$id.tsx para refletir exatamente as colunas buscadas em cada uma."_
+4. _"Avalie e corrija F-14 do relatório de auditoria: ajuste a configuração de fim
    de linha do Prettier/ESLint para o lint parar de gerar ruído de CRLF, depois
-   corrija os warnings reais de exhaustive-deps (F-15) e o erro prefer-const."*
-5. *"Discuta comigo a decisão de produto do achado F-03 (RLS aberta) e do F-13
+   corrija os warnings reais de exhaustive-deps (F-15) e o erro prefer-const."_
+5. _"Discuta comigo a decisão de produto do achado F-03 (RLS aberta) e do F-13
    (Status não editável via Configurações) antes de decidirmos se e quando
-   implementar."*
+   implementar."_
 
 ---
 

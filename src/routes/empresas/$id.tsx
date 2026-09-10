@@ -1143,9 +1143,15 @@ function EmpresaDetailPage() {
 
       <Tabs value={aba} onValueChange={(v) => setAba(v as typeof aba)}>
         <TabsList variant="primary">
-          <TabsTrigger value="visao-geral" variant="primary">Visão geral</TabsTrigger>
-          <TabsTrigger value="contatos" variant="primary">Contatos</TabsTrigger>
-          <TabsTrigger value="negocios" variant="primary">Negócios</TabsTrigger>
+          <TabsTrigger value="visao-geral" variant="primary">
+            Visão geral
+          </TabsTrigger>
+          <TabsTrigger value="contatos" variant="primary">
+            Contatos
+          </TabsTrigger>
+          <TabsTrigger value="negocios" variant="primary">
+            Negócios
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="visao-geral" className="pt-4">
@@ -1166,7 +1172,10 @@ function EmpresaDetailPage() {
               corrige o achado real do redesign de 2026-09-05 (uma seção
               expandida com centenas de contatos derrubava 4 outras seções
               completas para baixo dela na mesma tela). */}
-          <Tabs value={grupoContato} onValueChange={(v) => setGrupoContato(v as typeof grupoContato)}>
+          <Tabs
+            value={grupoContato}
+            onValueChange={(v) => setGrupoContato(v as typeof grupoContato)}
+          >
             <TabsList variant="segmented" className="mb-3">
               <TabsTrigger value="agendamento" variant="segmented">
                 Em agendamento ({emAgendamento.length})
@@ -1263,7 +1272,9 @@ function EmpresaDetailPage() {
               <CardTitle className="text-base flex items-center justify-between flex-wrap gap-2">
                 <span>Negócios / Propostas</span>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground font-normal">{negocios.length}</span>
+                  <span className="text-xs text-muted-foreground font-normal">
+                    {negocios.length}
+                  </span>
                   <Button variant="outline" size="sm" asChild>
                     <Link to="/negocios" search={{ criarNovo: "sim", empresaId: id }}>
                       <Plus className="h-3.5 w-3.5 mr-1" /> Novo negócio

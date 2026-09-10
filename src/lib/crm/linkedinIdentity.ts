@@ -30,7 +30,10 @@ const MAX_DECODE_ITERACOES = 5;
  * contra entrada patológica. Nunca lança em `%` inválido — devolve o valor
  * como estava no ponto em que o decode falhar.
  */
-export function safeDecodeURIComponent(valor: string, maxIteracoes: number = MAX_DECODE_ITERACOES): string {
+export function safeDecodeURIComponent(
+  valor: string,
+  maxIteracoes: number = MAX_DECODE_ITERACOES,
+): string {
   let atual = valor;
   for (let i = 0; i < maxIteracoes; i++) {
     let proximo: string;
@@ -86,7 +89,14 @@ export function ehHostLinkedin(hostname: string): boolean {
 }
 
 function vazio(original: string, correcoes: string[]): ResultadoNormalizacaoLinkedin {
-  return { original, urlCanonica: null, slugCanonico: null, chaveComparacao: null, valido: false, correcoes };
+  return {
+    original,
+    urlCanonica: null,
+    slugCanonico: null,
+    chaveComparacao: null,
+    valido: false,
+    correcoes,
+  };
 }
 
 /**
@@ -98,7 +108,9 @@ function vazio(original: string, correcoes: string[]): ResultadoNormalizacaoLink
  * forma canônica única. Nunca lança para entrada malformada
  * (`valido: false`, demais campos `null`).
  */
-export function normalizarUrlLinkedin(raw: string | null | undefined): ResultadoNormalizacaoLinkedin {
+export function normalizarUrlLinkedin(
+  raw: string | null | undefined,
+): ResultadoNormalizacaoLinkedin {
   const original = raw ?? "";
   const correcoes: string[] = [];
   if (!raw || typeof raw !== "string") return vazio(original, correcoes);
@@ -146,7 +158,8 @@ export function normalizarUrlLinkedin(raw: string | null | undefined): Resultado
 
   if (!/^https?:$/.test(url.protocol)) return vazio(original, correcoes);
   if (!ehHostLinkedin(url.hostname)) return vazio(original, correcoes);
-  if (!/^www\.linkedin\.com$/i.test(url.hostname)) correcoes.push("subdomínio normalizado para www");
+  if (!/^www\.linkedin\.com$/i.test(url.hostname))
+    correcoes.push("subdomínio normalizado para www");
 
   const pathColapsado = url.pathname.replace(/\/{2,}/g, "/");
   const match = pathColapsado.match(/^\/in\/([^/]+)\/?$/i);
@@ -193,7 +206,10 @@ export function calcularChaveComparacaoSlug(slugCanonico: string): string {
  * trecho ASCII de tamanho mínimo útil (raro; nesse caso o chamador deve cair
  * para outro nível de busca).
  */
-export function extrairAncoraAsciiSlug(slugCanonico: string, tamanhoMinimo: number = 4): string | null {
+export function extrairAncoraAsciiSlug(
+  slugCanonico: string,
+  tamanhoMinimo: number = 4,
+): string | null {
   // `no-control-regex` desligado de propósito (auditoria técnica, 2026-09-10):
   // `\x00` aqui não é um caractere de controle "esquecido" na expressão — é o
   // limite inferior da FAIXA ASCII `[^\x00-\x7F]`, que é justamente o
@@ -203,5 +219,8 @@ export function extrairAncoraAsciiSlug(slugCanonico: string, tamanhoMinimo: numb
   // eslint-disable-next-line no-control-regex
   const trechos = slugCanonico.split(/[^\x00-\x7F]+/).filter((t) => t.length >= tamanhoMinimo);
   if (trechos.length === 0) return null;
-  return trechos.reduce((maior, atual) => (atual.length > maior.length ? atual : maior), trechos[0]);
+  return trechos.reduce(
+    (maior, atual) => (atual.length > maior.length ? atual : maior),
+    trechos[0],
+  );
 }

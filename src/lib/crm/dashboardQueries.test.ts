@@ -13,13 +13,25 @@ import { QueryClient } from "@tanstack/react-query";
 import { algumaFalhou, algumaCarregando } from "./dashboardQueries";
 
 test("algumaFalhou: true se qualquer consulta estiver em erro", () => {
-  assert.equal(algumaFalhou({ isLoading: false, isError: true }, { isLoading: false, isError: false }), true);
-  assert.equal(algumaFalhou({ isLoading: false, isError: false }, { isLoading: false, isError: false }), false);
+  assert.equal(
+    algumaFalhou({ isLoading: false, isError: true }, { isLoading: false, isError: false }),
+    true,
+  );
+  assert.equal(
+    algumaFalhou({ isLoading: false, isError: false }, { isLoading: false, isError: false }),
+    false,
+  );
 });
 
 test("algumaCarregando: true se qualquer consulta ainda estiver carregando", () => {
-  assert.equal(algumaCarregando({ isLoading: true, isError: false }, { isLoading: false, isError: false }), true);
-  assert.equal(algumaCarregando({ isLoading: false, isError: false }, { isLoading: false, isError: false }), false);
+  assert.equal(
+    algumaCarregando({ isLoading: true, isError: false }, { isLoading: false, isError: false }),
+    true,
+  );
+  assert.equal(
+    algumaCarregando({ isLoading: false, isError: false }, { isLoading: false, isError: false }),
+    false,
+  );
 });
 
 test("algumaFalhou/algumaCarregando: nenhum argumento nunca lança e retorna false (comportamento seguro)", () => {
@@ -57,7 +69,12 @@ function clienteComMesmaConfigDoApp() {
 test("erro genérico (throw) em uma consulta encerra o loading (isLoading vira false) em vez de ficar pendente para sempre", async () => {
   const qc = clienteComMesmaConfigDoApp();
   await assert.rejects(() =>
-    qc.fetchQuery({ queryKey: ["erro-generico"], queryFn: () => { throw new Error("falha simulada"); } }),
+    qc.fetchQuery({
+      queryKey: ["erro-generico"],
+      queryFn: () => {
+        throw new Error("falha simulada");
+      },
+    }),
   );
   const estado = qc.getQueryState(["erro-generico"]);
   assert.equal(estado?.status, "error");
@@ -66,9 +83,17 @@ test("erro genérico (throw) em uma consulta encerra o loading (isLoading vira f
 
 test("401 (SUPABASE_UNAUTHORIZED) simulado encerra o loading em erro, nunca fica pendente", async () => {
   const qc = clienteComMesmaConfigDoApp();
-  const erro401 = Object.assign(new Error("JWT inválido"), { status: 401, code: "SUPABASE_UNAUTHORIZED" });
+  const erro401 = Object.assign(new Error("JWT inválido"), {
+    status: 401,
+    code: "SUPABASE_UNAUTHORIZED",
+  });
   await assert.rejects(() =>
-    qc.fetchQuery({ queryKey: ["401"], queryFn: () => { throw erro401; } }),
+    qc.fetchQuery({
+      queryKey: ["401"],
+      queryFn: () => {
+        throw erro401;
+      },
+    }),
   );
   const estado = qc.getQueryState(["401"]);
   assert.equal(estado?.status, "error");
@@ -78,9 +103,17 @@ test("401 (SUPABASE_UNAUTHORIZED) simulado encerra o loading em erro, nunca fica
 
 test("403 (SUPABASE_FORBIDDEN_RLS) simulado encerra o loading em erro, nunca fica pendente", async () => {
   const qc = clienteComMesmaConfigDoApp();
-  const erro403 = Object.assign(new Error("Acesso negado por RLS"), { status: 403, code: "SUPABASE_FORBIDDEN_RLS" });
+  const erro403 = Object.assign(new Error("Acesso negado por RLS"), {
+    status: 403,
+    code: "SUPABASE_FORBIDDEN_RLS",
+  });
   await assert.rejects(() =>
-    qc.fetchQuery({ queryKey: ["403"], queryFn: () => { throw erro403; } }),
+    qc.fetchQuery({
+      queryKey: ["403"],
+      queryFn: () => {
+        throw erro403;
+      },
+    }),
   );
   assert.equal(qc.getQueryState(["403"])?.status, "error");
   assert.equal(qc.getQueryState(["403"])?.fetchStatus, "idle");
@@ -91,7 +124,9 @@ test("erro de rede (TypeError: fetch failed) simulado encerra o loading em erro,
   await assert.rejects(() =>
     qc.fetchQuery({
       queryKey: ["network"],
-      queryFn: () => { throw new TypeError("fetch failed"); },
+      queryFn: () => {
+        throw new TypeError("fetch failed");
+      },
     }),
   );
   assert.equal(qc.getQueryState(["network"])?.status, "error");
@@ -103,7 +138,9 @@ test("timeout (AbortError) simulado encerra o loading em erro, nunca fica penden
   await assert.rejects(() =>
     qc.fetchQuery({
       queryKey: ["timeout"],
-      queryFn: () => { throw new DOMException("timeout", "AbortError"); },
+      queryFn: () => {
+        throw new DOMException("timeout", "AbortError");
+      },
     }),
   );
   assert.equal(qc.getQueryState(["timeout"])?.status, "error");
@@ -112,19 +149,27 @@ test("timeout (AbortError) simulado encerra o loading em erro, nunca fica penden
 
 test("tabela opcional inexistente (ex.: historico_transicoes_status) não bloqueia — é uma consulta isolada, com o mesmo comportamento de qualquer outra", async () => {
   const qc = clienteComMesmaConfigDoApp();
-  const erroTabelaInexistente = Object.assign(new Error('relation "historico_transicoes_status" does not exist'), {
-    code: "42P01",
-  });
+  const erroTabelaInexistente = Object.assign(
+    new Error('relation "historico_transicoes_status" does not exist'),
+    {
+      code: "42P01",
+    },
+  );
   await assert.rejects(() =>
     qc.fetchQuery({
       queryKey: ["dashboard", "historico_transicoes_status"],
-      queryFn: () => { throw erroTabelaInexistente; },
+      queryFn: () => {
+        throw erroTabelaInexistente;
+      },
     }),
   );
   assert.equal(qc.getQueryState(["dashboard", "historico_transicoes_status"])?.status, "error");
   // E a consulta do Dashboard propriamente dita (chave diferente) nunca é afetada
   // por essa falha — QueryClient trata cada queryKey de forma totalmente isolada.
-  await qc.prefetchQuery({ queryKey: ["dashboard", "empresas"], queryFn: async () => [{ id: "1" }] });
+  await qc.prefetchQuery({
+    queryKey: ["dashboard", "empresas"],
+    queryFn: async () => [{ id: "1" }],
+  });
   assert.equal(qc.getQueryState(["dashboard", "empresas"])?.status, "success");
 });
 

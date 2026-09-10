@@ -30,9 +30,16 @@ function normalizarChave(v: string): string {
  */
 export const STATUS_NEGOCIO_ALIASES: Record<StatusNegocio, string[]> = {
   Ativo: [
-    "Ativo", "Ganha", "Aprovada", "Pausada",
-    "Proposta em preparação", "Proposta enviada", "Em negociação", "Aguardando retorno",
-    "Reunião de negociação agendada", "Ajuste de proposta solicitado",
+    "Ativo",
+    "Ganha",
+    "Aprovada",
+    "Pausada",
+    "Proposta em preparação",
+    "Proposta enviada",
+    "Em negociação",
+    "Aguardando retorno",
+    "Reunião de negociação agendada",
+    "Ajuste de proposta solicitado",
   ],
   "Em renovação": ["Em renovação", "Em renovacao"],
   Encerrado: ["Encerrado", "Perdida"],
@@ -67,7 +74,9 @@ export function isStatusNegocioOficial(status: string | null | undefined): boole
  * oficiais — mesmo padrão de `getOpcoesStatusComLegado` (situacao.ts). O
  * legado aparece SÓ quando já é o valor do registro — nunca como opção nova.
  */
-export function getOpcoesStatusNegocioComLegado(valorAtual: string | null | undefined): readonly string[] {
+export function getOpcoesStatusNegocioComLegado(
+  valorAtual: string | null | undefined,
+): readonly string[] {
   if (!valorAtual || (STATUS_NEGOCIO as readonly string[]).includes(valorAtual)) {
     return STATUS_NEGOCIO;
   }
@@ -119,7 +128,11 @@ export type SituacaoNegociosEmpresa = {
 };
 
 function formatMoedaResumo(valor: number): string {
-  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+  return valor.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    maximumFractionDigits: 0,
+  });
 }
 
 /**
@@ -131,8 +144,13 @@ function formatMoedaResumo(valor: number): string {
  *   3. Algum negócio "Encerrado" (e nenhum ativo/em renovação) → "encerrado"
  *   4. Nenhum negócio → "sem_negocio"
  */
-export function getSituacaoNegociosEmpresa(negociosDaEmpresa: NegocioMin[]): SituacaoNegociosEmpresa {
-  const normalizados = negociosDaEmpresa.map((n) => ({ ...n, statusN: normalizarStatusNegocio(n.status) }));
+export function getSituacaoNegociosEmpresa(
+  negociosDaEmpresa: NegocioMin[],
+): SituacaoNegociosEmpresa {
+  const normalizados = negociosDaEmpresa.map((n) => ({
+    ...n,
+    statusN: normalizarStatusNegocio(n.status),
+  }));
   const qtdNegocios = normalizados.length;
   const qtdAtivo = normalizados.filter((n) => n.statusN === "Ativo").length;
   const qtdEmRenovacao = normalizados.filter((n) => n.statusN === "Em renovação").length;
@@ -151,9 +169,15 @@ export function getSituacaoNegociosEmpresa(negociosDaEmpresa: NegocioMin[]): Sit
   if (qtdNegocios === 0) {
     labelResumo = "Sem negócio";
   } else if (statusResumo === "em_renovacao") {
-    labelResumo = qtdNegocios === 1 ? `Em renovação · ${formatMoedaResumo(valorAtivo)}` : `${qtdNegocios} negócios · ${formatMoedaResumo(valorAtivo)}`;
+    labelResumo =
+      qtdNegocios === 1
+        ? `Em renovação · ${formatMoedaResumo(valorAtivo)}`
+        : `${qtdNegocios} negócios · ${formatMoedaResumo(valorAtivo)}`;
   } else if (statusResumo === "ativo") {
-    labelResumo = qtdNegocios === 1 ? `Ativo · ${formatMoedaResumo(valorAtivo)}` : `${qtdNegocios} negócios · ${formatMoedaResumo(valorAtivo)}`;
+    labelResumo =
+      qtdNegocios === 1
+        ? `Ativo · ${formatMoedaResumo(valorAtivo)}`
+        : `${qtdNegocios} negócios · ${formatMoedaResumo(valorAtivo)}`;
   } else if (statusResumo === "encerrado") {
     labelResumo = qtdNegocios === 1 ? "Encerrado" : `${qtdNegocios} negócios · Encerrado`;
   } else {
@@ -161,8 +185,13 @@ export function getSituacaoNegociosEmpresa(negociosDaEmpresa: NegocioMin[]): Sit
   }
 
   return {
-    qtdNegocios, qtdAtivo, qtdEmRenovacao, qtdEncerrado, valorAtivo,
-    statusResumo, labelResumo,
+    qtdNegocios,
+    qtdAtivo,
+    qtdEmRenovacao,
+    qtdEncerrado,
+    valorAtivo,
+    statusResumo,
+    labelResumo,
     badgeVariant: STATUS_RESUMO_BADGE_VARIANT[statusResumo],
   };
 }
@@ -185,10 +214,15 @@ export function isNegocioView(v: string | undefined): v is NegocioView {
 export function matchesNegocioView(negocio: NegocioMin, view: NegocioView): boolean {
   const statusN = normalizarStatusNegocio(negocio.status);
   switch (view) {
-    case "ativos": return statusN === "Ativo";
-    case "em-renovacao": return statusN === "Em renovação";
-    case "encerrados": return statusN === "Encerrado";
-    case "todos": default: return true;
+    case "ativos":
+      return statusN === "Ativo";
+    case "em-renovacao":
+      return statusN === "Em renovação";
+    case "encerrados":
+      return statusN === "Encerrado";
+    case "todos":
+    default:
+      return true;
   }
 }
 
@@ -197,9 +231,12 @@ export function matchesNegocioView(negocio: NegocioMin, view: NegocioView): bool
  * negócio em si continua sendo matchesNegocioView/STATUS_NEGOCIO_* acima (fonte única). */
 export function statusPermitidosPorView(view: NegocioView): readonly string[] | null {
   switch (view) {
-    case "ativos": return STATUS_NEGOCIO_ALIASES.Ativo;
-    case "em-renovacao": return STATUS_NEGOCIO_ALIASES["Em renovação"];
-    case "encerrados": return STATUS_NEGOCIO_ALIASES.Encerrado;
+    case "ativos":
+      return STATUS_NEGOCIO_ALIASES.Ativo;
+    case "em-renovacao":
+      return STATUS_NEGOCIO_ALIASES["Em renovação"];
+    case "encerrados":
+      return STATUS_NEGOCIO_ALIASES.Encerrado;
     case "todos":
     default:
       return null;
@@ -224,8 +261,12 @@ export type StatsNegocios = {
 export function calcularStatsNegocios(
   negociosFiltrados: { status: string; valor_total: number | null }[],
 ): StatsNegocios {
-  const sum = (arr: typeof negociosFiltrados) => arr.reduce((s, n) => s + Number(n.valor_total ?? 0), 0);
-  const porStatus = negociosFiltrados.map((n) => ({ ...n, statusN: normalizarStatusNegocio(n.status) }));
+  const sum = (arr: typeof negociosFiltrados) =>
+    arr.reduce((s, n) => s + Number(n.valor_total ?? 0), 0);
+  const porStatus = negociosFiltrados.map((n) => ({
+    ...n,
+    statusN: normalizarStatusNegocio(n.status),
+  }));
   const ativos = porStatus.filter((n) => n.statusN === "Ativo");
   const emRenovacao = porStatus.filter((n) => n.statusN === "Em renovação");
   const encerrados = porStatus.filter((n) => n.statusN === "Encerrado");

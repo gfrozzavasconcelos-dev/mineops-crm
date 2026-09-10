@@ -1,12 +1,22 @@
 import { useEffect, useState } from "react";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  MOTIVOS_PERDA, MOTIVO_PERDA_LABEL, isPerdaMotivosValido, motivoExigeFollowup, type MotivoPerda,
+  MOTIVOS_PERDA,
+  MOTIVO_PERDA_LABEL,
+  isPerdaMotivosValido,
+  motivoExigeFollowup,
+  type MotivoPerda,
 } from "@/lib/crm/situacao";
 
 /**
@@ -29,10 +39,20 @@ import {
  * Cancelar ou fechar pelo X nunca altera o status nem salva nada — só reseta o
  * estado local do próprio diálogo.
  */
-export function MotivoPerdaDialog({ open, onCancel, onConfirm, pending, entidade = "registro" }: {
+export function MotivoPerdaDialog({
+  open,
+  onCancel,
+  onConfirm,
+  pending,
+  entidade = "registro",
+}: {
   open: boolean;
   onCancel: () => void;
-  onConfirm: (motivos: MotivoPerda[], observacao: string | null, followupData: string | undefined) => void;
+  onConfirm: (
+    motivos: MotivoPerda[],
+    observacao: string | null,
+    followupData: string | undefined,
+  ) => void;
   pending?: boolean;
   entidade?: string;
 }) {
@@ -65,9 +85,16 @@ export function MotivoPerdaDialog({ open, onCancel, onConfirm, pending, entidade
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) fechar(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) fechar();
+      }}
+    >
       <DialogContent>
-        <DialogHeader><DialogTitle>Motivo da perda</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>Motivo da perda</DialogTitle>
+        </DialogHeader>
         <p className="text-sm text-muted-foreground">
           Selecione um ou mais motivos e, quando necessário, complemente com uma observação.
         </p>
@@ -99,7 +126,9 @@ export function MotivoPerdaDialog({ open, onCancel, onConfirm, pending, entidade
           placeholder="Ex.: Não respondeu após três tentativas; contato indicou outro responsável; projeto adiado para o próximo exercício..."
         />
         <DialogFooter>
-          <Button variant="ghost" onClick={fechar}>Cancelar</Button>
+          <Button variant="ghost" onClick={fechar}>
+            Cancelar
+          </Button>
           <Button
             disabled={!valido || pending}
             onClick={() => {

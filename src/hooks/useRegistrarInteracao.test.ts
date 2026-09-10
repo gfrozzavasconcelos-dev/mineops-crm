@@ -33,7 +33,7 @@ function criarQueryClientDeTeste() {
   });
 }
 
-test("chave própria (\"responsaveis\", \"email-ativo\") nunca herda o cache estreito de outra tela sob [\"responsaveis\"]", async () => {
+test('chave própria ("responsaveis", "email-ativo") nunca herda o cache estreito de outra tela sob ["responsaveis"]', async () => {
   const qc = criarQueryClientDeTeste();
 
   // Simula outra tela (contatos/index.tsx etc.) já tendo populado o cache com
@@ -59,19 +59,25 @@ test("chave própria (\"responsaveis\", \"email-ativo\") nunca herda o cache est
   });
 
   assert.equal(chamadasSelectEstreito, 1, "a tela com select estreito faz seu próprio fetch");
-  assert.equal(chamadasSelectLargo, 1, "useResponsavelAtual precisa fazer SEU PRÓPRIO fetch — nunca herdar o cache estreito");
+  assert.equal(
+    chamadasSelectLargo,
+    1,
+    "useResponsavelAtual precisa fazer SEU PRÓPRIO fetch — nunca herdar o cache estreito",
+  );
   assert.ok(
     largo.every((r: { email?: string; ativo?: boolean }) => "email" in r && "ativo" in r),
     "o resultado sob a chave própria sempre tem email/ativo — nunca undefined por colisão de cache",
   );
 });
 
-test("invalidateQueries({ queryKey: [\"responsaveis\"] }) (configuracoes.tsx) continua invalidando a chave própria — invalidação por PREFIXO preservada", async () => {
+test('invalidateQueries({ queryKey: ["responsaveis"] }) (configuracoes.tsx) continua invalidando a chave própria — invalidação por PREFIXO preservada', async () => {
   const qc = criarQueryClientDeTeste();
 
   await qc.fetchQuery({
     queryKey: ["responsaveis", "email-ativo"],
-    queryFn: async () => [{ id: "r1", nome: "Guilherme", email: "guilherme@ecprojetos.com.br", ativo: true }],
+    queryFn: async () => [
+      { id: "r1", nome: "Guilherme", email: "guilherme@ecprojetos.com.br", ativo: true },
+    ],
   });
 
   const antes = qc.getQueryState(["responsaveis", "email-ativo"]);
@@ -81,10 +87,14 @@ test("invalidateQueries({ queryKey: [\"responsaveis\"] }) (configuracoes.tsx) co
   await qc.invalidateQueries({ queryKey: ["responsaveis"] });
 
   const depois = qc.getQueryState(["responsaveis", "email-ativo"]);
-  assert.equal(depois?.isInvalidated, true, "invalidar [\"responsaveis\"] precisa continuar invalidando [\"responsaveis\",\"email-ativo\"] por prefixo");
+  assert.equal(
+    depois?.isInvalidated,
+    true,
+    'invalidar ["responsaveis"] precisa continuar invalidando ["responsaveis","email-ativo"] por prefixo',
+  );
 });
 
-test("nenhuma outra tela do CRM usa a chave [\"responsaveis\", \"email-ativo\"] — só useResponsavelAtual", () => {
+test('nenhuma outra tela do CRM usa a chave ["responsaveis", "email-ativo"] — só useResponsavelAtual', () => {
   // Guarda estática: se alguém copiar o padrão largo (email/ativo) para outra
   // tela usando a MESMA chave própria, isso recriaria uma colisão de dois
   // consumidores concorrentes na chave que deveria ser exclusiva do hook.

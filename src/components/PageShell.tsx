@@ -1,8 +1,14 @@
 import { ReactNode } from "react";
 
 export function PageHeader({
-  title, description, actions,
-}: { title: string; description?: string; actions?: ReactNode }) {
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+}) {
   return (
     <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-6">
       <div>
@@ -37,13 +43,21 @@ export function PageShell({ children }: { children: ReactNode }) {
  * erro real como se fosse "não encontrado".
  */
 export function QueryState({
-  isLoading, isError, isEmpty, loadingLabel = "Carregando…",
+  isLoading,
+  isError,
+  isEmpty,
+  loadingLabel = "Carregando…",
   errorLabel = "Erro ao carregar dados — verifique sua conexão e atualize a página.",
   emptyLabel = "Registro não encontrado.",
-  onRetry, isRetrying,
+  onRetry,
+  isRetrying,
 }: {
-  isLoading: boolean; isError: boolean; isEmpty: boolean;
-  loadingLabel?: string; errorLabel?: string; emptyLabel?: string;
+  isLoading: boolean;
+  isError: boolean;
+  isEmpty: boolean;
+  loadingLabel?: string;
+  errorLabel?: string;
+  emptyLabel?: string;
   /** Política conservadora de retry (achado da auditoria global): só para
    * falhas de LEITURA (esta é sempre uma query, nunca uma mutation) — o
    * refetch é idempotente por natureza. Opcional e retrocompatível: quem não

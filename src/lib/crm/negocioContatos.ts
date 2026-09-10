@@ -38,7 +38,10 @@ export async function substituirVinculosNegocioContato(
   negocioId: string,
   contatoIds: readonly string[],
 ): Promise<void> {
-  const { error: erroDelete } = await supabase.from("negocios_contatos").delete().eq("negocio_id", negocioId);
+  const { error: erroDelete } = await supabase
+    .from("negocios_contatos")
+    .delete()
+    .eq("negocio_id", negocioId);
   if (erroDelete) {
     // Nunca interpolar erroDelete.message na mensagem lançada: mensagemErroAmigavel
     // (format.ts) só troca por um texto amigável quando o erro tem `.code`
@@ -47,14 +50,18 @@ export async function substituirVinculosNegocioContato(
     // "violates foreign key constraint...") pro usuário. O erro original
     // continua disponível pra diagnóstico via console, nunca pro toast.
     console.error("[negocios_contatos] falha ao remover vínculos antigos", erroDelete);
-    throw new Error("Não foi possível atualizar os contatos envolvidos (falha ao remover vínculos antigos).");
+    throw new Error(
+      "Não foi possível atualizar os contatos envolvidos (falha ao remover vínculos antigos).",
+    );
   }
   if (contatoIds.length > 0) {
     const rows = contatoIds.map((contato_id) => ({ negocio_id: negocioId, contato_id }));
     const { error: erroInsert } = await supabase.from("negocios_contatos").insert(rows as never);
     if (erroInsert) {
       console.error("[negocios_contatos] falha ao gravar novos vínculos", erroInsert);
-      throw new Error("Vínculos antigos foram removidos, mas os novos contatos não puderam ser gravados.");
+      throw new Error(
+        "Vínculos antigos foram removidos, mas os novos contatos não puderam ser gravados.",
+      );
     }
   }
 }

@@ -103,6 +103,7 @@ Não exibir chaves.
 ## 6. Gate de autorização
 
 ### Pode ser feito sem autorização extra
+
 - leitura;
 - introspecção;
 - health check;
@@ -114,6 +115,7 @@ Não exibir chaves.
 - configuração local reversível de teste que não exponha secret.
 
 ### Exige autorização explícita
+
 - `db push`;
 - qualquer DDL;
 - RLS/policy;
@@ -210,15 +212,19 @@ Somente após homologação:
 A migração não deve degradar UX com logins repetitivos.
 
 ### Web/SSR
+
 Confirmar stack atual. Se o app for SSR com Supabase Auth, preferir o mecanismo oficial de sessão em cookies/PKCE compatível com o framework e refresh automático. Não autorizar por `getSession()` sem validação adequada quando o dado vier de storage compartilhado.
 
 ### Browser client
+
 Manter `persistSession` e `autoRefreshToken` quando compatível com a arquitetura atual.
 
 ### Profile Extension
+
 Reutilizar sessão Supabase válida. Tokens nunca em `storage.sync`, logs ou content scripts quando puderem permanecer no contexto confiável da extensão.
 
 ### Worker LinkedIn
+
 A autenticação do LinkedIn é independente do Supabase. Reutilizar perfil Playwright dedicado persistente depois de login humano inicial.
 
 A meta é: **sessão longa + refresh automático + reautenticação apenas quando realmente expirar/revogar**.
@@ -228,6 +234,7 @@ A meta é: **sessão longa + refresh automático + reautenticação apenas quand
 Não replicar policy histórica apenas porque existe.
 
 Na virada:
+
 - confirmar políticas vivas da origem;
 - confirmar modelo de usuário desejado;
 - validar leitura/escrita como usuário autenticado;
@@ -257,7 +264,9 @@ Não somar entidades comerciais diferentes para "bater total".
 ## 11. Extensões e worker
 
 ### Profile Extension
+
 Pode exigir:
+
 - host permission;
 - URL do projeto;
 - publishable key/config pública;
@@ -265,9 +274,11 @@ Pode exigir:
 - RLS.
 
 ### Scr Extension
+
 Não deve ganhar conexão com Supabase por causa da migração.
 
 ### Worker
+
 Não deve ganhar conexão com Supabase.
 
 ## 12. Performance
@@ -295,6 +306,7 @@ Antes da virada:
 - saber exatamente quais envs/hosts retornar.
 
 Em falha crítica:
+
 1. restaurar configuração anterior;
 2. redeploy somente com autorização;
 3. validar CRM;

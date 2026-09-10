@@ -64,7 +64,10 @@ function ToneSoftBadge({
   children: ReactNode;
 }) {
   return (
-    <Badge variant="outline" className={cn("border-transparent font-normal", TOM_SOFT_CLASSNAME[tom], className)}>
+    <Badge
+      variant="outline"
+      className={cn("border-transparent font-normal", TOM_SOFT_CLASSNAME[tom], className)}
+    >
       {children}
     </Badge>
   );
@@ -89,7 +92,10 @@ function ToneDot({
 }) {
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-xs text-foreground", className)}>
-      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TOM_DOT_CLASSNAME[tom])} aria-hidden="true" />
+      <span
+        className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TOM_DOT_CLASSNAME[tom])}
+        aria-hidden="true"
+      />
       {children}
     </span>
   );

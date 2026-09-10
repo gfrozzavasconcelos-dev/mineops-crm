@@ -287,6 +287,7 @@ merge_contatos(p_principal uuid, p_duplicado uuid, p_executor uuid)
 ```
 
 Contrato:
+
 1. valida que os dois existem, são diferentes e nenhum está arquivado;
 2. grava `snapshot_duplicado` em `merge_auditoria`;
 3. repontar `interacoes`, `tarefa_contatos`, `negocios_contatos`,
@@ -349,12 +350,12 @@ cresce junto com a adoção.
 
 **Alternativas avaliadas**
 
-| Opção | Fecha a janela? | Custo | Problema |
-|---|---|---|---|
-| 1. Índice único em `(contato_id, tipo, data::date)` | Sim | Baixo | Expressão em índice exige `immutable`; `data::date` sobre `timestamptz` **não é immutable** (depende de `TimeZone`) — o PostgreSQL recusa o índice |
-| 2. Coluna gerada `dia_operacional date` + índice único | Sim | Baixo | Precisa fixar o fuso na expressão |
-| 3. Coluna `chave_idempotencia text` + índice único | Sim | Baixo | Duplica no banco uma chave que a aplicação já calcula |
-| 4. RPC `registrar_interacao` com `INSERT ... ON CONFLICT DO NOTHING` | Sim | Médio | Exige 2 ou 3 primeiro; sozinha não resolve |
+| Opção                                                                | Fecha a janela? | Custo | Problema                                                                                                                                           |
+| -------------------------------------------------------------------- | --------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Índice único em `(contato_id, tipo, data::date)`                  | Sim             | Baixo | Expressão em índice exige `immutable`; `data::date` sobre `timestamptz` **não é immutable** (depende de `TimeZone`) — o PostgreSQL recusa o índice |
+| 2. Coluna gerada `dia_operacional date` + índice único               | Sim             | Baixo | Precisa fixar o fuso na expressão                                                                                                                  |
+| 3. Coluna `chave_idempotencia text` + índice único                   | Sim             | Baixo | Duplica no banco uma chave que a aplicação já calcula                                                                                              |
+| 4. RPC `registrar_interacao` com `INSERT ... ON CONFLICT DO NOTHING` | Sim             | Médio | Exige 2 ou 3 primeiro; sozinha não resolve                                                                                                         |
 
 **Recomendada: 2 + 4.** A coluna gerada mantém a chave derivada do próprio dado
 (nada a sincronizar), e a RPC transforma "verificar depois inserir" em uma única
@@ -445,14 +446,14 @@ que é justamente o motivo de resolver isto no banco e não só no cliente.
 
 ## Resumo
 
-| # | Proposta | Risco | Esforço | Recomendação |
-|---|---|---|---|---|
-| A | `areas text[]` + GIN | Baixo | M | **Fazer** — dor diária |
-| C | Aliases de empresa | Baixo | S | **Fazer** com D |
-| D | "Não são duplicados" | Baixo | S | **Fazer** com C |
-| B | View de segmentos | Médio (RLS) | M | **Adiar** — depende da volumetria |
-| E | RPC de merge | **Alto** | L | **Por último** |
-| F | Idempotência de interações | Baixo hoje | S | **Fazer cedo** — barata agora, cara depois |
+| #   | Proposta                   | Risco       | Esforço | Recomendação                               |
+| --- | -------------------------- | ----------- | ------- | ------------------------------------------ |
+| A   | `areas text[]` + GIN       | Baixo       | M       | **Fazer** — dor diária                     |
+| C   | Aliases de empresa         | Baixo       | S       | **Fazer** com D                            |
+| D   | "Não são duplicados"       | Baixo       | S       | **Fazer** com C                            |
+| B   | View de segmentos          | Médio (RLS) | M       | **Adiar** — depende da volumetria          |
+| E   | RPC de merge               | **Alto**    | L       | **Por último**                             |
+| F   | Idempotência de interações | Baixo hoje  | S       | **Fazer cedo** — barata agora, cara depois |
 
 Nenhuma será criada ou aplicada sem autorização explícita e separada.
 
@@ -511,18 +512,18 @@ Ordem recomendada, atualizada: **F → A → D → C → B (bloqueada na versão
 Tentado por leitura, com a extensão autenticada de verdade contra o Supabase de
 produção:
 
-| Caminho | Resultado |
-|---|---|
-| `rpc/version`, `rpc/pg_version`, `rpc/server_version` | não existem — criar RPC não está autorizado |
-| Headers do PostgREST | expõem a versão do PostgREST, nunca a do PostgreSQL |
-| Root `/rest/v1/` | `401 {"message":"Secret API key required"}` — exige chave secreta |
+| Caminho                                               | Resultado                                                         |
+| ----------------------------------------------------- | ----------------------------------------------------------------- |
+| `rpc/version`, `rpc/pg_version`, `rpc/server_version` | não existem — criar RPC não está autorizado                       |
+| Headers do PostgREST                                  | expõem a versão do PostgREST, nunca a do PostgreSQL               |
+| Root `/rest/v1/`                                      | `401 {"message":"Secret API key required"}` — exige chave secreta |
 
 `select current_setting('server_version')` precisa do SQL editor do Supabase ou
 de uma RPC. Nenhum dos dois está disponível numa rodada somente leitura sem
 criar objeto no banco.
 
 **A versão continua NÃO CONFIRMADA.** Pela regra de decisão definida para este
-caso — *versão inferior ou dúvida: preferir RPC `SECURITY INVOKER`* — a proposta
+caso — _versão inferior ou dúvida: preferir RPC `SECURITY INVOKER`_ — a proposta
 B passa a ser especificada como **RPC `SECURITY INVOKER`, não como view**:
 
 ```sql

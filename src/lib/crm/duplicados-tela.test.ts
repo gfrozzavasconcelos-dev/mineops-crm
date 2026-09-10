@@ -222,6 +222,12 @@ test("a rota separa contatos e empresas em abas distintas ('Candidatos a alias' 
 test("cada aba monta só quando selecionada", () => {
   // As duas leem a base inteira; montar as duas de uma vez dobraria o custo
   // de abrir a tela sem necessidade.
-  assert.match(ROTA, /aba === "contatos" && <DuplicadosContatosView nivelFiltro={search\.nivel} \/>/);
-  assert.match(ROTA, /aba === "empresas" && <DuplicadosEmpresasView nivelFiltro={search\.nivel} \/>/);
+  assert.match(
+    ROTA,
+    /aba === "contatos" && <DuplicadosContatosView nivelFiltro={search\.nivel} \/>/,
+  );
+  assert.match(
+    ROTA,
+    /aba === "empresas" && <DuplicadosEmpresasView nivelFiltro={search\.nivel} \/>/,
+  );
 });

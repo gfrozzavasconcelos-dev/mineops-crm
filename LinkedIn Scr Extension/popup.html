@@ -1,285 +1,584 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EC Projetos — Extrator LinkedIn</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EC Projetos — Extrator LinkedIn</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
 
-    body {
-      width: 400px;
-      font-family: Arial, Helvetica, sans-serif;
-      background: #0D1B3E;
-      color: #FFFFFF;
-      font-size: 12px;
-    }
+      body {
+        width: 400px;
+        font-family: Arial, Helvetica, sans-serif;
+        background: #0d1b3e;
+        color: #ffffff;
+        font-size: 12px;
+      }
 
-    .header {
-      padding: 12px 16px 10px;
-      border-bottom: 2px solid #2B5CB8;
-      display: flex; align-items: center; gap: 10px;
-    }
-    .header-logo {
-      width: 32px; height: 32px; background: #2B5CB8; border-radius: 6px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 16px; font-weight: 900; color: #6BA826; letter-spacing: -1px; flex-shrink: 0;
-    }
-    .header-text h1 { font-size: 12px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
-    .header-text p { font-size: 10px; color: #6BA826; margin-top: 1px; }
+      .header {
+        padding: 12px 16px 10px;
+        border-bottom: 2px solid #2b5cb8;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .header-logo {
+        width: 32px;
+        height: 32px;
+        background: #2b5cb8;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+        font-weight: 900;
+        color: #6ba826;
+        letter-spacing: -1px;
+        flex-shrink: 0;
+      }
+      .header-text h1 {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        text-transform: uppercase;
+      }
+      .header-text p {
+        font-size: 10px;
+        color: #6ba826;
+        margin-top: 1px;
+      }
 
-    .body { padding: 12px 16px 16px; }
+      .body {
+        padding: 12px 16px 16px;
+      }
 
-    .status-bar {
-      display: flex; align-items: center; gap: 8px;
-      background: rgba(43,92,184,.18); border: 1px solid rgba(43,92,184,.5);
-      border-radius: 6px; padding: 8px 10px; margin-bottom: 12px;
-    }
-    .status-dot { width: 9px; height: 9px; border-radius: 50%; background: #7A8BA8; flex-shrink: 0; }
-    .status-dot.running { background: #E8A825; animation: pulse 1.2s infinite; }
-    .status-dot.done { background: #6BA826; }
-    .status-dot.error { background: #D64545; }
-    @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
-    #statusText { font-size: 11px; line-height: 1.4; }
+      .status-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(43, 92, 184, 0.18);
+        border: 1px solid rgba(43, 92, 184, 0.5);
+        border-radius: 6px;
+        padding: 8px 10px;
+        margin-bottom: 12px;
+      }
+      .status-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: #7a8ba8;
+        flex-shrink: 0;
+      }
+      .status-dot.running {
+        background: #e8a825;
+        animation: pulse 1.2s infinite;
+      }
+      .status-dot.done {
+        background: #6ba826;
+      }
+      .status-dot.error {
+        background: #d64545;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.35;
+        }
+      }
+      #statusText {
+        font-size: 11px;
+        line-height: 1.4;
+      }
 
-    label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .4px;
-      color: #9FB4D4; margin-bottom: 4px; font-weight: 700; }
+      label {
+        display: block;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        color: #9fb4d4;
+        margin-bottom: 4px;
+        font-weight: 700;
+      }
 
-    select {
-      width: 100%; background: #0A1530; color: #fff; font-family: inherit; font-size: 11px;
-      border: 1px solid #2B5CB8; border-radius: 5px; padding: 7px 8px;
-    }
-    select:focus { outline: none; border-color: #6BA826; }
-    textarea, input[type="number"], input[type="text"] {
-      width: 100%; background: #0A1530; color: #fff; font-family: inherit; font-size: 11px;
-      border: 1px solid #2B5CB8; border-radius: 5px; padding: 7px 8px;
-    }
-    textarea { resize: vertical; min-height: 66px; line-height: 1.45; }
-    textarea:focus, input:focus { outline: none; border-color: #6BA826; }
+      select {
+        width: 100%;
+        background: #0a1530;
+        color: #fff;
+        font-family: inherit;
+        font-size: 11px;
+        border: 1px solid #2b5cb8;
+        border-radius: 5px;
+        padding: 7px 8px;
+      }
+      select:focus {
+        outline: none;
+        border-color: #6ba826;
+      }
+      textarea,
+      input[type="number"],
+      input[type="text"] {
+        width: 100%;
+        background: #0a1530;
+        color: #fff;
+        font-family: inherit;
+        font-size: 11px;
+        border: 1px solid #2b5cb8;
+        border-radius: 5px;
+        padding: 7px 8px;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 66px;
+        line-height: 1.45;
+      }
+      textarea:focus,
+      input:focus {
+        outline: none;
+        border-color: #6ba826;
+      }
 
-    .campo { margin-bottom: 10px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+      .campo {
+        margin-bottom: 10px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .grid-3 {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 8px;
+      }
 
-    .dica { font-size: 10px; color: #7A8BA8; margin-top: 3px; line-height: 1.4; }
+      .dica {
+        font-size: 10px;
+        color: #7a8ba8;
+        margin-top: 3px;
+        line-height: 1.4;
+      }
 
-    details.avancado { margin-bottom: 10px; }
-    details.avancado summary {
-      cursor: pointer; font-size: 10px; text-transform: uppercase; letter-spacing: .4px;
-      color: #9FB4D4; font-weight: 700; padding: 4px 0;
-    }
-    details.avancado > div { padding-top: 8px; }
+      details.avancado {
+        margin-bottom: 10px;
+      }
+      details.avancado summary {
+        cursor: pointer;
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        color: #9fb4d4;
+        font-weight: 700;
+        padding: 4px 0;
+      }
+      details.avancado > div {
+        padding-top: 8px;
+      }
 
-    .check { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
-    .check input { margin-top: 2px; }
-    .check span { font-size: 10px; color: #9FB4D4; line-height: 1.4; }
+      .check {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .check input {
+        margin-top: 2px;
+      }
+      .check span {
+        font-size: 10px;
+        color: #9fb4d4;
+        line-height: 1.4;
+      }
 
-    button {
-      width: 100%; font-family: inherit; font-size: 12px; font-weight: 700;
-      border: none; border-radius: 5px; padding: 9px; cursor: pointer;
-      letter-spacing: .3px; margin-top: 6px;
-    }
-    button:disabled { opacity: .45; cursor: not-allowed; }
-    .btn-primario { background: #6BA826; color: #06210A; }
-    .btn-primario:hover:not(:disabled) { background: #7CBE2C; }
-    .btn-secundario { background: transparent; color: #9FB4D4; border: 1px solid #2B5CB8; }
-    .btn-secundario:hover:not(:disabled) { background: rgba(43,92,184,.2); color: #fff; }
-    .btn-perigo { background: transparent; color: #EE8888; border: 1px solid #D64545; }
-    .btn-perigo:hover:not(:disabled) { background: rgba(214,69,69,.15); }
+      button {
+        width: 100%;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        border: none;
+        border-radius: 5px;
+        padding: 9px;
+        cursor: pointer;
+        letter-spacing: 0.3px;
+        margin-top: 6px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .btn-primario {
+        background: #6ba826;
+        color: #06210a;
+      }
+      .btn-primario:hover:not(:disabled) {
+        background: #7cbe2c;
+      }
+      .btn-secundario {
+        background: transparent;
+        color: #9fb4d4;
+        border: 1px solid #2b5cb8;
+      }
+      .btn-secundario:hover:not(:disabled) {
+        background: rgba(43, 92, 184, 0.2);
+        color: #fff;
+      }
+      .btn-perigo {
+        background: transparent;
+        color: #ee8888;
+        border: 1px solid #d64545;
+      }
+      .btn-perigo:hover:not(:disabled) {
+        background: rgba(214, 69, 69, 0.15);
+      }
 
-    .progresso { display: none; margin: 10px 0; }
-    .progresso.visivel { display: block; }
-    .barra { height: 5px; background: #0A1530; border-radius: 3px; overflow: hidden; }
-    .barra-fill { height: 100%; width: 0; background: #6BA826; transition: width .3s; }
-    .progresso-rotulo { font-size: 10px; color: #9FB4D4; margin-top: 4px; }
+      .progresso {
+        display: none;
+        margin: 10px 0;
+      }
+      .progresso.visivel {
+        display: block;
+      }
+      .barra {
+        height: 5px;
+        background: #0a1530;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .barra-fill {
+        height: 100%;
+        width: 0;
+        background: #6ba826;
+        transition: width 0.3s;
+      }
+      .progresso-rotulo {
+        font-size: 10px;
+        color: #9fb4d4;
+        margin-top: 4px;
+      }
 
-    .metricas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
-    .metrica { background: #0A1530; border: 1px solid #1E3A6B; border-radius: 5px; padding: 7px 6px; text-align: center; }
-    .metrica b { display: block; font-size: 16px; color: #6BA826; line-height: 1.1; }
-    .metrica span { font-size: 9px; color: #7A8BA8; text-transform: uppercase; letter-spacing: .3px; }
+      .metricas {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin: 10px 0;
+      }
+      .metrica {
+        background: #0a1530;
+        border: 1px solid #1e3a6b;
+        border-radius: 5px;
+        padding: 7px 6px;
+        text-align: center;
+      }
+      .metrica b {
+        display: block;
+        font-size: 16px;
+        color: #6ba826;
+        line-height: 1.1;
+      }
+      .metrica span {
+        font-size: 9px;
+        color: #7a8ba8;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+      }
 
-    .log {
-      display: none; background: #060E22; border: 1px solid #1E3A6B; border-radius: 5px;
-      padding: 7px 8px; max-height: 130px; overflow-y: auto;
-      font-family: Consolas, "Courier New", monospace; font-size: 10px; line-height: 1.5;
-      color: #9FB4D4; white-space: pre-wrap; word-break: break-word; margin-top: 8px;
-    }
-    .log.visivel { display: block; }
+      .log {
+        display: none;
+        background: #060e22;
+        border: 1px solid #1e3a6b;
+        border-radius: 5px;
+        padding: 7px 8px;
+        max-height: 130px;
+        overflow-y: auto;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 10px;
+        line-height: 1.5;
+        color: #9fb4d4;
+        white-space: pre-wrap;
+        word-break: break-word;
+        margin-top: 8px;
+      }
+      .log.visivel {
+        display: block;
+      }
 
-    .aviso {
-      background: rgba(232,168,37,.12); border: 1px solid rgba(232,168,37,.5);
-      border-radius: 5px; padding: 7px 9px; font-size: 10px; line-height: 1.45;
-      color: #F0C674; margin-top: 8px;
-    }
-    hr { border: none; border-top: 1px solid #1E3A6B; margin: 12px 0; }
+      .aviso {
+        background: rgba(232, 168, 37, 0.12);
+        border: 1px solid rgba(232, 168, 37, 0.5);
+        border-radius: 5px;
+        padding: 7px 9px;
+        font-size: 10px;
+        line-height: 1.45;
+        color: #f0c674;
+        margin-top: 8px;
+      }
+      hr {
+        border: none;
+        border-top: 1px solid #1e3a6b;
+        margin: 12px 0;
+      }
 
-    .entregas { display: none; margin-bottom: 12px; }
-    .entregas.visivel { display: block; }
-    .lista-entregas { margin-top: 8px; max-height: 190px; overflow-y: auto; }
-    .entrega {
-      display: flex; align-items: center; gap: 6px;
-      background: #0A1530; border: 1px solid #1E3A6B; border-radius: 5px;
-      padding: 6px 8px; margin-bottom: 5px;
-    }
-    .entrega-nome { flex: 1; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .entrega-qtd { font-size: 10px; color: #6BA826; font-weight: 700; flex-shrink: 0; }
-    .entrega button {
-      width: auto; margin: 0; padding: 4px 7px; font-size: 10px; flex-shrink: 0;
-      background: transparent; color: #9FB4D4; border: 1px solid #2B5CB8; border-radius: 4px;
-    }
-    .entrega button:hover { background: rgba(43,92,184,.25); color: #fff; }
+      .entregas {
+        display: none;
+        margin-bottom: 12px;
+      }
+      .entregas.visivel {
+        display: block;
+      }
+      .lista-entregas {
+        margin-top: 8px;
+        max-height: 190px;
+        overflow-y: auto;
+      }
+      .entrega {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: #0a1530;
+        border: 1px solid #1e3a6b;
+        border-radius: 5px;
+        padding: 6px 8px;
+        margin-bottom: 5px;
+      }
+      .entrega-nome {
+        flex: 1;
+        font-size: 11px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .entrega-qtd {
+        font-size: 10px;
+        color: #6ba826;
+        font-weight: 700;
+        flex-shrink: 0;
+      }
+      .entrega button {
+        width: auto;
+        margin: 0;
+        padding: 4px 7px;
+        font-size: 10px;
+        flex-shrink: 0;
+        background: transparent;
+        color: #9fb4d4;
+        border: 1px solid #2b5cb8;
+        border-radius: 4px;
+      }
+      .entrega button:hover {
+        background: rgba(43, 92, 184, 0.25);
+        color: #fff;
+      }
 
-    /* Tabela de conferência por empresa — sob demanda (botão "Ver"), nunca
+      /* Tabela de conferência por empresa — sob demanda (botão "Ver"), nunca
        renderizada junto com a lista, para o painel não pesar com 40 empresas. */
-    .tabela-wrap { margin-top: 8px; max-height: 240px; overflow: auto; }
-    .tabela-wrap:empty { display: none; }
-    .tabela-titulo { font-size: 10px; color: #9FB4D4; margin-bottom: 4px; }
-    table.resultados { width: 100%; border-collapse: collapse; font-size: 10px; }
-    table.resultados th, table.resultados td {
-      text-align: left; padding: 3px 5px; border-bottom: 1px solid #1E3A6B;
-      max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    }
-    table.resultados th { color: #7A8BA8; font-weight: 600; position: sticky; top: 0; background: #0A1530; }
+      .tabela-wrap {
+        margin-top: 8px;
+        max-height: 240px;
+        overflow: auto;
+      }
+      .tabela-wrap:empty {
+        display: none;
+      }
+      .tabela-titulo {
+        font-size: 10px;
+        color: #9fb4d4;
+        margin-bottom: 4px;
+      }
+      table.resultados {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 10px;
+      }
+      table.resultados th,
+      table.resultados td {
+        text-align: left;
+        padding: 3px 5px;
+        border-bottom: 1px solid #1e3a6b;
+        max-width: 110px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      table.resultados th {
+        color: #7a8ba8;
+        font-weight: 600;
+        position: sticky;
+        top: 0;
+        background: #0a1530;
+      }
 
-    .resultado { display: none; }
-    .resultado.visivel { display: block; }
-    .resultado-titulo {
-      font-size: 11px; font-weight: 700; color: #6BA826;
-      margin-bottom: 8px; line-height: 1.4;
-    }
-    .resultado.parcial .resultado-titulo { color: #F0C674; }
-    #saidaTexto {
-      font-family: Consolas, "Courier New", monospace; font-size: 10px;
-      line-height: 1.45; min-height: 90px;
-    }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <div class="header-logo">EC</div>
-    <div class="header-text">
-      <h1>Extrator LinkedIn</h1>
-      <p>EC Projetos</p>
-    </div>
-  </div>
-
-  <div class="body">
-    <div class="status-bar">
-      <div class="status-dot" id="statusDot"></div>
-      <div id="statusText">Pronto.</div>
-    </div>
-
-    <div class="campo" id="workerPainel">
-      <label>Execução</label>
-      <div class="dica" id="workerStatusTexto">Verificando worker local…</div>
-      <div class="dica" id="workerJobStatus"></div>
-      <div class="check">
-        <input type="checkbox" id="usarWorker" disabled />
-        <span>Usar worker local (headless — não precisa manter janela aberta). Some modo legado (janela do navegador) continua disponível se desmarcado ou se o worker não estiver pronto.</span>
+      .resultado {
+        display: none;
+      }
+      .resultado.visivel {
+        display: block;
+      }
+      .resultado-titulo {
+        font-size: 11px;
+        font-weight: 700;
+        color: #6ba826;
+        margin-bottom: 8px;
+        line-height: 1.4;
+      }
+      .resultado.parcial .resultado-titulo {
+        color: #f0c674;
+      }
+      #saidaTexto {
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 10px;
+        line-height: 1.45;
+        min-height: 90px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="header-logo">EC</div>
+      <div class="header-text">
+        <h1>Extrator LinkedIn</h1>
+        <p>EC Projetos</p>
       </div>
-      <button class="btn-secundario" id="btnAbrirLogin" style="display:none">Abrir sessão para login (LinkedIn)</button>
     </div>
 
-    <div class="campo">
-      <label for="empresas">Empresas (uma URL por linha)</label>
-      <textarea id="empresas" placeholder="https://www.linkedin.com/company/vale/&#10;https://www.linkedin.com/company/gerdau/"></textarea>
-      <div class="dica">Cole o link da empresa. A aba <b>/people/</b> é montada automaticamente e a querystring é descartada.</div>
-    </div>
-
-    <div class="campo">
-      <label for="keyword">Keywords de cargo (separe por vírgula)</label>
-      <input type="text" id="keyword" placeholder="ex.: gerente, coordenador, engenheiro" />
-      <div class="dica">
-        Cada keyword é raspada <b>até esgotar a lista</b>, uma após a outra, em
-        <b>todas</b> as empresas. Quem aparecer em mais de uma entra só uma vez.
-        Vazio = todos os funcionários.
+    <div class="body">
+      <div class="status-bar">
+        <div class="status-dot" id="statusDot"></div>
+        <div id="statusText">Pronto.</div>
       </div>
-      <div class="dica" id="dicaPlano"></div>
-    </div>
 
-    <details class="avancado">
-      <summary>Ritmo e limites</summary>
-      <div>
-        <div class="grid-3">
-          <div>
-            <label for="esperaRolagem">Rolagem (ms)</label>
-            <input type="number" id="esperaRolagem" min="100" max="10000" step="100" />
-          </div>
-          <div>
-            <label for="esperaClique">Clique (ms)</label>
-            <input type="number" id="esperaClique" min="100" max="10000" step="100" />
-          </div>
-          <div>
-            <label for="maxCliques">Limite de segurança</label>
-            <input type="number" id="maxCliques" min="1" max="20000" step="100" />
-          </div>
-        </div>
-        <div class="grid" style="margin-top:8px">
-          <div>
-            <label for="pausaEntreEmpresas">Pausa entre empresas (ms)</label>
-            <input type="number" id="pausaEntreEmpresas" min="0" max="600000" step="1000" />
-          </div>
-          <div>
-            <label for="esperaKeyword">Espera do filtro (ms)</label>
-            <input type="number" id="esperaKeyword" min="500" max="20000" step="500" />
-          </div>
-        </div>
-        <div class="dica" style="margin-top:6px">
-          A coleta <b>não</b> para por tempo nem por número de cliques: ela clica
-          em "Exibir mais resultados" até o botão não existir mais e a contagem
-          parar de crescer. O limite acima só evita loop infinito — se ele for
-          atingido, a coleta é marcada como <b>incompleta</b>.
-        </div>
+      <div class="campo" id="workerPainel">
+        <label>Execução</label>
+        <div class="dica" id="workerStatusTexto">Verificando worker local…</div>
+        <div class="dica" id="workerJobStatus"></div>
         <div class="check">
-          <input type="checkbox" id="abaAtiva" />
-          <span>Janela de coleta em primeiro plano. <b>Recomendado:</b> em segundo plano o Chrome estrangula os timers e a coleta traz menos perfis sem avisar. A coleta roda numa <b>janela própria</b> — suas abas nunca são usadas.</span>
+          <input type="checkbox" id="usarWorker" disabled />
+          <span
+            >Usar worker local (headless — não precisa manter janela aberta). Some modo legado
+            (janela do navegador) continua disponível se desmarcado ou se o worker não estiver
+            pronto.</span
+          >
+        </div>
+        <button class="btn-secundario" id="btnAbrirLogin" style="display: none">
+          Abrir sessão para login (LinkedIn)
+        </button>
+      </div>
+
+      <div class="campo">
+        <label for="empresas">Empresas (uma URL por linha)</label>
+        <textarea
+          id="empresas"
+          placeholder="https://www.linkedin.com/company/vale/&#10;https://www.linkedin.com/company/gerdau/"
+        ></textarea>
+        <div class="dica">
+          Cole o link da empresa. A aba <b>/people/</b> é montada automaticamente e a querystring é
+          descartada.
         </div>
       </div>
-    </details>
 
-
-    <button class="btn-primario" id="btnIniciar">▶ Iniciar coleta</button>
-    <button class="btn-perigo" id="btnParar" style="display:none">■ Parar</button>
-
-    <div class="progresso" id="progresso">
-      <div class="barra"><div class="barra-fill" id="barraFill"></div></div>
-      <div class="progresso-rotulo" id="progressoRotulo"></div>
-    </div>
-
-    <div class="metricas">
-      <div class="metrica"><b id="mLeads">0</b><span>Coletados</span></div>
-      <div class="metrica"><b id="mEmpresas">0/0</b><span>Empresas</span></div>
-      <div class="metrica"><b id="mDescartes">0</b><span>Descartes</span></div>
-    </div>
-    <div id="avisos"></div>
-    <div class="log" id="log"></div>
-
-    <hr />
-
-    <div id="entregas" class="entregas">
-      <div class="resultado-titulo" id="entregasTitulo"></div>
-      <div class="dica">
-        O TXT de cada empresa é baixado <b>automaticamente</b> quando ela termina —
-        pode fechar este painel e voltar depois. Clique numa empresa para ver o
-        texto de copiar e colar ou baixar de novo.
+      <div class="campo">
+        <label for="keyword">Keywords de cargo (separe por vírgula)</label>
+        <input type="text" id="keyword" placeholder="ex.: gerente, coordenador, engenheiro" />
+        <div class="dica">
+          Cada keyword é raspada <b>até esgotar a lista</b>, uma após a outra, em <b>todas</b> as
+          empresas. Quem aparecer em mais de uma entra só uma vez. Vazio = todos os funcionários.
+        </div>
+        <div class="dica" id="dicaPlano"></div>
       </div>
-      <div id="listaEntregas" class="lista-entregas"></div>
-      <div id="tabelaResultados" class="tabela-wrap"></div>
+
+      <details class="avancado">
+        <summary>Ritmo e limites</summary>
+        <div>
+          <div class="grid-3">
+            <div>
+              <label for="esperaRolagem">Rolagem (ms)</label>
+              <input type="number" id="esperaRolagem" min="100" max="10000" step="100" />
+            </div>
+            <div>
+              <label for="esperaClique">Clique (ms)</label>
+              <input type="number" id="esperaClique" min="100" max="10000" step="100" />
+            </div>
+            <div>
+              <label for="maxCliques">Limite de segurança</label>
+              <input type="number" id="maxCliques" min="1" max="20000" step="100" />
+            </div>
+          </div>
+          <div class="grid" style="margin-top: 8px">
+            <div>
+              <label for="pausaEntreEmpresas">Pausa entre empresas (ms)</label>
+              <input type="number" id="pausaEntreEmpresas" min="0" max="600000" step="1000" />
+            </div>
+            <div>
+              <label for="esperaKeyword">Espera do filtro (ms)</label>
+              <input type="number" id="esperaKeyword" min="500" max="20000" step="500" />
+            </div>
+          </div>
+          <div class="dica" style="margin-top: 6px">
+            A coleta <b>não</b> para por tempo nem por número de cliques: ela clica em "Exibir mais
+            resultados" até o botão não existir mais e a contagem parar de crescer. O limite acima
+            só evita loop infinito — se ele for atingido, a coleta é marcada como <b>incompleta</b>.
+          </div>
+          <div class="check">
+            <input type="checkbox" id="abaAtiva" />
+            <span
+              >Janela de coleta em primeiro plano. <b>Recomendado:</b> em segundo plano o Chrome
+              estrangula os timers e a coleta traz menos perfis sem avisar. A coleta roda numa
+              <b>janela própria</b> — suas abas nunca são usadas.</span
+            >
+          </div>
+        </div>
+      </details>
+
+      <button class="btn-primario" id="btnIniciar">▶ Iniciar coleta</button>
+      <button class="btn-perigo" id="btnParar" style="display: none">■ Parar</button>
+
+      <div class="progresso" id="progresso">
+        <div class="barra"><div class="barra-fill" id="barraFill"></div></div>
+        <div class="progresso-rotulo" id="progressoRotulo"></div>
+      </div>
+
+      <div class="metricas">
+        <div class="metrica"><b id="mLeads">0</b><span>Coletados</span></div>
+        <div class="metrica"><b id="mEmpresas">0/0</b><span>Empresas</span></div>
+        <div class="metrica"><b id="mDescartes">0</b><span>Descartes</span></div>
+      </div>
+      <div id="avisos"></div>
+      <div class="log" id="log"></div>
+
+      <hr />
+
+      <div id="entregas" class="entregas">
+        <div class="resultado-titulo" id="entregasTitulo"></div>
+        <div class="dica">
+          O TXT de cada empresa é baixado <b>automaticamente</b> quando ela termina — pode fechar
+          este painel e voltar depois. Clique numa empresa para ver o texto de copiar e colar ou
+          baixar de novo.
+        </div>
+        <div id="listaEntregas" class="lista-entregas"></div>
+        <div id="tabelaResultados" class="tabela-wrap"></div>
+      </div>
+
+      <div id="resultado" class="resultado">
+        <div class="resultado-titulo" id="resultadoTitulo"></div>
+        <button class="btn-primario" id="btnTxt">⤓ Baixar TXT</button>
+        <label for="saidaTexto" style="margin-top: 10px">Copiar e colar em outro lugar</label>
+        <textarea id="saidaTexto" readonly rows="6" spellcheck="false"></textarea>
+        <div class="dica">
+          Nome, cargo, empresa e LinkedIn, separados por TAB — cola direto em colunas no
+          Excel/Google Sheets, se quiser.
+        </div>
+        <button class="btn-secundario" id="btnCopiar">⎘ Copiar tudo</button>
+      </div>
+
+      <button class="btn-secundario" id="btnTxtDescartes">⤓ Baixar TXT de descartes</button>
+      <button class="btn-secundario" id="btnLimpar">Limpar resultados</button>
     </div>
 
-    <div id="resultado" class="resultado">
-      <div class="resultado-titulo" id="resultadoTitulo"></div>
-      <button class="btn-primario" id="btnTxt">⤓ Baixar TXT</button>
-      <label for="saidaTexto" style="margin-top:10px">Copiar e colar em outro lugar</label>
-      <textarea id="saidaTexto" readonly rows="6" spellcheck="false"></textarea>
-      <div class="dica">Nome, cargo, empresa e LinkedIn, separados por TAB — cola direto em colunas no Excel/Google Sheets, se quiser.</div>
-      <button class="btn-secundario" id="btnCopiar">⎘ Copiar tudo</button>
-    </div>
-
-    <button class="btn-secundario" id="btnTxtDescartes">⤓ Baixar TXT de descartes</button>
-    <button class="btn-secundario" id="btnLimpar">Limpar resultados</button>
-  </div>
-
-  <script src="popup.js"></script>
-</body>
+    <script src="popup.js"></script>
+  </body>
 </html>

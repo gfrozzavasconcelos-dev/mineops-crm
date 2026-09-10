@@ -170,11 +170,11 @@ justamente para isso e precisa ser chamada nos patches de campo único.
 
 ## 13. Rollback
 
-| Passo | Como desfazer |
-|---|---|
-| flag `true` | voltar para `false` — imediato, sem tocar o banco |
-| índice GIN | `drop index contatos_areas_gin;` |
-| colunas | `alter table contatos drop column areas, drop column areas_manuais;` |
+| Passo       | Como desfazer                                                        |
+| ----------- | -------------------------------------------------------------------- |
+| flag `true` | voltar para `false` — imediato, sem tocar o banco                    |
+| índice GIN  | `drop index contatos_areas_gin;`                                     |
+| colunas     | `alter table contatos drop column areas, drop column areas_manuais;` |
 
 `contatos.area` nunca foi tocada, então o rollback **não perde nenhum dado que
 existisse antes**. Perde-se apenas o que tiver sido gravado em `areas_manuais`

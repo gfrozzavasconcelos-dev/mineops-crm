@@ -35,15 +35,15 @@
 
 ## Comparação
 
-| | Profile Extension | Scr Extension + worker |
-|---|---|---|
-| Objetivo | Conectar 1 perfil ao CRM | Extrair listas de pessoas de página de empresa |
-| Fala com Supabase | Sim, direto | Não, nunca |
-| Classificação comercial | Não tem (nunca teve) | Tinha (`regra-crm.js`), removida 2026-08-20 |
-| Native Messaging | Não usa | Usa (opcional) |
-| Superpõe funcionalidade? | Não — perfis individuais vs. listas de empresa são domínios distintos, sem overlap real |
-| Uma substitui a outra? | Não — complementares, mantidas separadas por decisão explícita |
-| Compartilham código? | Não diretamente; compartilham o PADRÃO de regra espelhada+testada a partir de `src/lib/crm/` |
+|                          | Profile Extension                                                                            | Scr Extension + worker                         |
+| ------------------------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Objetivo                 | Conectar 1 perfil ao CRM                                                                     | Extrair listas de pessoas de página de empresa |
+| Fala com Supabase        | Sim, direto                                                                                  | Não, nunca                                     |
+| Classificação comercial  | Não tem (nunca teve)                                                                         | Tinha (`regra-crm.js`), removida 2026-08-20    |
+| Native Messaging         | Não usa                                                                                      | Usa (opcional)                                 |
+| Superpõe funcionalidade? | Não — perfis individuais vs. listas de empresa são domínios distintos, sem overlap real      |
+| Uma substitui a outra?   | Não — complementares, mantidas separadas por decisão explícita                               |
+| Compartilham código?     | Não diretamente; compartilham o PADRÃO de regra espelhada+testada a partir de `src/lib/crm/` |
 
 ## Extensões arquivadas (NUNCA instalar) — `extensions/archive/`
 

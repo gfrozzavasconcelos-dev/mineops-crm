@@ -11,12 +11,12 @@ recuperação de senha, 2026-08-26).
 
 ## Pendente de aplicação (requer permissão elevada)
 
-| Campo (dashboard) | Campo (API) | Valor |
-|---|---|---|
-| Site URL | `site_url` | `https://crm.ecprojetos.com.br` (estava `http://localhost:3000` — causa raiz real do link de recuperação nunca funcionar em produção) |
-| Redirect URLs | `uri_allow_list` | `https://crm.ecprojetos.com.br/redefinir-senha,http://localhost:8080/redefinir-senha` (estava **vazio** — o Supabase rejeita qualquer `redirectTo` fora desta lista e cai no Site URL) |
-| Reset Password — Subject | `mailer_subjects_recovery` | `Redefinir senha — CRM EC Projetos` (estava "Reset your password", em inglês, sem identidade) |
-| Reset Password — Message body | `mailer_templates_recovery_content` | conteúdo de [`recovery.html`](./recovery.html) nesta pasta |
+| Campo (dashboard)             | Campo (API)                         | Valor                                                                                                                                                                                  |
+| ----------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Site URL                      | `site_url`                          | `https://crm.ecprojetos.com.br` (estava `http://localhost:3000` — causa raiz real do link de recuperação nunca funcionar em produção)                                                  |
+| Redirect URLs                 | `uri_allow_list`                    | `https://crm.ecprojetos.com.br/redefinir-senha,http://localhost:8080/redefinir-senha` (estava **vazio** — o Supabase rejeita qualquer `redirectTo` fora desta lista e cai no Site URL) |
+| Reset Password — Subject      | `mailer_subjects_recovery`          | `Redefinir senha — CRM EC Projetos` (estava "Reset your password", em inglês, sem identidade)                                                                                          |
+| Reset Password — Message body | `mailer_templates_recovery_content` | conteúdo de [`recovery.html`](./recovery.html) nesta pasta                                                                                                                             |
 
 Depois de aplicar, confirmar com:
 
@@ -48,14 +48,14 @@ generoso, configuração SMTP simples).
 **Depois de ter as credenciais**, aplicar via o mesmo `PATCH` acima (junto
 com Site URL/Redirect URLs, token com papel Owner/Administrator):
 
-| Campo (API) | Valor |
-|---|---|
-| `smtp_host` | host SMTP do Resend |
-| `smtp_port` | porta SMTP do Resend (normalmente 587) |
-| `smtp_user` | usuário SMTP do Resend |
-| `smtp_pass` | API key do Resend (secret — nunca versionar, nunca colar em log/commit) |
-| `smtp_sender_name` | `CRM EC Projetos` |
-| `smtp_admin_email` | `naoresponda@ecprojetos.com.br` (ou o remetente escolhido) |
+| Campo (API)        | Valor                                                                   |
+| ------------------ | ----------------------------------------------------------------------- |
+| `smtp_host`        | host SMTP do Resend                                                     |
+| `smtp_port`        | porta SMTP do Resend (normalmente 587)                                  |
+| `smtp_user`        | usuário SMTP do Resend                                                  |
+| `smtp_pass`        | API key do Resend (secret — nunca versionar, nunca colar em log/commit) |
+| `smtp_sender_name` | `CRM EC Projetos`                                                       |
+| `smtp_admin_email` | `naoresponda@ecprojetos.com.br` (ou o remetente escolhido)              |
 
 Depois de configurado, também vale revisar `rate_limit_email_sent` (o limite
 de 2/hora é do mailer PADRÃO — com Custom SMTP configurado, aumentar para um

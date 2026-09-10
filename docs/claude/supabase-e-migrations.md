@@ -124,12 +124,12 @@ destrutiva.
 4 flags em `src/lib/crm/schemaFlags.ts`, cada uma documentando inline qual
 migration a habilita e se já foi aplicada:
 
-| Flag | Valor | Migration | Aplicada? |
-|---|---|---|---|
-| `PERDA_MOTIVOS_DISPONIVEL` | `true` | `20260713100000_perda_motivos.sql` | Sim |
-| `PRAZO_OPORTUNIDADES_DISPONIVEL` | `true` | `20260713110000_prazo_oportunidades_negocios.sql` | Sim |
-| `VERIFICACOES_ACEITE_DISPONIVEL` | `true` | `20260715130000_verificacoes_aceite_convite.sql` | Sim |
-| `SERVICOS_PRODUTOS_DISPONIVEL` | `true` | `20260717090000_contatos_servicos_produtos.sql` | Sim (confirmada em 2026-08-12) |
+| Flag                             | Valor  | Migration                                         | Aplicada?                      |
+| -------------------------------- | ------ | ------------------------------------------------- | ------------------------------ |
+| `PERDA_MOTIVOS_DISPONIVEL`       | `true` | `20260713100000_perda_motivos.sql`                | Sim                            |
+| `PRAZO_OPORTUNIDADES_DISPONIVEL` | `true` | `20260713110000_prazo_oportunidades_negocios.sql` | Sim                            |
+| `VERIFICACOES_ACEITE_DISPONIVEL` | `true` | `20260715130000_verificacoes_aceite_convite.sql`  | Sim                            |
+| `SERVICOS_PRODUTOS_DISPONIVEL`   | `true` | `20260717090000_contatos_servicos_produtos.sql`   | Sim (confirmada em 2026-08-12) |
 
 Padrão: cada flag tem um par `protegerPatch*`/`comSelect*` que remove a
 coluna de qualquer patch/select enquanto a flag for `false`, para nunca

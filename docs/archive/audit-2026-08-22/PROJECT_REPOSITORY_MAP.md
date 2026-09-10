@@ -38,17 +38,17 @@ c:\Users\Win11\Desktop\Desenvolvimento\mineops-crm\   (raiz lógica = raiz do wo
 
 ## As "duas extensões" — identificação explícita
 
-| | LinkedIn Profile Extension | LinkedIn Scr Extension |
-|---|---|---|
-| Diretório | `LinkedIn Profile Extension/` | `LinkedIn Scr Extension/` |
-| Nome no manifest | "MineOps CRM LinkedIn Connector" | "EC Projetos — Extrator LinkedIn" |
-| Versão | 1.0.1 | 4.0.0 |
-| Finalidade | Conecta UM perfil pessoal do LinkedIn ao contato do CRM (lookup/criar/atualizar status), sem automação de conexão/mensagem | Extrai nome/cargo/perfil da aba "Pessoas" de páginas de empresa/escola, em fila, para TXT |
-| Fala com Supabase? | **Sim**, direto (REST + Auth) | **Não** — zero, nem via worker |
-| Native Messaging / worker? | Não usa | **Sim** — modo worker opcional (Native Messaging → `linkedin-worker/`), com modo legado como fallback |
-| Estado | Ativa, canônica, desenvolvimento contínuo | Ativa, desenvolvimento contínuo, mid-flight (mudanças não commitadas no momento da auditoria) |
+|                            | LinkedIn Profile Extension                                                                                                 | LinkedIn Scr Extension                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Diretório                  | `LinkedIn Profile Extension/`                                                                                              | `LinkedIn Scr Extension/`                                                                             |
+| Nome no manifest           | "MineOps CRM LinkedIn Connector"                                                                                           | "EC Projetos — Extrator LinkedIn"                                                                     |
+| Versão                     | 1.0.1                                                                                                                      | 4.0.0                                                                                                 |
+| Finalidade                 | Conecta UM perfil pessoal do LinkedIn ao contato do CRM (lookup/criar/atualizar status), sem automação de conexão/mensagem | Extrai nome/cargo/perfil da aba "Pessoas" de páginas de empresa/escola, em fila, para TXT             |
+| Fala com Supabase?         | **Sim**, direto (REST + Auth)                                                                                              | **Não** — zero, nem via worker                                                                        |
+| Native Messaging / worker? | Não usa                                                                                                                    | **Sim** — modo worker opcional (Native Messaging → `linkedin-worker/`), com modo legado como fallback |
+| Estado                     | Ativa, canônica, desenvolvimento contínuo                                                                                  | Ativa, desenvolvimento contínuo, mid-flight (mudanças não commitadas no momento da auditoria)         |
 
-**Nota de divergência documental (achado real):** `extensions/archive/README.md` (29/07) afirma *"a extensão ativa e canônica é `LinkedIn Profile Extension/`"* — frase escrita quando ainda existia um plano de UNIFICAR as extensões em uma só. Esse plano foi revertido antes de concluir; `CLAUDE.md`/`docs/claude/extensao-linkedin.md` (mais recentes) confirmam que as DUAS continuam separadas por decisão explícita. Tratar a frase do archive README como **DESATUALIZADA**, não como estado atual.
+**Nota de divergência documental (achado real):** `extensions/archive/README.md` (29/07) afirma _"a extensão ativa e canônica é `LinkedIn Profile Extension/`"_ — frase escrita quando ainda existia um plano de UNIFICAR as extensões em uma só. Esse plano foi revertido antes de concluir; `CLAUDE.md`/`docs/claude/extensao-linkedin.md` (mais recentes) confirmam que as DUAS continuam separadas por decisão explícita. Tratar a frase do archive README como **DESATUALIZADA**, não como estado atual.
 
 ## Linhagem das extensões arquivadas (CONFIRMADO via `extensions/archive/README.md` + comparação de código)
 

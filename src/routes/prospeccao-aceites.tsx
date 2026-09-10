@@ -33,7 +33,7 @@ function ProspeccaoAceitesPage() {
       titulo={temPeriodo ? "Convites aceitos no período" : "Convites aceitos — todo o período"}
       descricao={
         temPeriodo
-          ? "Contatos cujo aceite de conexão (data real) caiu dentro do período selecionado — mesmo contato do card \"Convites aceitos\" da aba Funil & Conversão."
+          ? 'Contatos cujo aceite de conexão (data real) caiu dentro do período selecionado — mesmo contato do card "Convites aceitos" da aba Funil & Conversão.'
           : "Status atual 'Conectado' ou qualquer etapa posterior da cadência (Em nutrição, Em agendamento, Agendado, Em proposta) — nunca histórico."
       }
       etapa="Conectado"

@@ -38,7 +38,9 @@ const SUPABASE_KEY =
   envDotEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (.env.local ou .env).");
+  console.error(
+    "Faltam variáveis VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (.env.local ou .env).",
+  );
   process.exit(1);
 }
 
@@ -76,7 +78,11 @@ async function supaPatchArea(id: string, area: string): Promise<void> {
   if (!res.ok) throw new Error(`PATCH contatos/${id} falhou: ${res.status} ${await res.text()}`);
 }
 
-async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) => Promise<R>): Promise<R[]> {
+async function pMap<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, idx: number) => Promise<R>,
+): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
   async function worker() {
@@ -92,7 +98,9 @@ async function pMap<T, R>(items: T[], limit: number, fn: (item: T, idx: number) 
 
 async function main() {
   const inicio = Date.now();
-  console.log(`${APLICAR ? "[REAL] " : "[DRY-RUN] "}Reclassificando contatos.area a partir do cargo…\n`);
+  console.log(
+    `${APLICAR ? "[REAL] " : "[DRY-RUN] "}Reclassificando contatos.area a partir do cargo…\n`,
+  );
 
   const contatos = await supaGetAllContatos();
   console.log(`Contatos no banco: ${contatos.length}\n`);
@@ -146,7 +154,9 @@ async function main() {
   if (mudancas.length > 0) {
     console.log("\nAmostra de alterações propostas (até 20):");
     mudancas.slice(0, 20).forEach((m) => {
-      console.log(`  - ${m.contato.nome} | cargo="${m.contato.cargo}" | ${m.areaAnterior} → ${m.areaNova}`);
+      console.log(
+        `  - ${m.contato.nome} | cargo="${m.contato.cargo}" | ${m.areaAnterior} → ${m.areaNova}`,
+      );
     });
   }
   if (semCargo.length > 0) {
@@ -186,7 +196,9 @@ async function main() {
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (!APLICAR) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para aplicar de verdade.");
+    console.log(
+      "\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para aplicar de verdade.",
+    );
     return;
   }
 
@@ -215,7 +227,11 @@ async function main() {
   }
 
   const resultPath = `${logDir}/backfill-area-real-result-${stamp}.json`;
-  writeFileSync(resultPath, JSON.stringify({ atualizados, erros, duracaoGravacaoMs }, null, 2), "utf8");
+  writeFileSync(
+    resultPath,
+    JSON.stringify({ atualizados, erros, duracaoGravacaoMs }, null, 2),
+    "utf8",
+  );
   console.log(`\nResultado salvo em: ${resultPath}`);
   console.log(`\nTempo total: ${Date.now() - inicio}ms`);
 }

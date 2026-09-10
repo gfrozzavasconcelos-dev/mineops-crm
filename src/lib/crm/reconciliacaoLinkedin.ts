@@ -42,10 +42,7 @@ export type CandidatoContatoLinkedin = {
 };
 
 export type ClassificacaoReconciliacao =
-  | "match_seguro"
-  | "ambiguo"
-  | "nao_encontrado"
-  | "duplicidade_crm";
+  "match_seguro" | "ambiguo" | "nao_encontrado" | "duplicidade_crm";
 
 export type ResultadoReconciliacaoLinha = {
   registro: RegistroConexaoExterna;
@@ -105,7 +102,13 @@ export function classificarRegistrosReconciliacaoLinkedin(
   for (const registro of registros) {
     const norm = normalizarUrlLinkedin(registro.url);
     if (!norm.valido || !norm.slugCanonico) {
-      resultados.push({ registro, classificacao: "nao_encontrado", contatoId: null, candidatos: [], nomeDivergente: false });
+      resultados.push({
+        registro,
+        classificacao: "nao_encontrado",
+        contatoId: null,
+        candidatos: [],
+        nomeDivergente: false,
+      });
       continue;
     }
 
@@ -113,14 +116,26 @@ export function classificarRegistrosReconciliacaoLinkedin(
     const idsExatos = [...new Set(exatos.map((e) => e.contatoId))];
     if (idsExatos.length === 1) {
       if (duplicadosNoCrm.has(norm.slugCanonico)) {
-        resultados.push({ registro, classificacao: "duplicidade_crm", contatoId: null, candidatos: idsExatos, nomeDivergente: false });
+        resultados.push({
+          registro,
+          classificacao: "duplicidade_crm",
+          contatoId: null,
+          candidatos: idsExatos,
+          nomeDivergente: false,
+        });
         continue;
       }
       resultados.push(construirMatchSeguro(registro, idsExatos[0], candidatoPorId));
       continue;
     }
     if (idsExatos.length > 1) {
-      resultados.push({ registro, classificacao: "duplicidade_crm", contatoId: null, candidatos: idsExatos, nomeDivergente: false });
+      resultados.push({
+        registro,
+        classificacao: "duplicidade_crm",
+        contatoId: null,
+        candidatos: idsExatos,
+        nomeDivergente: false,
+      });
       continue;
     }
 
@@ -134,10 +149,22 @@ export function classificarRegistrosReconciliacaoLinkedin(
       continue;
     }
     if (idsChave.length > 1) {
-      resultados.push({ registro, classificacao: "ambiguo", contatoId: null, candidatos: idsChave, nomeDivergente: false });
+      resultados.push({
+        registro,
+        classificacao: "ambiguo",
+        contatoId: null,
+        candidatos: idsChave,
+        nomeDivergente: false,
+      });
       continue;
     }
-    resultados.push({ registro, classificacao: "nao_encontrado", contatoId: null, candidatos: [], nomeDivergente: false });
+    resultados.push({
+      registro,
+      classificacao: "nao_encontrado",
+      contatoId: null,
+      candidatos: [],
+      nomeDivergente: false,
+    });
   }
 
   return resultados;
@@ -150,7 +177,13 @@ function construirMatchSeguro(
 ): ResultadoReconciliacaoLinha {
   const c = candidatoPorId.get(contatoId);
   const nomeDivergente = c ? nomesMuitoDiferentes(registro.nome, c.nome) : false;
-  return { registro, classificacao: "match_seguro", contatoId, candidatos: [contatoId], nomeDivergente };
+  return {
+    registro,
+    classificacao: "match_seguro",
+    contatoId,
+    candidatos: [contatoId],
+    nomeDivergente,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -161,11 +194,7 @@ function construirMatchSeguro(
 // como candidato a correção.
 // ---------------------------------------------------------------------------
 export type PosicaoRelativaConectado =
-  | "ja_conectado"
-  | "posterior"
-  | "perdido"
-  | "anterior"
-  | "status_nao_reconhecido";
+  "ja_conectado" | "posterior" | "perdido" | "anterior" | "status_nao_reconhecido";
 
 const RANK: ReadonlyMap<string, number> = new Map(
   STATUS_ABORDAGEM_OFICIAIS.filter((s) => s !== "Perdido").map((s, i) => [s, i] as const),

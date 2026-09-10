@@ -47,9 +47,7 @@ function criarSupabaseFake() {
           const contarFiltradas = () => {
             let filtradas = estadoAtivo.current.linhas;
             for (const [coluna, valor] of Object.entries(filtros)) {
-              filtradas = filtradas.filter(
-                (l) => (l as Record<string, unknown>)[coluna] === valor,
-              );
+              filtradas = filtradas.filter((l) => (l as Record<string, unknown>)[coluna] === valor);
             }
             return filtradas;
           };
@@ -84,9 +82,7 @@ function criarSupabaseFake() {
             // supabase-js real, usado pelas requisições `head:true` de
             // `parallelCount` (ver fetchAll.ts): nunca transfere linhas,
             // só resolve o `count` via `Prefer: count=exact`.
-            then(
-              resolve: (v: { data: null; error: null; count: number }) => void,
-            ) {
+            then(resolve: (v: { data: null; error: null; count: number }) => void) {
               estadoAtivo.current.chamadasHead.push({ filtros: { ...filtros } });
               resolve({ data: null, error: null, count: contarFiltradas().length });
             },
@@ -253,7 +249,11 @@ test("fetchAllRows(parallelCount): tabela pequena — 1 chamada head + 1 chamada
   );
   assert.equal(estado.chamadasHead.length, 1, "1 chamada head (contagem)");
   assert.equal(estado.chamadasRange.length, 1, "1 chamada range (dado da única página)");
-  assert.equal(estado.chamadasRange[0].comCount, false, "a página de dado NUNCA pede count junto (isso é o objetivo)");
+  assert.equal(
+    estado.chamadasRange[0].comCount,
+    false,
+    "a página de dado NUNCA pede count junto (isso é o objetivo)",
+  );
 });
 
 test("fetchAllRows(parallelCount): múltiplas páginas (3500 linhas) — 1 head + TODAS as páginas de dado em paralelo (nunca a 1ª isolada)", async () => {
@@ -300,8 +300,7 @@ test("fetchAllRows(parallelCount): applyFilter aplicado tanto na chamada head qu
 test("fetchAllRows(parallelCount): erro na 1ª página de dado propaga (throw), mesmo com a contagem tendo respondido", async () => {
   const estado = novoEstado(gerarLinhas(2500), 0);
   await assert.rejects(
-    () =>
-      fetchAllRows<Linha>("contatos", "id,status", undefined, { parallelCount: true }),
+    () => fetchAllRows<Linha>("contatos", "id,status", undefined, { parallelCount: true }),
     (err: unknown) => (err as { message: string }).message === "falha simulada",
   );
   assert.equal(estado.chamadasHead.length, 1, "a contagem já tinha sido disparada em paralelo");

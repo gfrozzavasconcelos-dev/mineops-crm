@@ -8,7 +8,11 @@ import { Target } from "lucide-react";
  * recomendada e os itens de contexto a partir de sua própria lógica comercial
  * (situacao.ts/atividades.ts) — este componente não decide nada sozinho.
  */
-export function ProximaAcaoCard({ acao, itens, acoesRapidas }: {
+export function ProximaAcaoCard({
+  acao,
+  itens,
+  acoesRapidas,
+}: {
   acao: ReactNode;
   itens: { label: string; value: ReactNode; tone?: "destructive" | "default" }[];
   acoesRapidas?: ReactNode;
@@ -27,7 +31,11 @@ export function ProximaAcaoCard({ acao, itens, acoesRapidas }: {
             {itens.map((it, i) => (
               <span key={i}>
                 <span className="text-muted-foreground">{it.label}: </span>
-                <span className={`font-medium ${it.tone === "destructive" ? "text-destructive" : ""}`}>{it.value}</span>
+                <span
+                  className={`font-medium ${it.tone === "destructive" ? "text-destructive" : ""}`}
+                >
+                  {it.value}
+                </span>
               </span>
             ))}
           </div>

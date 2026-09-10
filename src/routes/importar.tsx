@@ -1146,7 +1146,9 @@ function ImportPage() {
             'Se a empresa vier no arquivo, ela só é criada NA CONFIRMAÇÃO, nunca antes. Se parecer com uma já cadastrada, ela não é criada em silêncio: entra em "Empresas novas com possível correspondência" para você decidir.\n\n' +
             "Área e Senioridade são identificados automaticamente pelo Cargo. Todo contato importado entra com Prioridade Média, produto de interesse SIMUL8, canal LinkedIn e responsável Guilherme — mesmo que o arquivo traga outro valor para essas colunas."
           }
-          sample={"Nome,Cargo,LinkedIn\nExemplo Silva,Gerente de Planejamento,https://linkedin.com/in/exemplo"}
+          sample={
+            "Nome,Cargo,LinkedIn\nExemplo Silva,Gerente de Planejamento,https://linkedin.com/in/exemplo"
+          }
           sampleName="modelo_contatos.csv"
           onFile={analisarContatos}
           result={results.contatos}

@@ -889,231 +889,235 @@ function TarefasPage() {
           Mesmo núcleo compartilhado, mesmo comportamento das outras 3 grades. */}
       <DataTableShell>
         <DataTableScrollArea>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-8">
-                <Checkbox
-                  checked={allPagedSelected}
-                  aria-label="Selecionar todas"
-                  onCheckedChange={toggleAll}
-                />
-              </TableHead>
-              <TableHead className="w-10">
-                <span className="sr-only">Concluir/Reabrir</span>
-              </TableHead>
-              <TableHead>Tarefa</TableHead>
-              <TableHead>Tipo</TableHead>
-              <TableHead>Contato / Empresa</TableHead>
-              {/* Só quando a tarefa tem exatamente um contato — ver contatosParaJornada.
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    checked={allPagedSelected}
+                    aria-label="Selecionar todas"
+                    onCheckedChange={toggleAll}
+                  />
+                </TableHead>
+                <TableHead className="w-10">
+                  <span className="sr-only">Concluir/Reabrir</span>
+                </TableHead>
+                <TableHead>Tarefa</TableHead>
+                <TableHead>Tipo</TableHead>
+                <TableHead>Contato / Empresa</TableHead>
+                {/* Só quando a tarefa tem exatamente um contato — ver contatosParaJornada.
                   Progressive disclosure (achado real, medido com dados representativos
                   via fixture local de verificação — nunca gravado no banco): Tarefas
                   prioriza EXECUÇÃO (Seção 17 — o quê/quando/para quem/prioridade/estado);
                   contexto comercial adicional como a Jornada é o mais dispensável em
                   telas estreitas. */}
-              <TableHead className="hidden @[1250px]:table-cell">Jornada</TableHead>
-              <SortableHeader
-                label="Vencimento"
-                active={sortField === "data_vencimento"}
-                direction={sortField === "data_vencimento" ? sortDir : null}
-                onSort={() => handleSort("data_vencimento")}
-              />
-              <SortableHeader
-                label="Status"
-                active={sortField === "status"}
-                direction={sortField === "status" ? sortDir : null}
-                onSort={() => handleSort("status")}
-              />
-              <SortableHeader
-                label="Prioridade"
-                active={sortField === "prioridade"}
-                direction={sortField === "prioridade" ? sortDir : null}
-                onSort={() => handleSort("prioridade")}
-              />
-              <SortableHeader
-                label="Responsável"
-                active={sortField === "responsavel_id"}
-                direction={sortField === "responsavel_id" ? sortDir : null}
-                onSort={() => handleSort("responsavel_id")}
-              />
-              <TableHead className="w-24">
-                <span className="sr-only">Ações</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading && (
-              <TableRow>
-                <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
-                  Carregando…
-                </TableCell>
+                <TableHead className="hidden @[1250px]:table-cell">Jornada</TableHead>
+                <SortableHeader
+                  label="Vencimento"
+                  active={sortField === "data_vencimento"}
+                  direction={sortField === "data_vencimento" ? sortDir : null}
+                  onSort={() => handleSort("data_vencimento")}
+                />
+                <SortableHeader
+                  label="Status"
+                  active={sortField === "status"}
+                  direction={sortField === "status" ? sortDir : null}
+                  onSort={() => handleSort("status")}
+                />
+                <SortableHeader
+                  label="Prioridade"
+                  active={sortField === "prioridade"}
+                  direction={sortField === "prioridade" ? sortDir : null}
+                  onSort={() => handleSort("prioridade")}
+                />
+                <SortableHeader
+                  label="Responsável"
+                  active={sortField === "responsavel_id"}
+                  direction={sortField === "responsavel_id" ? sortDir : null}
+                  onSort={() => handleSort("responsavel_id")}
+                />
+                <TableHead className="w-24">
+                  <span className="sr-only">Ações</span>
+                </TableHead>
               </TableRow>
-            )}
-            {isError && (
-              <TableRow>
-                <TableCell colSpan={11} className="text-center text-destructive py-8">
-                  Erro ao carregar tarefas.{" "}
-                  <button
-                    type="button"
-                    disabled={tarefasRefetching}
-                    onClick={() => refetchTarefas()}
-                    className="underline hover:no-underline disabled:opacity-50"
-                  >
-                    {tarefasRefetching ? "Tentando…" : "Tentar novamente"}
-                  </button>
-                </TableCell>
-              </TableRow>
-            )}
-            {/* Mensagem ESPECÍFICA da aba ativa (Parte 2 da tarefa — bug real
+            </TableHeader>
+            <TableBody>
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                    Carregando…
+                  </TableCell>
+                </TableRow>
+              )}
+              {isError && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center text-destructive py-8">
+                    Erro ao carregar tarefas.{" "}
+                    <button
+                      type="button"
+                      disabled={tarefasRefetching}
+                      onClick={() => refetchTarefas()}
+                      className="underline hover:no-underline disabled:opacity-50"
+                    >
+                      {tarefasRefetching ? "Tentando…" : "Tentar novamente"}
+                    </button>
+                  </TableCell>
+                </TableRow>
+              )}
+              {/* Mensagem ESPECÍFICA da aba ativa (Parte 2 da tarefa — bug real
                 corrigido: "Nenhuma tarefa pendente" aparecia mesmo com a aba
                 "Hoje" vazia e tarefas futuras abertas na mesma base). Nunca
                 repete a contagem das outras abas aqui — o MetricRow acima já
                 mostra Abertas/Atrasadas/Hoje/Futuras/Concluídas lado a lado. */}
-            {!isLoading && !isError && total === 0 && (
-              <TableRow>
-                <TableCell colSpan={11}>
-                  <EmptyState icon={CheckCircle2} title={EMPTY_STATE_TITULO_POR_VIEW[view]} />
-                </TableCell>
-              </TableRow>
-            )}
-            {pagedOrdenada.map((t) => (
-              <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
-                <TableCell>
-                  <Checkbox
-                    checked={selected.has(t.id)}
-                    aria-label={`Selecionar ${t.titulo}`}
-                    onCheckedChange={() => toggleOne(t.id)}
-                  />
-                </TableCell>
-                <TableCell>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    disabled={toggleMut.isPending}
-                    onClick={() => toggleMut.mutate(t)}
-                    title={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}
-                    aria-label={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}
-                  >
-                    <Check
-                      className={`h-4 w-4 ${t.status === "Concluída" ? "text-success" : "text-muted-foreground"}`}
+              {!isLoading && !isError && total === 0 && (
+                <TableRow>
+                  <TableCell colSpan={11}>
+                    <EmptyState icon={CheckCircle2} title={EMPTY_STATE_TITULO_POR_VIEW[view]} />
+                  </TableCell>
+                </TableRow>
+              )}
+              {pagedOrdenada.map((t) => (
+                <TableRow key={t.id} className={t._vencida ? "bg-destructive/5" : ""}>
+                  <TableCell>
+                    <Checkbox
+                      checked={selected.has(t.id)}
+                      aria-label={`Selecionar ${t.titulo}`}
+                      onCheckedChange={() => toggleOne(t.id)}
                     />
-                  </Button>
-                </TableCell>
-                <TableCell
-                  className={
-                    t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"
-                  }
-                >
-                  <div className="flex items-center gap-1 min-w-0">
-                    <div className="max-w-[240px] truncate" title={t.titulo}>
-                      <TaskLink taskId={t.id} titulo={t.titulo}>
-                        {t.titulo}
-                      </TaskLink>
-                    </div>
-                    <IconeObservacaoTarefa taskId={t.id} observacoes={t.observacoes} />
-                  </div>
-                </TableCell>
-                <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
-                <TableCell className="text-sm">
-                  {t.contatos.length === 0 && "—"}
-                  {t.contatos.length > 0 && (
-                    <div
-                      className="flex items-center gap-1 flex-wrap"
-                      aria-label={formatarContatosResumo(t.contatos)}
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      disabled={toggleMut.isPending}
+                      onClick={() => toggleMut.mutate(t)}
+                      title={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}
+                      aria-label={t.status === "Concluída" ? "Reabrir tarefa" : "Concluir tarefa"}
                     >
-                      <span
-                        className="max-w-[160px] truncate inline-block"
-                        title={t.contatos[0].nome}
+                      <Check
+                        className={`h-4 w-4 ${t.status === "Concluída" ? "text-success" : "text-muted-foreground"}`}
+                      />
+                    </Button>
+                  </TableCell>
+                  <TableCell
+                    className={
+                      t.status === "Concluída"
+                        ? "line-through text-muted-foreground"
+                        : "font-medium"
+                    }
+                  >
+                    <div className="flex items-center gap-1 min-w-0">
+                      <div className="max-w-[240px] truncate" title={t.titulo}>
+                        <TaskLink taskId={t.id} titulo={t.titulo}>
+                          {t.titulo}
+                        </TaskLink>
+                      </div>
+                      <IconeObservacaoTarefa taskId={t.id} observacoes={t.observacoes} />
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
+                  <TableCell className="text-sm">
+                    {t.contatos.length === 0 && "—"}
+                    {t.contatos.length > 0 && (
+                      <div
+                        className="flex items-center gap-1 flex-wrap"
+                        aria-label={formatarContatosResumo(t.contatos)}
                       >
-                        <ContatoNomeLinkedin
-                          id={t.contatos[0].id}
-                          nome={t.contatos[0].nome}
-                          linkedin={t.contatos[0].linkedin}
-                          fonte={t.contatos[0].fonte}
-                        />
-                      </span>
-                      {t.contatos.length > 1 && (
                         <span
-                          className="text-xs text-muted-foreground shrink-0"
-                          title={t.contatos
-                            .slice(1)
-                            .map((c) => c.nome)
-                            .join(", ")}
+                          className="max-w-[160px] truncate inline-block"
+                          title={t.contatos[0].nome}
                         >
-                          +{t.contatos.length - 1}
+                          <ContatoNomeLinkedin
+                            id={t.contatos[0].id}
+                            nome={t.contatos[0].nome}
+                            linkedin={t.contatos[0].linkedin}
+                            fonte={t.contatos[0].fonte}
+                          />
                         </span>
+                        {t.contatos.length > 1 && (
+                          <span
+                            className="text-xs text-muted-foreground shrink-0"
+                            title={t.contatos
+                              .slice(1)
+                              .map((c) => c.nome)
+                              .join(", ")}
+                          >
+                            +{t.contatos.length - 1}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <div className="text-xs text-muted-foreground">
+                      {t.empresa_id && eMap[t.empresa_id] ? (
+                        <Link
+                          to="/empresas/$id"
+                          params={{ id: t.empresa_id }}
+                          className="hover:underline hover:text-accent"
+                        >
+                          {eMap[t.empresa_id]}
+                        </Link>
+                      ) : t.contatos.length > 0 ? (
+                        // Contato sem empresa (Parte 1/3 da tarefa) É um contato válido —
+                        // nunca mostrar "—" enganoso quando já existe contato vinculado.
+                        "Sem empresa"
+                      ) : (
+                        ""
                       )}
                     </div>
-                  )}
-                  <div className="text-xs text-muted-foreground">
-                    {t.empresa_id && eMap[t.empresa_id] ? (
-                      <Link
-                        to="/empresas/$id"
-                        params={{ id: t.empresa_id }}
-                        className="hover:underline hover:text-accent"
-                      >
-                        {eMap[t.empresa_id]}
-                      </Link>
-                    ) : t.contatos.length > 0 ? (
-                      // Contato sem empresa (Parte 1/3 da tarefa) É um contato válido —
-                      // nunca mostrar "—" enganoso quando já existe contato vinculado.
-                      "Sem empresa"
-                    ) : (
-                      ""
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell className="hidden @[1250px]:table-cell">
-                  <JornadaCelula
-                    modelo={
-                      t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined
-                    }
-                    nomePorResponsavel={rMap}
-                    carregando={carregandoInteracoes && t.contatos.length === 1}
-                    motivoAusencia={
-                      t.contatos.length === 0
-                        ? "Tarefa sem contato vinculado"
-                        : t.contatos.length > 1
-                          ? `Tarefa com ${t.contatos.length} contatos — a jornada é de cada um, não da tarefa`
-                          : undefined
-                    }
-                  />
-                </TableCell>
-                <TableCell className="text-sm">
-                  <div className={t._vencida ? "text-destructive font-medium" : ""}>
-                    {formatDateBR(t.data_vencimento)}
-                  </div>
-                  <ActivityBadge
-                    vencido={t._vencida}
-                    hoje={t._hoje}
-                    dias={
-                      t._vencida && t.data_vencimento ? diasDeAtraso(t.data_vencimento) : undefined
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <StatusBadge value={t.status} />
-                </TableCell>
-                <TableCell>
-                  <PriorityBadge value={t.prioridade} />
-                </TableCell>
-                <TableCell className="text-sm">{rMap[t.responsavel_id ?? ""] ?? "—"}</TableCell>
-                <TableCell>
-                  <div className="flex justify-end">
-                    <RowActionsMenu
-                      label={t.titulo}
-                      onEdit={() => {
-                        setEditing(removerFlagsClienteTarefa(t));
-                        setOpenDlg(true);
-                      }}
-                      onDelete={() => setToDelete(t)}
+                  </TableCell>
+                  <TableCell className="hidden @[1250px]:table-cell">
+                    <JornadaCelula
+                      modelo={
+                        t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined
+                      }
+                      nomePorResponsavel={rMap}
+                      carregando={carregandoInteracoes && t.contatos.length === 1}
+                      motivoAusencia={
+                        t.contatos.length === 0
+                          ? "Tarefa sem contato vinculado"
+                          : t.contatos.length > 1
+                            ? `Tarefa com ${t.contatos.length} contatos — a jornada é de cada um, não da tarefa`
+                            : undefined
+                      }
                     />
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    <div className={t._vencida ? "text-destructive font-medium" : ""}>
+                      {formatDateBR(t.data_vencimento)}
+                    </div>
+                    <ActivityBadge
+                      vencido={t._vencida}
+                      hoje={t._hoje}
+                      dias={
+                        t._vencida && t.data_vencimento
+                          ? diasDeAtraso(t.data_vencimento)
+                          : undefined
+                      }
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge value={t.status} />
+                  </TableCell>
+                  <TableCell>
+                    <PriorityBadge value={t.prioridade} />
+                  </TableCell>
+                  <TableCell className="text-sm">{rMap[t.responsavel_id ?? ""] ?? "—"}</TableCell>
+                  <TableCell>
+                    <div className="flex justify-end">
+                      <RowActionsMenu
+                        label={t.titulo}
+                        onEdit={() => {
+                          setEditing(removerFlagsClienteTarefa(t));
+                          setOpenDlg(true);
+                        }}
+                        onDelete={() => setToDelete(t)}
+                      />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </DataTableScrollArea>
         <ListPagination
           page={safePage}

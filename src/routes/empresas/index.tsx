@@ -733,298 +733,298 @@ function EmpresasPage() {
 
       <DataTableShell>
         <DataTableScrollArea>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-8">
-                <Checkbox
-                  checked={allPagedSelected}
-                  aria-label="Selecionar todas"
-                  onCheckedChange={toggleAll}
-                />
-              </TableHead>
-              <TableHead>Empresa</TableHead>
-              {/* Progressive disclosure por largura real do container (redesign
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    checked={allPagedSelected}
+                    aria-label="Selecionar todas"
+                    onCheckedChange={toggleAll}
+                  />
+                </TableHead>
+                <TableHead>Empresa</TableHead>
+                {/* Progressive disclosure por largura real do container (redesign
                   "Precision Enterprise" — Empresas): Empresa, Status, Situação,
                   Negócios, Responsável e Ações são o núcleo de account
                   management desta grade e nunca escondem. Segmento/País-UF/
                   Prioridade/Mapeada entram progressivamente em containers mais
                   largos (mesmo idioma de contatos/index.tsx — @container do
                   PageShell, nunca media query nem redução de fonte). */}
-              <TableHead className="hidden @[1500px]:table-cell">
-                <FilterableColumnHeader
-                  label="Segmento"
-                  active={fSegmentoList.length > 0}
-                  onClear={() => setFiltro({ segmento: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fSegmentoList}
-                      options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
-                      onToggle={(v) => toggleFiltroLista("segmento", fSegmentoList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-              </TableHead>
-              <TableHead className="hidden @[1250px]:table-cell">País/UF</TableHead>
-              <TableHead>
-                <FilterableColumnHeader
-                  label="Status"
-                  active={fStatusList.length > 0}
-                  onClear={() => setFiltro({ status: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fStatusList}
-                      options={STATUS_EMPRESA.map((s) => ({ value: s, label: s }))}
-                      onToggle={(v) => toggleFiltroLista("status", fStatusList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-              </TableHead>
-              <TableHead className="hidden @[1400px]:table-cell">
-                <FilterableColumnHeader
-                  label="Prioridade"
-                  active={fPrioridadeList.length > 0}
-                  onClear={() => setFiltro({ prioridade: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fPrioridadeList}
-                      options={PRIORIDADE_EMPRESA.map((p) => ({ value: p, label: p }))}
-                      onToggle={(v) => toggleFiltroLista("prioridade", fPrioridadeList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-              </TableHead>
-              <TableHead>Situação</TableHead>
-              <TableHead>Negócios</TableHead>
-              <TableHead className="text-center hidden @[1100px]:table-cell">Mapeada</TableHead>
-              <TableHead>
-                <FilterableColumnHeader
-                  label="Responsável"
-                  active={fRespList.length > 0}
-                  onClear={() => setFiltro({ responsavelId: undefined })}
-                >
-                  {() => (
-                    <MultiSelectFilterList
-                      values={fRespList}
-                      options={[
-                        { value: "none", label: "Sem responsável" },
-                        ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
-                      ]}
-                      onToggle={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
-                    />
-                  )}
-                </FilterableColumnHeader>
-              </TableHead>
-              <TableHead className="w-24">
-                <span className="sr-only">Ações</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading && (
-              <TableRow>
-                <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
-                  Carregando…
-                </TableCell>
-              </TableRow>
-            )}
-            {isError && (
-              <TableRow>
-                <TableCell colSpan={11} className="text-center text-destructive py-8">
-                  Erro ao carregar empresas.{" "}
-                  <button
-                    type="button"
-                    disabled={empresasRefetching}
-                    onClick={() => refetchEmpresas()}
-                    className="underline hover:no-underline disabled:opacity-50"
+                <TableHead className="hidden @[1500px]:table-cell">
+                  <FilterableColumnHeader
+                    label="Segmento"
+                    active={fSegmentoList.length > 0}
+                    onClear={() => setFiltro({ segmento: undefined })}
                   >
-                    {empresasRefetching ? "Tentando…" : "Tentar novamente"}
-                  </button>
-                </TableCell>
-              </TableRow>
-            )}
-            {!isLoading && !isError && total === 0 && (
-              <TableRow>
-                <TableCell colSpan={11}>
-                  <EmptyState
-                    icon={Building2}
-                    title="Nenhuma empresa encontrada."
-                    description="Ajuste os filtros ou cadastre uma nova empresa."
-                  />
-                </TableCell>
-              </TableRow>
-            )}
-            {paged.map((e) => {
-              const stats = contatosStats(contatosPorEmpresa[e.id] ?? []);
-              return (
-                <TableRow key={e.id}>
-                  <TableCell>
-                    <Checkbox
-                      checked={selected.has(e.id)}
-                      aria-label={`Selecionar ${e.nome}`}
-                      onCheckedChange={() => toggleOne(e.id)}
-                    />
-                  </TableCell>
-                  <TableCell className="max-w-[220px]">
-                    <Link
-                      to="/empresas/$id"
-                      params={{ id: e.id }}
-                      title={e.nome}
-                      className="block truncate font-medium hover:underline hover:text-accent"
-                    >
-                      {e.nome}
-                    </Link>
-                    <div className="text-xs text-muted-foreground truncate">
-                      <Link
-                        to="/contatos"
-                        search={{ empresaId: e.id, view: "todos" }}
-                        className="hover:underline hover:text-accent"
-                        title="Ver contatos desta empresa"
-                      >
-                        {stats.total} contato{stats.total === 1 ? "" : "s"}
-                      </Link>
-                      {" · "}
-                      <Link
-                        to="/contatos"
-                        search={{ empresaId: e.id, view: "conversa-ativa" }}
-                        className="hover:underline hover:text-accent"
-                        title="Ver contatos em conversa ativa desta empresa"
-                      >
-                        {stats.conversaAtiva} em conversa
-                      </Link>
-                    </div>
-                    {getLinkedinHref(e.linkedin) && (
-                      <a
-                        href={getLinkedinHref(e.linkedin)!}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-accent hover:underline"
-                      >
-                        LinkedIn
-                      </a>
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fSegmentoList}
+                        options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
+                        onToggle={(v) => toggleFiltroLista("segmento", fSegmentoList, v)}
+                      />
                     )}
+                  </FilterableColumnHeader>
+                </TableHead>
+                <TableHead className="hidden @[1250px]:table-cell">País/UF</TableHead>
+                <TableHead>
+                  <FilterableColumnHeader
+                    label="Status"
+                    active={fStatusList.length > 0}
+                    onClear={() => setFiltro({ status: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fStatusList}
+                        options={STATUS_EMPRESA.map((s) => ({ value: s, label: s }))}
+                        onToggle={(v) => toggleFiltroLista("status", fStatusList, v)}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                </TableHead>
+                <TableHead className="hidden @[1400px]:table-cell">
+                  <FilterableColumnHeader
+                    label="Prioridade"
+                    active={fPrioridadeList.length > 0}
+                    onClear={() => setFiltro({ prioridade: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fPrioridadeList}
+                        options={PRIORIDADE_EMPRESA.map((p) => ({ value: p, label: p }))}
+                        onToggle={(v) => toggleFiltroLista("prioridade", fPrioridadeList, v)}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                </TableHead>
+                <TableHead>Situação</TableHead>
+                <TableHead>Negócios</TableHead>
+                <TableHead className="text-center hidden @[1100px]:table-cell">Mapeada</TableHead>
+                <TableHead>
+                  <FilterableColumnHeader
+                    label="Responsável"
+                    active={fRespList.length > 0}
+                    onClear={() => setFiltro({ responsavelId: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fRespList}
+                        options={[
+                          { value: "none", label: "Sem responsável" },
+                          ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
+                        ]}
+                        onToggle={(v) => toggleFiltroLista("responsavelId", fRespList, v)}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                </TableHead>
+                <TableHead className="w-24">
+                  <span className="sr-only">Ações</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                    Carregando…
                   </TableCell>
-                  <TableCell className="text-sm hidden @[1500px]:table-cell">
-                    <InlineSelect
-                      value={e.segmento ?? ""}
-                      options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
-                      disabled={salvandoCampo.has(`${e.id}:segmento`)}
-                      ariaLabel={`Alterar segmento de ${e.nome}`}
-                      onSave={(v) => salvarCampo(e.id, "segmento", { segmento: v })}
+                </TableRow>
+              )}
+              {isError && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center text-destructive py-8">
+                    Erro ao carregar empresas.{" "}
+                    <button
+                      type="button"
+                      disabled={empresasRefetching}
+                      onClick={() => refetchEmpresas()}
+                      className="underline hover:no-underline disabled:opacity-50"
+                    >
+                      {empresasRefetching ? "Tentando…" : "Tentar novamente"}
+                    </button>
+                  </TableCell>
+                </TableRow>
+              )}
+              {!isLoading && !isError && total === 0 && (
+                <TableRow>
+                  <TableCell colSpan={11}>
+                    <EmptyState
+                      icon={Building2}
+                      title="Nenhuma empresa encontrada."
+                      description="Ajuste os filtros ou cadastre uma nova empresa."
                     />
                   </TableCell>
-                  <TableCell className="text-sm hidden @[1250px]:table-cell">
-                    <InlineText
-                      value={[e.pais, e.estado].filter(Boolean).join(" / ") || null}
-                      placeholder="—"
-                      disabled={salvandoCampo.has(`${e.id}:pais_estado`)}
-                      onSave={(v) => {
-                        const [pais, estado] = v.split("/").map((s) => s.trim());
-                        salvarCampo(e.id, "pais_estado", {
-                          pais: pais || null,
-                          estado: estado || null,
-                        });
-                      }}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <InlineBadgeSelect
-                      value={e.status}
-                      options={STATUS_EMPRESA}
-                      renderBadge={(v) => <StatusBadge value={v} />}
-                      disabled={salvandoCampo.has(`${e.id}:status`)}
-                      ariaLabel={`Alterar status de ${e.nome}`}
-                      onSave={(v) => salvarCampo(e.id, "status", { status: v })}
-                    />
-                  </TableCell>
-                  <TableCell className="hidden @[1400px]:table-cell">
-                    <InlineBadgeSelect
-                      value={e.prioridade}
-                      options={PRIORIDADE_EMPRESA}
-                      renderBadge={(v) => <PriorityBadge value={v} />}
-                      disabled={salvandoCampo.has(`${e.id}:prioridade`)}
-                      ariaLabel={`Alterar prioridade de ${e.nome}`}
-                      onSave={(v) => salvarCampo(e.id, "prioridade", { prioridade: v })}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <span title="Status canônico mais avançado entre os contatos vinculados a esta empresa — não é editável diretamente.">
+                </TableRow>
+              )}
+              {paged.map((e) => {
+                const stats = contatosStats(contatosPorEmpresa[e.id] ?? []);
+                return (
+                  <TableRow key={e.id}>
+                    <TableCell>
+                      <Checkbox
+                        checked={selected.has(e.id)}
+                        aria-label={`Selecionar ${e.nome}`}
+                        onCheckedChange={() => toggleOne(e.id)}
+                      />
+                    </TableCell>
+                    <TableCell className="max-w-[220px]">
+                      <Link
+                        to="/empresas/$id"
+                        params={{ id: e.id }}
+                        title={e.nome}
+                        className="block truncate font-medium hover:underline hover:text-accent"
+                      >
+                        {e.nome}
+                      </Link>
+                      <div className="text-xs text-muted-foreground truncate">
+                        <Link
+                          to="/contatos"
+                          search={{ empresaId: e.id, view: "todos" }}
+                          className="hover:underline hover:text-accent"
+                          title="Ver contatos desta empresa"
+                        >
+                          {stats.total} contato{stats.total === 1 ? "" : "s"}
+                        </Link>
+                        {" · "}
+                        <Link
+                          to="/contatos"
+                          search={{ empresaId: e.id, view: "conversa-ativa" }}
+                          className="hover:underline hover:text-accent"
+                          title="Ver contatos em conversa ativa desta empresa"
+                        >
+                          {stats.conversaAtiva} em conversa
+                        </Link>
+                      </div>
+                      {getLinkedinHref(e.linkedin) && (
+                        <a
+                          href={getLinkedinHref(e.linkedin)!}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs text-accent hover:underline"
+                        >
+                          LinkedIn
+                        </a>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm hidden @[1500px]:table-cell">
+                      <InlineSelect
+                        value={e.segmento ?? ""}
+                        options={SEGMENTOS.map((s) => ({ value: s, label: s }))}
+                        disabled={salvandoCampo.has(`${e.id}:segmento`)}
+                        ariaLabel={`Alterar segmento de ${e.nome}`}
+                        onSave={(v) => salvarCampo(e.id, "segmento", { segmento: v })}
+                      />
+                    </TableCell>
+                    <TableCell className="text-sm hidden @[1250px]:table-cell">
+                      <InlineText
+                        value={[e.pais, e.estado].filter(Boolean).join(" / ") || null}
+                        placeholder="—"
+                        disabled={salvandoCampo.has(`${e.id}:pais_estado`)}
+                        onSave={(v) => {
+                          const [pais, estado] = v.split("/").map((s) => s.trim());
+                          salvarCampo(e.id, "pais_estado", {
+                            pais: pais || null,
+                            estado: estado || null,
+                          });
+                        }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <InlineBadgeSelect
+                        value={e.status}
+                        options={STATUS_EMPRESA}
+                        renderBadge={(v) => <StatusBadge value={v} />}
+                        disabled={salvandoCampo.has(`${e.id}:status`)}
+                        ariaLabel={`Alterar status de ${e.nome}`}
+                        onSave={(v) => salvarCampo(e.id, "status", { status: v })}
+                      />
+                    </TableCell>
+                    <TableCell className="hidden @[1400px]:table-cell">
+                      <InlineBadgeSelect
+                        value={e.prioridade}
+                        options={PRIORIDADE_EMPRESA}
+                        renderBadge={(v) => <PriorityBadge value={v} />}
+                        disabled={salvandoCampo.has(`${e.id}:prioridade`)}
+                        ariaLabel={`Alterar prioridade de ${e.nome}`}
+                        onSave={(v) => salvarCampo(e.id, "prioridade", { prioridade: v })}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <span title="Status canônico mais avançado entre os contatos vinculados a esta empresa — não é editável diretamente.">
+                        {(() => {
+                          const v = situacaoContatosPorEmpresa[e.id] ?? "sem_contatos";
+                          return <StatusBadge value={v === "sem_contatos" ? "Sem contatos" : v} />;
+                        })()}
+                      </span>
+                    </TableCell>
+                    <TableCell>
                       {(() => {
-                        const v = situacaoContatosPorEmpresa[e.id] ?? "sem_contatos";
-                        return <StatusBadge value={v === "sem_contatos" ? "Sem contatos" : v} />;
-                      })()}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    {(() => {
-                      const situacaoNegocios = getSituacaoNegociosEmpresa(
-                        negociosPorEmpresa[e.id] ?? [],
-                      );
-                      if (situacaoNegocios.qtdNegocios === 0) {
+                        const situacaoNegocios = getSituacaoNegociosEmpresa(
+                          negociosPorEmpresa[e.id] ?? [],
+                        );
+                        if (situacaoNegocios.qtdNegocios === 0) {
+                          return (
+                            <Link
+                              to="/negocios"
+                              search={{ criarNovo: "sim", empresaId: e.id }}
+                              className="text-xs text-muted-foreground hover:text-accent hover:underline"
+                              title="Criar negócio para esta empresa"
+                            >
+                              Sem negócio
+                            </Link>
+                          );
+                        }
                         return (
                           <Link
                             to="/negocios"
-                            search={{ criarNovo: "sim", empresaId: e.id }}
-                            className="text-xs text-muted-foreground hover:text-accent hover:underline"
-                            title="Criar negócio para esta empresa"
+                            search={{ empresaId: e.id }}
+                            title="Ver negócios desta empresa"
                           >
-                            Sem negócio
+                            <NegocioResumoBadge situacao={situacaoNegocios} />
                           </Link>
                         );
-                      }
-                      return (
-                        <Link
-                          to="/negocios"
-                          search={{ empresaId: e.id }}
-                          title="Ver negócios desta empresa"
-                        >
-                          <NegocioResumoBadge situacao={situacaoNegocios} />
-                        </Link>
-                      );
-                    })()}
-                  </TableCell>
-                  <TableCell className="text-center hidden @[1100px]:table-cell">
-                    <Checkbox
-                      checked={!isEmpresaNaoMapeada(e)}
-                      title="Marcar/desmarcar como mapeada"
-                      aria-label={`Marcar/desmarcar ${e.nome} como mapeada`}
-                      disabled={salvandoCampo.has(`${e.id}:mapeada`)}
-                      onCheckedChange={(c) => salvarCampo(e.id, "mapeada", { mapeada: !!c })}
-                    />
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    <InlineSelect
-                      value={e.responsavel_id ?? "none"}
-                      options={[
-                        { value: "none", label: "—" },
-                        ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
-                      ]}
-                      ariaLabel={`Alterar responsável de ${e.nome}`}
-                      disabled={salvandoCampo.has(`${e.id}:responsavel_id`)}
-                      onSave={(v) =>
-                        salvarCampo(e.id, "responsavel_id", {
-                          responsavel_id: v === "none" ? null : v,
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end">
-                      <RowActionsMenu
-                        label={e.nome}
-                        onEdit={() => setDialogTarget(e)}
-                        onDelete={() => setToDelete(e)}
+                      })()}
+                    </TableCell>
+                    <TableCell className="text-center hidden @[1100px]:table-cell">
+                      <Checkbox
+                        checked={!isEmpresaNaoMapeada(e)}
+                        title="Marcar/desmarcar como mapeada"
+                        aria-label={`Marcar/desmarcar ${e.nome} como mapeada`}
+                        disabled={salvandoCampo.has(`${e.id}:mapeada`)}
+                        onCheckedChange={(c) => salvarCampo(e.id, "mapeada", { mapeada: !!c })}
                       />
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      <InlineSelect
+                        value={e.responsavel_id ?? "none"}
+                        options={[
+                          { value: "none", label: "—" },
+                          ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
+                        ]}
+                        ariaLabel={`Alterar responsável de ${e.nome}`}
+                        disabled={salvandoCampo.has(`${e.id}:responsavel_id`)}
+                        onSave={(v) =>
+                          salvarCampo(e.id, "responsavel_id", {
+                            responsavel_id: v === "none" ? null : v,
+                          })
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end">
+                        <RowActionsMenu
+                          label={e.nome}
+                          onEdit={() => setDialogTarget(e)}
+                          onDelete={() => setToDelete(e)}
+                        />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
         </DataTableScrollArea>
         <ListPagination
           page={safePage}

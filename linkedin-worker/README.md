@@ -19,7 +19,7 @@ Resumo:
 
 ## Por que um worker separado
 
-Uma aba dentro do Chrome comum do usuário sofre *throttling* de timers
+Uma aba dentro do Chrome comum do usuário sofre _throttling_ de timers
 quando não está em foco (política oficial do Chrome desde a versão 57) —
 isso é uma limitação de plataforma, não um bug da extensão. Um processo de
 navegador **separado** (Playwright, `--headless=new`) não compete pelo foco
@@ -102,12 +102,12 @@ funcionando exatamente como antes.
 
 ## Fallback / troubleshooting
 
-| Situação no popup | O que fazer |
-|---|---|
-| "Worker local não encontrado" | Native Messaging Host não está registrado — rode `install-windows.ps1` (acima) ou continue no modo legado (checkbox desmarcado, sempre disponível). |
-| "sem sessão do LinkedIn" / "sessão expirou" | Rode `npm run login` de novo. |
-| Job fica "falhou" repetidamente | Veja `%APPDATA%\mineops-linkedin-worker\worker.log` (nunca contém senha/token/cookie). |
-| Quer voltar 100% ao modo antigo | Desmarque "Usar worker local" no popup, ou rode `uninstall-windows.ps1` — nada no modo legado depende do worker. |
+| Situação no popup                           | O que fazer                                                                                                                                         |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Worker local não encontrado"               | Native Messaging Host não está registrado — rode `install-windows.ps1` (acima) ou continue no modo legado (checkbox desmarcado, sempre disponível). |
+| "sem sessão do LinkedIn" / "sessão expirou" | Rode `npm run login` de novo.                                                                                                                       |
+| Job fica "falhou" repetidamente             | Veja `%APPDATA%\mineops-linkedin-worker\worker.log` (nunca contém senha/token/cookie).                                                              |
+| Quer voltar 100% ao modo antigo             | Desmarque "Usar worker local" no popup, ou rode `uninstall-windows.ps1` — nada no modo legado depende do worker.                                    |
 
 ### Login via Google ("Não foi possível fazer login... este navegador pode não ser seguro")
 

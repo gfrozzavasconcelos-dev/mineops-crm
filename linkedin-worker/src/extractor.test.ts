@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validarPagina, esperarCardsEstabilizar, coletarEmpresa, EXTRACTOR_VERSION, type PaginaExtracao } from "./extractor";
+import {
+  validarPagina,
+  esperarCardsEstabilizar,
+  coletarEmpresa,
+  EXTRACTOR_VERSION,
+  type PaginaExtracao,
+} from "./extractor";
 
 /** Página fake em memória — nunca abre navegador nenhum. `roteiro` controla
  * o que cada chamada de `contarPerfisRenderizados`/`clicarCarregarMais`
@@ -26,15 +32,22 @@ function criarPaginaFake(opts: {
     },
     waitForTimeout: async () => {},
     clicarCarregarMais: async () => (cliques.length > 1 ? cliques.shift()! : cliques[0]),
-    contarPerfisRenderizados: async () => (contagens.length > 1 ? contagens.shift()! : contagens[0]),
+    contarPerfisRenderizados: async () =>
+      contagens.length > 1 ? contagens.shift()! : contagens[0],
     tamanhoDoCorpo: async () => opts.tamanhoCorpo ?? 5000,
     extrairCartoesRenderizados: async () => opts.cartoes ?? [],
   };
 }
 
 test("validarPagina: reconhece login/authwall/página inválida/ok", async () => {
-  assert.equal(await validarPagina(criarPaginaFake({ urlInicial: "https://www.linkedin.com/login" })), "login");
-  assert.equal(await validarPagina(criarPaginaFake({ urlInicial: "https://www.linkedin.com/authwall?x=1" })), "authwall");
+  assert.equal(
+    await validarPagina(criarPaginaFake({ urlInicial: "https://www.linkedin.com/login" })),
+    "login",
+  );
+  assert.equal(
+    await validarPagina(criarPaginaFake({ urlInicial: "https://www.linkedin.com/authwall?x=1" })),
+    "authwall",
+  );
   assert.equal(await validarPagina(criarPaginaFake({ tamanhoCorpo: 10 })), "pagina_invalida");
   assert.equal(await validarPagina(criarPaginaFake({ tamanhoCorpo: 5000 })), "ok");
 });
@@ -74,10 +87,17 @@ test("coletarEmpresa: caminho feliz — extrai, normaliza e marca extractorVersi
     cliques: [false],
     cartoes: [
       { nome: "Ana Silva", cargo: "Gerente", href: "https://www.linkedin.com/in/ana-silva/" },
-      { nome: "Bruno Costa", cargo: "Analista", href: "https://www.linkedin.com/in/bruno-costa?trk=x" },
+      {
+        nome: "Bruno Costa",
+        cargo: "Analista",
+        href: "https://www.linkedin.com/in/bruno-costa?trk=x",
+      },
     ],
   });
-  const resultado = await coletarEmpresa(pagina, { empresaUrl: "https://www.linkedin.com/company/acme", keywords: [] });
+  const resultado = await coletarEmpresa(pagina, {
+    empresaUrl: "https://www.linkedin.com/company/acme",
+    keywords: [],
+  });
   assert.equal(resultado.parcial, false);
   assert.equal(resultado.leads.length, 2);
   assert.equal(resultado.extractorVersion, EXTRACTOR_VERSION);
@@ -87,11 +107,20 @@ test("coletarEmpresa: linkedinUrl/slug preservam o hífen real do perfil (bug co
   const pagina = criarPaginaFake({
     contagens: [1, 1, 1, 1, 1, 1, 1],
     cliques: [false],
-    cartoes: [{ nome: "Ana Silva", cargo: "Gerente", href: "https://www.linkedin.com/in/ana-silva/" }],
+    cartoes: [
+      { nome: "Ana Silva", cargo: "Gerente", href: "https://www.linkedin.com/in/ana-silva/" },
+    ],
   });
-  const resultado = await coletarEmpresa(pagina, { empresaUrl: "https://www.linkedin.com/company/acme", keywords: [] });
+  const resultado = await coletarEmpresa(pagina, {
+    empresaUrl: "https://www.linkedin.com/company/acme",
+    keywords: [],
+  });
   assert.equal(resultado.leads.length, 1);
-  assert.equal(resultado.leads[0].slug, "ana-silva", "slug deveria preservar o hífen real, nunca a chave agressiva sem hífen");
+  assert.equal(
+    resultado.leads[0].slug,
+    "ana-silva",
+    "slug deveria preservar o hífen real, nunca a chave agressiva sem hífen",
+  );
   assert.equal(
     resultado.leads[0].linkedinUrl,
     "https://www.linkedin.com/in/ana-silva",
@@ -110,9 +139,14 @@ test("coletarEmpresa: dedupe por slug entre passadas de keywords diferentes — 
     clicarCarregarMais: async () => false,
     contarPerfisRenderizados: async () => 1,
     tamanhoDoCorpo: async () => 5000,
-    extrairCartoesRenderizados: async () => [{ nome: "Ana Silva", cargo: "Gerente", href: "https://www.linkedin.com/in/ana-silva/" }],
+    extrairCartoesRenderizados: async () => [
+      { nome: "Ana Silva", cargo: "Gerente", href: "https://www.linkedin.com/in/ana-silva/" },
+    ],
   };
-  const resultado = await coletarEmpresa(pagina, { empresaUrl: "https://www.linkedin.com/company/acme", keywords: ["gerente", "diretor"] });
+  const resultado = await coletarEmpresa(pagina, {
+    empresaUrl: "https://www.linkedin.com/company/acme",
+    keywords: ["gerente", "diretor"],
+  });
   assert.equal(chamada, 2, "deveria navegar uma vez por keyword");
   assert.equal(resultado.leads.length, 1, "o mesmo slug em duas keywords não deveria duplicar");
 });
@@ -130,7 +164,10 @@ test("coletarEmpresa: login wall interrompe a coleta inteira e marca parcial:tru
     tamanhoDoCorpo: async () => 5000,
     extrairCartoesRenderizados: async () => [],
   };
-  const resultado = await coletarEmpresa(pagina, { empresaUrl: "https://x", keywords: ["a", "b", "c"] });
+  const resultado = await coletarEmpresa(pagina, {
+    empresaUrl: "https://x",
+    keywords: ["a", "b", "c"],
+  });
   assert.equal(resultado.parcial, true);
   assert.equal(resultado.motivoParcial, "LOGIN");
   assert.equal(chamadas, 1, "não deveria tentar as outras keywords depois de um login wall");
@@ -140,7 +177,9 @@ test("coletarEmpresa: teto de cliques atingido nunca falha silenciosamente — m
   const pagina = criarPaginaFake({
     contagens: Array.from({ length: 50 }, (_, i) => i), // sempre "cresce" -> nunca estabiliza sozinho
     cliques: [true, true, true],
-    cartoes: [{ nome: "Ana Silva", cargo: "Gerente", href: "https://www.linkedin.com/in/ana-silva/" }],
+    cartoes: [
+      { nome: "Ana Silva", cargo: "Gerente", href: "https://www.linkedin.com/in/ana-silva/" },
+    ],
   });
   const resultado = await coletarEmpresa(pagina, {
     empresaUrl: "https://x",
@@ -150,7 +189,11 @@ test("coletarEmpresa: teto de cliques atingido nunca falha silenciosamente — m
   });
   assert.equal(resultado.parcial, true);
   assert.ok(["TIMEOUT", "TETO_SEGURANCA"].includes(resultado.motivoParcial ?? ""));
-  assert.equal(resultado.leads.length, 1, "resultado parcial ainda deveria trazer o que já foi extraído, nunca vazio por trás de um erro");
+  assert.equal(
+    resultado.leads.length,
+    1,
+    "resultado parcial ainda deveria trazer o que já foi extraído, nunca vazio por trás de um erro",
+  );
 });
 
 test("coletarEmpresa: cancelamento é checado entre etapas — nunca deixa o job continuar depois de cancelado", async () => {
@@ -166,7 +209,11 @@ test("coletarEmpresa: cancelamento é checado entre etapas — nunca deixa o job
     tamanhoDoCorpo: async () => 5000,
     extrairCartoesRenderizados: async () => [],
   };
-  const resultado = await coletarEmpresa(pagina, { empresaUrl: "https://x", keywords: ["a", "b"], sinal });
+  const resultado = await coletarEmpresa(pagina, {
+    empresaUrl: "https://x",
+    keywords: ["a", "b"],
+    sinal,
+  });
   assert.equal(resultado.parcial, true);
   assert.equal(resultado.motivoParcial, "CANCELADO");
 });

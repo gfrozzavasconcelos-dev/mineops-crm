@@ -30,7 +30,10 @@ test("coletarLinkedinsUnicos: remove duplicados (mesma URL, inclusive caixa dife
     { id: "4", nome: "D", linkedin: "https://www.linkedin.com/in/outra-pessoa" },
   ]);
   assert.equal(r.validos.length, 2);
-  assert.deepEqual(r.validos.map((v) => v.id), ["1", "4"]);
+  assert.deepEqual(
+    r.validos.map((v) => v.id),
+    ["1", "4"],
+  );
   assert.equal(r.duplicadosRemovidos, 2);
 });
 
@@ -53,7 +56,10 @@ test("dividirEmLotes: 47 itens -> 5 lotes (10,10,10,10,7)", () => {
   const itens = Array.from({ length: 47 }, (_, i) => i);
   const lotes = dividirEmLotes(itens);
   assert.equal(lotes.length, 5);
-  assert.deepEqual(lotes.map((l) => l.length), [10, 10, 10, 10, 7]);
+  assert.deepEqual(
+    lotes.map((l) => l.length),
+    [10, 10, 10, 10, 7],
+  );
 });
 
 test("dividirEmLotes: menos itens que o tamanho do lote -> 1 lote só", () => {

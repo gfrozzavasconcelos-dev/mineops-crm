@@ -1,6 +1,12 @@
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { mensagemConflitoEmpresa, type ContatoConflitoEmpresa } from "@/lib/crm/conflitoEmpresa";
 
@@ -17,7 +23,12 @@ import { mensagemConflitoEmpresa, type ContatoConflitoEmpresa } from "@/lib/crm/
  * segue o fluxo normal de transição, sem nenhuma exceção especial de dados.
  */
 export function ConflitoEmpresaDialog({
-  open, conflito, novoStatus, onCancel, onConfirm, pending,
+  open,
+  conflito,
+  novoStatus,
+  onCancel,
+  onConfirm,
+  pending,
 }: {
   open: boolean;
   conflito: ContatoConflitoEmpresa | null;
@@ -27,16 +38,25 @@ export function ConflitoEmpresaDialog({
   pending?: boolean;
 }) {
   return (
-    <AlertDialog open={open} onOpenChange={(o) => { if (!o) onCancel(); }}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onCancel();
+      }}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Outro contato desta empresa já está em &quot;{novoStatus}&quot;</AlertDialogTitle>
+          <AlertDialogTitle>
+            Outro contato desta empresa já está em &quot;{novoStatus}&quot;
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {conflito ? mensagemConflitoEmpresa(conflito, novoStatus) : ""}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending} onClick={onCancel}>Cancelar</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending} onClick={onCancel}>
+            Cancelar
+          </AlertDialogCancel>
           <AlertDialogAction disabled={pending} onClick={onConfirm}>
             Continuar mesmo assim
           </AlertDialogAction>

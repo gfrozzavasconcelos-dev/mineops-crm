@@ -44,10 +44,18 @@ function AtividadesAtrasadasPage() {
   return (
     <PageShell>
       <div className="mb-4 flex gap-2">
-        <Button variant={aba === "atrasadas" ? "default" : "outline"} size="sm" onClick={() => setAba("atrasadas")}>
+        <Button
+          variant={aba === "atrasadas" ? "default" : "outline"}
+          size="sm"
+          onClick={() => setAba("atrasadas")}
+        >
           Atividades atrasadas
         </Button>
-        <Button variant={aba === "verificacoes" ? "default" : "outline"} size="sm" onClick={() => setAba("verificacoes")}>
+        <Button
+          variant={aba === "verificacoes" ? "default" : "outline"}
+          size="sm"
+          onClick={() => setAba("verificacoes")}
+        >
           Verificações sem aceite
         </Button>
       </div>

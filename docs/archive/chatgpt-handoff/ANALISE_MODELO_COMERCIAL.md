@@ -22,12 +22,12 @@ status:  ?? CHATGPT.md
 
 **Flags de schema** (`src/lib/crm/schemaFlags.ts`):
 
-| Flag | Valor | Migration |
-|---|---|---|
-| `PERDA_MOTIVOS_DISPONIVEL` | `true` | aplicada 2026-07-14 |
-| `PRAZO_OPORTUNIDADES_DISPONIVEL` | `true` | aplicada 2026-07-14 |
-| `VERIFICACOES_ACEITE_DISPONIVEL` | `true` | aplicada 2026-07-15 |
-| `SERVICOS_PRODUTOS_DISPONIVEL` | **`false`** | `20260717090000` criada, **não aplicada** |
+| Flag                             | Valor       | Migration                                 |
+| -------------------------------- | ----------- | ----------------------------------------- |
+| `PERDA_MOTIVOS_DISPONIVEL`       | `true`      | aplicada 2026-07-14                       |
+| `PRAZO_OPORTUNIDADES_DISPONIVEL` | `true`      | aplicada 2026-07-14                       |
+| `VERIFICACOES_ACEITE_DISPONIVEL` | `true`      | aplicada 2026-07-15                       |
+| `SERVICOS_PRODUTOS_DISPONIVEL`   | **`false`** | `20260717090000` criada, **não aplicada** |
 
 **Achado 0 — inconsistência de documentação (risco real).**
 `supabase/migrations/20260724100000_rls_exige_autenticacao.sql:1-2` diz
@@ -83,13 +83,13 @@ insumo** que o plano de migração precisa — proposta de script dry-run na Se�
    **um** ponto de entrada.
 2. **`interacoes` já existe** (`types.ts:315`) com exatamente a forma do modelo-alvo:
    `tipo, data, canal, responsavel_id, resultado, resumo, proxima_acao,
-   proximo_followup, contato_id, empresa_id`. **Não precisa de tabela nova para
+proximo_followup, contato_id, empresa_id`. **Não precisa de tabela nova para
    o log de eventos.**
 3. **`historico_transicoes_status` já existe** (`types.ts:254`):
    `status_anterior, status_novo, data_transicao, responsavel_id,
-   origem_alteracao`. É a **única fonte confiável de data** para o backfill.
+origem_alteracao`. É a **única fonte confiável de data** para o backfill.
 4. **`proxima_acao_empresa` já existe** (`types.ts:653`): `descricao,
-   data_prevista, responsavel_id, origem, prioridade, contato_id, observacoes`.
+data_prevista, responsavel_id, origem, prioridade, contato_id, observacoes`.
 5. **`inferirAreaContato` já calcula todas as áreas** que casam, com score, e
    devolve `alternatives: AreaOficial[]` (`areaClassifier.ts:286-289`) — e
    `inferirAreaPorCargo` (linha 311) **descarta essa informação**. A
@@ -101,20 +101,20 @@ insumo** que o plano de migração precisa — proposta de script dry-run na Se�
 
 **O que está estruturalmente insuficiente:**
 
-| # | Problema | Evidência |
-|---|---|---|
-| T1 | `status` acumula 3 dimensões | `situacao.ts` inteiro |
-| T2 | `TIPO_INTERACAO` é genérico demais para o modelo | `constants.ts:227` — `"Mensagem LinkedIn"`, `"Follow-up"`; não distingue apresentação de abordagem |
-| T3 | **Atividade não é uma linha** — é derivada de `status` + `proximo_followup` | `atividades.ts:130-133`, textual: "não existe uma linha de 'atividade' separada" |
-| T4 | **Uma única `proximo_followup` por contato** → cadências paralelas são impossíveis | `contatos.proximo_followup`, `atividades.ts:104-113` |
-| T5 | `area` é `string \| null` — monovalorada | `types.ts` (contatos.Row) |
-| T6 | Classificação automática **sobrescreve área manual, por decisão documentada** | `areaClassifier.ts:308-309`: "sobrescrevendo inclusive área já preenchida manualmente" — **conflita com o requisito novo** |
-| T7 | Dedupe existe **só para importação**, nunca para a base já cadastrada | `dedupe.ts:121` `analisarContatosParaImportar` |
-| T8 | Sem critério de telefone no dedupe | `dedupe.ts:96-102` (`LinhaContatoParaAnalise` só tem nome/linkedin/email/empresa) |
-| T9 | Extensão só invalida cache quando **ela própria** cria empresa | `LinkedIn Profile Extension/background.js:1090,1112` |
-| T10 | Cache de listas com TTL de 90s e **sem refresh forçado ao abrir seletor** | `background.js:58` `CACHE_LISTAS_TTL_MS = 90_000` |
-| T11 | Nenhuma publication de Realtime em nenhuma migration | `grep -rn "realtime\|publication" supabase/migrations/` → vazio |
-| T12 | `AbrirLinkedinsButton` só é usado em `AtividadesJanelaFixaView` | `grep` — não está na seção de não abordados |
+| #   | Problema                                                                           | Evidência                                                                                                                  |
+| --- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| T1  | `status` acumula 3 dimensões                                                       | `situacao.ts` inteiro                                                                                                      |
+| T2  | `TIPO_INTERACAO` é genérico demais para o modelo                                   | `constants.ts:227` — `"Mensagem LinkedIn"`, `"Follow-up"`; não distingue apresentação de abordagem                         |
+| T3  | **Atividade não é uma linha** — é derivada de `status` + `proximo_followup`        | `atividades.ts:130-133`, textual: "não existe uma linha de 'atividade' separada"                                           |
+| T4  | **Uma única `proximo_followup` por contato** → cadências paralelas são impossíveis | `contatos.proximo_followup`, `atividades.ts:104-113`                                                                       |
+| T5  | `area` é `string \| null` — monovalorada                                           | `types.ts` (contatos.Row)                                                                                                  |
+| T6  | Classificação automática **sobrescreve área manual, por decisão documentada**      | `areaClassifier.ts:308-309`: "sobrescrevendo inclusive área já preenchida manualmente" — **conflita com o requisito novo** |
+| T7  | Dedupe existe **só para importação**, nunca para a base já cadastrada              | `dedupe.ts:121` `analisarContatosParaImportar`                                                                             |
+| T8  | Sem critério de telefone no dedupe                                                 | `dedupe.ts:96-102` (`LinhaContatoParaAnalise` só tem nome/linkedin/email/empresa)                                          |
+| T9  | Extensão só invalida cache quando **ela própria** cria empresa                     | `LinkedIn Profile Extension/background.js:1090,1112`                                                                       |
+| T10 | Cache de listas com TTL de 90s e **sem refresh forçado ao abrir seletor**          | `background.js:58` `CACHE_LISTAS_TTL_MS = 90_000`                                                                          |
+| T11 | Nenhuma publication de Realtime em nenhuma migration                               | `grep -rn "realtime\|publication" supabase/migrations/` → vazio                                                            |
+| T12 | `AbrirLinkedinsButton` só é usado em `AtividadesJanelaFixaView`                    | `grep` — não está na seção de não abordados                                                                                |
 
 ---
 
@@ -145,24 +145,24 @@ Transições permitidas: `getTransicoesValidasStatus` (`atividades.ts:242`).
 
 ### Matriz de conversão proposta
 
-| Status legado | Natureza | Conexão | Comunicação | Situação comercial | Cadência | Próxima ação | Resultado | Ambiguidade |
-|---|---|---|---|---|---|---|---|---|
-| Não abordado | inicial | não_convidado | — | sem_abordagem | conexão | Enviar convite | — | não |
-| Convite enviado | conexão | convite_enviado | convite_enviado | sem_abordagem | conexão | Verificar aceite (+2d) | — | não |
-| Conectado | conexão | conectado | conexao_aceita | sem_abordagem | apresentação | Enviar apresentação **ou** abordagem | — | não |
-| Não aceitou | conexão | nao_aceitou | — | sem_abordagem | conexão | Verificar aceite (+7d) | — | não |
-| **1º MENSAGEM ENVIADA** | comunicação | **conectado** | apresentacao_enviada | **sem_abordagem** | apresentação | Verificar resposta / follow-up | — | **não** (regra fixada) |
-| **2º MENSAGEM ENVIADA** | comunicação | conectado | **ambíguo** | **ambíguo** | ambíguo | revisão manual | — | **SIM** |
-| Respondeu | resposta | conectado | resposta_recebida | em_conversa | — | Responder contato | respondeu | parcial¹ |
-| Em conversa | comercial | conectado | — | em_conversa | — | Definir próximo passo | — | parcial¹ |
-| E-mail enviado | comunicação | (preservar) | email_enviado | **ambíguo** | — | Verificar resposta | — | **SIM**² |
-| Apresentação enviada | comunicação | conectado | material_enviado | sem_abordagem³ | apresentação | Verificar resposta | — | parcial³ |
-| Follow-up necessário | cadência | (preservar) | — | (preservar) | (preservar) | Follow-up | — | **SIM**⁴ |
-| Reunião agendada | comercial | conectado | — | reuniao_agendada | — | Preparar reunião | — | não |
-| Reunião realizada | comercial | conectado | reuniao_realizada | em_qualificacao | — | Revisar próximo passo | — | não |
-| Oportunidade criada | comercial | conectado | — | convertido_oportunidade | — | Revisar oportunidade | oportunidade | não |
-| Perdido | encerramento | (preservar) | — | encerrado | encerrada | — | perdido (+`perda_motivos`) | não |
-| Cliente | encerramento | conectado | — | cliente | encerrada | — | ganho | não |
+| Status legado           | Natureza     | Conexão         | Comunicação          | Situação comercial      | Cadência     | Próxima ação                         | Resultado                  | Ambiguidade            |
+| ----------------------- | ------------ | --------------- | -------------------- | ----------------------- | ------------ | ------------------------------------ | -------------------------- | ---------------------- |
+| Não abordado            | inicial      | não_convidado   | —                    | sem_abordagem           | conexão      | Enviar convite                       | —                          | não                    |
+| Convite enviado         | conexão      | convite_enviado | convite_enviado      | sem_abordagem           | conexão      | Verificar aceite (+2d)               | —                          | não                    |
+| Conectado               | conexão      | conectado       | conexao_aceita       | sem_abordagem           | apresentação | Enviar apresentação **ou** abordagem | —                          | não                    |
+| Não aceitou             | conexão      | nao_aceitou     | —                    | sem_abordagem           | conexão      | Verificar aceite (+7d)               | —                          | não                    |
+| **1º MENSAGEM ENVIADA** | comunicação  | **conectado**   | apresentacao_enviada | **sem_abordagem**       | apresentação | Verificar resposta / follow-up       | —                          | **não** (regra fixada) |
+| **2º MENSAGEM ENVIADA** | comunicação  | conectado       | **ambíguo**          | **ambíguo**             | ambíguo      | revisão manual                       | —                          | **SIM**                |
+| Respondeu               | resposta     | conectado       | resposta_recebida    | em_conversa             | —            | Responder contato                    | respondeu                  | parcial¹               |
+| Em conversa             | comercial    | conectado       | —                    | em_conversa             | —            | Definir próximo passo                | —                          | parcial¹               |
+| E-mail enviado          | comunicação  | (preservar)     | email_enviado        | **ambíguo**             | —            | Verificar resposta                   | —                          | **SIM**²               |
+| Apresentação enviada    | comunicação  | conectado       | material_enviado     | sem_abordagem³          | apresentação | Verificar resposta                   | —                          | parcial³               |
+| Follow-up necessário    | cadência     | (preservar)     | —                    | (preservar)             | (preservar)  | Follow-up                            | —                          | **SIM**⁴               |
+| Reunião agendada        | comercial    | conectado       | —                    | reuniao_agendada        | —            | Preparar reunião                     | —                          | não                    |
+| Reunião realizada       | comercial    | conectado       | reuniao_realizada    | em_qualificacao         | —            | Revisar próximo passo                | —                          | não                    |
+| Oportunidade criada     | comercial    | conectado       | —                    | convertido_oportunidade | —            | Revisar oportunidade                 | oportunidade               | não                    |
+| Perdido                 | encerramento | (preservar)     | —                    | encerrado               | encerrada    | —                                    | perdido (+`perda_motivos`) | não                    |
+| Cliente                 | encerramento | conectado       | —                    | cliente                 | encerrada    | —                                    | ganho                      | não                    |
 
 ¹ `Respondeu`/`Em conversa` não dizem **a que** o contato respondeu (apresentação
 ou abordagem). Critério 8 ("foi abordado comercialmente?") fica indeterminado para
@@ -179,17 +179,17 @@ comercial. Sugiro migrar para próxima ação e **preservar** o status legado.
 
 Exatamente como especificado, e é executável com o schema atual + colunas novas:
 
-| Campo destino | Valor | Fonte |
-|---|---|---|
-| `conexao_estado` | `conectado` | dedução fixa da regra |
-| `conexao_aceite_em` | data da transição para o status, **se existir** | `historico_transicoes_status.data_transicao` |
-| `apresentacao_enviada_em` | idem; **null** se não houver linha | idem — **nunca inventar** |
-| `apresentacao_responsavel_id` | `contatos.responsavel_id` atual | preservar |
-| `abordagem_comercial_em` | **null** | regra |
-| `situacao_comercial` | `sem_abordagem_comercial` | regra |
-| `canal` | `LinkedIn` **só se** confirmado (`canal_principal`/`canais_conversa`) | preservar |
-| próxima ação | Verificar resposta **ou** Follow-up da apresentação | regra |
-| `status` (legado) | **inalterado** | histórico preservado |
+| Campo destino                 | Valor                                                                 | Fonte                                        |
+| ----------------------------- | --------------------------------------------------------------------- | -------------------------------------------- |
+| `conexao_estado`              | `conectado`                                                           | dedução fixa da regra                        |
+| `conexao_aceite_em`           | data da transição para o status, **se existir**                       | `historico_transicoes_status.data_transicao` |
+| `apresentacao_enviada_em`     | idem; **null** se não houver linha                                    | idem — **nunca inventar**                    |
+| `apresentacao_responsavel_id` | `contatos.responsavel_id` atual                                       | preservar                                    |
+| `abordagem_comercial_em`      | **null**                                                              | regra                                        |
+| `situacao_comercial`          | `sem_abordagem_comercial`                                             | regra                                        |
+| `canal`                       | `LinkedIn` **só se** confirmado (`canal_principal`/`canais_conversa`) | preservar                                    |
+| próxima ação                  | Verificar resposta **ou** Follow-up da apresentação                   | regra                                        |
+| `status` (legado)             | **inalterado**                                                        | histórico preservado                         |
 
 Uma `interacao` de tipo `apresentacao_enviada` deve ser criada **somente** quando
 houver data confiável e **não existir** interação equivalente (idempotência por
@@ -233,13 +233,13 @@ para o passado, é revisão manual. Sem isso, o problema se repete.
 Mudança pedida = `3 → 2` + intervalo da 2ª verificação de +2d para +7d +
 renomear rótulo. **Sem migration. Sem backfill. Sem alteração de dado.**
 
-| Etapa | Hoje | Proposto |
-|---|---|---|
-| 1ª verificação | +2 dias | +2 dias (igual) |
-| 2ª verificação | +2 dias | **+7 dias** |
-| 3ª verificação | existe | **não existe** |
-| Terminal | `verificacoes_convite >= 3` | `>= 2` |
-| Rótulo | "3 verificações sem aceite" | **"Verificações sem aceite"** |
+| Etapa          | Hoje                        | Proposto                      |
+| -------------- | --------------------------- | ----------------------------- |
+| 1ª verificação | +2 dias                     | +2 dias (igual)               |
+| 2ª verificação | +2 dias                     | **+7 dias**                   |
+| 3ª verificação | existe                      | **não existe**                |
+| Terminal       | `verificacoes_convite >= 3` | `>= 2`                        |
+| Rótulo         | "3 verificações sem aceite" | **"Verificações sem aceite"** |
 
 Pontos de código a mudar: `MAX_VERIFICACOES_ACEITE`;
 `calcularProximoFollowupPorStatus` (`atividades.ts:108-109` — hoje `Não aceitou`
@@ -267,20 +267,20 @@ por agregação de `interacoes` a cada listagem violaria as duas regras.
 
 ### Colunas novas em `contatos` (todas aditivas, nullable, reversíveis)
 
-| Coluna | Tipo | Para quê |
-|---|---|---|
-| `conexao_estado` | `text` | não_convidado \| convite_enviado \| conectado \| nao_aceitou \| sem_aceite_encerrado |
-| `conexao_convite_em` | `timestamptz` | critério 1/3 |
-| `conexao_aceite_em` | `timestamptz` | critério 3 |
-| `apresentacao_enviada_em` | `timestamptz` | critério 4/6 |
-| `apresentacao_responsavel_id` | `uuid` | critério 5 |
-| `apresentacao_followup_em` | `timestamptz` | critério 7 |
-| `abordagem_comercial_em` | `timestamptz` | critério 8/10 |
-| `abordagem_responsavel_id` | `uuid` | critério 9 |
-| `abordagem_followup_em` | `timestamptz` | critério 7 |
-| `situacao_comercial` | `text` | critério 13 |
-| `areas` | `text[]` | áreas cumulativas |
-| `areas_manuais` | `text[]` | áreas nunca sobrescritas pelo classificador |
+| Coluna                        | Tipo          | Para quê                                                                             |
+| ----------------------------- | ------------- | ------------------------------------------------------------------------------------ |
+| `conexao_estado`              | `text`        | não_convidado \| convite_enviado \| conectado \| nao_aceitou \| sem_aceite_encerrado |
+| `conexao_convite_em`          | `timestamptz` | critério 1/3                                                                         |
+| `conexao_aceite_em`           | `timestamptz` | critério 3                                                                           |
+| `apresentacao_enviada_em`     | `timestamptz` | critério 4/6                                                                         |
+| `apresentacao_responsavel_id` | `uuid`        | critério 5                                                                           |
+| `apresentacao_followup_em`    | `timestamptz` | critério 7                                                                           |
+| `abordagem_comercial_em`      | `timestamptz` | critério 8/10                                                                        |
+| `abordagem_responsavel_id`    | `uuid`        | critério 9                                                                           |
+| `abordagem_followup_em`       | `timestamptz` | critério 7                                                                           |
+| `situacao_comercial`          | `text`        | critério 13                                                                          |
+| `areas`                       | `text[]`      | áreas cumulativas                                                                    |
+| `areas_manuais`               | `text[]`      | áreas nunca sobrescritas pelo classificador                                          |
 
 `verificacoes_convite` / `verificacao_convite_em` **já existem**.
 `proximo_followup`, `data_primeira_abordagem`, `data_ultima_interacao`,
@@ -354,7 +354,7 @@ Mantido, e **passa a ser derivado** para exibição/compatibilidade
 **Fase 1 — sob demanda (recomendada, sem autorização de banco):**
 
 1. `LIST_EMPRESAS` aceita `{ forcar: true }` → ignora TTL. Seletor sempre chama com `forcar` no `onOpenChange`.
-2. Revalidação *stale-while-revalidate*: devolve cache na hora e dispara refresh em segundo plano, notificando as abas quando muda (o painel atualiza sem recarregar).
+2. Revalidação _stale-while-revalidate_: devolve cache na hora e dispara refresh em segundo plano, notificando as abas quando muda (o painel atualiza sem recarregar).
 3. **Coalescência de requisições**: uma promessa em voo por chave — resolve "não gerar várias consultas duplicadas simultâneas" (hoje N abas podem disparar N buscas ao expirar o TTL).
 4. Broadcast `LISTAS_ATUALIZADAS` para todos os content scripts ativos.
 5. Logout já limpa os caches (`background.js:382-389`) — manter e estender às chaves novas.
@@ -383,8 +383,7 @@ Realtime só depois de medido.**
 **Estado atual:** `dedupe.ts` resolve **só importação**
 (`analisarContatosParaImportar`, linha 121). Critérios: LinkedIn normalizado →
 e-mail → nome+empresa, nessa ordem; detecta duplicata **dentro do próprio
-arquivo**; marca `conflito` quando o mesmo LinkedIn está em outra empresa (linha
-188) — bem feito. Índice único `contatos_linkedin_normalizado_uniq`
+arquivo**; marca `conflito` quando o mesmo LinkedIn está em outra empresa (linha 188) — bem feito. Índice único `contatos_linkedin_normalizado_uniq`
 (migration `20260713120000`) previne repetição por LinkedIn no banco.
 
 **O que não existe:** varredura da base já cadastrada, agrupamento por confiança,
@@ -418,20 +417,20 @@ critério de telefone.
 
 ## 19. Estruturas reutilizáveis (não recriar)
 
-| Necessidade | Já existe |
-|---|---|
-| Log de interações | tabela `interacoes` |
-| Histórico de status | `historico_transicoes_status` + `historico.ts` |
-| Próxima ação | `proxima_acao_empresa`, `tarefas` + `tarefa_contatos`, `contatos.proximo_followup` |
-| Multi-área (cálculo) | `inferirAreaContato().alternatives` |
-| Padrão multivalorado | `canais_conversa`, `perda_motivos`, `servicos_produtos`, `tags` |
-| Normalizadores de identidade | `dedupe.ts` |
-| Contador de verificações | `verificacoes_convite` (**coluna já aplicada**) |
-| Motivos estruturados | `MOTIVOS_PERDA` + `perda_motivos` |
-| Lotes de 10 no LinkedIn | `linkedinBatch.ts` + `AbrirLinkedinsButton` |
-| Espelhamento CRM↔extensão | `sync:extension-status`, `sync:extension-area`, `sync:extension-simul8` + teste de equivalência |
-| Migration sem quebrar build | padrão `schemaFlags.ts` |
-| Modelos de mensagem | `modelos_mensagem` |
+| Necessidade                  | Já existe                                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| Log de interações            | tabela `interacoes`                                                                             |
+| Histórico de status          | `historico_transicoes_status` + `historico.ts`                                                  |
+| Próxima ação                 | `proxima_acao_empresa`, `tarefas` + `tarefa_contatos`, `contatos.proximo_followup`              |
+| Multi-área (cálculo)         | `inferirAreaContato().alternatives`                                                             |
+| Padrão multivalorado         | `canais_conversa`, `perda_motivos`, `servicos_produtos`, `tags`                                 |
+| Normalizadores de identidade | `dedupe.ts`                                                                                     |
+| Contador de verificações     | `verificacoes_convite` (**coluna já aplicada**)                                                 |
+| Motivos estruturados         | `MOTIVOS_PERDA` + `perda_motivos`                                                               |
+| Lotes de 10 no LinkedIn      | `linkedinBatch.ts` + `AbrirLinkedinsButton`                                                     |
+| Espelhamento CRM↔extensão    | `sync:extension-status`, `sync:extension-area`, `sync:extension-simul8` + teste de equivalência |
+| Migration sem quebrar build  | padrão `schemaFlags.ts`                                                                         |
+| Modelos de mensagem          | `modelos_mensagem`                                                                              |
 
 ---
 
@@ -439,9 +438,10 @@ critério de telefone.
 
 **Banco** (tudo aditivo, reversível, idempotente; **nada aplicado nesta rodada**):
 M1 colunas de conexão/apresentação/abordagem/situação · M2 `areas`/`areas_manuais`
-+ índices GIN · M3 `interacoes.modelo_id` · M4 `contatos_nao_duplicados` ·
-M5 RPC `merge_contatos` · M6 (só se autorizado) publication de Realtime ·
-M7 comentário de `verificacoes_convite`.
+
+- índices GIN · M3 `interacoes.modelo_id` · M4 `contatos_nao_duplicados` ·
+  M5 RPC `merge_contatos` · M6 (só se autorizado) publication de Realtime ·
+  M7 comentário de `verificacoes_convite`.
 
 **UI:** `situacao.ts` é o epicentro — as ~30 funções derivadas passam a ler as
 colunas novas em vez de comparar strings de `status`. Novas colunas opcionais na
@@ -497,61 +497,62 @@ silêncio — `isStatusAbordagemReconhecido` deve ser usado para listá-los ante
 
 ## 26. Riscos
 
-| # | Risco | Gravidade | Mitigação |
-|---|---|---|---|
-| R1 | Indicadores caem ao aplicar a regra correta de "abordado" | **Alta** (confiança do usuário) | Aceite explícito + antes/depois no dry-run |
-| R2 | Dupla contagem por área cumulativa | Alta | `count(distinct)` obrigatório + rótulo na UI |
-| R3 | Backfill inventar data/responsável | Alta | `null` quando não há fonte; jamais heurística de data |
-| R4 | Merge parcial deixando vínculo órfão | Alta | RPC transacional; sem RPC, não liberar merge |
-| R5 | `situacao.ts` tem ~30 funções acopladas a `status` | Média | Escrita dupla (Fase B) antes de virar leitura |
-| R6 | Regra divergir entre CRM e extensão | Média | Só via `sync:extension-*` + teste de equivalência |
-| R7 | Realtime frágil com service worker MV3 | Média | Fase 1 sob demanda primeiro |
-| R8 | Exclusão acidental de contato com histórico | Alta | Arquivamento lógico + impacto exibido |
-| R9 | `SERVICOS_PRODUTOS_DISPONIVEL = false` — edição descartada em silêncio | Média | Já há `garantirPatchNaoVazio`; decidir se aplica a migration |
-| R10 | Cabeçalho da migration de RLS contradiz a realidade | Baixa (alta se induzir erro) | Corrigir comentário |
+| #   | Risco                                                                  | Gravidade                       | Mitigação                                                    |
+| --- | ---------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------ |
+| R1  | Indicadores caem ao aplicar a regra correta de "abordado"              | **Alta** (confiança do usuário) | Aceite explícito + antes/depois no dry-run                   |
+| R2  | Dupla contagem por área cumulativa                                     | Alta                            | `count(distinct)` obrigatório + rótulo na UI                 |
+| R3  | Backfill inventar data/responsável                                     | Alta                            | `null` quando não há fonte; jamais heurística de data        |
+| R4  | Merge parcial deixando vínculo órfão                                   | Alta                            | RPC transacional; sem RPC, não liberar merge                 |
+| R5  | `situacao.ts` tem ~30 funções acopladas a `status`                     | Média                           | Escrita dupla (Fase B) antes de virar leitura                |
+| R6  | Regra divergir entre CRM e extensão                                    | Média                           | Só via `sync:extension-*` + teste de equivalência            |
+| R7  | Realtime frágil com service worker MV3                                 | Média                           | Fase 1 sob demanda primeiro                                  |
+| R8  | Exclusão acidental de contato com histórico                            | Alta                            | Arquivamento lógico + impacto exibido                        |
+| R9  | `SERVICOS_PRODUTOS_DISPONIVEL = false` — edição descartada em silêncio | Média                           | Já há `garantirPatchNaoVazio`; decidir se aplica a migration |
+| R10 | Cabeçalho da migration de RLS contradiz a realidade                    | Baixa (alta se induzir erro)    | Corrigir comentário                                          |
 
 ---
 
 ## 27. Decisões necessárias do usuário
 
-| # | Decisão | Recomendação |
-|---|---|---|
-| D1 | `Apresentação enviada` conta como apresentação ou abordagem? | **Apresentação** |
-| D2 | `E-mail enviado` → ambíguo ou apresentação? | **Ambíguo** (revisão manual) |
-| D3 | `Respondeu`/`Em conversa` sem saber a que respondeu | Situação `em_conversa`, abordagem `indeterminada` |
-| D4 | Classificação automática pode sobrescrever área manual? | **Não** — união com `areas_manuais` (revoga `areaClassifier.ts:308`) |
-| D5 | Aceitar queda dos contadores de "abordados"? | **Sim** — é a correção pedida |
-| D6 | Aplicar migration de `servicos_produtos` (parada há ~2 semanas)? | **Sim**, separado deste escopo |
-| D7 | Autorizar Realtime (`alter publication`)? | **Não agora** — Fase 1 primeiro |
-| D8 | Autorizar RPC de merge? | **Sim**, sem ela não há merge seguro |
-| D9 | Nomes finais da régua de situação comercial | Confirmar a lista da Seção 11 |
-| D10 | `verificacoes_convite = 2` vira terminal na virada? | **Sim** — é a redução de volume pedida |
-| D11 | Ler volumetria de status no banco (só leitura) | **Autorizar** — insumo obrigatório do plano |
+| #   | Decisão                                                          | Recomendação                                                         |
+| --- | ---------------------------------------------------------------- | -------------------------------------------------------------------- |
+| D1  | `Apresentação enviada` conta como apresentação ou abordagem?     | **Apresentação**                                                     |
+| D2  | `E-mail enviado` → ambíguo ou apresentação?                      | **Ambíguo** (revisão manual)                                         |
+| D3  | `Respondeu`/`Em conversa` sem saber a que respondeu              | Situação `em_conversa`, abordagem `indeterminada`                    |
+| D4  | Classificação automática pode sobrescrever área manual?          | **Não** — união com `areas_manuais` (revoga `areaClassifier.ts:308`) |
+| D5  | Aceitar queda dos contadores de "abordados"?                     | **Sim** — é a correção pedida                                        |
+| D6  | Aplicar migration de `servicos_produtos` (parada há ~2 semanas)? | **Sim**, separado deste escopo                                       |
+| D7  | Autorizar Realtime (`alter publication`)?                        | **Não agora** — Fase 1 primeiro                                      |
+| D8  | Autorizar RPC de merge?                                          | **Sim**, sem ela não há merge seguro                                 |
+| D9  | Nomes finais da régua de situação comercial                      | Confirmar a lista da Seção 11                                        |
+| D10 | `verificacoes_convite = 2` vira terminal na virada?              | **Sim** — é a redução de volume pedida                               |
+| D11 | Ler volumetria de status no banco (só leitura)                   | **Autorizar** — insumo obrigatório do plano                          |
 
 ---
 
 ## 28. Melhorias adicionais encontradas (não previstas no pedido)
 
-| ID | Melhoria | Evidência | Impacto comercial | Impacto técnico | Risco | Esforço | Dependências | Prior. | Recomendação |
-|---|---|---|---|---|---|---|---|---|---|
-| A1 | Reusar `AbrirLinkedinsButton` na seção de não abordados | usado só em `AtividadesJanelaFixaView` | Alto (pedido explícito, já pronto) | Nenhum | Baixo | XS | — | **P0** | Obrigatório |
-| A2 | Corrigir cabeçalho da migration de RLS | `20260724100000:1` vs `current-state.md:63` | — | Evita erro grave | Baixo | XS | — | **P0** | Obrigatório |
-| A3 | Coalescência de requisições no cache da extensão | `background.js:1039-1058` | Médio | Menos carga | Baixo | S | — | **P1** | Recomendado |
-| A4 | Relatar status não reconhecidos em vez de virar "Não abordado" | `situacao.ts:185-201` | Alto (dado invisível) | Baixo | Baixo | S | — | **P1** | Recomendado |
-| A5 | `interacoes.modelo_id` → distinção automática apresentação/abordagem | `modelos_mensagem` existe, não referenciada | **Alto** (impede o problema de repetir) | Migration aditiva | Baixo | M | M3 | **P1** | Recomendado |
-| A6 | Decidir sobre `servicos_produtos` (flag `false` há semanas) | `schemaFlags.ts:126` | Médio | Remove dívida | Baixo | S | D6 | **P1** | Recomendado |
-| A7 | Critério de telefone no dedupe | `dedupe.ts:96` | Médio | Baixo | Baixo | S | — | **P2** | Recomendado |
-| A8 | Persistir "não são duplicados" | não existe | Médio (evita retrabalho eterno) | Tabela nova | Baixo | S | M4 | **P2** | Recomendado |
-| A9 | Índice GIN em `areas` antes de filtrar | — | — | Evita seq scan | Baixo | XS | M2 | **P2** | Obrigatório junto com M2 |
-| A10 | `data_ultima_interacao` derivada de `interacoes` (hoje pode divergir) | coluna existe, sem trigger | Médio | Consistência | Médio | M | — | **P3** | Futuro |
-| A11 | Unificar `proxima_acao_empresa` × `tarefas` × `proximo_followup` (3 mecanismos) | `types.ts:653,816`; `atividades.ts` | Médio (confusão de UX) | **Reduz dívida** | Médio | L | Fase D | **P3** | Futuro — mas decidir cedo |
-| A12 | Rótulo explícito de "soma > total" na distribuição por área | — | Médio (evita "número errado") | — | Baixo | XS | M2 | **P2** | Recomendado |
+| ID  | Melhoria                                                                        | Evidência                                   | Impacto comercial                       | Impacto técnico   | Risco | Esforço | Dependências | Prior. | Recomendação              |
+| --- | ------------------------------------------------------------------------------- | ------------------------------------------- | --------------------------------------- | ----------------- | ----- | ------- | ------------ | ------ | ------------------------- |
+| A1  | Reusar `AbrirLinkedinsButton` na seção de não abordados                         | usado só em `AtividadesJanelaFixaView`      | Alto (pedido explícito, já pronto)      | Nenhum            | Baixo | XS      | —            | **P0** | Obrigatório               |
+| A2  | Corrigir cabeçalho da migration de RLS                                          | `20260724100000:1` vs `current-state.md:63` | —                                       | Evita erro grave  | Baixo | XS      | —            | **P0** | Obrigatório               |
+| A3  | Coalescência de requisições no cache da extensão                                | `background.js:1039-1058`                   | Médio                                   | Menos carga       | Baixo | S       | —            | **P1** | Recomendado               |
+| A4  | Relatar status não reconhecidos em vez de virar "Não abordado"                  | `situacao.ts:185-201`                       | Alto (dado invisível)                   | Baixo             | Baixo | S       | —            | **P1** | Recomendado               |
+| A5  | `interacoes.modelo_id` → distinção automática apresentação/abordagem            | `modelos_mensagem` existe, não referenciada | **Alto** (impede o problema de repetir) | Migration aditiva | Baixo | M       | M3           | **P1** | Recomendado               |
+| A6  | Decidir sobre `servicos_produtos` (flag `false` há semanas)                     | `schemaFlags.ts:126`                        | Médio                                   | Remove dívida     | Baixo | S       | D6           | **P1** | Recomendado               |
+| A7  | Critério de telefone no dedupe                                                  | `dedupe.ts:96`                              | Médio                                   | Baixo             | Baixo | S       | —            | **P2** | Recomendado               |
+| A8  | Persistir "não são duplicados"                                                  | não existe                                  | Médio (evita retrabalho eterno)         | Tabela nova       | Baixo | S       | M4           | **P2** | Recomendado               |
+| A9  | Índice GIN em `areas` antes de filtrar                                          | —                                           | —                                       | Evita seq scan    | Baixo | XS      | M2           | **P2** | Obrigatório junto com M2  |
+| A10 | `data_ultima_interacao` derivada de `interacoes` (hoje pode divergir)           | coluna existe, sem trigger                  | Médio                                   | Consistência      | Médio | M       | —            | **P3** | Futuro                    |
+| A11 | Unificar `proxima_acao_empresa` × `tarefas` × `proximo_followup` (3 mecanismos) | `types.ts:653,816`; `atividades.ts`         | Médio (confusão de UX)                  | **Reduz dívida**  | Médio | L       | Fase D       | **P3** | Futuro — mas decidir cedo |
+| A12 | Rótulo explícito de "soma > total" na distribuição por área                     | —                                           | Médio (evita "número errado")           | —                 | Baixo | XS      | M2           | **P2** | Recomendado               |
 
 ---
 
 ## 29. Backlog priorizado
 
 **P0 — código puro, sem banco, sem dado (pode começar já)**
+
 1. Novo fluxo de aceite: 2 verificações, 2ª em +7 dias, sem 3ª (`verificacoesAceite.ts`, `atividades.ts`).
 2. Renomear para "Verificações sem aceite".
 3. Refresh sob demanda + coalescência na extensão.
@@ -559,24 +560,11 @@ silêncio — `isStatusAbordagemReconhecido` deve ser usado para listá-los ante
 5. A2 — corrigir cabeçalho da RLS.
 6. Script **dry-run** de volumetria e matriz de conversão (só leitura, sob D11).
 
-**P1 — modelo (exige migration autorizada)**
-7. M1 colunas de conexão/apresentação/abordagem/situação.
-8. Escrita dupla (Fase B).
-9. M2 `areas`/`areas_manuais` + GIN; expor `inferirAreasContato()`.
-10. M3 + A5 `interacoes.modelo_id`; novos tipos de interação.
-11. A4 relatar status desconhecidos.
+**P1 — modelo (exige migration autorizada)** 7. M1 colunas de conexão/apresentação/abordagem/situação. 8. Escrita dupla (Fase B). 9. M2 `areas`/`areas_manuais` + GIN; expor `inferirAreasContato()`. 10. M3 + A5 `interacoes.modelo_id`; novos tipos de interação. 11. A4 relatar status desconhecidos.
 
-**P2 — duplicados e áreas na ponta**
-12. `duplicados.ts` + `/duplicados` (comparação, sem merge).
-13. M4 + A8 persistir "não duplicado"; A7 telefone.
-14. M5 RPC de merge + auditoria + arquivamento lógico.
-15. Chips de área, filtros "qualquer/todas", A9, A12.
+**P2 — duplicados e áreas na ponta** 12. `duplicados.ts` + `/duplicados` (comparação, sem merge). 13. M4 + A8 persistir "não duplicado"; A7 telefone. 14. M5 RPC de merge + auditoria + arquivamento lógico. 15. Chips de área, filtros "qualquer/todas", A9, A12.
 
-**P3 — virada e consolidação**
-16. Fase C backfill (dry-run → autorização → lotes).
-17. Fase D virar a leitura; `status` só exibição.
-18. Atividades nas 11 categorias; indicadores novos.
-19. A10, A11.
+**P3 — virada e consolidação** 16. Fase C backfill (dry-run → autorização → lotes). 17. Fase D virar a leitura; `status` só exibição. 18. Atividades nas 11 categorias; indicadores novos. 19. A10, A11.
 
 ---
 
@@ -624,30 +612,30 @@ O modelo conceitual do pedido está **correto e é o alvo certo**. Ajusto três
 pontos, com evidência:
 
 **Ajuste 1 — `interacoes` em vez de estrutura nova; colunas do contato como índice, não como verdade.**
-*Evidência:* `types.ts:315` — a tabela já tem `tipo/data/canal/responsavel_id/resultado/proxima_acao`.
-*Ganho:* menos migration, histórico já existente aproveitado.
-*Risco:* `TIPO_INTERACAO` precisa vocabulário novo (aditivo).
-*Esforço:* menor que criar tabela.
-*Dados:* nenhum reescrito. *Comercial:* nenhum. *Extensão:* nenhum no dia 1.
+_Evidência:_ `types.ts:315` — a tabela já tem `tipo/data/canal/responsavel_id/resultado/proxima_acao`.
+_Ganho:_ menos migration, histórico já existente aproveitado.
+_Risco:_ `TIPO_INTERACAO` precisa vocabulário novo (aditivo).
+_Esforço:_ menor que criar tabela.
+_Dados:_ nenhum reescrito. _Comercial:_ nenhum. _Extensão:_ nenhum no dia 1.
 
 **Ajuste 2 — áreas cumulativas como `união(inferidas, manuais)`, com `area` preservada como principal.**
-*Evidência:* `alternatives` já é calculado (`areaClassifier.ts:286`); e
+_Evidência:_ `alternatives` já é calculado (`areaClassifier.ts:286`); e
 `areaClassifier.ts:308-309` hoje **manda sobrescrever área manual**, o que
 contradiz o requisito — precisa ser revogado explicitamente (D4).
-*Ganho:* reclassificação idempotente que nunca apaga trabalho manual; extensão,
+_Ganho:_ reclassificação idempotente que nunca apaga trabalho manual; extensão,
 CSV e filtros atuais continuam funcionando sem alteração.
-*Risco:* dupla contagem se `count(distinct)` for esquecido (R2).
-*Esforço:* baixo. *Dados:* aditivo. *Extensão:* só ganha as áreas extras.
+_Risco:_ dupla contagem se `count(distinct)` for esquecido (R2).
+_Esforço:_ baixo. _Dados:_ aditivo. _Extensão:_ só ganha as áreas extras.
 
 **Ajuste 3 — Realtime depois, não agora.**
-*Evidência:* nenhuma publication em migration; MV3 encerra o service worker e
+_Evidência:_ nenhuma publication em migration; MV3 encerra o service worker e
 mata a assinatura; o TTL de 90 s e a falta de refresh forçado
 (`background.js:58,1090`) **já explicam por completo** o sintoma relatado.
-*Ganho:* ~95% do valor percebido sem tocar em configuração de banco.
-*Risco:* sem Realtime, mudança feita em outra máquina só aparece na próxima
+_Ganho:_ ~95% do valor percebido sem tocar em configuração de banco.
+_Risco:_ sem Realtime, mudança feita em outra máquina só aparece na próxima
 abertura de painel/seletor — aceitável para uso individual, a reavaliar se a
 equipe crescer.
-*Esforço:* baixo. *Dados:* nenhum. *Comercial:* nenhum.
+_Esforço:_ baixo. _Dados:_ nenhum. _Comercial:_ nenhum.
 
 Mantenho **integralmente**, sem ajuste: as 15 distinções comerciais, a regra
 fundamental (conectado ≠ mensagem; apresentação ≠ abordagem), o tratamento de

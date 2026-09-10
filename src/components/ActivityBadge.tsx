@@ -3,7 +3,15 @@
  * (follow-up) e Tarefas (vencimento) para sinalizar prazo sem poluir a tabela
  * com cores fortes.
  */
-export function ActivityBadge({ vencido, hoje, dias }: { vencido: boolean; hoje?: boolean; dias?: number }) {
+export function ActivityBadge({
+  vencido,
+  hoje,
+  dias,
+}: {
+  vencido: boolean;
+  hoje?: boolean;
+  dias?: number;
+}) {
   if (vencido) {
     return (
       <span className="text-xs px-1.5 py-0.5 rounded bg-destructive/10 text-destructive font-medium whitespace-nowrap">

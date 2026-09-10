@@ -25,18 +25,18 @@
 
 ## 1. Tabelas identificadas
 
-| Tabela | Declarada em types.ts | Confirmada acessível ao vivo (sondagem) | Registros na sondagem |
-|---|---|---|---|
-| `empresas` | Sim | Sim | 45 |
-| `contatos` | Sim | Sim | 2866 |
-| `responsaveis` | Sim | Sim | 3 |
-| `interacoes` | Sim | Sim | 0 |
-| `tarefas` | Sim | Sim | 1 |
-| `oportunidades` | Sim | Sim | 2 |
-| `negocios` | Sim | **Não — 404 (schema cache)** | — |
-| `negocios_contatos` | Sim | **Não — 404 (schema cache)** | — |
-| `modelos_mensagem` | Sim | Sim | 4 |
-| `config_listas` | Sim | Sim | 40 |
+| Tabela              | Declarada em types.ts | Confirmada acessível ao vivo (sondagem) | Registros na sondagem |
+| ------------------- | --------------------- | --------------------------------------- | --------------------- |
+| `empresas`          | Sim                   | Sim                                     | 45                    |
+| `contatos`          | Sim                   | Sim                                     | 2866                  |
+| `responsaveis`      | Sim                   | Sim                                     | 3                     |
+| `interacoes`        | Sim                   | Sim                                     | 0                     |
+| `tarefas`           | Sim                   | Sim                                     | 1                     |
+| `oportunidades`     | Sim                   | Sim                                     | 2                     |
+| `negocios`          | Sim                   | **Não — 404 (schema cache)**            | —                     |
+| `negocios_contatos` | Sim                   | **Não — 404 (schema cache)**            | —                     |
+| `modelos_mensagem`  | Sim                   | Sim                                     | 4                     |
+| `config_listas`     | Sim                   | Sim                                     | 40                    |
 
 Nenhuma `View`, `Function` ou `Enum` está declarada em `types.ts` (seções vazias).
 
@@ -48,166 +48,177 @@ Fonte: `Row`/`Insert` de `src/integrations/supabase/types.ts`. "Obrigatório" = 
 `?` em `Insert` (ou seja, não aceita omitir no create).
 
 ### `empresas`
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid (string) | não (default) |
-| nome | string | **sim** |
-| nome_normalizado | string \| null | não |
-| pais | string \| null | não |
-| estado | string \| null | não |
-| segmento | string \| null | não |
-| commodity | string \| null | não |
-| tipo_operacao | string \| null | não |
-| porte | string \| null | não |
-| website | string \| null | não |
-| linkedin | string \| null | não |
-| status | string | não (default) |
-| prioridade | string | não (default) |
-| observacoes | string \| null | não |
-| responsavel_id | uuid \| null (FK → responsaveis.id) | não |
-| created_at / updated_at | timestamp (string) | não (default) |
+
+| Coluna                  | Tipo                                | Obrigatório   |
+| ----------------------- | ----------------------------------- | ------------- |
+| id                      | uuid (string)                       | não (default) |
+| nome                    | string                              | **sim**       |
+| nome_normalizado        | string \| null                      | não           |
+| pais                    | string \| null                      | não           |
+| estado                  | string \| null                      | não           |
+| segmento                | string \| null                      | não           |
+| commodity               | string \| null                      | não           |
+| tipo_operacao           | string \| null                      | não           |
+| porte                   | string \| null                      | não           |
+| website                 | string \| null                      | não           |
+| linkedin                | string \| null                      | não           |
+| status                  | string                              | não (default) |
+| prioridade              | string                              | não (default) |
+| observacoes             | string \| null                      | não           |
+| responsavel_id          | uuid \| null (FK → responsaveis.id) | não           |
+| created_at / updated_at | timestamp (string)                  | não (default) |
 
 ### `contatos`
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| nome | string | **sim** |
-| empresa_id | uuid \| null (FK → empresas.id) | não |
-| cargo | string | **sim** |
-| area | string \| null | não |
-| senioridade | string \| null | não |
-| linkedin | string \| null | não |
-| email | string \| null | não |
-| telefone | string \| null | não |
-| pais | string \| null | não |
-| idioma | string \| null | não |
-| prioridade | string | não (default) |
-| status | string | não (default) — régua oficial em `src/lib/crm/situacao.ts` |
-| canal_principal | string \| null | não |
-| **canais_conversa** | `string[]` (NOT NULL, default `'{}'`) | não (default) — **ver Seção 15: declarado no types.ts, mas ausente no banco ao vivo** |
-| data_primeira_abordagem | timestamp \| null | não |
-| data_ultima_interacao | timestamp \| null | não |
-| proximo_followup | timestamp \| null | não |
-| responsavel_id | uuid \| null (FK → responsaveis.id) | não |
-| observacoes | string \| null | não |
-| tags | `string[]` \| null | não |
-| fonte | string \| null | não |
-| created_at / updated_at | timestamp | não (default) |
+
+| Coluna                  | Tipo                                  | Obrigatório                                                                           |
+| ----------------------- | ------------------------------------- | ------------------------------------------------------------------------------------- |
+| id                      | uuid                                  | não (default)                                                                         |
+| nome                    | string                                | **sim**                                                                               |
+| empresa_id              | uuid \| null (FK → empresas.id)       | não                                                                                   |
+| cargo                   | string                                | **sim**                                                                               |
+| area                    | string \| null                        | não                                                                                   |
+| senioridade             | string \| null                        | não                                                                                   |
+| linkedin                | string \| null                        | não                                                                                   |
+| email                   | string \| null                        | não                                                                                   |
+| telefone                | string \| null                        | não                                                                                   |
+| pais                    | string \| null                        | não                                                                                   |
+| idioma                  | string \| null                        | não                                                                                   |
+| prioridade              | string                                | não (default)                                                                         |
+| status                  | string                                | não (default) — régua oficial em `src/lib/crm/situacao.ts`                            |
+| canal_principal         | string \| null                        | não                                                                                   |
+| **canais_conversa**     | `string[]` (NOT NULL, default `'{}'`) | não (default) — **ver Seção 15: declarado no types.ts, mas ausente no banco ao vivo** |
+| data_primeira_abordagem | timestamp \| null                     | não                                                                                   |
+| data_ultima_interacao   | timestamp \| null                     | não                                                                                   |
+| proximo_followup        | timestamp \| null                     | não                                                                                   |
+| responsavel_id          | uuid \| null (FK → responsaveis.id)   | não                                                                                   |
+| observacoes             | string \| null                        | não                                                                                   |
+| tags                    | `string[]` \| null                    | não                                                                                   |
+| fonte                   | string \| null                        | não                                                                                   |
+| created_at / updated_at | timestamp                             | não (default)                                                                         |
 
 ### `responsaveis`
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| nome | string | **sim** |
-| email | string \| null | não |
-| ativo | boolean | não (default) |
-| created_at / updated_at | timestamp | não (default) |
+
+| Coluna                  | Tipo           | Obrigatório   |
+| ----------------------- | -------------- | ------------- |
+| id                      | uuid           | não (default) |
+| nome                    | string         | **sim**       |
+| email                   | string \| null | não           |
+| ativo                   | boolean        | não (default) |
+| created_at / updated_at | timestamp      | não (default) |
 
 ### `interacoes`
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| contato_id | uuid \| null (FK → contatos.id) | não |
-| empresa_id | uuid \| null (FK → empresas.id) | não |
-| data | timestamp | não (default) |
-| canal | string \| null | não |
-| tipo | string \| null | não |
-| resumo | string \| null | não |
-| resultado | string \| null | não |
-| proxima_acao | string \| null | não |
-| proximo_followup | timestamp \| null | não |
-| responsavel_id | uuid \| null (FK → responsaveis.id) | não |
-| created_at / updated_at | timestamp | não (default) |
+
+| Coluna                  | Tipo                                | Obrigatório   |
+| ----------------------- | ----------------------------------- | ------------- |
+| id                      | uuid                                | não (default) |
+| contato_id              | uuid \| null (FK → contatos.id)     | não           |
+| empresa_id              | uuid \| null (FK → empresas.id)     | não           |
+| data                    | timestamp                           | não (default) |
+| canal                   | string \| null                      | não           |
+| tipo                    | string \| null                      | não           |
+| resumo                  | string \| null                      | não           |
+| resultado               | string \| null                      | não           |
+| proxima_acao            | string \| null                      | não           |
+| proximo_followup        | timestamp \| null                   | não           |
+| responsavel_id          | uuid \| null (FK → responsaveis.id) | não           |
+| created_at / updated_at | timestamp                           | não (default) |
 
 ### `tarefas`
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| titulo | string | **sim** |
-| tipo | string \| null | não |
-| contato_id | uuid \| null (FK → contatos.id) | não |
-| empresa_id | uuid \| null (FK → empresas.id) | não |
-| data_vencimento | timestamp \| null | não |
-| prioridade | string | não (default) |
-| status | string | não (default) |
-| responsavel_id | uuid \| null (FK → responsaveis.id) | não |
-| observacoes | string \| null | não |
-| concluida_em | timestamp \| null | não |
-| created_at / updated_at | timestamp | não (default) |
+
+| Coluna                  | Tipo                                | Obrigatório   |
+| ----------------------- | ----------------------------------- | ------------- |
+| id                      | uuid                                | não (default) |
+| titulo                  | string                              | **sim**       |
+| tipo                    | string \| null                      | não           |
+| contato_id              | uuid \| null (FK → contatos.id)     | não           |
+| empresa_id              | uuid \| null (FK → empresas.id)     | não           |
+| data_vencimento         | timestamp \| null                   | não           |
+| prioridade              | string                              | não (default) |
+| status                  | string                              | não (default) |
+| responsavel_id          | uuid \| null (FK → responsaveis.id) | não           |
+| observacoes             | string \| null                      | não           |
+| concluida_em            | timestamp \| null                   | não           |
+| created_at / updated_at | timestamp                           | não (default) |
 
 ### `oportunidades`
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| nome | string | **sim** |
-| empresa_id | uuid \| null (FK → empresas.id) | não |
-| contato_id | uuid \| null (FK → contatos.id) | não |
-| etapa | string | não (default) |
-| valor_estimado | number \| null | não |
-| probabilidade | number \| null | não |
-| data_abertura | timestamp | não (default) |
-| data_prevista_fechamento | timestamp \| null | não |
-| proxima_acao | string \| null | não |
-| responsavel_id | uuid \| null (FK → responsaveis.id) | não |
-| observacoes | string \| null | não |
-| created_at / updated_at | timestamp | não (default) |
+
+| Coluna                   | Tipo                                | Obrigatório   |
+| ------------------------ | ----------------------------------- | ------------- |
+| id                       | uuid                                | não (default) |
+| nome                     | string                              | **sim**       |
+| empresa_id               | uuid \| null (FK → empresas.id)     | não           |
+| contato_id               | uuid \| null (FK → contatos.id)     | não           |
+| etapa                    | string                              | não (default) |
+| valor_estimado           | number \| null                      | não           |
+| probabilidade            | number \| null                      | não           |
+| data_abertura            | timestamp                           | não (default) |
+| data_prevista_fechamento | timestamp \| null                   | não           |
+| proxima_acao             | string \| null                      | não           |
+| responsavel_id           | uuid \| null (FK → responsaveis.id) | não           |
+| observacoes              | string \| null                      | não           |
+| created_at / updated_at  | timestamp                           | não (default) |
 
 ### `negocios` (declarada, **não existe ao vivo** — ver Seção 15/16)
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| nome | string | **sim** |
-| empresa_id | uuid \| null (FK → empresas.id) | não |
-| produto | string | não (default) |
-| status | string | não (default) |
-| tipo_venda | string \| null | não |
-| tipo_licenca | string \| null | não |
-| quantidade_licencas | number \| null | não |
-| valor_licenca | number \| null | não |
-| valor_total | number \| null | não |
-| moeda | string | não (default) |
-| duracao_meses | number \| null | não |
-| periodo_contratado | string \| null | não |
-| inclui_treinamento / inclui_consultoria / inclui_suporte | boolean | não (default) |
-| probabilidade | number \| null | não |
-| data_envio_proposta | timestamp \| null | não |
-| data_prevista_fechamento | timestamp \| null | não |
-| link_proposta | string \| null | não |
-| motivo_perda | string \| null | não |
-| proximo_followup | timestamp \| null | não |
-| responsavel_id | uuid \| null (FK → responsaveis.id) | não |
-| observacoes | string \| null | não |
-| created_at / updated_at | timestamp | não (default) |
+
+| Coluna                                                   | Tipo                                | Obrigatório   |
+| -------------------------------------------------------- | ----------------------------------- | ------------- |
+| id                                                       | uuid                                | não (default) |
+| nome                                                     | string                              | **sim**       |
+| empresa_id                                               | uuid \| null (FK → empresas.id)     | não           |
+| produto                                                  | string                              | não (default) |
+| status                                                   | string                              | não (default) |
+| tipo_venda                                               | string \| null                      | não           |
+| tipo_licenca                                             | string \| null                      | não           |
+| quantidade_licencas                                      | number \| null                      | não           |
+| valor_licenca                                            | number \| null                      | não           |
+| valor_total                                              | number \| null                      | não           |
+| moeda                                                    | string                              | não (default) |
+| duracao_meses                                            | number \| null                      | não           |
+| periodo_contratado                                       | string \| null                      | não           |
+| inclui_treinamento / inclui_consultoria / inclui_suporte | boolean                             | não (default) |
+| probabilidade                                            | number \| null                      | não           |
+| data_envio_proposta                                      | timestamp \| null                   | não           |
+| data_prevista_fechamento                                 | timestamp \| null                   | não           |
+| link_proposta                                            | string \| null                      | não           |
+| motivo_perda                                             | string \| null                      | não           |
+| proximo_followup                                         | timestamp \| null                   | não           |
+| responsavel_id                                           | uuid \| null (FK → responsaveis.id) | não           |
+| observacoes                                              | string \| null                      | não           |
+| created_at / updated_at                                  | timestamp                           | não (default) |
 
 ### `negocios_contatos` (declarada, **não existe ao vivo**)
+
 Tabela de junção N:N entre `negocios` e `contatos`.
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| negocio_id | uuid (FK → negocios.id) | **sim** |
-| contato_id | uuid (FK → contatos.id) | **sim** |
-| created_at | timestamp | não (default) |
+
+| Coluna     | Tipo                    | Obrigatório   |
+| ---------- | ----------------------- | ------------- |
+| id         | uuid                    | não (default) |
+| negocio_id | uuid (FK → negocios.id) | **sim**       |
+| contato_id | uuid (FK → contatos.id) | **sim**       |
+| created_at | timestamp               | não (default) |
 
 ### `modelos_mensagem`
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| nome | string | **sim** |
-| tipo | string \| null | não |
-| canal | string \| null | não |
-| idioma | string \| null | não |
-| texto | string | **sim** |
-| variaveis | `string[]` \| null | não |
-| created_at / updated_at | timestamp | não (default) |
+
+| Coluna                  | Tipo               | Obrigatório   |
+| ----------------------- | ------------------ | ------------- |
+| id                      | uuid               | não (default) |
+| nome                    | string             | **sim**       |
+| tipo                    | string \| null     | não           |
+| canal                   | string \| null     | não           |
+| idioma                  | string \| null     | não           |
+| texto                   | string             | **sim**       |
+| variaveis               | `string[]` \| null | não           |
+| created_at / updated_at | timestamp          | não (default) |
 
 ### `config_listas`
-| Coluna | Tipo | Obrigatório |
-|---|---|---|
-| id | uuid | não (default) |
-| tipo | string | **sim** |
-| valor | string | **sim** |
-| ordem | number \| null | não |
-| created_at | timestamp | não (default) |
+
+| Coluna     | Tipo           | Obrigatório   |
+| ---------- | -------------- | ------------- |
+| id         | uuid           | não (default) |
+| tipo       | string         | **sim**       |
+| valor      | string         | **sim**       |
+| ordem      | number \| null | não           |
+| created_at | timestamp      | não (default) |
 
 ---
 
@@ -323,11 +334,11 @@ não quebra, mas também não mostra nenhum negócio real.
 1. **`contatos.canais_conversa`** — declarada em `types.ts` e usada ativamente no
    frontend (filtro "Todos os canais", edição inline, página individual do contato),
    mas **não existe na tabela `contatos` ao vivo**. Confirmado por: (a) erro relatado
-   pelo usuário ao salvar — *"Could not find the 'canais_conversa' column of 'contatos'
-   in the schema cache"*; (b) a exportação de backup desta tarefa não traz esse campo
+   pelo usuário ao salvar — _"Could not find the 'canais_conversa' column of 'contatos'
+   in the schema cache"_; (b) a exportação de backup desta tarefa não traz esse campo
    em nenhuma linha de `contatos.json`. Existe uma migration pronta e correta em
    `supabase/migrations/20260708140000_canais_conversa.sql` (`alter table ... add
-   column if not exists canais_conversa text[] not null default '{}'`), mas **nunca
+column if not exists canais_conversa text[] not null default '{}'`), mas **nunca
    foi aplicada ao banco** — falta acesso administrativo ao projeto (ver histórico
    desta conversa).
 

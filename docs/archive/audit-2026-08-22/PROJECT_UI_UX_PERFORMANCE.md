@@ -6,17 +6,17 @@ TanStack Router (file-based, `src/routes/`), TanStack Query v5, Tailwind v4, com
 
 ## Componentes compartilhados (inventário confirmado)
 
-| Componente | Arquivo | Consumidores | Observação |
-|---|---|---|---|
-| `PageShell`/`PageHeader` | `PageShell.tsx` | 27 arquivos | Layout universal, sem inconsistência |
-| `QueryState` | `PageShell.tsx` | 11 arquivos | loading/error/empty de páginas de detalhe |
-| `EmptyState` | `EmptyState.tsx` | 17 arquivos | Ver inconsistência abaixo |
-| `ListPagination` | `ListPagination.tsx` | 13 arquivos | Sem inconsistência — nenhuma rota reimplementa paginação |
-| `FilterableColumnHeader` + `SelectFilterList`/`MultiSelectFilterList`/`ActiveFilterChip`/`ClickableCellValue` | `FilterableColumnHeader.tsx` | 12 arquivos | Ver inconsistências abaixo |
-| `DebouncedSearchInput` | `DebouncedSearchInput.tsx` | 8 arquivos | Sem inconsistência — nenhuma rota reimplementa debounce |
-| `BulkActionBar` | `BulkActionBar.tsx` | 5 arquivos | Sem inconsistência |
-| `StatusBadge`/`PriorityBadge` (+`SituacaoBadge`/`SituacaoContatosBadge`/`NegocioResumoBadge`) | `StatusBadge.tsx` | `PriorityBadge` em 10 arquivos | Sem inconsistência de cor — só `StatusBadge.tsx` mapeia cor |
-| `Table`/`TableHead`/`TableCell` | `ui/table.tsx` | 15 arquivos | `overflow-hidden` adicionado 2026-08-22 (ver Resize) |
+| Componente                                                                                                    | Arquivo                      | Consumidores                   | Observação                                                  |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------ | ----------------------------------------------------------- |
+| `PageShell`/`PageHeader`                                                                                      | `PageShell.tsx`              | 27 arquivos                    | Layout universal, sem inconsistência                        |
+| `QueryState`                                                                                                  | `PageShell.tsx`              | 11 arquivos                    | loading/error/empty de páginas de detalhe                   |
+| `EmptyState`                                                                                                  | `EmptyState.tsx`             | 17 arquivos                    | Ver inconsistência abaixo                                   |
+| `ListPagination`                                                                                              | `ListPagination.tsx`         | 13 arquivos                    | Sem inconsistência — nenhuma rota reimplementa paginação    |
+| `FilterableColumnHeader` + `SelectFilterList`/`MultiSelectFilterList`/`ActiveFilterChip`/`ClickableCellValue` | `FilterableColumnHeader.tsx` | 12 arquivos                    | Ver inconsistências abaixo                                  |
+| `DebouncedSearchInput`                                                                                        | `DebouncedSearchInput.tsx`   | 8 arquivos                     | Sem inconsistência — nenhuma rota reimplementa debounce     |
+| `BulkActionBar`                                                                                               | `BulkActionBar.tsx`          | 5 arquivos                     | Sem inconsistência                                          |
+| `StatusBadge`/`PriorityBadge` (+`SituacaoBadge`/`SituacaoContatosBadge`/`NegocioResumoBadge`)                 | `StatusBadge.tsx`            | `PriorityBadge` em 10 arquivos | Sem inconsistência de cor — só `StatusBadge.tsx` mapeia cor |
+| `Table`/`TableHead`/`TableCell`                                                                               | `ui/table.tsx`               | 15 arquivos                    | `overflow-hidden` adicionado 2026-08-22 (ver Resize)        |
 
 ### Inconsistências reais encontradas (menores, não bloqueantes)
 

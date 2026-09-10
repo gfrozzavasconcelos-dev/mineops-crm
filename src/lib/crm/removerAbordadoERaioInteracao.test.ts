@@ -71,14 +71,28 @@ test("'Abordado' não é mais status oficial em nenhum lugar — Empresas e Cont
   // silenciosamente no dia em que uma delas for editada e a outra não.
   const empresas = ler("src", "routes", "empresas", "$id.tsx");
   const contatos = ler("src", "routes", "contatos", "index.tsx");
-  assert.match(empresas, /getOpcoesStatusComLegado/, "empresas/$id.tsx precisa usar getOpcoesStatusComLegado");
-  assert.match(contatos, /getOpcoesStatusComLegado/, "contatos/index.tsx precisa usar getOpcoesStatusComLegado");
+  assert.match(
+    empresas,
+    /getOpcoesStatusComLegado/,
+    "empresas/$id.tsx precisa usar getOpcoesStatusComLegado",
+  );
+  assert.match(
+    contatos,
+    /getOpcoesStatusComLegado/,
+    "contatos/index.tsx precisa usar getOpcoesStatusComLegado",
+  );
 });
 
 test("getOpcoesStatusComLegado nunca deixa o Select em branco para um contato com status 'Abordado' ainda não convertido", () => {
   const opcoes = getOpcoesStatusComLegado("Abordado");
-  assert.ok(opcoes.includes("Abordado"), "precisa aparecer a opção atual, mesmo fora da lista oficial");
-  assert.ok(!STATUS_ABORDAGEM_OFICIAIS.includes("Abordado" as never), "mas 'Abordado' continua fora da lista OFICIAL");
+  assert.ok(
+    opcoes.includes("Abordado"),
+    "precisa aparecer a opção atual, mesmo fora da lista oficial",
+  );
+  assert.ok(
+    !STATUS_ABORDAGEM_OFICIAIS.includes("Abordado" as never),
+    "mas 'Abordado' continua fora da lista OFICIAL",
+  );
 });
 
 test("KPI 'Contatos abordados': o binário é IDÊNTICO para 'Abordado' (legado) e 'Em nutrição' (pós-backfill) — a conversão não muda a métrica", () => {
@@ -92,7 +106,10 @@ test("KPI 'Contatos abordados': o binário é IDÊNTICO para 'Abordado' (legado)
 });
 
 test("calcularContatosAbordados: contagem TOTAL é igual antes e depois do backfill, para os MESMOS contatos", () => {
-  const seq = (contatoId: string, eventos: { status: string; data: string }[]): SequenciaContato => ({
+  const seq = (
+    contatoId: string,
+    eventos: { status: string; data: string }[],
+  ): SequenciaContato => ({
     contatoId,
     statusAtual: eventos[eventos.length - 1].status,
     eventos,
@@ -126,7 +143,11 @@ test("calcularContatosAbordados: contagem TOTAL é igual antes e depois do backf
   const rDepois = calcularContatosAbordados(depois, sequenciasDepois, desde, ate);
 
   assert.equal(rAntes.totalSnapshot, 2);
-  assert.equal(rDepois.totalSnapshot, rAntes.totalSnapshot, "o backfill não pode mudar o total — mesmos contatos, mesma contagem");
+  assert.equal(
+    rDepois.totalSnapshot,
+    rAntes.totalSnapshot,
+    "o backfill não pode mudar o total — mesmos contatos, mesma contagem",
+  );
   assert.equal(rAntes.noPeriodo, rDepois.noPeriodo);
   assert.equal(rAntes.semDataConhecida, rDepois.semDataConhecida);
 });
@@ -139,16 +160,28 @@ test("TIPOS_INTERACAO_OFICIAIS tem exatamente os 12 valores pedidos, na ordem pe
   assert.deepEqual(
     TIPOS_INTERACAO_OFICIAIS.map((o) => o.label),
     [
-      "Convite de conexão", "Abordagem inicial", "Follow-up", "Resposta recebida",
-      "Envio de material", "Ligação", "Reunião", "Demonstração", "Proposta",
-      "Negociação", "Contato de relacionamento", "Outro",
+      "Convite de conexão",
+      "Abordagem inicial",
+      "Follow-up",
+      "Resposta recebida",
+      "Envio de material",
+      "Ligação",
+      "Reunião",
+      "Demonstração",
+      "Proposta",
+      "Negociação",
+      "Contato de relacionamento",
+      "Outro",
     ],
   );
 });
 
 test("todo valor de TIPOS_INTERACAO_OFICIAIS é aceito por TIPO_INTERACAO (nenhum Tipo novo fora do vocabulário persistido)", () => {
   for (const o of TIPOS_INTERACAO_OFICIAIS) {
-    assert.ok((TIPO_INTERACAO as readonly string[]).includes(o.value), `"${o.value}" deveria estar em TIPO_INTERACAO`);
+    assert.ok(
+      (TIPO_INTERACAO as readonly string[]).includes(o.value),
+      `"${o.value}" deveria estar em TIPO_INTERACAO`,
+    );
   }
 });
 
@@ -166,29 +199,55 @@ test("'Negociação' e 'Contato de relacionamento' são genéricos reconhecidos 
   const negociacao = derivarModeloComercial({ status: "Conectado" }, [
     { tipo: "Negociação", data: "2026-08-10" },
   ]);
-  assert.equal(negociacao.abordagem.ocorreu, true, "Negociação deveria comprovar abordagem, como Reunião/Demonstração/Proposta");
+  assert.equal(
+    negociacao.abordagem.ocorreu,
+    true,
+    "Negociação deveria comprovar abordagem, como Reunião/Demonstração/Proposta",
+  );
   // Contato de relacionamento é comunicação ambígua — conta no binário, nunca como abordagem direta.
   const relacionamento = derivarModeloComercial({ status: "Conectado" }, [
     { tipo: "Contato de relacionamento", data: "2026-08-10" },
   ]);
-  assert.equal(relacionamento.abordagem.ocorreu, false, "Contato de relacionamento não é abordagem direta");
+  assert.equal(
+    relacionamento.abordagem.ocorreu,
+    false,
+    "Contato de relacionamento não é abordagem direta",
+  );
   assert.equal(relacionamento.abordado, true, "mas é evidência objetiva de comunicação");
 });
 
 test("compatibilidade histórica: getOpcoesTipoInteracaoComLegado nunca deixa o Select em branco ao editar um tipo antigo fora da lista oficial nova", () => {
-  for (const legado of ["apresentacao_enviada", "portfolio_enviado", "Mensagem LinkedIn", "1º MENSAGEM ENVIADA"]) {
+  for (const legado of [
+    "apresentacao_enviada",
+    "portfolio_enviado",
+    "Mensagem LinkedIn",
+    "1º MENSAGEM ENVIADA",
+  ]) {
     const opcoes = getOpcoesTipoInteracaoComLegado(legado);
-    assert.ok(opcoes.some((o) => o.value === legado), `"${legado}" precisa continuar selecionável ao editar`);
-    assert.notEqual(rotuloTipoInteracao(legado), "—", `"${legado}" precisa ter rótulo legível, nunca em branco`);
+    assert.ok(
+      opcoes.some((o) => o.value === legado),
+      `"${legado}" precisa continuar selecionável ao editar`,
+    );
+    assert.notEqual(
+      rotuloTipoInteracao(legado),
+      "—",
+      `"${legado}" precisa ter rótulo legível, nunca em branco`,
+    );
   }
   // Um valor já oficial não ganha entrada duplicada.
-  assert.equal(getOpcoesTipoInteracaoComLegado("convite_enviado").length, TIPOS_INTERACAO_OFICIAIS.length);
+  assert.equal(
+    getOpcoesTipoInteracaoComLegado("convite_enviado").length,
+    TIPOS_INTERACAO_OFICIAIS.length,
+  );
 });
 
 test("Resultado é CONTEXTUAL por Tipo (Ligação/Reunião/Abordagem inicial/Follow-up) e cai no fallback geral para os demais", () => {
   assert.deepEqual(resultadosParaTipo("ligacao_realizada"), RESULTADOS_POR_TIPO.ligacao_realizada);
   assert.deepEqual(resultadosParaTipo("Reunião"), RESULTADOS_POR_TIPO["Reunião"]);
-  assert.deepEqual(resultadosParaTipo("abordagem_comercial_enviada"), RESULTADOS_POR_TIPO.abordagem_comercial_enviada);
+  assert.deepEqual(
+    resultadosParaTipo("abordagem_comercial_enviada"),
+    RESULTADOS_POR_TIPO.abordagem_comercial_enviada,
+  );
   assert.deepEqual(resultadosParaTipo("Follow-up"), RESULTADOS_POR_TIPO["Follow-up"]);
   // Tipo sem lista própria (ex.: "Outro", "Negociação") cai no fallback geral.
   assert.deepEqual(resultadosParaTipo("Outro"), RESULTADO_INTERACAO);
@@ -208,9 +267,19 @@ test("RESULTADO_INTERACAO (fallback geral) passou a incluir 'Conexão aceita' e 
 test("AcoesRapidasContato (o raio) só navega para /interacoes — nunca abre menu/diálogo próprio nem depende de responsável do usuário logado", () => {
   const fonte = ler("src", "components", "comercial", "AcoesRapidasContato.tsx");
   assert.match(fonte, /to:\s*"\/interacoes"/, "o raio precisa navegar para /interacoes");
-  assert.match(fonte, /search:\s*\{\s*novo:\s*"1",\s*contatoId\s*\}/, "precisa levar novo=1 e o contatoId na URL");
-  assert.ok(!/DropdownMenu/.test(fonte), "o menu de ações rápidas antigo não pode mais existir aqui");
-  assert.ok(!/RegistrarInteracaoDialog/.test(fonte), "não pode reabrir o formulário paralelo antigo");
+  assert.match(
+    fonte,
+    /search:\s*\{\s*novo:\s*"1",\s*contatoId\s*\}/,
+    "precisa levar novo=1 e o contatoId na URL",
+  );
+  assert.ok(
+    !/DropdownMenu/.test(fonte),
+    "o menu de ações rápidas antigo não pode mais existir aqui",
+  );
+  assert.ok(
+    !/RegistrarInteracaoDialog/.test(fonte),
+    "não pode reabrir o formulário paralelo antigo",
+  );
   assert.ok(
     !/from ["']@\/hooks\/useRegistrarInteracao["']/.test(fonte),
     "o raio não pode importar o hook de responsável para ABRIR o formulário — isso é o bug antigo",
@@ -219,7 +288,9 @@ test("AcoesRapidasContato (o raio) só navega para /interacoes — nunca abre me
 
 test("RegistrarInteracaoDialog (formulário paralelo antigo) foi removido — só existe o formulário oficial de /interacoes", () => {
   assert.ok(
-    !fs.existsSync(path.join(RAIZ, "src", "components", "comercial", "RegistrarInteracaoDialog.tsx")),
+    !fs.existsSync(
+      path.join(RAIZ, "src", "components", "comercial", "RegistrarInteracaoDialog.tsx"),
+    ),
     "o arquivo do formulário paralelo precisa ter sido removido",
   );
 });
@@ -229,12 +300,20 @@ test("/interacoes: a página aceita ?novo=1&contatoId=... (validateSearch) e abr
   assert.match(fonte, /validateSearch/, "a rota precisa validar os query params do raio");
   assert.match(fonte, /novo\?:\s*string/, "precisa aceitar o parâmetro novo");
   assert.match(fonte, /contatoId\?:\s*string/, "precisa aceitar o parâmetro contatoId");
-  assert.match(fonte, /setOpenDlg\(true\)/, "precisa abrir o diálogo automaticamente ao chegar pelo raio");
+  assert.match(
+    fonte,
+    /setOpenDlg\(true\)/,
+    "precisa abrir o diálogo automaticamente ao chegar pelo raio",
+  );
 });
 
 test("/interacoes: a validação do responsável ao SALVAR usa a mesma regra centralizada de registrarInteracao.ts — nunca uma segunda régua duplicada", () => {
   const fonte = ler("src", "routes", "interacoes.tsx");
-  assert.match(fonte, /prepararRegistroInteracao/, "o create precisa reaproveitar a validação centralizada, não reescrevê-la");
+  assert.match(
+    fonte,
+    /prepararRegistroInteracao/,
+    "o create precisa reaproveitar a validação centralizada, não reescrevê-la",
+  );
 });
 
 test("prepararRegistroInteracao: responsável é obrigatório para SALVAR, mas isso nunca é confundido com poder ABRIR o formulário — aceita o responsável do CONTATO, não exige ser o do usuário logado", () => {
@@ -245,7 +324,11 @@ test("prepararRegistroInteracao: responsável é obrigatório para SALVAR, mas i
     data: "2026-08-13T10:00:00.000Z",
     responsavelId: RESPONSAVEL_DO_CONTATO,
   });
-  assert.equal(r.ok, true, "basta HAVER um responsável confiável — não precisa ser o do usuário autenticado");
+  assert.equal(
+    r.ok,
+    true,
+    "basta HAVER um responsável confiável — não precisa ser o do usuário autenticado",
+  );
   if (r.ok) assert.equal(r.payload.responsavel_id, RESPONSAVEL_DO_CONTATO);
 });
 
@@ -272,5 +355,8 @@ test("prepararRegistroInteracao: sem responsável, o erro é claro e aponta o ca
 
 test("indicadores.ts (Controle BI) continua sem consultar a tabela interacoes — 'Contatos abordados' deriva de status+histórico, nunca do log de eventos", () => {
   const fonte = ler("src", "lib", "crm", "indicadores.ts");
-  assert.ok(!/from\(["']interacoes["']\)/.test(fonte), "indicadores.ts não deveria passar a ler interacoes");
+  assert.ok(
+    !/from\(["']interacoes["']\)/.test(fonte),
+    "indicadores.ts não deveria passar a ler interacoes",
+  );
 });

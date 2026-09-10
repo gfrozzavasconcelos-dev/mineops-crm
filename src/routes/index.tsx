@@ -103,7 +103,8 @@ function useDashboardData() {
     // invalidando esta chave explicitamente (invalidarCacheContatos), e
     // `staleTime` nunca bloqueia invalidação.
     staleTime: 2 * 60_000,
-    queryFn: () => fetchAllRows<ContatoMin>("contatos", "id,status", undefined, { parallelCount: true }),
+    queryFn: () =>
+      fetchAllRows<ContatoMin>("contatos", "id,status", undefined, { parallelCount: true }),
   });
   const agregadosQ = useQuery({
     queryKey: ["dashboard", "agregados"],

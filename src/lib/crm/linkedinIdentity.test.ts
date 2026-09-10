@@ -9,7 +9,12 @@
 // ---------------------------------------------------------------------------
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarUrlLinkedin, safeDecodeURIComponent, calcularChaveComparacaoSlug, extrairAncoraAsciiSlug } from "./linkedinIdentity";
+import {
+  normalizarUrlLinkedin,
+  safeDecodeURIComponent,
+  calcularChaveComparacaoSlug,
+  extrairAncoraAsciiSlug,
+} from "./linkedinIdentity";
 
 const CHAVE_ESPERADA = "adilsonjunior5941b2231";
 
@@ -41,14 +46,21 @@ test("todas as variações equivalentes do mesmo perfil produzem a MESMA chaveCo
   // A variante SEM acento na origem (dado real diferente, não só formatação)
   // também produz a mesma chave agressiva — é o objetivo da chave: unificar
   // "com acento" e "sem acento" para fins de COMPARAÇÃO, nunca de exibição.
-  assert.equal(normalizarUrlLinkedin("https://www.linkedin.com/in/ADILSON-JUNIOR-5941B2231/").chaveComparacao, CHAVE_ESPERADA);
+  assert.equal(
+    normalizarUrlLinkedin("https://www.linkedin.com/in/ADILSON-JUNIOR-5941B2231/").chaveComparacao,
+    CHAVE_ESPERADA,
+  );
 });
 
 test("todas as variações produzem o mesmo slugCanonico (com acento, forma legível)", () => {
   for (const url of VARIACOES_MESMO_PERFIL) {
     const r = normalizarUrlLinkedin(url);
     assert.equal(r.slugCanonico, "adilson-júnior-5941b2231", `variação: ${JSON.stringify(url)}`);
-    assert.equal(r.urlCanonica, "https://www.linkedin.com/in/adilson-júnior-5941b2231", `variação: ${JSON.stringify(url)}`);
+    assert.equal(
+      r.urlCanonica,
+      "https://www.linkedin.com/in/adilson-júnior-5941b2231",
+      `variação: ${JSON.stringify(url)}`,
+    );
   }
 });
 
@@ -90,7 +102,10 @@ test("URL de empresa/feed/jobs/busca nunca é aceita como perfil de pessoa", () 
 
 test("domínio diferente de linkedin.com nunca é aceito, mesmo com path /in/<slug>", () => {
   assert.equal(normalizarUrlLinkedin("https://www.google.com/in/joao-silva").valido, false);
-  assert.equal(normalizarUrlLinkedin("https://linkedin.com.malicioso.com/in/joao-silva").valido, false);
+  assert.equal(
+    normalizarUrlLinkedin("https://linkedin.com.malicioso.com/in/joao-silva").valido,
+    false,
+  );
 });
 
 test("URL vazia, apenas espaços, null ou undefined -> inválido, nunca lança", () => {
@@ -128,7 +143,11 @@ test("calcularChaveComparacaoSlug: remove acento, hífen, pontuação — só le
 
 test("extrairAncoraAsciiSlug: escolhe o maior trecho ASCII do slug, ignorando os caracteres acentuados", () => {
   assert.equal(extrairAncoraAsciiSlug("adilson-júnior-5941b2231"), "nior-5941b2231");
-  assert.equal(extrairAncoraAsciiSlug("joao-silva-123"), "joao-silva-123", "slug já 100% ASCII devolve ele mesmo");
+  assert.equal(
+    extrairAncoraAsciiSlug("joao-silva-123"),
+    "joao-silva-123",
+    "slug já 100% ASCII devolve ele mesmo",
+  );
 });
 
 test("extrairAncoraAsciiSlug: retorna null quando não há trecho ASCII de tamanho mínimo útil", () => {

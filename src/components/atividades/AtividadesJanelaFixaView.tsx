@@ -2,7 +2,14 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/EmptyState";
@@ -13,15 +20,31 @@ import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { ConflitoEmpresaDialog } from "@/components/ConflitoEmpresaDialog";
 import { useConflitoEmpresaEmAgendamento } from "@/hooks/useConflitoEmpresaEmAgendamento";
 import { AbrirLinkedinsButton } from "./AbrirLinkedinsButton";
-import { Search, ExternalLink, Copy, Check, CheckCircle2, CalendarClock, UserX, ArrowUp, ArrowDown } from "lucide-react";
 import {
-  isAtividadeAtrasada, getTransicoesValidasStatus,
-  aplicarRegraFollowupPorStatus, podeReagendarCadencia,
+  Search,
+  ExternalLink,
+  Copy,
+  Check,
+  CheckCircle2,
+  CalendarClock,
+  UserX,
+  ArrowUp,
+  ArrowDown,
+} from "lucide-react";
+import {
+  isAtividadeAtrasada,
+  getTransicoesValidasStatus,
+  aplicarRegraFollowupPorStatus,
+  podeReagendarCadencia,
 } from "@/lib/crm/atividades";
 import { formatDateBR, getLinkedinHref, formatarContatosResumo } from "@/lib/crm/format";
 import { useAtividadesData } from "@/hooks/useAtividadesData";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
-import { verificacaoAceiteDevida, getRotuloVerificacaoAceiteComPrazo, getMaxVerificacoesAceite } from "@/lib/crm/verificacoesAceite";
+import {
+  verificacaoAceiteDevida,
+  getRotuloVerificacaoAceiteComPrazo,
+  getMaxVerificacoesAceite,
+} from "@/lib/crm/verificacoesAceite";
 import { VERIFICACOES_ACEITE_DISPONIVEL } from "@/lib/crm/schemaFlags";
 import { PageShell, PageHeader } from "@/components/PageShell";
 import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardButton";
@@ -30,19 +53,43 @@ import { TaskLink } from "@/components/tarefas/TaskLink";
 import { JornadaCelula } from "@/components/comercial/JornadaCelula";
 import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 import {
-  compararLinhas, filtrarPorJanela, aplicarFiltrosComuns, PrazoBadge, copiarTexto,
-  FILTROS_COMUNS_VAZIO, FILTROS_ABORDAGEM_VAZIO, normalizarBusca, PLACEHOLDER_BUSCA_ATIVIDADES,
-  buscaBateAbordagem, buscaBateTarefa, buscaBateOportunidade, aplicarFiltrosAbordagem, ordenarLinhas,
-  type FiltrosComuns, type FiltrosAbordagem, type Ordenacao, type CampoOrdenavel,
+  compararLinhas,
+  filtrarPorJanela,
+  aplicarFiltrosComuns,
+  PrazoBadge,
+  copiarTexto,
+  FILTROS_COMUNS_VAZIO,
+  FILTROS_ABORDAGEM_VAZIO,
+  normalizarBusca,
+  PLACEHOLDER_BUSCA_ATIVIDADES,
+  buscaBateAbordagem,
+  buscaBateTarefa,
+  buscaBateOportunidade,
+  aplicarFiltrosAbordagem,
+  ordenarLinhas,
+  type FiltrosComuns,
+  type FiltrosAbordagem,
+  type Ordenacao,
+  type CampoOrdenavel,
 } from "./atividadesHelpers";
-import { FilterableColumnHeader, SelectFilterList, MultiSelectFilterList, ActiveFilterChip } from "@/components/FilterableColumnHeader";
+import {
+  FilterableColumnHeader,
+  SelectFilterList,
+  MultiSelectFilterList,
+  ActiveFilterChip,
+} from "@/components/FilterableColumnHeader";
 import { AREAS, PRIORIDADE_CONTATO, STATUS_CONTATO } from "@/lib/crm/constants";
 
 const PAGE_SIZE = 25;
 
 type Natureza = "abordagens" | "tarefas" | "oportunidades";
 
-type AcaoAbordagem = "todas" | "enviar_convite" | "verificar_aceite" | "enviar_primeira_mensagem" | "verificar_resposta_apresentacao";
+type AcaoAbordagem =
+  | "todas"
+  | "enviar_convite"
+  | "verificar_aceite"
+  | "enviar_primeira_mensagem"
+  | "verificar_resposta_apresentacao";
 const ACOES_ABORDAGEM: { key: AcaoAbordagem; label: string }[] = [
   { key: "todas", label: "Todas as ações" },
   { key: "enviar_convite", label: "Enviar convite" },
@@ -51,16 +98,25 @@ const ACOES_ABORDAGEM: { key: AcaoAbordagem; label: string }[] = [
   { key: "verificar_resposta_apresentacao", label: "Verificar resposta da apresentação" },
 ];
 
-const TEXTOS: Record<"hoje" | "atrasadas", { title: string; subtitle: string; empty: { title: string; description: string } }> = {
+const TEXTOS: Record<
+  "hoje" | "atrasadas",
+  { title: string; subtitle: string; empty: { title: string; description: string } }
+> = {
   hoje: {
     title: "Atividades de hoje",
     subtitle: "Ações comerciais previstas para hoje.",
-    empty: { title: "Nenhuma atividade prevista para hoje.", description: "Não há ações comerciais programadas para a data atual." },
+    empty: {
+      title: "Nenhuma atividade prevista para hoje.",
+      description: "Não há ações comerciais programadas para a data atual.",
+    },
   },
   atrasadas: {
     title: "Atividades atrasadas",
     subtitle: "Ações comerciais com prazo anterior a hoje e ainda pendentes.",
-    empty: { title: "Nenhuma atividade atrasada.", description: "Todas as ações comerciais pendentes estão dentro do prazo." },
+    empty: {
+      title: "Nenhuma atividade atrasada.",
+      description: "Todas as ações comerciais pendentes estão dentro do prazo.",
+    },
   },
 };
 
@@ -82,13 +138,30 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   // origens que essa aba mistura (oportunidades vs. negocios, ver OportunidadeLinha.origem).
   const [fTipo, setFTipo] = useState<"all" | "oportunidade" | "negocio">("all");
   const [page, setPage] = useState(1);
-  const [perdaPendente, setPerdaPendente] = useState<{ contatoId: string; statusAtual: string; dataPrimeiraAbordagem: string | null; empresaId: string | null } | null>(null);
+  const [perdaPendente, setPerdaPendente] = useState<{
+    contatoId: string;
+    statusAtual: string;
+    dataPrimeiraAbordagem: string | null;
+    empresaId: string | null;
+  } | null>(null);
   const conflitoEmpresa = useConflitoEmpresaEmAgendamento();
 
   const {
-    isLoading, isError, empresas, responsaveis, empresaMap, respMap,
-    abordagensRows, tarefasRows, oportunidadesRows, contatoMensagem, resumoGlobal,
-    reagendarContatoMut, alterarStatusCadenciaMut, reagendarTarefaMut, concluirTarefaMut,
+    isLoading,
+    isError,
+    empresas,
+    responsaveis,
+    empresaMap,
+    respMap,
+    abordagensRows,
+    tarefasRows,
+    oportunidadesRows,
+    contatoMensagem,
+    resumoGlobal,
+    reagendarContatoMut,
+    alterarStatusCadenciaMut,
+    reagendarTarefaMut,
+    concluirTarefaMut,
     registrarVerificacaoAceiteMut,
   } = useAtividadesData();
 
@@ -98,10 +171,23 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   // qualquer uma estivesse salvando (mesma correção de contatos/index.tsx).
   const salvandoPorContato = usePendingKeys();
 
-  function mudarStatusCadencia(a: { contatoId: string; statusCadencia: string; dataPrimeiraAbordagem: string | null; empresaId: string | null }, novoStatus: string) {
+  function mudarStatusCadencia(
+    a: {
+      contatoId: string;
+      statusCadencia: string;
+      dataPrimeiraAbordagem: string | null;
+      empresaId: string | null;
+    },
+    novoStatus: string,
+  ) {
     if (novoStatus === a.statusCadencia) return;
     if (novoStatus === "Perdido") {
-      setPerdaPendente({ contatoId: a.contatoId, statusAtual: a.statusCadencia, dataPrimeiraAbordagem: a.dataPrimeiraAbordagem, empresaId: a.empresaId });
+      setPerdaPendente({
+        contatoId: a.contatoId,
+        statusAtual: a.statusCadencia,
+        dataPrimeiraAbordagem: a.dataPrimeiraAbordagem,
+        empresaId: a.empresaId,
+      });
       return;
     }
     conflitoEmpresa.solicitarTransicao(
@@ -109,20 +195,35 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
       () => {
         const chave = `${a.contatoId}:status`;
         salvandoPorContato.add(chave);
-        alterarStatusCadenciaMut.mutate({
-          id: a.contatoId,
-          patch: aplicarRegraFollowupPorStatus({ status: a.statusCadencia, data_primeira_abordagem: a.dataPrimeiraAbordagem }, novoStatus),
-          historico: { statusAnterior: a.statusCadencia, empresaId: a.empresaId ?? null },
-        }, { onSettled: () => salvandoPorContato.remove(chave) });
+        alterarStatusCadenciaMut.mutate(
+          {
+            id: a.contatoId,
+            patch: aplicarRegraFollowupPorStatus(
+              { status: a.statusCadencia, data_primeira_abordagem: a.dataPrimeiraAbordagem },
+              novoStatus,
+            ),
+            historico: { statusAnterior: a.statusCadencia, empresaId: a.empresaId ?? null },
+          },
+          { onSettled: () => salvandoPorContato.remove(chave) },
+        );
       },
     );
   }
 
   const buscaNorm = useMemo(() => normalizarBusca(busca), [busca]);
 
-  const abordagensNaJanela = useMemo(() => filtrarPorJanela(abordagensRows, janela), [abordagensRows, janela]);
-  const tarefasNaJanela = useMemo(() => filtrarPorJanela(tarefasRows, janela), [tarefasRows, janela]);
-  const oportunidadesNaJanela = useMemo(() => filtrarPorJanela(oportunidadesRows, janela), [oportunidadesRows, janela]);
+  const abordagensNaJanela = useMemo(
+    () => filtrarPorJanela(abordagensRows, janela),
+    [abordagensRows, janela],
+  );
+  const tarefasNaJanela = useMemo(
+    () => filtrarPorJanela(tarefasRows, janela),
+    [tarefasRows, janela],
+  );
+  const oportunidadesNaJanela = useMemo(
+    () => filtrarPorJanela(oportunidadesRows, janela),
+    [oportunidadesRows, janela],
+  );
 
   // Contadores "N total · M exibidos" (Seção 5) — total é o conjunto da janela
   // antes de qualquer filtro/busca do usuário (nunca o total real armazenado é
@@ -132,42 +233,65 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   const oportunidadesTotalJanela = oportunidadesNaJanela.length;
 
   const abordagensExibidas = useMemo(() => {
-    const porAcao = acao === "todas" ? abordagensNaJanela : abordagensNaJanela.filter((a) => a.tipo === acao);
+    const porAcao =
+      acao === "todas" ? abordagensNaJanela : abordagensNaJanela.filter((a) => a.tipo === acao);
     const porBusca = buscaNorm ? porAcao.filter((a) => buscaBateAbordagem(a, buscaNorm)) : porAcao;
     const porComuns = aplicarFiltrosComuns(porBusca, comuns);
     const porColuna = aplicarFiltrosAbordagem(porComuns, fAbordagem);
-    const ordenada = ordenacao ? ordenarLinhas(porColuna, ordenacao, (a) => a.contatoNome) : [...porColuna].sort((a, b) => compararLinhas(a, b, janela));
+    const ordenada = ordenacao
+      ? ordenarLinhas(porColuna, ordenacao, (a) => a.contatoNome)
+      : [...porColuna].sort((a, b) => compararLinhas(a, b, janela));
     return ordenada;
   }, [abordagensNaJanela, acao, buscaNorm, comuns, fAbordagem, ordenacao, janela]);
 
   const tarefasExibidas = useMemo(() => {
-    const porBusca = buscaNorm ? tarefasNaJanela.filter((t) => buscaBateTarefa(t, buscaNorm)) : tarefasNaJanela;
+    const porBusca = buscaNorm
+      ? tarefasNaJanela.filter((t) => buscaBateTarefa(t, buscaNorm))
+      : tarefasNaJanela;
     const porComuns = aplicarFiltrosComuns(porBusca, comuns);
-    const ordenada = ordenacao ? ordenarLinhas(porComuns, ordenacao) : [...porComuns].sort((a, b) => compararLinhas(a, b, janela));
+    const ordenada = ordenacao
+      ? ordenarLinhas(porComuns, ordenacao)
+      : [...porComuns].sort((a, b) => compararLinhas(a, b, janela));
     return ordenada;
   }, [tarefasNaJanela, buscaNorm, comuns, ordenacao, janela]);
 
   const oportunidadesExibidas = useMemo(() => {
-    const base = fTipo === "all" ? oportunidadesNaJanela : oportunidadesNaJanela.filter((o) => o.origem === fTipo);
+    const base =
+      fTipo === "all"
+        ? oportunidadesNaJanela
+        : oportunidadesNaJanela.filter((o) => o.origem === fTipo);
     const porBusca = buscaNorm ? base.filter((o) => buscaBateOportunidade(o, buscaNorm)) : base;
     const porComuns = aplicarFiltrosComuns(porBusca, comuns);
-    const ordenada = ordenacao ? ordenarLinhas(porComuns, ordenacao) : [...porComuns].sort((a, b) => compararLinhas(a, b, janela));
+    const ordenada = ordenacao
+      ? ordenarLinhas(porComuns, ordenacao)
+      : [...porComuns].sort((a, b) => compararLinhas(a, b, janela));
     return ordenada;
   }, [oportunidadesNaJanela, fTipo, buscaNorm, comuns, ordenacao, janela]);
   // Oportunidades/negócios ativos sem próxima ação/data (nunca aparecem em Hoje
   // nem Atrasadas — não têm data para julgar isso — mas também nunca podem
   // simplesmente desaparecer: contamos aqui para avisar, em vez de esconder).
   const oportunidadesSemData = useMemo(
-    () => aplicarFiltrosComuns(oportunidadesRows.filter((o) => !o.dataPrevista), comuns),
+    () =>
+      aplicarFiltrosComuns(
+        oportunidadesRows.filter((o) => !o.dataPrevista),
+        comuns,
+      ),
     [oportunidadesRows, comuns],
   );
 
   const filtrosAtivos =
     Boolean(busca) ||
-    comuns.somentePrioridadeAlta || comuns.responsaveis.length > 0 || comuns.empresas.length > 0 ||
-    comuns.prioridades.length > 0 || Boolean(comuns.dataDe) || Boolean(comuns.dataAte) ||
-    Boolean(fAbordagem.contato) || Boolean(fAbordagem.cargoArea) || fAbordagem.areas.length > 0 ||
-    fAbordagem.status.length > 0 || fAbordagem.acoes.length > 0;
+    comuns.somentePrioridadeAlta ||
+    comuns.responsaveis.length > 0 ||
+    comuns.empresas.length > 0 ||
+    comuns.prioridades.length > 0 ||
+    Boolean(comuns.dataDe) ||
+    Boolean(comuns.dataAte) ||
+    Boolean(fAbordagem.contato) ||
+    Boolean(fAbordagem.cargoArea) ||
+    fAbordagem.areas.length > 0 ||
+    fAbordagem.status.length > 0 ||
+    fAbordagem.acoes.length > 0;
 
   function limparTodosOsFiltros() {
     setBusca("");
@@ -183,12 +307,28 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     });
   }
 
-  useEffect(() => { setPage(1); }, [natureza, acao, fTipo, busca, comuns, fAbordagem, ordenacao]);
-  const totalNatureza = natureza === "abordagens" ? abordagensExibidas.length : natureza === "tarefas" ? tarefasExibidas.length : oportunidadesExibidas.length;
+  useEffect(() => {
+    setPage(1);
+  }, [natureza, acao, fTipo, busca, comuns, fAbordagem, ordenacao]);
+  const totalNatureza =
+    natureza === "abordagens"
+      ? abordagensExibidas.length
+      : natureza === "tarefas"
+        ? tarefasExibidas.length
+        : oportunidadesExibidas.length;
   const totalPaginas = Math.max(1, Math.ceil(totalNatureza / PAGE_SIZE));
-  const abordagensPagina = useMemo(() => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [abordagensExibidas, page]);
-  const tarefasPagina = useMemo(() => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [tarefasExibidas, page]);
-  const oportunidadesPagina = useMemo(() => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [oportunidadesExibidas, page]);
+  const abordagensPagina = useMemo(
+    () => abordagensExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [abordagensExibidas, page],
+  );
+  const tarefasPagina = useMemo(
+    () => tarefasExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [tarefasExibidas, page],
+  );
+  const oportunidadesPagina = useMemo(
+    () => oportunidadesExibidas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [oportunidadesExibidas, page],
+  );
 
   // Jornada comercial das linhas VISÍVEIS (a página, não a lista filtrada
   // inteira): uma consulta de interações por lote via useModeloComercialPagina,
@@ -228,10 +368,16 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   // oportunidade: nenhum contato direto nesta visão, lista sempre vazia).
   const contatosParaLinkedin = useMemo(() => {
     if (natureza === "abordagens") {
-      return abordagensExibidas.map((a) => ({ id: a.contatoId, nome: a.contatoNome, linkedin: a.linkedin }));
+      return abordagensExibidas.map((a) => ({
+        id: a.contatoId,
+        nome: a.contatoNome,
+        linkedin: a.linkedin,
+      }));
     }
     if (natureza === "tarefas") {
-      return tarefasExibidas.flatMap((t) => t.contatos.map((c) => ({ id: c.id, nome: c.nome, linkedin: c.linkedin })));
+      return tarefasExibidas.flatMap((t) =>
+        t.contatos.map((c) => ({ id: c.id, nome: c.nome, linkedin: c.linkedin })),
+      );
     }
     return [];
   }, [natureza, abordagensExibidas, tarefasExibidas]);
@@ -240,13 +386,23 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
   const mostrarColunaAtraso = janela === "atrasadas";
 
   function EstadoVazioSecao() {
-    return <EmptyState icon={CheckCircle2} title={textos.empty.title} description={textos.empty.description} />;
+    return (
+      <EmptyState
+        icon={CheckCircle2}
+        title={textos.empty.title}
+        description={textos.empty.description}
+      />
+    );
   }
 
   /** Seta de ordenação — só aparece na coluna que está de fato ordenando. */
   function IconeOrdenacao({ campo }: { campo: CampoOrdenavel }) {
     if (!ordenacao || ordenacao.campo !== campo) return null;
-    return ordenacao.direcao === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />;
+    return ordenacao.direcao === "asc" ? (
+      <ArrowUp className="h-3 w-3" />
+    ) : (
+      <ArrowDown className="h-3 w-3" />
+    );
   }
 
   /** Cabeçalho ordenável (sem filtro próprio) — clique alterna asc/desc/nenhum. */
@@ -270,7 +426,13 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
     <PageShell>
       <PageHeader
         title={textos.title}
-        description={isLoading ? "Carregando atividades…" : isError ? "Erro ao carregar atividades — tente atualizar a página." : textos.subtitle}
+        description={
+          isLoading
+            ? "Carregando atividades…"
+            : isError
+              ? "Erro ao carregar atividades — tente atualizar a página."
+              : textos.subtitle
+        }
         actions={<VoltarDashboardButton />}
       />
 
@@ -301,7 +463,9 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
         </div>
         <Button
           variant={comuns.somentePrioridadeAlta ? "default" : "outline"}
-          onClick={() => setComuns((f) => ({ ...f, somentePrioridadeAlta: !f.somentePrioridadeAlta }))}
+          onClick={() =>
+            setComuns((f) => ({ ...f, somentePrioridadeAlta: !f.somentePrioridadeAlta }))
+          }
         >
           Alta prioridade
         </Button>
@@ -309,7 +473,12 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
           <AbrirLinkedinsButton contatos={contatosParaLinkedin} />
         )}
         {filtrosAtivos && (
-          <Button variant="ghost" size="sm" onClick={limparTodosOsFiltros} aria-label="Limpar todos os filtros">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={limparTodosOsFiltros}
+            aria-label="Limpar todos os filtros"
+          >
             Limpar todos
           </Button>
         )}
@@ -325,18 +494,28 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
           <ActiveFilterChip
             key={id}
             label={`Empresa: ${empresas.find((e) => e.id === id)?.nome ?? "—"}`}
-            onRemove={() => setComuns((f) => ({ ...f, empresas: f.empresas.filter((v) => v !== id) }))}
+            onRemove={() =>
+              setComuns((f) => ({ ...f, empresas: f.empresas.filter((v) => v !== id) }))
+            }
           />
         ))}
         {comuns.responsaveis.map((id) => (
           <ActiveFilterChip
             key={id}
-            label={`Responsável: ${id === "none" ? "Sem responsável" : responsaveis.find((r) => r.id === id)?.nome ?? "—"}`}
-            onRemove={() => setComuns((f) => ({ ...f, responsaveis: f.responsaveis.filter((v) => v !== id) }))}
+            label={`Responsável: ${id === "none" ? "Sem responsável" : (responsaveis.find((r) => r.id === id)?.nome ?? "—")}`}
+            onRemove={() =>
+              setComuns((f) => ({ ...f, responsaveis: f.responsaveis.filter((v) => v !== id) }))
+            }
           />
         ))}
         {comuns.prioridades.map((p) => (
-          <ActiveFilterChip key={p} label={`Prioridade: ${p}`} onRemove={() => setComuns((f) => ({ ...f, prioridades: f.prioridades.filter((v) => v !== p) }))} />
+          <ActiveFilterChip
+            key={p}
+            label={`Prioridade: ${p}`}
+            onRemove={() =>
+              setComuns((f) => ({ ...f, prioridades: f.prioridades.filter((v) => v !== p) }))
+            }
+          />
         ))}
         {(comuns.dataDe || comuns.dataAte) && (
           <ActiveFilterChip
@@ -345,10 +524,20 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
           />
         )}
         {fAbordagem.areas.map((a) => (
-          <ActiveFilterChip key={a} label={`Área: ${a}`} onRemove={() => setFAbordagem((f) => ({ ...f, areas: f.areas.filter((v) => v !== a) }))} />
+          <ActiveFilterChip
+            key={a}
+            label={`Área: ${a}`}
+            onRemove={() => setFAbordagem((f) => ({ ...f, areas: f.areas.filter((v) => v !== a) }))}
+          />
         ))}
         {fAbordagem.status.map((s) => (
-          <ActiveFilterChip key={s} label={`Status: ${s}`} onRemove={() => setFAbordagem((f) => ({ ...f, status: f.status.filter((v) => v !== s) }))} />
+          <ActiveFilterChip
+            key={s}
+            label={`Status: ${s}`}
+            onRemove={() =>
+              setFAbordagem((f) => ({ ...f, status: f.status.filter((v) => v !== s) }))
+            }
+          />
         ))}
         {fAbordagem.acoes.map((a) => (
           <ActiveFilterChip
@@ -387,12 +576,19 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                             autoFocus
                             placeholder="Nome do contato…"
                             value={fAbordagem.contato}
-                            onChange={(e) => setFAbordagem((f) => ({ ...f, contato: e.target.value }))}
+                            onChange={(e) =>
+                              setFAbordagem((f) => ({ ...f, contato: e.target.value }))
+                            }
                             className="h-8 text-sm"
                           />
                         )}
                       </FilterableColumnHeader>
-                      <button type="button" onClick={() => alternarOrdenacao("contato")} aria-label="Ordenar por Contato" className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                      <button
+                        type="button"
+                        onClick={() => alternarOrdenacao("contato")}
+                        aria-label="Ordenar por Contato"
+                        className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
                         <IconeOrdenacao campo="contato" />
                       </button>
                     </div>
@@ -408,14 +604,23 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                           <MultiSelectFilterList
                             values={comuns.empresas}
                             options={empresas.map((e) => ({ value: e.id, label: e.nome }))}
-                            onToggle={(v) => setComuns((f) => ({
-                              ...f,
-                              empresas: f.empresas.includes(v) ? f.empresas.filter((x) => x !== v) : [...f.empresas, v],
-                            }))}
+                            onToggle={(v) =>
+                              setComuns((f) => ({
+                                ...f,
+                                empresas: f.empresas.includes(v)
+                                  ? f.empresas.filter((x) => x !== v)
+                                  : [...f.empresas, v],
+                              }))
+                            }
                           />
                         )}
                       </FilterableColumnHeader>
-                      <button type="button" onClick={() => alternarOrdenacao("empresa")} aria-label="Ordenar por Empresa" className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                      <button
+                        type="button"
+                        onClick={() => alternarOrdenacao("empresa")}
+                        aria-label="Ordenar por Empresa"
+                        className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
                         <IconeOrdenacao campo="empresa" />
                       </button>
                     </div>
@@ -432,16 +637,22 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                             autoFocus
                             placeholder="Cargo…"
                             value={fAbordagem.cargoArea}
-                            onChange={(e) => setFAbordagem((f) => ({ ...f, cargoArea: e.target.value }))}
+                            onChange={(e) =>
+                              setFAbordagem((f) => ({ ...f, cargoArea: e.target.value }))
+                            }
                             className="h-8 text-sm"
                           />
                           <MultiSelectFilterList
                             values={fAbordagem.areas}
                             options={AREAS.map((a) => ({ value: a, label: a }))}
-                            onToggle={(v) => setFAbordagem((f) => ({
-                              ...f,
-                              areas: f.areas.includes(v) ? f.areas.filter((x) => x !== v) : [...f.areas, v],
-                            }))}
+                            onToggle={(v) =>
+                              setFAbordagem((f) => ({
+                                ...f,
+                                areas: f.areas.includes(v)
+                                  ? f.areas.filter((x) => x !== v)
+                                  : [...f.areas, v],
+                              }))
+                            }
                           />
                         </div>
                       )}
@@ -457,10 +668,14 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                         <MultiSelectFilterList
                           values={fAbordagem.status}
                           options={STATUS_CONTATO.map((s) => ({ value: s, label: s }))}
-                          onToggle={(v) => setFAbordagem((f) => ({
-                            ...f,
-                            status: f.status.includes(v) ? f.status.filter((x) => x !== v) : [...f.status, v],
-                          }))}
+                          onToggle={(v) =>
+                            setFAbordagem((f) => ({
+                              ...f,
+                              status: f.status.includes(v)
+                                ? f.status.filter((x) => x !== v)
+                                : [...f.status, v],
+                            }))
+                          }
                         />
                       )}
                     </FilterableColumnHeader>
@@ -474,11 +689,18 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                       {() => (
                         <MultiSelectFilterList
                           values={fAbordagem.acoes}
-                          options={ACOES_ABORDAGEM.filter((a) => a.key !== "todas").map((a) => ({ value: a.key, label: a.label }))}
-                          onToggle={(v) => setFAbordagem((f) => ({
-                            ...f,
-                            acoes: f.acoes.includes(v) ? f.acoes.filter((x) => x !== v) : [...f.acoes, v],
+                          options={ACOES_ABORDAGEM.filter((a) => a.key !== "todas").map((a) => ({
+                            value: a.key,
+                            label: a.label,
                           }))}
+                          onToggle={(v) =>
+                            setFAbordagem((f) => ({
+                              ...f,
+                              acoes: f.acoes.includes(v)
+                                ? f.acoes.filter((x) => x !== v)
+                                : [...f.acoes, v],
+                            }))
+                          }
                         />
                       )}
                     </FilterableColumnHeader>
@@ -492,10 +714,31 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                       >
                         {() => (
                           <div className="flex flex-col gap-1.5">
-                            <label className="text-xs text-muted-foreground" htmlFor="ativ-data-de">De</label>
-                            <Input id="ativ-data-de" type="date" className="h-8 text-sm" value={comuns.dataDe} onChange={(e) => setComuns((f) => ({ ...f, dataDe: e.target.value }))} />
-                            <label className="text-xs text-muted-foreground" htmlFor="ativ-data-ate">Até</label>
-                            <Input id="ativ-data-ate" type="date" className="h-8 text-sm" value={comuns.dataAte} onChange={(e) => setComuns((f) => ({ ...f, dataAte: e.target.value }))} />
+                            <label className="text-xs text-muted-foreground" htmlFor="ativ-data-de">
+                              De
+                            </label>
+                            <Input
+                              id="ativ-data-de"
+                              type="date"
+                              className="h-8 text-sm"
+                              value={comuns.dataDe}
+                              onChange={(e) => setComuns((f) => ({ ...f, dataDe: e.target.value }))}
+                            />
+                            <label
+                              className="text-xs text-muted-foreground"
+                              htmlFor="ativ-data-ate"
+                            >
+                              Até
+                            </label>
+                            <Input
+                              id="ativ-data-ate"
+                              type="date"
+                              className="h-8 text-sm"
+                              value={comuns.dataAte}
+                              onChange={(e) =>
+                                setComuns((f) => ({ ...f, dataAte: e.target.value }))
+                              }
+                            />
                           </div>
                         )}
                       </FilterableColumnHeader>
@@ -526,14 +769,23 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                           <MultiSelectFilterList
                             values={comuns.prioridades}
                             options={PRIORIDADE_CONTATO.map((p) => ({ value: p, label: p }))}
-                            onToggle={(v) => setComuns((f) => ({
-                              ...f,
-                              prioridades: f.prioridades.includes(v) ? f.prioridades.filter((x) => x !== v) : [...f.prioridades, v],
-                            }))}
+                            onToggle={(v) =>
+                              setComuns((f) => ({
+                                ...f,
+                                prioridades: f.prioridades.includes(v)
+                                  ? f.prioridades.filter((x) => x !== v)
+                                  : [...f.prioridades, v],
+                              }))
+                            }
                           />
                         )}
                       </FilterableColumnHeader>
-                      <button type="button" onClick={() => alternarOrdenacao("prioridade")} aria-label="Ordenar por Prioridade" className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                      <button
+                        type="button"
+                        onClick={() => alternarOrdenacao("prioridade")}
+                        aria-label="Ordenar por Prioridade"
+                        className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
                         <IconeOrdenacao campo="prioridade" />
                       </button>
                     </div>
@@ -548,15 +800,27 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                         {() => (
                           <MultiSelectFilterList
                             values={comuns.responsaveis}
-                            options={[{ value: "none", label: "Sem responsável" }, ...responsaveis.map((r) => ({ value: r.id, label: r.nome }))]}
-                            onToggle={(v) => setComuns((f) => ({
-                              ...f,
-                              responsaveis: f.responsaveis.includes(v) ? f.responsaveis.filter((x) => x !== v) : [...f.responsaveis, v],
-                            }))}
+                            options={[
+                              { value: "none", label: "Sem responsável" },
+                              ...responsaveis.map((r) => ({ value: r.id, label: r.nome })),
+                            ]}
+                            onToggle={(v) =>
+                              setComuns((f) => ({
+                                ...f,
+                                responsaveis: f.responsaveis.includes(v)
+                                  ? f.responsaveis.filter((x) => x !== v)
+                                  : [...f.responsaveis, v],
+                              }))
+                            }
                           />
                         )}
                       </FilterableColumnHeader>
-                      <button type="button" onClick={() => alternarOrdenacao("responsavel")} aria-label="Ordenar por Responsável" className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                      <button
+                        type="button"
+                        onClick={() => alternarOrdenacao("responsavel")}
+                        aria-label="Ordenar por Responsável"
+                        className="hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
                         <IconeOrdenacao campo="responsavel" />
                       </button>
                     </div>
@@ -565,16 +829,38 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-                {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+                {isLoading && (
+                  <TableRow>
+                    <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                      Carregando…
+                    </TableCell>
+                  </TableRow>
+                )}
+                {isError && (
+                  <TableRow>
+                    <TableCell colSpan={11} className="text-center text-destructive py-8">
+                      Erro ao carregar atividades — tente atualizar a página.
+                    </TableCell>
+                  </TableRow>
+                )}
                 {!isLoading && !isError && abordagensExibidas.length === 0 && (
-                  <TableRow><TableCell colSpan={11}><EstadoVazioSecao /></TableCell></TableRow>
+                  <TableRow>
+                    <TableCell colSpan={11}>
+                      <EstadoVazioSecao />
+                    </TableCell>
+                  </TableRow>
                 )}
                 {abordagensPagina.map((a) => {
                   const mensagens = contatoMensagem.get(a.contatoId);
-                  const copiarRelevante = a.tipo === "enviar_convite" ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
-                    : a.tipo === "enviar_primeira_mensagem" ? { label: "Copiar primeira mensagem", texto: mensagens?.mensagemPrimeiroContato }
-                    : null;
+                  const copiarRelevante =
+                    a.tipo === "enviar_convite"
+                      ? { label: "Copiar mensagem de conexão", texto: mensagens?.mensagemConexao }
+                      : a.tipo === "enviar_primeira_mensagem"
+                        ? {
+                            label: "Copiar primeira mensagem",
+                            texto: mensagens?.mensagemPrimeiroContato,
+                          }
+                        : null;
                   const podeReagendar = podeReagendarCadencia(a);
                   // Ação explícita "ainda sem retorno" (conta verificação — nunca o
                   // reagendamento simples abaixo) — duas famílias elegíveis (ver
@@ -597,10 +883,24 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                   return (
                     <TableRow key={a.contatoId}>
                       <TableCell className="text-sm">
-                        <ContatoNomeLinkedin id={a.contatoId} nome={a.contatoNome} linkedin={a.linkedin} />
+                        <ContatoNomeLinkedin
+                          id={a.contatoId}
+                          nome={a.contatoNome}
+                          linkedin={a.linkedin}
+                        />
                       </TableCell>
                       <TableCell className="text-sm">
-                        {a.empresaId ? <Link to="/empresas/$id" params={{ id: a.empresaId }} className="hover:underline hover:text-accent">{a.empresaNome}</Link> : "—"}
+                        {a.empresaId ? (
+                          <Link
+                            to="/empresas/$id"
+                            params={{ id: a.empresaId }}
+                            className="hover:underline hover:text-accent"
+                          >
+                            {a.empresaNome}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {(() => {
@@ -620,7 +920,9 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                             <span className="line-clamp-2 max-w-[280px]" title={texto}>
                               {texto}
                             </span>
-                          ) : "—";
+                          ) : (
+                            "—"
+                          );
                         })()}
                       </TableCell>
                       <TableCell className="text-sm">
@@ -632,9 +934,17 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                           onSave={(v) => mudarStatusCadencia(a, v)}
                         />
                       </TableCell>
-                      <TableCell className="text-sm max-w-[220px]" title={a.acaoRecomendada}>{a.acaoRecomendada}</TableCell>
-                      <TableCell className="text-sm">{a.dataPrevista ? formatDateBR(a.dataPrevista) : "—"}</TableCell>
-                      {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={a.dataPrevista} /></TableCell>}
+                      <TableCell className="text-sm max-w-[220px]" title={a.acaoRecomendada}>
+                        {a.acaoRecomendada}
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {a.dataPrevista ? formatDateBR(a.dataPrevista) : "—"}
+                      </TableCell>
+                      {mostrarColunaAtraso && (
+                        <TableCell>
+                          <PrazoBadge dataPrevista={a.dataPrevista} />
+                        </TableCell>
+                      )}
                       <TableCell>
                         <JornadaCelula
                           modelo={modeloPorContato[a.contatoId]}
@@ -642,17 +952,43 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                           carregando={carregandoInteracoes}
                         />
                       </TableCell>
-                      <TableCell>{a.prioridade ? <PriorityBadge value={a.prioridade} /> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>
+                      <TableCell>
+                        {a.prioridade ? (
+                          <PriorityBadge value={a.prioridade} />
+                        ) : (
+                          <span className="text-muted-foreground text-sm">—</span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-sm">{a.responsavelNome}</TableCell>
                       <TableCell>
                         <div className="flex gap-1 justify-end flex-wrap">
                           {getLinkedinHref(a.linkedin) && (
-                            <Button size="icon" variant="ghost" asChild title="Abrir LinkedIn" aria-label="Abrir LinkedIn">
-                              <a href={getLinkedinHref(a.linkedin)!} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" /></a>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              asChild
+                              title="Abrir LinkedIn"
+                              aria-label="Abrir LinkedIn"
+                            >
+                              <a
+                                href={getLinkedinHref(a.linkedin)!}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <ExternalLink className="h-4 w-4" />
+                              </a>
                             </Button>
                           )}
                           {copiarRelevante?.texto && (
-                            <Button size="icon" variant="ghost" title={copiarRelevante.label} aria-label={copiarRelevante.label} onClick={() => copiarTexto(copiarRelevante.texto!, copiarRelevante.label)}>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              title={copiarRelevante.label}
+                              aria-label={copiarRelevante.label}
+                              onClick={() =>
+                                copiarTexto(copiarRelevante.texto!, copiarRelevante.label)
+                              }
+                            >
                               <Copy className="h-4 w-4" />
                             </Button>
                           )}
@@ -683,7 +1019,22 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                             </Button>
                           ) : (
                             podeReagendar && (
-                              <Button size="icon" variant="ghost" disabled={reagendarContatoMut.isPending} title={a.rotuloReagendar!} aria-label={a.rotuloReagendar!} onClick={() => reagendarContatoMut.mutate({ id: a.contatoId, status: a.statusCadencia, empresaId: a.empresaId, responsavelId: a.responsavelId, prazoAnterior: a.dataPrevista })}>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                disabled={reagendarContatoMut.isPending}
+                                title={a.rotuloReagendar!}
+                                aria-label={a.rotuloReagendar!}
+                                onClick={() =>
+                                  reagendarContatoMut.mutate({
+                                    id: a.contatoId,
+                                    status: a.statusCadencia,
+                                    empresaId: a.empresaId,
+                                    responsavelId: a.responsavelId,
+                                    prazoAnterior: a.dataPrevista,
+                                  })
+                                }
+                              >
                                 <CalendarClock className="h-4 w-4 text-warning-foreground" />
                               </Button>
                             )
@@ -695,7 +1046,13 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                 })}
               </TableBody>
             </Table>
-            <ListPagination page={page} totalPages={totalPaginas} totalItems={abordagensExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+            <ListPagination
+              page={page}
+              totalPages={totalPaginas}
+              totalItems={abordagensExibidas.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
           </Card>
         </>
       )}
@@ -721,25 +1078,68 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-              {isError && <TableRow><TableCell colSpan={11} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                    Carregando…
+                  </TableCell>
+                </TableRow>
+              )}
+              {isError && (
+                <TableRow>
+                  <TableCell colSpan={11} className="text-center text-destructive py-8">
+                    Erro ao carregar atividades — tente atualizar a página.
+                  </TableCell>
+                </TableRow>
+              )}
               {!isLoading && !isError && tarefasExibidas.length === 0 && (
-                <TableRow><TableCell colSpan={11}><EstadoVazioSecao /></TableCell></TableRow>
+                <TableRow>
+                  <TableCell colSpan={11}>
+                    <EstadoVazioSecao />
+                  </TableCell>
+                </TableRow>
               )}
               {tarefasPagina.map((t) => (
                 <TableRow key={t.id}>
-                  <TableCell className="text-sm font-medium"><TaskLink taskId={t.id} titulo={t.titulo}>{t.titulo}</TaskLink></TableCell>
+                  <TableCell className="text-sm font-medium">
+                    <TaskLink taskId={t.id} titulo={t.titulo}>
+                      {t.titulo}
+                    </TaskLink>
+                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>
                   <TableCell className="text-sm">
-                    {t.empresaId ? <Link to="/empresas/$id" params={{ id: t.empresaId }} className="hover:underline hover:text-accent">{t.empresaNome}</Link> : "—"}
+                    {t.empresaId ? (
+                      <Link
+                        to="/empresas/$id"
+                        params={{ id: t.empresaId }}
+                        className="hover:underline hover:text-accent"
+                      >
+                        {t.empresaNome}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
                   </TableCell>
                   <TableCell className="text-sm">
                     {t.contatos.length === 0 && "—"}
                     {t.contatos.length > 0 && (
-                      <div className="flex items-center gap-1 flex-wrap" aria-label={formatarContatosResumo(t.contatos)}>
-                        <ContatoNomeLinkedin id={t.contatos[0].id} nome={t.contatos[0].nome} linkedin={t.contatos[0].linkedin} />
+                      <div
+                        className="flex items-center gap-1 flex-wrap"
+                        aria-label={formatarContatosResumo(t.contatos)}
+                      >
+                        <ContatoNomeLinkedin
+                          id={t.contatos[0].id}
+                          nome={t.contatos[0].nome}
+                          linkedin={t.contatos[0].linkedin}
+                        />
                         {t.contatos.length > 1 && (
-                          <span className="text-xs text-muted-foreground shrink-0" title={t.contatos.slice(1).map((c) => c.nome).join(", ")}>
+                          <span
+                            className="text-xs text-muted-foreground shrink-0"
+                            title={t.contatos
+                              .slice(1)
+                              .map((c) => c.nome)
+                              .join(", ")}
+                          >
                             +{t.contatos.length - 1}
                           </span>
                         )}
@@ -748,7 +1148,9 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                   </TableCell>
                   <TableCell>
                     <JornadaCelula
-                      modelo={t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined}
+                      modelo={
+                        t.contatos.length === 1 ? modeloPorContato[t.contatos[0].id] : undefined
+                      }
                       nomePorResponsavel={respMap}
                       carregando={carregandoInteracoes && t.contatos.length === 1}
                       motivoAusencia={
@@ -760,23 +1162,57 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                       }
                     />
                   </TableCell>
-                  <TableCell className="text-sm">{t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}</TableCell>
-                  {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={t.dataPrevista} /></TableCell>}
-                  <TableCell>{t.prioridade ? <PriorityBadge value={t.prioridade} /> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>
+                  <TableCell className="text-sm">
+                    {t.dataPrevista ? formatDateBR(t.dataPrevista) : "—"}
+                  </TableCell>
+                  {mostrarColunaAtraso && (
+                    <TableCell>
+                      <PrazoBadge dataPrevista={t.dataPrevista} />
+                    </TableCell>
+                  )}
+                  <TableCell>
+                    {t.prioridade ? (
+                      <PriorityBadge value={t.prioridade} />
+                    ) : (
+                      <span className="text-muted-foreground text-sm">—</span>
+                    )}
+                  </TableCell>
                   <TableCell className="text-sm">{t.status}</TableCell>
                   <TableCell className="text-sm">{t.responsavelNome}</TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
-                      <Button size="icon" variant="ghost" disabled={concluirTarefaMut.isPending} title="Marcar concluída" aria-label="Marcar concluída" onClick={() => concluirTarefaMut.mutate(t.id)}>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        disabled={concluirTarefaMut.isPending}
+                        title="Marcar concluída"
+                        aria-label="Marcar concluída"
+                        onClick={() => concluirTarefaMut.mutate(t.id)}
+                      >
                         <Check className="h-4 w-4 text-success" />
                       </Button>
                       {isAtividadeAtrasada(t) && (
-                        <Button size="icon" variant="ghost" disabled={reagendarTarefaMut.isPending} title="Reagendar +1 dia" aria-label="Reagendar +1 dia" onClick={() => reagendarTarefaMut.mutate(t.id)}>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          disabled={reagendarTarefaMut.isPending}
+                          title="Reagendar +1 dia"
+                          aria-label="Reagendar +1 dia"
+                          onClick={() => reagendarTarefaMut.mutate(t.id)}
+                        >
                           <CalendarClock className="h-4 w-4 text-warning-foreground" />
                         </Button>
                       )}
-                      <Button size="icon" variant="ghost" asChild title="Abrir tarefa" aria-label="Abrir tarefa">
-                        <Link to="/tarefas/$id" params={{ id: t.id }}><ExternalLink className="h-4 w-4" /></Link>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        asChild
+                        title="Abrir tarefa"
+                        aria-label="Abrir tarefa"
+                      >
+                        <Link to="/tarefas/$id" params={{ id: t.id }}>
+                          <ExternalLink className="h-4 w-4" />
+                        </Link>
                       </Button>
                     </div>
                   </TableCell>
@@ -784,7 +1220,13 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
               ))}
             </TableBody>
           </Table>
-          <ListPagination page={page} totalPages={totalPaginas} totalItems={tarefasExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
+          <ListPagination
+            page={page}
+            totalPages={totalPaginas}
+            totalItems={tarefasExibidas.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+          />
         </Card>
       )}
 
@@ -805,62 +1247,126 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
           </Tabs>
           {oportunidadesSemData.length > 0 && (
             <div className="mb-3 text-sm rounded-md border border-warning/40 bg-warning/10 text-warning-foreground px-3 py-2">
-              {oportunidadesSemData.length} oportunidade(s)/negócio(s) ativo(s) sem próxima ação definida — não
-              aparecem em {janela === "hoje" ? "Hoje" : "Atrasadas"} porque não têm data, mas continuam pendentes de acompanhamento.
+              {oportunidadesSemData.length} oportunidade(s)/negócio(s) ativo(s) sem próxima ação
+              definida — não aparecem em {janela === "hoje" ? "Hoje" : "Atrasadas"} porque não têm
+              data, mas continuam pendentes de acompanhamento.
             </div>
           )}
           <Card>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Oportunidade / Negócio</TableHead>
-                <ThOrdenavel campo="empresa">Empresa</ThOrdenavel>
-                <TableHead>Etapa / Status</TableHead>
-                <TableHead>Valor</TableHead>
-                <TableHead>Probabilidade</TableHead>
-                <TableHead>Próximo passo</TableHead>
-                <ThOrdenavel campo="dataPrevista">Próximo follow-up</ThOrdenavel>
-                {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
-                <ThOrdenavel campo="responsavel">Responsável</ThOrdenavel>
-                <TableHead className="w-40">Ações</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground py-8">Carregando…</TableCell></TableRow>}
-              {isError && <TableRow><TableCell colSpan={10} className="text-center text-destructive py-8">Erro ao carregar atividades — tente atualizar a página.</TableCell></TableRow>}
-              {!isLoading && !isError && oportunidadesExibidas.length === 0 && (
-                <TableRow><TableCell colSpan={10}><EstadoVazioSecao /></TableCell></TableRow>
-              )}
-              {oportunidadesPagina.map((o) => (
-                <TableRow key={`${o.origem}:${o.id}`}>
-                  <TableCell className="text-sm font-medium">{o.nome}</TableCell>
-                  <TableCell className="text-sm">
-                    {o.empresaId ? <Link to="/empresas/$id" params={{ id: o.empresaId }} className="hover:underline hover:text-accent">{o.empresaNome}</Link> : "—"}
-                  </TableCell>
-                  <TableCell className="text-sm">{o.etapaOuStatus}</TableCell>
-                  <TableCell className="text-sm">{o.valor != null ? o.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }) : "—"}</TableCell>
-                  <TableCell className="text-sm">{o.probabilidade != null ? `${o.probabilidade}%` : "—"}</TableCell>
-                  <TableCell className="text-sm max-w-[200px]" title={o.proximoPasso ?? undefined}>{o.proximoPasso ?? "—"}</TableCell>
-                  <TableCell className="text-sm">{o.dataPrevista ? formatDateBR(o.dataPrevista) : "—"}</TableCell>
-                  {mostrarColunaAtraso && <TableCell><PrazoBadge dataPrevista={o.dataPrevista} /></TableCell>}
-                  <TableCell className="text-sm">{o.responsavelNome}</TableCell>
-                  <TableCell>
-                    <div className="flex gap-1 justify-end flex-wrap">
-                      {o.origem === "negocio" ? (
-                        <Button size="sm" variant="ghost" asChild><Link to="/negocios/$id" params={{ id: o.id }}>Abrir negócio</Link></Button>
-                      ) : (
-                        <Button size="sm" variant="ghost" asChild><Link to="/oportunidades">Abrir oportunidade</Link></Button>
-                      )}
-                      <Button size="sm" variant="ghost" asChild><Link to="/interacoes">Registrar interação</Link></Button>
-                      <Button size="sm" variant="ghost" asChild><Link to="/tarefas">Criar tarefa</Link></Button>
-                    </div>
-                  </TableCell>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Oportunidade / Negócio</TableHead>
+                  <ThOrdenavel campo="empresa">Empresa</ThOrdenavel>
+                  <TableHead>Etapa / Status</TableHead>
+                  <TableHead>Valor</TableHead>
+                  <TableHead>Probabilidade</TableHead>
+                  <TableHead>Próximo passo</TableHead>
+                  <ThOrdenavel campo="dataPrevista">Próximo follow-up</ThOrdenavel>
+                  {mostrarColunaAtraso && <TableHead>Atraso</TableHead>}
+                  <ThOrdenavel campo="responsavel">Responsável</ThOrdenavel>
+                  <TableHead className="w-40">Ações</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          <ListPagination page={page} totalPages={totalPaginas} totalItems={oportunidadesExibidas.length} pageSize={PAGE_SIZE} onPageChange={setPage} />
-        </Card>
+              </TableHeader>
+              <TableBody>
+                {isLoading && (
+                  <TableRow>
+                    <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
+                      Carregando…
+                    </TableCell>
+                  </TableRow>
+                )}
+                {isError && (
+                  <TableRow>
+                    <TableCell colSpan={10} className="text-center text-destructive py-8">
+                      Erro ao carregar atividades — tente atualizar a página.
+                    </TableCell>
+                  </TableRow>
+                )}
+                {!isLoading && !isError && oportunidadesExibidas.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={10}>
+                      <EstadoVazioSecao />
+                    </TableCell>
+                  </TableRow>
+                )}
+                {oportunidadesPagina.map((o) => (
+                  <TableRow key={`${o.origem}:${o.id}`}>
+                    <TableCell className="text-sm font-medium">{o.nome}</TableCell>
+                    <TableCell className="text-sm">
+                      {o.empresaId ? (
+                        <Link
+                          to="/empresas/$id"
+                          params={{ id: o.empresaId }}
+                          className="hover:underline hover:text-accent"
+                        >
+                          {o.empresaNome}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm">{o.etapaOuStatus}</TableCell>
+                    <TableCell className="text-sm">
+                      {o.valor != null
+                        ? o.valor.toLocaleString("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                            maximumFractionDigits: 0,
+                          })
+                        : "—"}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {o.probabilidade != null ? `${o.probabilidade}%` : "—"}
+                    </TableCell>
+                    <TableCell
+                      className="text-sm max-w-[200px]"
+                      title={o.proximoPasso ?? undefined}
+                    >
+                      {o.proximoPasso ?? "—"}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {o.dataPrevista ? formatDateBR(o.dataPrevista) : "—"}
+                    </TableCell>
+                    {mostrarColunaAtraso && (
+                      <TableCell>
+                        <PrazoBadge dataPrevista={o.dataPrevista} />
+                      </TableCell>
+                    )}
+                    <TableCell className="text-sm">{o.responsavelNome}</TableCell>
+                    <TableCell>
+                      <div className="flex gap-1 justify-end flex-wrap">
+                        {o.origem === "negocio" ? (
+                          <Button size="sm" variant="ghost" asChild>
+                            <Link to="/negocios/$id" params={{ id: o.id }}>
+                              Abrir negócio
+                            </Link>
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="ghost" asChild>
+                            <Link to="/oportunidades">Abrir oportunidade</Link>
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link to="/interacoes">Registrar interação</Link>
+                        </Button>
+                        <Button size="sm" variant="ghost" asChild>
+                          <Link to="/tarefas">Criar tarefa</Link>
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <ListPagination
+              page={page}
+              totalPages={totalPaginas}
+              totalItems={oportunidadesExibidas.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
+          </Card>
         </>
       )}
 
@@ -877,7 +1383,10 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
               id: perdaPendente.contatoId,
               patch: {
                 ...aplicarRegraFollowupPorStatus(
-                  { status: perdaPendente.statusAtual, data_primeira_abordagem: perdaPendente.dataPrimeiraAbordagem },
+                  {
+                    status: perdaPendente.statusAtual,
+                    data_primeira_abordagem: perdaPendente.dataPrimeiraAbordagem,
+                  },
                   "Perdido",
                 ),
                 perda_motivos: motivos,
@@ -887,7 +1396,10 @@ export function AtividadesJanelaFixaView({ janela }: { janela: "hoje" | "atrasad
                 // "Retornar depois" precisa da data explícita sobrevivendo a isso.
                 ...(followupData !== undefined ? { proximo_followup: followupData } : {}),
               },
-              historico: { statusAnterior: perdaPendente.statusAtual, empresaId: perdaPendente.empresaId },
+              historico: {
+                statusAnterior: perdaPendente.statusAtual,
+                empresaId: perdaPendente.empresaId,
+              },
             },
             { onSuccess: () => setPerdaPendente(null) },
           );

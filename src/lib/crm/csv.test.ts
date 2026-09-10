@@ -30,7 +30,10 @@ test("toCSV: valor null/undefined vira célula vazia, nunca a string 'null'/'und
 });
 
 test("toCSV: neutraliza CSV/Excel formula injection prefixando aspas simples em valores que começam com =, +, - ou @", () => {
-  assert.equal(toCSV([{ Observações: '=HYPERLINK("http://evil","clique")' }]), 'Observações\n"\'=HYPERLINK(""http://evil"",""clique"")"');
+  assert.equal(
+    toCSV([{ Observações: '=HYPERLINK("http://evil","clique")' }]),
+    'Observações\n"\'=HYPERLINK(""http://evil"",""clique"")"',
+  );
   assert.equal(toCSV([{ Cargo: "+1 (11) 99999-9999" }]), "Cargo\n'+1 (11) 99999-9999");
   assert.equal(toCSV([{ Nome: '-DDE(CACHE("A1"))' }]), 'Nome\n"\'-DDE(CACHE(""A1""))"');
   assert.equal(toCSV([{ Nome: "@SUM(1+1)" }]), "Nome\n'@SUM(1+1)");
@@ -72,7 +75,11 @@ test("parseCSV: round-trip com toCSV preserva um valor com QUEBRA DE LINHA dentr
 test("parseCSV: campo multi-linha entre aspas não corrompe as linhas VIZINHAS (antes e depois continuam corretas)", () => {
   const csv = 'Nome,Observacoes\nJoao,"linha um\nlinha dois"\nMaria,ok';
   const linhas = parseCSV(csv);
-  assert.equal(linhas.length, 2, "exatamente 2 registros — o \\n interno não pode virar um 3º registro fantasma");
+  assert.equal(
+    linhas.length,
+    2,
+    "exatamente 2 registros — o \\n interno não pode virar um 3º registro fantasma",
+  );
   assert.equal(linhas[0].Nome, "Joao");
   assert.equal(linhas[0].Observacoes, "linha um\nlinha dois");
   assert.equal(linhas[1].Nome, "Maria");

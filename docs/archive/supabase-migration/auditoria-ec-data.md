@@ -52,13 +52,13 @@
 
 ### 2. Variáveis de ambiente desta sessão
 
-| Variável | Estado |
-|---|---|
-| `NEW_SUPABASE_URL` | Não definida |
-| `NEW_SUPABASE_KEY` | Não definida |
-| `OLD_SUPABASE_URL` | Não definida |
-| `OLD_SUPABASE_KEY` | Não definida |
-| `VITE_SUPABASE_URL` | Não definida |
+| Variável                        | Estado       |
+| ------------------------------- | ------------ |
+| `NEW_SUPABASE_URL`              | Não definida |
+| `NEW_SUPABASE_KEY`              | Não definida |
+| `OLD_SUPABASE_URL`              | Não definida |
+| `OLD_SUPABASE_KEY`              | Não definida |
+| `VITE_SUPABASE_URL`             | Não definida |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Não definida |
 
 Sem nenhuma dessas variáveis definidas — e sem o ref do EC Data em
@@ -72,11 +72,11 @@ uma conexão válida com o EC Data em nenhum momento desta sessão.
 --apply`) deixaria rastro. Encontrados 3 arquivos, todos de **8 de julho**
 (muito antes do EC Data ter sido sequer mencionado neste projeto):
 
-| Arquivo | Contém ref do EC Data? | Contém ref do mineops-crm? |
-|---|---|---|
-| `import-dryrun-2026-07-08T19-36-23-805Z.json` | Não | Sim |
-| `import-real-2026-07-08T19-36-56-502Z.json` | Não | Sim |
-| `import-real-2026-07-08T19-39-58-231Z.json` | Não | Sim |
+| Arquivo                                       | Contém ref do EC Data? | Contém ref do mineops-crm? |
+| --------------------------------------------- | ---------------------- | -------------------------- |
+| `import-dryrun-2026-07-08T19-36-23-805Z.json` | Não                    | Sim                        |
+| `import-real-2026-07-08T19-36-56-502Z.json`   | Não                    | Sim                        |
+| `import-real-2026-07-08T19-39-58-231Z.json`   | Não                    | Sim                        |
 
 Todos os 3 têm como destino o `mineops-crm` (`fhsjmfpivwlvamuiwqqd`) — a
 migração legítima e anterior do Supabase antigo para o `mineops-crm`,

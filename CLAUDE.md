@@ -197,17 +197,20 @@ Invariantes:
 Enquanto o repositório atual confirmar esta arquitetura:
 
 ### LinkedIn Profile Extension
+
 - perfil individual;
 - pode integrar com Supabase autenticado;
 - background/service worker é a fronteira de escrita;
 - transições sensíveis mantêm validação/CAS quando existente.
 
 ### LinkedIn Scr Extension
+
 - extrai listas;
 - não fala com Supabase;
 - não recebe regra comercial apenas por conveniência.
 
 ### `linkedin-worker`
+
 - Node/TypeScript + Playwright;
 - Native Messaging;
 - perfil dedicado persistente;

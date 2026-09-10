@@ -63,10 +63,13 @@ function loadDotEnv(): Record<string, string> {
 }
 const fileEnv = loadDotEnv();
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || fileEnv.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
+const SUPABASE_KEY =
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY || fileEnv.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Faltam variáveis de ambiente VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique o .env).");
+  console.error(
+    "Faltam variáveis de ambiente VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY (verifique o .env).",
+  );
   process.exit(1);
 }
 
@@ -105,7 +108,11 @@ async function supaInsertOne<T>(table: string, row: Record<string, unknown>): Pr
 }
 
 /** PATCH parcial por id — usado só pela importação mínima (--minimo) para completar campos vazios de um contato já existente, nunca para sobrescrever um valor já preenchido. */
-async function supaPatchOne<T>(table: string, id: string, patch: Record<string, unknown>): Promise<T> {
+async function supaPatchOne<T>(
+  table: string,
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<T> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { ...restHeaders, Prefer: "return=representation" },
@@ -146,11 +153,31 @@ function resolveHeader(headers: string[], candidates: string[]): string | null {
 const COL_CANDIDATES = {
   nome: ["Nome", "Name"],
   cargo: ["Cargo", "Título", "Title", "Posição", "Position"],
-  empresa: ["Empresa", "Empresa vinculada", "Empresa atual", "Nome da empresa", "Company", "Organização"],
+  empresa: [
+    "Empresa",
+    "Empresa vinculada",
+    "Empresa atual",
+    "Nome da empresa",
+    "Company",
+    "Organização",
+  ],
   linkedin: ["LinkedIn", "LinkedIn URL", "Link", "URL"],
   status: ["Status abordagem", "Status", "Status da abordagem"],
-  dataAbordagem: ["1a abordagem", "1ª abordagem", "Primeira abordagem", "Data 1a abordagem", "Data primeira abordagem"],
-  canal: ["Canal", "Canal de conversa", "Canais", "Canais de conversa", "Meio de contato", "Canal principal"],
+  dataAbordagem: [
+    "1a abordagem",
+    "1ª abordagem",
+    "Primeira abordagem",
+    "Data 1a abordagem",
+    "Data primeira abordagem",
+  ],
+  canal: [
+    "Canal",
+    "Canal de conversa",
+    "Canais",
+    "Canais de conversa",
+    "Meio de contato",
+    "Canal principal",
+  ],
 };
 
 // ---------------------------------------------------------------------------
@@ -161,7 +188,11 @@ const COL_CANDIDATES = {
 function normalizeStatus(raw: string): { status: string; recognized: boolean; original: string } {
   const trimmed = raw.trim();
   if (!trimmed) return { status: "Não conectado", recognized: true, original: raw };
-  return { status: normalizarStatusAbordagem(raw), recognized: isStatusAbordagemReconhecido(raw), original: raw };
+  return {
+    status: normalizarStatusAbordagem(raw),
+    recognized: isStatusAbordagemReconhecido(raw),
+    original: raw,
+  };
 }
 
 function normalizeData(raw: string): { value: string | null; warning?: string } {
@@ -247,7 +278,9 @@ async function rodarImportacaoMinima(
   caminhos: string[],
   guilherme: { id: string; nome: string } | null,
 ) {
-  console.log(`${DRY_RUN ? "[DRY-RUN] " : ""}[MÍNIMO] Importando contatos (nome/cargo/empresa/e-mail/telefone) de: ${caminhos.join(", ")}\n`);
+  console.log(
+    `${DRY_RUN ? "[DRY-RUN] " : ""}[MÍNIMO] Importando contatos (nome/cargo/empresa/e-mail/telefone) de: ${caminhos.join(", ")}\n`,
+  );
   if (APLICAR && !guilherme) {
     console.error(
       `\nERRO: não foi possível resolver o responsável "${RESPONSAVEL_PADRAO_IMPORTACAO_NOME}" de forma inequívoca em \`responsaveis\` — regra obrigatória da importação. Nada será gravado.`,
@@ -270,8 +303,13 @@ async function rodarImportacaoMinima(
     const headers = Object.keys(rows[0]);
     const cab = resolverCabecalhosMinimo(headers);
     if (!cab.nome) {
-      arquivosComErro.push({ caminho, motivo: `coluna_nome_nao_encontrada (colunas: ${headers.join(" | ")})` });
-      console.error(`Coluna "Nome" não encontrada em ${caminho}. Colunas disponíveis: ${headers.join(", ")}`);
+      arquivosComErro.push({
+        caminho,
+        motivo: `coluna_nome_nao_encontrada (colunas: ${headers.join(" | ")})`,
+      });
+      console.error(
+        `Coluna "Nome" não encontrada em ${caminho}. Colunas disponíveis: ${headers.join(", ")}`,
+      );
       continue;
     }
     console.log(`${caminho} — colunas reconhecidas:`, cab);
@@ -280,10 +318,10 @@ async function rodarImportacaoMinima(
         linha: idx + 2,
         arquivoOrigem: caminho,
         nome: row[cab.nome as string] ?? "",
-        cargo: cab.cargo ? row[cab.cargo] ?? "" : "",
-        empresa: cab.empresa ? row[cab.empresa] ?? "" : "",
-        email: cab.email ? row[cab.email] ?? "" : "",
-        telefone: cab.telefone ? row[cab.telefone] ?? "" : "",
+        cargo: cab.cargo ? (row[cab.cargo] ?? "") : "",
+        empresa: cab.empresa ? (row[cab.empresa] ?? "") : "",
+        email: cab.email ? (row[cab.email] ?? "") : "",
+        telefone: cab.telefone ? (row[cab.telefone] ?? "") : "",
       });
     });
   }
@@ -295,16 +333,29 @@ async function rodarImportacaoMinima(
   }
 
   console.log("\nConsultando contatos e empresas existentes no Supabase…");
-  const existentesContatos = await supaGetAll<ContatoExistenteMinimo>("contatos", "id,nome,email,telefone,cargo,empresa_id");
+  const existentesContatos = await supaGetAll<ContatoExistenteMinimo>(
+    "contatos",
+    "id,nome,email,telefone,cargo,empresa_id",
+  );
   const existentesEmpresas = await supaGetAll<EmpresaExistenteMinima>("empresas", "id,nome");
 
-  const { resultados, empresasNovas } = classificarLoteMinimo(linhas, existentesContatos, existentesEmpresas);
+  const { resultados, empresasNovas } = classificarLoteMinimo(
+    linhas,
+    existentesContatos,
+    existentesEmpresas,
+  );
 
-  const bloqueados = resultados.filter((r): r is ResultadoLinhaMinima & { tipo: "bloqueado" } => r.tipo === "bloqueado");
+  const bloqueados = resultados.filter(
+    (r): r is ResultadoLinhaMinima & { tipo: "bloqueado" } => r.tipo === "bloqueado",
+  );
   const novos = resultados.filter((r) => r.tipo === "novo");
-  const atualizacoes = resultados.filter((r): r is ResultadoLinhaMinima & { tipo: "atualizacao" } => r.tipo === "atualizacao");
+  const atualizacoes = resultados.filter(
+    (r): r is ResultadoLinhaMinima & { tipo: "atualizacao" } => r.tipo === "atualizacao",
+  );
   const mesclados = resultados.filter((r) => r.tipo === "mesclado_no_lote");
-  const atualizacoesComCampos = atualizacoes.filter((r) => Object.keys(r.camposAPreencher).length > 0);
+  const atualizacoesComCampos = atualizacoes.filter(
+    (r) => Object.keys(r.camposAPreencher).length > 0,
+  );
 
   console.log("\n================ RESUMO (importação mínima) ================");
   console.log(`Linhas lidas:                    ${linhas.length}`);
@@ -321,7 +372,13 @@ async function rodarImportacaoMinima(
   }
   if (bloqueados.length > 0) {
     console.log("\nBloqueados (amostra):");
-    bloqueados.slice(0, 15).forEach((b) => console.log(`  - Linha ${b.linha.linha} (${b.linha.arquivoOrigem}) "${b.linha.nome}": ${b.motivo}`));
+    bloqueados
+      .slice(0, 15)
+      .forEach((b) =>
+        console.log(
+          `  - Linha ${b.linha.linha} (${b.linha.arquivoOrigem}) "${b.linha.nome}": ${b.motivo}`,
+        ),
+      );
   }
   if (empresasNovas.length > 0) {
     console.log("\nEmpresas novas (amostra):");
@@ -336,9 +393,19 @@ async function rodarImportacaoMinima(
     logPath,
     JSON.stringify(
       {
-        caminhos, dryRun: DRY_RUN, linhasLidas: linhas.length, arquivosComErro,
-        resumo: { bloqueados: bloqueados.length, existentes: atualizacoes.length, novos: novos.length, mesclados: mesclados.length, empresasNovas: empresasNovas.length },
-        resultados, empresasNovas,
+        caminhos,
+        dryRun: DRY_RUN,
+        linhasLidas: linhas.length,
+        arquivosComErro,
+        resumo: {
+          bloqueados: bloqueados.length,
+          existentes: atualizacoes.length,
+          novos: novos.length,
+          mesclados: mesclados.length,
+          empresasNovas: empresasNovas.length,
+        },
+        resultados,
+        empresasNovas,
       },
       null,
       2,
@@ -348,7 +415,9 @@ async function rodarImportacaoMinima(
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (DRY_RUN) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para importar de verdade.");
+    console.log(
+      "\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para importar de verdade.",
+    );
     return;
   }
 
@@ -358,7 +427,8 @@ async function rodarImportacaoMinima(
   let empresasCriadas = 0;
   let contatosCriados = 0;
   let contatosAtualizados = 0;
-  const errosGravacao: { linha: number; arquivoOrigem: string; nome: string; motivo: string }[] = [];
+  const errosGravacao: { linha: number; arquivoOrigem: string; nome: string; motivo: string }[] =
+    [];
 
   for (const r of resultados) {
     try {
@@ -369,7 +439,9 @@ async function rodarImportacaoMinima(
           if (empresaIdCache.has(chave)) {
             empresaId = empresaIdCache.get(chave)!;
           } else {
-            const nova = await supaInsertOne<{ id: string }>("empresas", { nome: r.empresaNovaNome });
+            const nova = await supaInsertOne<{ id: string }>("empresas", {
+              nome: r.empresaNovaNome,
+            });
             empresaId = nova.id;
             empresaIdCache.set(chave, empresaId);
             empresasCriadas++;
@@ -415,11 +487,23 @@ async function rodarImportacaoMinima(
   console.log(`Erros de gravação:     ${errosGravacao.length}`);
   if (errosGravacao.length > 0) {
     console.log("Erros de gravação (amostra):");
-    errosGravacao.slice(0, 10).forEach((e) => console.log(`  - Linha ${e.linha} (${e.arquivoOrigem}, ${e.nome}): ${e.motivo}`));
+    errosGravacao
+      .slice(0, 10)
+      .forEach((e) =>
+        console.log(`  - Linha ${e.linha} (${e.arquivoOrigem}, ${e.nome}): ${e.motivo}`),
+      );
   }
 
   const resultPath = `${logDir}/import-minimo-real-result-${stamp}.json`;
-  writeFileSync(resultPath, JSON.stringify({ contatosCriados, contatosAtualizados, empresasCriadas, errosGravacao }, null, 2), "utf8");
+  writeFileSync(
+    resultPath,
+    JSON.stringify(
+      { contatosCriados, contatosAtualizados, empresasCriadas, errosGravacao },
+      null,
+      2,
+    ),
+    "utf8",
+  );
   console.log(`\nResultado salvo em: ${resultPath}`);
 }
 
@@ -458,14 +542,24 @@ async function main() {
   const colCanal = resolveHeader(headers, COL_CANDIDATES.canal);
 
   if (!colNome) {
-    console.error(`Coluna "Nome" não encontrada no CSV. Colunas disponíveis: ${headers.join(", ")}`);
+    console.error(
+      `Coluna "Nome" não encontrada no CSV. Colunas disponíveis: ${headers.join(", ")}`,
+    );
     process.exit(1);
   }
   console.log("Colunas reconhecidas:", {
-    nome: colNome, cargo: colCargo, empresa: colEmpresa, linkedin: colLinkedin, status: colStatus, dataAbordagem: colData, canal: colCanal,
+    nome: colNome,
+    cargo: colCargo,
+    empresa: colEmpresa,
+    linkedin: colLinkedin,
+    status: colStatus,
+    dataAbordagem: colData,
+    canal: colCanal,
   });
   if (!colCanal) {
-    console.log('Nenhuma coluna de canal encontrada — canais_conversa ficará vazio para todos os contatos (não é inferido a partir de LinkedIn/telefone/e-mail).');
+    console.log(
+      "Nenhuma coluna de canal encontrada — canais_conversa ficará vazio para todos os contatos (não é inferido a partir de LinkedIn/telefone/e-mail).",
+    );
   }
 
   // --- Normalização + validação -------------------------------------------------
@@ -498,17 +592,19 @@ async function main() {
       }
       linkedinSlug = extrairSlugLinkedin(linkedin);
       if (!linkedinSlug) {
-        avisos.push(`Linha ${linha}: LinkedIn não reconhecido como perfil de pessoa (/in/<slug>) — linkedin_normalizado ficará vazio: "${linkedin}"`);
+        avisos.push(
+          `Linha ${linha}: LinkedIn não reconhecido como perfil de pessoa (/in/<slug>) — linkedin_normalizado ficará vazio: "${linkedin}"`,
+        );
       }
     }
 
-    const statusRaw = colStatus ? row[colStatus] ?? "" : "";
+    const statusRaw = colStatus ? (row[colStatus] ?? "") : "";
     const { status, recognized, original } = normalizeStatus(statusRaw);
     if (!recognized) {
       statusNaoReconhecidos.set(original, (statusNaoReconhecidos.get(original) ?? 0) + 1);
     }
 
-    const dataRaw = colData ? row[colData] ?? "" : "";
+    const dataRaw = colData ? (row[colData] ?? "") : "";
     const { value: dataAbordagem, warning: dataWarning } = normalizeData(dataRaw);
     if (dataWarning) avisos.push(`Linha ${linha}: ${dataWarning}`);
 
@@ -519,8 +615,16 @@ async function main() {
     const canaisConversa = colCanal ? normalizarCanaisConversa(row[colCanal] ?? "") : [];
 
     validos.push({
-      linha, nome, cargo: cargo || "—", empresaNome, linkedin, linkedinSlug, status,
-      data_primeira_abordagem: dataAbordagem, area, canaisConversa,
+      linha,
+      nome,
+      cargo: cargo || "—",
+      empresaNome,
+      linkedin,
+      linkedinSlug,
+      status,
+      data_primeira_abordagem: dataAbordagem,
+      area,
+      canaisConversa,
     });
   });
 
@@ -532,17 +636,23 @@ async function main() {
   );
   const existentesEmpresas = await supaGetAll<ExistenteEmpresa>("empresas", "id,nome");
 
-  const linkedinExistente = new Set(existentesContatos.filter((c) => c.linkedin).map((c) => c.linkedin!.toLowerCase()));
+  const linkedinExistente = new Set(
+    existentesContatos.filter((c) => c.linkedin).map((c) => c.linkedin!.toLowerCase()),
+  );
   // Slug normalizado (contatos.linkedin_normalizado) — pega variações de
   // protocolo/www/barra final/query string que o Set acima (comparação crua,
   // só lowercase) não detecta como o mesmo perfil.
   const linkedinSlugExistente = new Set(
-    existentesContatos.filter((c) => c.linkedin_normalizado).map((c) => c.linkedin_normalizado as string),
+    existentesContatos
+      .filter((c) => c.linkedin_normalizado)
+      .map((c) => c.linkedin_normalizado as string),
   );
   const nomeEmpresaExistente = new Set(
     existentesContatos.map((c) => `${c.nome.toLowerCase()}|${c.empresa_id ?? "sem-empresa"}`),
   );
-  const empresaPorNomeNormalizado = new Map(existentesEmpresas.map((e) => [e.nome.toLowerCase().trim(), e]));
+  const empresaPorNomeNormalizado = new Map(
+    existentesEmpresas.map((e) => [e.nome.toLowerCase().trim(), e]),
+  );
 
   const duplicados: { linha: number; nome: string; motivo: string }[] = [];
   const paraImportar: NormalizedContato[] = [];
@@ -554,7 +664,9 @@ async function main() {
 
   for (const c of validos) {
     const empresaKeyNorm = c.empresaNome ? c.empresaNome.toLowerCase().trim() : null;
-    const empresaExistente = empresaKeyNorm ? empresaPorNomeNormalizado.get(empresaKeyNorm) : undefined;
+    const empresaExistente = empresaKeyNorm
+      ? empresaPorNomeNormalizado.get(empresaKeyNorm)
+      : undefined;
     const empresaJaMarcadaNova = empresaKeyNorm ? empresasNovasNomes.has(empresaKeyNorm) : false;
 
     // 1) Duplicidade por LinkedIn, quando houver — pelo slug normalizado
@@ -563,15 +675,26 @@ async function main() {
     // pela URL crua em minúsculas (mantido por segurança: cobre um LinkedIn com
     // formato inválido/fora de /in/<slug>, onde o slug normalizado é null).
     if (c.linkedinSlug) {
-      if (linkedinSlugExistente.has(c.linkedinSlug) || linkedinSlugVistosNoBatch.has(c.linkedinSlug)) {
-        duplicados.push({ linha: c.linha, nome: c.nome, motivo: `LinkedIn já cadastrado (${c.linkedin})` });
+      if (
+        linkedinSlugExistente.has(c.linkedinSlug) ||
+        linkedinSlugVistosNoBatch.has(c.linkedinSlug)
+      ) {
+        duplicados.push({
+          linha: c.linha,
+          nome: c.nome,
+          motivo: `LinkedIn já cadastrado (${c.linkedin})`,
+        });
         continue;
       }
     }
     if (c.linkedin) {
       const key = c.linkedin.toLowerCase();
       if (linkedinExistente.has(key) || linkedinVistosNoBatch.has(key)) {
-        duplicados.push({ linha: c.linha, nome: c.nome, motivo: `LinkedIn já cadastrado (${c.linkedin})` });
+        duplicados.push({
+          linha: c.linha,
+          nome: c.nome,
+          motivo: `LinkedIn já cadastrado (${c.linkedin})`,
+        });
         continue;
       }
     }
@@ -579,10 +702,14 @@ async function main() {
     // 2) Duplicidade por Nome + Empresa — verificada sempre (não só quando falta LinkedIn),
     // pois o banco só proíbe duplicar nome+empresa quando há empresa vinculada, e duas linhas
     // do CSV podem trazer LinkedIn diferentes para a mesma pessoa/empresa (viu-se isso na prática).
-    const empresaIdRef = empresaExistente?.id ?? (empresaKeyNorm ? `novo:${empresaKeyNorm}` : "sem-empresa");
+    const empresaIdRef =
+      empresaExistente?.id ?? (empresaKeyNorm ? `novo:${empresaKeyNorm}` : "sem-empresa");
     const nomeEmpresaKey = `${c.nome.toLowerCase()}|${empresaIdRef}`;
     const nomeEmpresaKeyDb = `${c.nome.toLowerCase()}|${empresaExistente?.id ?? "sem-empresa"}`;
-    if (nomeEmpresaExistente.has(nomeEmpresaKeyDb) || nomeEmpresaVistosNoBatch.has(nomeEmpresaKey)) {
+    if (
+      nomeEmpresaExistente.has(nomeEmpresaKeyDb) ||
+      nomeEmpresaVistosNoBatch.has(nomeEmpresaKey)
+    ) {
       duplicados.push({ linha: c.linha, nome: c.nome, motivo: "Nome + empresa já cadastrado" });
       continue;
     }
@@ -611,14 +738,19 @@ async function main() {
   console.log(`LinkedIn c/ formato suspeito: ${linkedinSuspeitoCount}`);
   console.log(`Status não reconhecidos: ${statusNaoReconhecidos.size} valor(es) distinto(s)`);
   if (statusNaoReconhecidos.size > 0) {
-    for (const [valor, qtd] of statusNaoReconhecidos) console.log(`  - "${valor}": ${qtd} linha(s) → usará "Não conectado"`);
+    for (const [valor, qtd] of statusNaoReconhecidos)
+      console.log(`  - "${valor}": ${qtd} linha(s) → usará "Não conectado"`);
   }
   if (semEmpresaCount === rows.length && rows.length > 0) {
-    console.log('\n⚠ ATENÇÃO: a coluna "Empresa" está vazia em TODAS as linhas — nenhuma empresa será criada e todos os contatos ficarão sem empresa vinculada.');
+    console.log(
+      '\n⚠ ATENÇÃO: a coluna "Empresa" está vazia em TODAS as linhas — nenhuma empresa será criada e todos os contatos ficarão sem empresa vinculada.',
+    );
   }
   if (empresasNovasNomes.size > 0) {
     console.log("\nEmpresas novas que seriam criadas (amostra):");
-    Array.from(empresasNovasNomes).slice(0, 15).forEach((n) => console.log(`  - ${n}`));
+    Array.from(empresasNovasNomes)
+      .slice(0, 15)
+      .forEach((n) => console.log(`  - ${n}`));
     if (empresasNovasNomes.size > 15) console.log(`  … e mais ${empresasNovasNomes.size - 15}`);
   }
   if (erros.length > 0) {
@@ -628,12 +760,16 @@ async function main() {
   }
   if (duplicados.length > 0) {
     console.log("\nDuplicados (amostra):");
-    duplicados.slice(0, 10).forEach((d) => console.log(`  - Linha ${d.linha} (${d.nome}): ${d.motivo}`));
+    duplicados
+      .slice(0, 10)
+      .forEach((d) => console.log(`  - Linha ${d.linha} (${d.nome}): ${d.motivo}`));
     if (duplicados.length > 10) console.log(`  … e mais ${duplicados.length - 10}`);
   }
   console.log("\nAmostra dos dados normalizados (5 primeiros a importar):");
   paraImportar.slice(0, 5).forEach((c) => {
-    console.log(`  - ${c.nome} | ${c.cargo} | empresa=${c.empresaNome ?? "—"} | área=${c.area} | status=${c.status} | canais=${c.canaisConversa.join(",") || "—"} | 1ª abordagem=${c.data_primeira_abordagem ?? "—"}`);
+    console.log(
+      `  - ${c.nome} | ${c.cargo} | empresa=${c.empresaNome ?? "—"} | área=${c.area} | status=${c.status} | canais=${c.canaisConversa.join(",") || "—"} | 1ª abordagem=${c.data_primeira_abordagem ?? "—"}`,
+    );
   });
   if (avisos.length > 0) {
     console.log(`\nAvisos: ${avisos.length} (amostra)`);
@@ -645,15 +781,33 @@ async function main() {
   if (!existsSync(logDir)) mkdirSync(logDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const logPath = `${logDir}/import-${DRY_RUN ? "dryrun" : "real"}-${stamp}.json`;
-  writeFileSync(logPath, JSON.stringify({
-    csvPath, dryRun: DRY_RUN, linhasLidas: rows.length, contatosValidos: validos.length,
-    erros, duplicados, statusNaoReconhecidos: Object.fromEntries(statusNaoReconhecidos), avisos,
-    empresasNovas: Array.from(empresasNovasNomes), empresasExistentesReaproveitadas: Array.from(empresasExistentesUsadas), paraImportar,
-  }, null, 2), "utf8");
+  writeFileSync(
+    logPath,
+    JSON.stringify(
+      {
+        csvPath,
+        dryRun: DRY_RUN,
+        linhasLidas: rows.length,
+        contatosValidos: validos.length,
+        erros,
+        duplicados,
+        statusNaoReconhecidos: Object.fromEntries(statusNaoReconhecidos),
+        avisos,
+        empresasNovas: Array.from(empresasNovasNomes),
+        empresasExistentesReaproveitadas: Array.from(empresasExistentesUsadas),
+        paraImportar,
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
   console.log(`\nLog salvo em: ${logPath}`);
 
   if (DRY_RUN) {
-    console.log("\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para importar de verdade.");
+    console.log(
+      "\n[DRY-RUN] Nenhum dado foi gravado no Supabase. Rode com --apply para importar de verdade.",
+    );
     return;
   }
 
@@ -726,11 +880,17 @@ async function main() {
           origem_alteracao: "importacao",
         });
       } catch (eHistorico) {
-        console.error(`  [aviso] histórico inicial não registrado para "${c.nome}" (linha ${c.linha}, não bloqueante): ${eHistorico instanceof Error ? eHistorico.message : String(eHistorico)}`);
+        console.error(
+          `  [aviso] histórico inicial não registrado para "${c.nome}" (linha ${c.linha}, não bloqueante): ${eHistorico instanceof Error ? eHistorico.message : String(eHistorico)}`,
+        );
       }
       contatosImportados++;
     } catch (e) {
-      errosGravacao.push({ linha: c.linha, nome: c.nome, motivo: e instanceof Error ? e.message : String(e) });
+      errosGravacao.push({
+        linha: c.linha,
+        nome: c.nome,
+        motivo: e instanceof Error ? e.message : String(e),
+      });
     }
     if ((i + 1) % 100 === 0) console.log(`  … ${i + 1}/${paraImportar.length} processados`);
   }
@@ -743,11 +903,17 @@ async function main() {
   console.log(`Erros de gravação:   ${errosGravacao.length}`);
   if (errosGravacao.length > 0) {
     console.log("Erros de gravação (amostra):");
-    errosGravacao.slice(0, 10).forEach((e) => console.log(`  - Linha ${e.linha} (${e.nome}): ${e.motivo}`));
+    errosGravacao
+      .slice(0, 10)
+      .forEach((e) => console.log(`  - Linha ${e.linha} (${e.nome}): ${e.motivo}`));
   }
 
   const resultPath = `${logDir}/import-real-result-${stamp}.json`;
-  writeFileSync(resultPath, JSON.stringify({ contatosImportados, empresasCriadas, errosGravacao }, null, 2), "utf8");
+  writeFileSync(
+    resultPath,
+    JSON.stringify({ contatosImportados, empresasCriadas, errosGravacao }, null, 2),
+    "utf8",
+  );
   console.log(`\nResultado salvo em: ${resultPath}`);
 }
 

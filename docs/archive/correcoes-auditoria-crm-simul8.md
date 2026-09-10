@@ -8,9 +8,11 @@
 ## 1. Problemas corrigidos
 
 ### F-01 — Exportação de Contatos truncava em 1000 de 2866 registros
+
 Todas as 5 consultas de `/importar` (`empresas`, `contatos`, `interações`,
 `tarefas`, `oportunidades`) passaram a usar `fetchAllRows` (paginação em lotes de
 1000), em vez de `select("*")` sem `range()`. Cada exportação agora:
+
 - nunca fica truncada, independente do tamanho da tabela;
 - mostra um toast com o total exportado (`"2866 contatos exportado(s)."`);
 - se a consulta ainda estiver carregando ou tiver falhado, mostra `toast.error`
@@ -21,6 +23,7 @@ toast mostrou "2866 contatos exportado(s).", e o arquivo baixado tinha exatament
 2866 linhas de dados (confirmado com `wc -l`).
 
 ### F-02 — Oportunidades sem "Etapa" ficavam invisíveis no Kanban
+
 - Criado `src/lib/crm/oportunidades.ts` com `normalizarEtapaOportunidade()` —
   mesmo padrão de `normalizarStatusAbordagem()` em `situacao.ts`: nunca retorna
   um valor fora de `ETAPAS_FUNIL`, nunca lança erro, "Lead identificado" e
@@ -45,6 +48,7 @@ toast mostrou "2866 contatos exportado(s).", e o arquivo baixado tinha exatament
   mudanças necessárias, `--apply` não foi executado.
 
 ### F-05 — Dashboard, Contato, Empresa e Negócio individuais presos em "Carregando…"
+
 Criado `QueryState` em `src/components/PageShell.tsx` — componente compartilhado
 que decide entre carregando / erro / vazio real, nunca deixando a tela presa
 indefinidamente. Aplicado nas 4 páginas identificadas na auditoria
@@ -59,6 +63,7 @@ sempre; agora mostra "Erro ao carregar esta empresa — verifique sua conexão e
 atualize a página." imediatamente.
 
 ### F-06 — Dashboard mascarava erro de rede como "0 registros"
+
 O Dashboard foi reestruturado: em vez de uma consulta combinada (`fetchStats`)
 que escondia erros de `empresas`/`tarefas` atrás de `?? []`, agora são **3
 consultas independentes** (`useDashboardData()`), cada uma verificando `error`
@@ -76,6 +81,7 @@ enviados, etc.) — confirma que a reestruturação não alterou nenhum cálculo
 só a forma de tratar falha.
 
 ### Escopo 5 — `/contatos` mostrando "0 contatos" antes de carregar
+
 Já havia sido corrigido numa tarefa anterior desta sessão. Revalidei que a
 correção continua intacta (`isLoading`/`isError` no cabeçalho e na tabela) — sem
 necessidade de nova alteração.

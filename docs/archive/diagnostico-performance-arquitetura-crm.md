@@ -42,21 +42,22 @@ Lovable realmente usa (Seção 2, achado #1).
 
 ## 2. Causa provável da lentidão — visão por camada
 
-| Camada | Está contribuindo? | Evidência |
-|---|---|---|
-| **Código (React Query/cache)** | Pouco, hoje | `staleTime: 30_000`, `refetchOnWindowFocus: false`, `retry: 1` já configurados globalmente em `src/router.tsx`. Ver achado #6 (uma invalidação que nunca funciona, mas isso deixa o Dashboard **mais** cacheado, não mais lento). |
-| **Código (queries/arquitetura)** | **Sim, moderado a alto** | Múltiplas páginas buscam a tabela `contatos` inteira (paginada em lotes de 1000) só para contar/agrupar no navegador — achados #2, #3, #4, #8. |
-| **Supabase (schema/índices)** | Provavelmente, mas não confirmável sem acesso admin | Índices parecem cobrir a maioria dos filtros reais (Seção 6), mas não há confirmação de que as duas migrations mais recentes (`indices_adicionais`, `indices_performance`) foram de fato aplicadas ao banco que o Lovable usa — ver achado #2 e #7. |
-| **Supabase (projeto certo?)** | **Possivelmente crítico** | `.env` (fora deste checkout local) ainda aponta para o projeto antigo — achado #1. |
-| **Lovable Preview (runtime)** | **Sim, provável** | Preview roda em sandbox de dev (não o build de produção); plugin de "component tagger" já causa hydration mismatch visível no console — achado #9. |
-| **Supabase Free/Nano (plano)** | Provável, mas secundário | Cold start de plano gratuito combina mal com um projeto que pode estar sendo pouco usado (se o Preview estiver no projeto errado, ele fica "frio" com mais frequência) — achado #1, #10. |
-| **Dados/relacionamentos** | **Não** | Amostra local (backup de 2866 contatos / 45 empresas) está limpa: 0 órfãos, 1 par de LinkedIn duplicado, 1 empresa sem contato, 0 status antigos remanescentes. Não é uma causa relevante hoje. |
+| Camada                           | Está contribuindo?                                  | Evidência                                                                                                                                                                                                                                           |
+| -------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Código (React Query/cache)**   | Pouco, hoje                                         | `staleTime: 30_000`, `refetchOnWindowFocus: false`, `retry: 1` já configurados globalmente em `src/router.tsx`. Ver achado #6 (uma invalidação que nunca funciona, mas isso deixa o Dashboard **mais** cacheado, não mais lento).                   |
+| **Código (queries/arquitetura)** | **Sim, moderado a alto**                            | Múltiplas páginas buscam a tabela `contatos` inteira (paginada em lotes de 1000) só para contar/agrupar no navegador — achados #2, #3, #4, #8.                                                                                                      |
+| **Supabase (schema/índices)**    | Provavelmente, mas não confirmável sem acesso admin | Índices parecem cobrir a maioria dos filtros reais (Seção 6), mas não há confirmação de que as duas migrations mais recentes (`indices_adicionais`, `indices_performance`) foram de fato aplicadas ao banco que o Lovable usa — ver achado #2 e #7. |
+| **Supabase (projeto certo?)**    | **Possivelmente crítico**                           | `.env` (fora deste checkout local) ainda aponta para o projeto antigo — achado #1.                                                                                                                                                                  |
+| **Lovable Preview (runtime)**    | **Sim, provável**                                   | Preview roda em sandbox de dev (não o build de produção); plugin de "component tagger" já causa hydration mismatch visível no console — achado #9.                                                                                                  |
+| **Supabase Free/Nano (plano)**   | Provável, mas secundário                            | Cold start de plano gratuito combina mal com um projeto que pode estar sendo pouco usado (se o Preview estiver no projeto errado, ele fica "frio" com mais frequência) — achado #1, #10.                                                            |
+| **Dados/relacionamentos**        | **Não**                                             | Amostra local (backup de 2866 contatos / 45 empresas) está limpa: 0 órfãos, 1 par de LinkedIn duplicado, 1 empresa sem contato, 0 status antigos remanescentes. Não é uma causa relevante hoje.                                                     |
 
 ## 3. Lista de achados por severidade
 
 ### Crítica
 
 **#1 — `.env` local (fora deste checkout) ainda referencia o Supabase antigo, `.env.local` referencia o novo**
+
 - **Módulo afetado**: toda a aplicação — depende de qual arquivo de ambiente o Lovable realmente usa em Preview/Publish.
 - **Causa provável**: `.env.local` foi criado manualmente numa tarefa anterior (migração para `mineops-crm`), mas nunca foi sincronizado para dentro da conexão Supabase do Lovable Cloud (que fica na configuração do próprio Lovable, fora deste repositório). `.env` continua com o valor anterior à migração.
 - **Evidência no código**: `.env` e `.env.local` estão no `.gitignore` (corretamente, não são segredos deste diagnóstico). Uma verificação por contagem de ocorrências (sem imprimir nenhum valor) confirmou:
@@ -69,10 +70,11 @@ Lovable realmente usa (Seção 2, achado #1).
 - **Risco de mexer**: baixo, é apenas reconectar a mesma fonte de dados já migrada e validada; não altera dados nem schema.
 
 **#2 — Não há confirmação de que os índices mais recentes foram aplicados ao banco real**
+
 - **Módulo afetado**: todas as páginas com filtro/ordenação (Contatos, Tarefas, Oportunidades, Negócios, Empresas).
 - **Causa provável**: os arquivos de migration em `supabase/migrations/` são a intenção de schema, não uma garantia de que rodaram. O `docs/plano-migracao-supabase.md` confirma que as 4 primeiras migrations (incluindo `20260708190000_indices_adicionais.sql`) foram aplicadas via Management API durante a migração para `mineops-crm`. **Não há registro equivalente para `20260709120000_indices_performance.sql`** (criada depois, por outra tarefa/sessão) — não é possível confirmar se ela chegou a ser aplicada, sem acesso administrativo ao Supabase (fora do alcance deste ambiente/tarefa).
 - **Evidência no código**: `supabase/migrations/20260709120000_indices_performance.sql` existe no repositório; nenhum documento do projeto confirma sua aplicação (buscado em todos os `docs/*.md`).
-- **Impacto no uso comercial**: se não aplicada, consultas em `tarefas` (por responsável/empresa/contato), `oportunidades` (por contato/responsável) e `negocios` (por responsável/previsão de fechamento) fazem *sequential scan* em vez de usar índice — hoje as tabelas são pequenas (1 tarefa, 2 oportunidades na amostra), então o impacto real é baixo agora, mas cresce conforme a base comercial crescer.
+- **Impacto no uso comercial**: se não aplicada, consultas em `tarefas` (por responsável/empresa/contato), `oportunidades` (por contato/responsável) e `negocios` (por responsável/previsão de fechamento) fazem _sequential scan_ em vez de usar índice — hoje as tabelas são pequenas (1 tarefa, 2 oportunidades na amostra), então o impacto real é baixo agora, mas cresce conforme a base comercial crescer.
 - **Correção recomendada**: confirmar no painel do Supabase (Database → Indexes) se os índices de `20260709120000_indices_performance.sql` existem no projeto que está realmente em uso (depende de resolver o achado #1 primeiro). Se não existirem, reaplicar via `supabase db push` (ou o mesmo caminho de Management API já documentado) — a migration já é seguramente idempotente (`IF NOT EXISTS`).
 - **Esforço estimado**: baixo, só é preciso rodar (ou confirmar) a migration já escrita.
 - **Risco de mexer**: baixo — `CREATE INDEX IF NOT EXISTS` não é destrutivo.
@@ -80,6 +82,7 @@ Lovable realmente usa (Seção 2, achado #1).
 ### Alta
 
 **#3 — Dashboard calcula todos os KPIs no navegador a partir da tabela `contatos` inteira**
+
 - **Módulo afetado**: Dashboard (`src/routes/index.tsx`).
 - **Causa provável**: `useDashboardData()` chama `fetchAllRows<ContatoStat>("contatos", "id,status,prioridade,proximo_followup,empresa_id")`, que pagina a tabela inteira em lotes sequenciais de 1000 linhas (hoje 3 requisições sequenciais para 2866 contatos), só para fazer `.filter()`/`.length` no cliente e produzir números como "Convites enviados", "Taxa de resposta", "Empresas sem abordagem" etc.
 - **Evidência no código**: `src/routes/index.tsx:38-63` (três `useQuery`, uma delas via `fetchAllRows`); `src/lib/crm/fetchAll.ts:13-26` (loop sequencial de paginação, um `await` por página, nunca paralelo).
@@ -89,6 +92,7 @@ Lovable realmente usa (Seção 2, achado #1).
 - **Risco de mexer**: médio — é lógica comercial sensível (KPIs que a diretoria vê), exige validação cuidadosa dos números antes/depois.
 
 **#4 — O mesmo padrão de "buscar tabela inteira para contar" se repete em Empresas, Oportunidades, Tarefas, Interações e Negócios**
+
 - **Módulo afetado**: Empresas, Oportunidades, Tarefas, Interações, Negócios, Negócio individual.
 - **Causa provável**: cada uma dessas páginas precisa saber a situação dos contatos vinculados a uma empresa (conversa ativa, sem abordagem etc.) ou popular um dropdown de contatos, e todas resolvem isso chamando `fetchAllRows` na tabela `contatos` de novo, com uma seleção de colunas ligeiramente diferente a cada vez.
 - **Evidência no código**:
@@ -104,26 +108,29 @@ Lovable realmente usa (Seção 2, achado #1).
 - **Risco de mexer**: baixo para o item 1; médio para o item 2 (mudança visível de comportamento do formulário).
 
 **#5 — `importar.tsx` busca 5 tabelas inteiras (`select("*")`) só de visitar a página**
+
 - **Módulo afetado**: Importar/Exportar (`src/routes/importar.tsx`).
 - **Causa provável**: a página carrega, de forma eager (sem esperar clique em nada), `fetchAllRows` de `empresas`, `contatos`, `interacoes`, `tarefas` e `oportunidades` — todas com `select("*")`, ou seja, todas as colunas de todas as linhas — para alimentar tanto a exportação CSV quanto o preview de deduplicação da importação.
 - **Evidência no código**: `src/routes/importar.tsx:51-96` (5 blocos `useQuery` + `fetchAllRows(..., "*")`).
 - **Impacto no uso comercial**: qualquer visita a `/importar` (mesmo só para exportar tarefas, por exemplo) paga o custo de buscar a tabela de contatos inteira com todas as colunas — incluindo campos de texto longo como observações — sem necessidade imediata.
-- **Correção recomendada**: tornar as 5 buscas *lazy* (só disparar a busca de uma tabela quando o usuário realmente clicar em "Exportar X" ou selecionar um arquivo para importar X), usando `enabled: false` + `refetch()` do React Query em vez de `useQuery` automático no mount. Reduz drasticamente o custo de simplesmente abrir a tela.
+- **Correção recomendada**: tornar as 5 buscas _lazy_ (só disparar a busca de uma tabela quando o usuário realmente clicar em "Exportar X" ou selecionar um arquivo para importar X), usando `enabled: false` + `refetch()` do React Query em vez de `useQuery` automático no mount. Reduz drasticamente o custo de simplesmente abrir a tela.
 - **Esforço estimado**: baixo a médio — é uma mudança mecânica de `useQuery({ ... })` para `useQuery({ ..., enabled: false })` + chamar `refetch()` nos handlers de clique, sem mudar a lógica de negócio.
 - **Risco de mexer**: baixo — não muda o que é buscado, só quando.
 
 ### Média
 
 **#6 — Invalidação de cache do Dashboard nunca funciona (chave errada)**
+
 - **Módulo afetado**: Contatos, Empresas, Tarefas, Oportunidades, Interações (qualquer mutação que tenta atualizar o Dashboard).
-- **Causa provável**: 13 chamadas espalhadas em 6 arquivos fazem `qc.invalidateQueries({ queryKey: ["dashboard"] })`, mas as queries reais do Dashboard são `["dashboard-empresas"]`, `["dashboard-contatos"]`, `["dashboard-tarefas"]` (strings inteiras diferentes, não um array `["dashboard", "empresas"]`) — o React Query só invalida por *prefixo de array*, então `["dashboard"]` nunca casa com `["dashboard-empresas"]`.
+- **Causa provável**: 13 chamadas espalhadas em 6 arquivos fazem `qc.invalidateQueries({ queryKey: ["dashboard"] })`, mas as queries reais do Dashboard são `["dashboard-empresas"]`, `["dashboard-contatos"]`, `["dashboard-tarefas"]` (strings inteiras diferentes, não um array `["dashboard", "empresas"]`) — o React Query só invalida por _prefixo de array_, então `["dashboard"]` nunca casa com `["dashboard-empresas"]`.
 - **Evidência no código**: `grep` por `invalidateQueries\(\{ queryKey: \["dashboard"\] \}\)` retorna 13 ocorrências em `tarefas.tsx`, `oportunidades.tsx`, `interacoes.tsx`, `contatos/$id.tsx`, `empresas/index.tsx`, `contatos/index.tsx`; as chaves reais estão em `src/routes/index.tsx:40,48,55`.
-- **Impacto no uso comercial**: não é uma causa de lentidão (na prática faz o Dashboard *ficar mais em cache*, não menos) — é uma inconsistência: depois de editar um contato/tarefa/oportunidade, o Dashboard só reflete a mudança quando o `staleTime` de 30s expirar por conta própria, não porque a invalidação funcionou. Pode gerar a sensação de "os números do Dashboard estão desatualizados".
+- **Impacto no uso comercial**: não é uma causa de lentidão (na prática faz o Dashboard _ficar mais em cache_, não menos) — é uma inconsistência: depois de editar um contato/tarefa/oportunidade, o Dashboard só reflete a mudança quando o `staleTime` de 30s expirar por conta própria, não porque a invalidação funcionou. Pode gerar a sensação de "os números do Dashboard estão desatualizados".
 - **Correção recomendada**: trocar as 13 ocorrências para invalidar o prefixo certo, por exemplo `qc.invalidateQueries({ queryKey: ["dashboard-empresas"] })` + `["dashboard-contatos"]` + `["dashboard-tarefas"]` (ou renomear as query keys do Dashboard para `["dashboard", "empresas"]` etc. e então um único `invalidateQueries({ queryKey: ["dashboard"] })` passaria a funcionar corretamente para todas de uma vez — mais simples de manter).
 - **Esforço estimado**: baixo — mudança mecânica e segura, mesma classe da correção F-09 já aplicada.
 - **Risco de mexer**: baixo.
 
 **#7 — Chave de cache duplicada para "todas as empresas" (`empresas-min` vs `empresas-min2`)**
+
 - **Módulo afetado**: Contatos, Negócios (usam `empresas-min`) vs. Oportunidades, Tarefas, Interações (usam `empresas-min2`).
 - **Causa provável**: mesma consulta exata (`select("id,nome").order("nome")` na tabela `empresas`) foi implementada em momentos diferentes com nomes de chave diferentes — o mesmo problema que a correção F-09 já resolveu para `contatos-min`, mas que não foi estendido para `empresas-min` na mesma tarefa.
 - **Evidência no código**: `contatos/index.tsx:133`, `negocios/index.tsx:120`, `negocios/$id.tsx:47` usam `queryKey: ["empresas-min"]`; `oportunidades.tsx:67`, `tarefas.tsx:86`, `interacoes.tsx:74` usam `queryKey: ["empresas-min2"]`. Mesmo formato de dados nos dois casos.
@@ -133,6 +140,7 @@ Lovable realmente usa (Seção 2, achado #1).
 - **Risco de mexer**: baixo.
 
 **#8 — Estado de carregamento do Dashboard é tudo-ou-nada**
+
 - **Módulo afetado**: Dashboard.
 - **Causa provável**: `anyLoading = empresasQ.isLoading || contatosQ.isLoading || tarefasQ.isLoading` bloqueia a tela inteira em "Carregando…" até as 3 consultas terminarem, mesmo que `empresas`/`tarefas` (pequenas) já tenham voltado muito antes de `contatos` (grande, paginada em lotes).
 - **Evidência no código**: `src/routes/index.tsx:141,147-149`.
@@ -144,6 +152,7 @@ Lovable realmente usa (Seção 2, achado #1).
 ### Baixa
 
 **#9 — Hydration mismatch no console em toda navegação (`data-tsd-source`)**
+
 - **Módulo afetado**: toda a aplicação, visível a partir do primeiro carregamento.
 - **Causa provável**: o plugin de "component tagger" do Lovable (`@lovable.dev/vite-tanstack-config`, ativo só em dev/preview) injeta atributos `data-tsd-source` com números de linha, que divergem entre a renderização no servidor (SSR) e a hidratação no cliente sempre que um arquivo foi editado — React descarta a árvore SSR e refaz a hidratação por completo quando isso acontece ("won't be patched up").
 - **Evidência**: observado em teste manual de navegador nesta sessão (mensagem de erro do React `A tree hydrated but some attributes of the server rendered HTML didn't match...`, apontando para `data-tsd-source` em `src/routes/__root.tsx`); confirmado que o plugin responsável (`componentTagger (dev-only)`) está documentado no comentário de `vite.config.ts:1-6`.
@@ -153,6 +162,7 @@ Lovable realmente usa (Seção 2, achado #1).
 - **Risco de mexer**: não aplicável.
 
 **#10 — Índices pequenos faltantes (gap fino, não estrutural)**
+
 - **Módulo afetado**: Contatos (busca por LinkedIn, ordenação por "1ª abordagem"), Tarefas (filtro por prioridade).
 - **Causa provável**: ao comparar a lista de índices pedida nesta tarefa com os que já existem nas 5 migrations (`20260706225833`, `20260707120000`, `20260708190000`, `20260709120000`), faltam apenas: `contatos.linkedin`, `contatos.data_primeira_abordagem`, `tarefas.prioridade`. Todo o resto da lista pedida (`status`, `prioridade`, `área`, `senioridade`, `responsável`, `próximo follow-up`, `nome`, `email`, `canais_conversa` em Contatos; `nome/status/prioridade/responsável` em Empresas; `status/responsável/vencimento/empresa/contato` em Tarefas; `empresa/contato/etapa/responsável` em Oportunidades; `empresa/status/responsável/previsão` em Negócios) já está coberto — **assumindo que as migrations tenham sido aplicadas** (ver achado #2).
 - **Evidência no código**: comparação linha a linha dos `CREATE INDEX` em `supabase/migrations/*.sql` (listados na Seção 6) contra a lista pedida nesta tarefa.
@@ -182,6 +192,7 @@ explicam a lentidão hoje:
 ## 5. Plano de correção priorizado
 
 ### Fazer agora (seguro, rápido, alto valor)
+
 1. **Confirmar no painel do Lovable qual projeto Supabase está conectado**
    (achado #1) — sem isso, qualquer correção de código pode estar sendo
    validada contra o banco errado.
@@ -193,6 +204,7 @@ explicam a lentidão hoje:
 4. **Unificar `empresas-min2` → `empresas-min`** (achado #7) — mesma mecânica.
 
 ### Fazer depois (correção de arquitetura, precisa de mais cuidado)
+
 5. **Tornar as 5 buscas de `importar.tsx` lazy** (achado #5) — baixo risco,
    mas precisa testar exportação e preview de importação depois da mudança.
 6. **Unificar `contatos-situacao` com `contatos-dropdown-com-empresa`**
@@ -200,6 +212,7 @@ explicam a lentidão hoje:
 7. **Dashboard com loading por seção, não tudo-ou-nada** (achado #8).
 
 ### Só fazer se continuar lento depois do acima
+
 8. **Mover o cálculo de KPIs do Dashboard para uma function/RPC no Postgres**
    (achado #3) — maior esforço e maior risco (lógica comercial sensível);
    vale medir o impacto real das correções 1-7 antes de investir nisso.
@@ -211,6 +224,7 @@ explicam a lentidão hoje:
     hoje, não é urgente.
 
 ### Depende de decisão do usuário
+
 - **Reconectar/confirmar o Supabase certo no Lovable** (achado #1) — só o
   usuário tem acesso ao painel do Lovable Cloud.
 - **Upgrade do plano Supabase** — ver Seção 9; recomendação é **não** decidir
@@ -223,38 +237,38 @@ explicam a lentidão hoje:
 Cobertura já proposta nas 5 migrations existentes (assumindo aplicação — ver
 achado #2), comparada à lista pedida nesta tarefa:
 
-| Tabela.coluna pedida | Já proposta em migration? | Arquivo |
-|---|---|---|
-| contatos.empresa_id | Sim | `20260708190000_indices_adicionais.sql` |
-| contatos.status | Sim | `20260706225833_...sql` (schema base) |
-| contatos.prioridade | Sim | `20260706225833_...sql` |
-| contatos.area | Sim | `20260708190000_indices_adicionais.sql` |
-| contatos.senioridade | Sim | `20260708190000_indices_adicionais.sql` |
-| contatos.responsavel | Sim | `20260708190000_indices_adicionais.sql` |
-| contatos.proximo_follow_up | Sim | `20260706225833_...sql` |
-| contatos.primeira_abordagem | **Não** | — (achado #10) |
-| contatos.nome | Sim | `20260708190000_indices_adicionais.sql` |
-| contatos.linkedin | **Não** | — (achado #10) |
-| contatos.email | Sim | `20260709120000_indices_performance.sql` |
-| contatos.canais_conversa | Sim (GIN) | `20260709120000_indices_performance.sql` |
-| empresas.nome | Sim | `20260708190000_indices_adicionais.sql` |
-| empresas.status | Sim | `20260706225833_...sql` |
-| empresas.prioridade | Sim | `20260706225833_...sql` |
-| empresas.responsavel | Sim | `20260709120000_indices_performance.sql` |
-| tarefas.status | Sim | `20260706225833_...sql` |
-| tarefas.prioridade | **Não** | — (achado #10) |
-| tarefas.responsavel | Sim | `20260709120000_indices_performance.sql` |
-| tarefas.data_vencimento | Sim | `20260706225833_...sql` |
-| tarefas.empresa_id | Sim | `20260709120000_indices_performance.sql` |
-| tarefas.contato_id | Sim | `20260709120000_indices_performance.sql` |
-| oportunidades.empresa_id | Sim | `20260708190000_indices_adicionais.sql` |
-| oportunidades.contato_id | Sim | `20260709120000_indices_performance.sql` |
-| oportunidades.status/etapa | Sim (`etapa`, não existe coluna `status` nesta tabela) | `20260706225833_...sql` |
-| oportunidades.responsavel | Sim | `20260709120000_indices_performance.sql` |
-| negocios.empresa_id | Sim | `20260707120000_negocios.sql` |
-| negocios.status | Sim | `20260707120000_negocios.sql` |
-| negocios.responsavel | Sim | `20260709120000_indices_performance.sql` |
-| negocios.data_prevista_fechamento | Sim | `20260709120000_indices_performance.sql` |
+| Tabela.coluna pedida              | Já proposta em migration?                              | Arquivo                                  |
+| --------------------------------- | ------------------------------------------------------ | ---------------------------------------- |
+| contatos.empresa_id               | Sim                                                    | `20260708190000_indices_adicionais.sql`  |
+| contatos.status                   | Sim                                                    | `20260706225833_...sql` (schema base)    |
+| contatos.prioridade               | Sim                                                    | `20260706225833_...sql`                  |
+| contatos.area                     | Sim                                                    | `20260708190000_indices_adicionais.sql`  |
+| contatos.senioridade              | Sim                                                    | `20260708190000_indices_adicionais.sql`  |
+| contatos.responsavel              | Sim                                                    | `20260708190000_indices_adicionais.sql`  |
+| contatos.proximo_follow_up        | Sim                                                    | `20260706225833_...sql`                  |
+| contatos.primeira_abordagem       | **Não**                                                | — (achado #10)                           |
+| contatos.nome                     | Sim                                                    | `20260708190000_indices_adicionais.sql`  |
+| contatos.linkedin                 | **Não**                                                | — (achado #10)                           |
+| contatos.email                    | Sim                                                    | `20260709120000_indices_performance.sql` |
+| contatos.canais_conversa          | Sim (GIN)                                              | `20260709120000_indices_performance.sql` |
+| empresas.nome                     | Sim                                                    | `20260708190000_indices_adicionais.sql`  |
+| empresas.status                   | Sim                                                    | `20260706225833_...sql`                  |
+| empresas.prioridade               | Sim                                                    | `20260706225833_...sql`                  |
+| empresas.responsavel              | Sim                                                    | `20260709120000_indices_performance.sql` |
+| tarefas.status                    | Sim                                                    | `20260706225833_...sql`                  |
+| tarefas.prioridade                | **Não**                                                | — (achado #10)                           |
+| tarefas.responsavel               | Sim                                                    | `20260709120000_indices_performance.sql` |
+| tarefas.data_vencimento           | Sim                                                    | `20260706225833_...sql`                  |
+| tarefas.empresa_id                | Sim                                                    | `20260709120000_indices_performance.sql` |
+| tarefas.contato_id                | Sim                                                    | `20260709120000_indices_performance.sql` |
+| oportunidades.empresa_id          | Sim                                                    | `20260708190000_indices_adicionais.sql`  |
+| oportunidades.contato_id          | Sim                                                    | `20260709120000_indices_performance.sql` |
+| oportunidades.status/etapa        | Sim (`etapa`, não existe coluna `status` nesta tabela) | `20260706225833_...sql`                  |
+| oportunidades.responsavel         | Sim                                                    | `20260709120000_indices_performance.sql` |
+| negocios.empresa_id               | Sim                                                    | `20260707120000_negocios.sql`            |
+| negocios.status                   | Sim                                                    | `20260707120000_negocios.sql`            |
+| negocios.responsavel              | Sim                                                    | `20260709120000_indices_performance.sql` |
+| negocios.data_prevista_fechamento | Sim                                                    | `20260709120000_indices_performance.sql` |
 
 **Não foi criada nenhuma migration nova nesta tarefa** — os 3 gaps (achado
 #10) são de baixo impacto e ficam propostos, não aplicados, aguardando

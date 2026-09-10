@@ -84,10 +84,9 @@ test("construirClausulaFiltroOrigem: 'all' não filtra nada", () => {
 test("construirClausulaFiltroOrigem: PRM Minitab vira ilike_or com a MESMA lista do selo", () => {
   const clausula = construirClausulaFiltroOrigem(FONTE_PRM_MINITAB);
   assert.equal(clausula.tipo, "ilike_or");
-  assert.deepEqual(
-    clausula.tipo === "ilike_or" ? [...clausula.grafias] : null,
-    [...ALIASES_FONTE_PRM_MINITAB],
-  );
+  assert.deepEqual(clausula.tipo === "ilike_or" ? [...clausula.grafias] : null, [
+    ...ALIASES_FONTE_PRM_MINITAB,
+  ]);
 });
 
 test("construirClausulaFiltroOrigem: qualquer outra fonte vira igualdade exata (nunca ilike_or)", () => {

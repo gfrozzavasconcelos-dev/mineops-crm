@@ -9,14 +9,14 @@
 
 ## Resumo executivo
 
-| # | Proposta | Resolve | Risco de NÃO fazer | Esforço | Depende de |
-|---|---|---|---|---|---|
-| **F** | Idempotência de `interacoes` | duplicata de interação entre abas/retry | **alto e crescente** — bloqueia a escrita pela extensão | Baixo | — |
-| **A** | `areas text[]` + GIN | filtro global por área adicional | **alto** — contato multi-área some do filtro hoje | Médio | — |
-| **D** | Decisões "não duplicado" | revisão de duplicados recomeçar do zero | médio — a tela é inutilizável em sessões longas | Baixo | — |
-| **C** | Aliases de empresa | alias exige editar código | médio — vínculo manual repetido | Baixo | — |
-| **B** | Segmentos globais (RPC) | indicador derivado de `interacoes` | baixo **hoje** (base vazia) | Médio | F |
-| **E** | Merge transacional | mesclagem de duplicados não existe | baixo hoje, alto depois | **Alto** | D |
+| #     | Proposta                     | Resolve                                 | Risco de NÃO fazer                                      | Esforço  | Depende de |
+| ----- | ---------------------------- | --------------------------------------- | ------------------------------------------------------- | -------- | ---------- |
+| **F** | Idempotência de `interacoes` | duplicata de interação entre abas/retry | **alto e crescente** — bloqueia a escrita pela extensão | Baixo    | —          |
+| **A** | `areas text[]` + GIN         | filtro global por área adicional        | **alto** — contato multi-área some do filtro hoje       | Médio    | —          |
+| **D** | Decisões "não duplicado"     | revisão de duplicados recomeçar do zero | médio — a tela é inutilizável em sessões longas         | Baixo    | —          |
+| **C** | Aliases de empresa           | alias exige editar código               | médio — vínculo manual repetido                         | Baixo    | —          |
+| **B** | Segmentos globais (RPC)      | indicador derivado de `interacoes`      | baixo **hoje** (base vazia)                             | Médio    | F          |
+| **E** | Merge transacional           | mesclagem de duplicados não existe      | baixo hoje, alto depois                                 | **Alto** | D          |
 
 ## Detalhe por proposta
 
@@ -28,7 +28,7 @@
 - **Risco de não fazer.** A extensão fica bloqueada indefinidamente; quando a
   adoção crescer, duplicatas aparecem no lugar onde ninguém olha.
 - **Schema.** Coluna gerada `dia_operacional date` (`at time zone
-  'America/Sao_Paulo'` literal — `data::date` é proibida, não é `IMMUTABLE`) +
+'America/Sao_Paulo'` literal — `data::date` é proibida, não é `IMMUTABLE`) +
   índice único parcial `(contato_id, tipo, dia_operacional)`.
 - **RLS.** Não muda. Índice é global e independe de policy.
 - **Compatibilidade.** Tabela vazia hoje — migration instantânea, sem limpeza.
@@ -48,7 +48,7 @@
   do filtro de Projetos. A UI já avisa (commit `9ff5116`), mas avisar não
   resolve.
 - **Schema.** `areas text[]` + `areas_manuais text[]`, ambos `not null default
-  '{}'`, + índice GIN. `area` preservada como principal.
+'{}'`, + índice GIN. `area` preservada como principal.
 - **RLS.** Não muda.
 - **Compatibilidade.** Backfill copia `area` para `areas`. **Não** roda o
   classificador e **não** preenche `areas_manuais` — preencher inventaria origem.
@@ -80,7 +80,7 @@
   deploy.
 - **Risco de não fazer.** Vínculo manual repetido para a mesma empresa.
 - **Schema.** Tabela `empresa_aliases (alias_chave, empresa_id, confirmado_por,
-  confirmado_em)`.
+confirmado_em)`.
 - **RLS.** Mesma policy.
 - **Rollback.** `drop table`; volta ao mecanismo em código.
 - **Esforço.** Baixo. **Faz par natural com D** (mesma tela, mesma natureza de

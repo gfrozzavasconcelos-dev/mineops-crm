@@ -18,6 +18,7 @@
 ## Tabela: `responsaveis`
 
 Colunas:
+
 - `id`: uuid, primary key (default gerado automaticamente)
 - `nome`: text, obrigatório
 - `email`: text
@@ -33,6 +34,7 @@ Relacionamentos: referenciada por `empresas`, `contatos`, `interacoes`, `tarefas
 ## Tabela: `empresas`
 
 Colunas:
+
 - `id`: uuid, primary key
 - `nome`: text, obrigatório
 - `nome_normalizado`: text (gerado automaticamente a partir de `nome`, somente leitura, único)
@@ -59,6 +61,7 @@ Relacionamentos: `responsavel_id` → `responsaveis.id`. Referenciada por `conta
 ## Tabela: `contatos`
 
 Colunas:
+
 - `id`: uuid, primary key
 - `nome`: text, obrigatório
 - `empresa_id`: uuid, relacionamento com `empresas.id`
@@ -100,6 +103,7 @@ Referenciada por `interacoes`, `tarefas`, `oportunidades`, `negocios_contatos` (
 ## Tabela: `interacoes`
 
 Colunas:
+
 - `id`: uuid, primary key
 - `contato_id`: uuid, relacionamento com `contatos.id`
 - `empresa_id`: uuid, relacionamento com `empresas.id`
@@ -122,6 +126,7 @@ Relacionamentos: `contato_id` → `contatos.id`; `empresa_id` → `empresas.id`;
 ## Tabela: `tarefas`
 
 Colunas:
+
 - `id`: uuid, primary key
 - `titulo`: text, obrigatório
 - `tipo`: text
@@ -144,6 +149,7 @@ Relacionamentos: `contato_id` → `contatos.id`; `empresa_id` → `empresas.id`;
 ## Tabela: `oportunidades`
 
 Colunas:
+
 - `id`: uuid, primary key
 - `nome`: text, obrigatório
 - `empresa_id`: uuid, relacionamento com `empresas.id`
@@ -167,6 +173,7 @@ Relacionamentos: `empresa_id` → `empresas.id`; `contato_id` → `contatos.id`;
 ## Tabela: `negocios`
 
 Colunas:
+
 - `id`: uuid, primary key
 - `nome`: text, obrigatório
 - `empresa_id`: uuid, relacionamento com `empresas.id`
@@ -204,6 +211,7 @@ Referenciada por `negocios_contatos` (via `negocio_id`).
 Tabela de junção N:N entre `negocios` e `contatos`.
 
 Colunas:
+
 - `id`: uuid, primary key
 - `negocio_id`: uuid, obrigatório, relacionamento com `negocios.id`
 - `contato_id`: uuid, obrigatório, relacionamento com `contatos.id`
@@ -217,6 +225,7 @@ Par (`negocio_id`, `contato_id`) é único.
 ## Tabela: `modelos_mensagem`
 
 Colunas:
+
 - `id`: uuid, primary key
 - `nome`: text, obrigatório
 - `tipo`: text
@@ -234,6 +243,7 @@ Relacionamentos: nenhum (tabela independente).
 ## Tabela: `config_listas`
 
 Colunas:
+
 - `id`: uuid, primary key
 - `tipo`: text, obrigatório (ex.: segmento, área, fonte, tag, status)
 - `valor`: text, obrigatório

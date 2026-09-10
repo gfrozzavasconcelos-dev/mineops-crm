@@ -349,7 +349,7 @@ test("invalidarCacheContatos invalida as TRÊS chaves de contatos do Dashboard (
   assert.match(
     fonte,
     /\["dashboard",\s*"agregados"\]/,
-    "invalidarCacheContatos precisa invalidar [\"dashboard\",\"agregados\"] — sem isso o card Contatos do Dashboard fica desatualizado após excluir/importar/mudar status",
+    'invalidarCacheContatos precisa invalidar ["dashboard","agregados"] — sem isso o card Contatos do Dashboard fica desatualizado após excluir/importar/mudar status',
   );
 });
 
