@@ -182,10 +182,12 @@ export function primeiroNome(nome?: string | null): string {
  * mudança. As variantes SEM_EMPRESA/SEM_NOME abaixo repetem exatamente esta
  * mensagem, mudando só a menção à empresa/ao nome, porque são fallback de
  * dado ausente da MESMA ação ("Copiar convite") — nunca uma segunda
- * mensagem de produto. EN/ES NÃO fazem parte desta revisão — permanecem a
- * adaptação comercial já existente, nunca tocadas aqui. Continua variando
- * por IDIOMA — a mesma detecção usada para `mensagemPrimeiroContato`
- * (`detectarIdiomaContato`, inclui heurística de cargo em inglês).
+ * mensagem de produto. EN/ES (revisão de 2026-09-10, texto aprovado pelo
+ * usuário) agora são TRADUÇÃO FIEL deste texto PT — mesmo conteúdo, mesma
+ * ordem lógica, mesmo CTA; nenhuma "adaptação comercial" própria por idioma.
+ * Continua variando por IDIOMA — a mesma detecção usada para
+ * `mensagemPrimeiroContato` (`detectarIdiomaContato`, inclui heurística de
+ * cargo em inglês).
  *
  * `{NOME}`/`{EMPRESA}` são os únicos parâmetros (ver `interpolarTemplateSimples`
  * abaixo). Mesmos textos exatos são reaproveitados pela extensão Chrome —
@@ -197,29 +199,29 @@ export const TEMPLATE_MENSAGEM_CONEXAO_PADRAO: Record<Idioma, string> = {
   Português:
     "Olá, {NOME}! Vi sua atuação na {EMPRESA} e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   Espanhol:
-    "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en {EMPRESA} y me gustaría conectar.",
+    "¡Hola, {NOME}! Vi su trayectoria en {EMPRESA} y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
   Inglês:
-    "Hello, {NOME}! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at {EMPRESA} and would like to connect.",
+    "Hello, {NOME}! I saw your work at {EMPRESA} and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
 };
 
-/** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (nunca inventa um nome de empresa nem deixa "na {EMPRESA}" em branco). */
+/** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (nunca inventa um nome de empresa nem deixa "na {EMPRESA}" em branco). EN/ES traduzem fielmente a variante PT (mesma troca "na {EMPRESA}" -> "profissional" feita nos 3 idiomas). */
 export const TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA: Record<Idioma, string> = {
   Português:
     "Olá, {NOME}! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   Espanhol:
-    "¡Hola, {NOME}! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
+    "¡Hola, {NOME}! Vi su trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
   Inglês:
-    "Hello, {NOME}! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your professional work and would like to connect.",
+    "Hello, {NOME}! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
 };
 
-/** Mesmo texto por idioma, sem nome NEM empresa — fallback defensivo (contato sem nome não deveria existir na prática; `contatos.nome` é obrigatório). Nunca usado por `gerarMensagemConexaoPadrao` (que devolve `null` neste caso) — só por `gerarMensagensSugeridasContato`, cujo contrato de retorno exige uma `string`. Exportado para sincronizar com a extensão (mesmo padrão dos demais templates). */
+/** Mesmo texto por idioma, sem nome NEM empresa — fallback defensivo (contato sem nome não deveria existir na prática; `contatos.nome` é obrigatório). Nunca usado por `gerarMensagemConexaoPadrao` (que devolve `null` neste caso) — só por `gerarMensagensSugeridasContato`, cujo contrato de retorno exige uma `string`. Exportado para sincronizar com a extensão (mesmo padrão dos demais templates). EN/ES traduzem fielmente a variante PT. */
 export const TEMPLATE_MENSAGEM_CONEXAO_SEM_NOME: Record<Idioma, string> = {
   Português:
     "Olá! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
   Espanhol:
-    "¡Hola! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria profesional y me gustaría conectar.",
+    "¡Hola! Vi su trayectoria profesional y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
   Inglês:
-    "Hello! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your professional work and would like to connect.",
+    "Hello! I saw your professional work and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
 };
 
 /**
@@ -300,37 +302,39 @@ export function gerarMensagemConexaoPadrao(
  * SEM_EMPRESA/SEM_NOME abaixo repetem exatamente esta mensagem, mudando só a
  * menção à empresa/ao nome, porque são fallback de dado ausente da MESMA
  * ação ("Copiar abordagem") — nunca uma segunda mensagem de produto. EN/ES
- * NÃO fazem parte desta revisão — permanecem a adaptação comercial já
- * existente, nunca tocada aqui. Interpola `{NOME}`/`{EMPRESA}`, mesmo padrão
- * de `TEMPLATE_MENSAGEM_CONEXAO_PADRAO`.
+ * (revisão de 2026-09-10, texto aprovado pelo usuário) agora são TRADUÇÃO
+ * FIEL deste texto PT — mesma saudação ("Bom dia" -> "Good morning"/"Buenos
+ * días", não mais "Good afternoon"/"Buenas tardes"), mesmo conteúdo, mesmo
+ * fechamento; nenhuma "adaptação comercial" própria por idioma. Interpola
+ * `{NOME}`/`{EMPRESA}`, mesmo padrão de `TEMPLATE_MENSAGEM_CONEXAO_PADRAO`.
  */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO: Record<Idioma, string> = {
   Português:
     "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto da {EMPRESA} e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   Espanhol:
-    "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector y de {EMPRESA}, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
+    "¡Buenos días, {NOME}! Gracias por la conexión. He estado siguiendo el contexto de {EMPRESA} y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
   Inglês:
-    "Good afternoon, {NOME}! Thank you for connecting. Following the context of the industry and of {EMPRESA}, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you.",
+    "Good morning, {NOME}! Thank you for connecting. I've been following the context of {EMPRESA} and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!",
 };
 
-/** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (mesmo tratamento de TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA). */
+/** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (mesmo tratamento de TEMPLATE_MENSAGEM_CONEXAO_SEM_EMPRESA). EN/ES traduzem fielmente a variante PT ("da {EMPRESA}" -> "do setor"). */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA: Record<Idioma, string> = {
   Português:
     "Bom dia, {NOME}! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   Espanhol:
-    "¡Buenas tardes, {NOME}! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
+    "¡Buenos días, {NOME}! Gracias por la conexión. He estado siguiendo el contexto del sector y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
   Inglês:
-    "Good afternoon, {NOME}! Thank you for connecting. Following the context of the industry, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you.",
+    "Good morning, {NOME}! Thank you for connecting. I've been following the context of the sector and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!",
 };
 
-/** Mesmo texto por idioma, sem nome NEM empresa — fallback defensivo (mesmo tratamento de TEMPLATE_MENSAGEM_CONEXAO_SEM_NOME, nunca usado por gerarMensagemPrimeiroContato, só por gerarMensagensSugeridasContato). */
+/** Mesmo texto por idioma, sem nome NEM empresa — fallback defensivo (mesmo tratamento de TEMPLATE_MENSAGEM_CONEXAO_SEM_NOME, nunca usado por gerarMensagemPrimeiroContato, só por gerarMensagensSugeridasContato). EN/ES traduzem fielmente a variante PT. */
 export const TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_NOME: Record<Idioma, string> = {
   Português:
     "Bom dia! Obrigado pela conexão. Tenho acompanhado o contexto do setor e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   Espanhol:
-    "¡Buenas tardes! Gracias por la conexión. Siguiendo el contexto del sector, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
+    "¡Buenos días! Gracias por la conexión. He estado siguiendo el contexto del sector y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
   Inglês:
-    "Good afternoon! Thank you for connecting. Following the context of the industry, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you.",
+    "Good morning! Thank you for connecting. I've been following the context of the sector and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!",
 };
 
 /**
@@ -359,27 +363,29 @@ export function gerarMensagemPrimeiroContato(
  * referências de mercado) — preservado literalmente: nenhuma empresa de
  * referência (Cargill/BAMIN/CBA/Arcelor Mittal), nenhuma palavra/pontuação
  * alterada (ver `mensagens.test.ts`, caso de referência Diego/Aegea
- * Saneamento, que trava esse texto exato). EN/ES NÃO fazem parte desta
- * correção — permanecem a adaptação comercial já existente, nunca tocada
- * aqui. Botão "Copiar Convite Reunião" na extensão.
+ * Saneamento, que trava esse texto exato). EN/ES (revisão de 2026-09-10,
+ * texto aprovado pelo usuário) agora são TRADUÇÃO FIEL deste texto PT — as
+ * referências de mercado (Cargill/BAMIN/CBA/ArcelorMittal) que EN/ES tinham
+ * como "adaptação comercial" própria SAÍRAM, porque não existem em PT.
+ * Botão "Copiar Convite Reunião" na extensão.
  */
 export const TEMPLATE_MENSAGEM_CONVITE_REUNIAO: Record<Idioma, string> = {
   Português:
     "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a {EMPRESA} a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
   Espanhol:
-    "Buenos días, {NOME}. En EC Projetos, utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas como {EMPRESA} a evaluar capacidad y apoyar decisiones en la implantación de proyectos, la expansión y el dimensionamiento de recursos. Trabajamos con players del mercado como Cargill, BAMIN, CBA y ArcelorMittal. ¿Le interesaría una breve conversación para presentarle la utilidad de SIMUL8 en su contexto?",
+    "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operativas que ayudan a empresas como {EMPRESA} a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tiene interés en una breve conversación para que pueda presentarle la utilidad de SIMUL8 en su contexto?",
   Inglês:
-    "Good morning, {NOME}. At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like {EMPRESA} assess capacity and support decisions on project implementation, expansion, and resource sizing. We've worked with market players such as Cargill, BAMIN, CBA, and ArcelorMittal. Would you be interested in a brief conversation so I can show you how SIMUL8 could apply to your context?",
+    "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like {EMPRESA} assess capacity and support decisions related to project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the usefulness of SIMUL8 in your context?",
 };
 
-/** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (mesmo tratamento de TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA). PT generaliza "empresas como a {EMPRESA}" para "empresas de diversos segmentos" — nunca inventa nome de empresa. */
+/** Mesmo texto por idioma, sem menção a empresa — usado quando a empresa não pôde ser resolvida (mesmo tratamento de TEMPLATE_MENSAGEM_PRIMEIRO_CONTATO_SEM_EMPRESA). PT generaliza "empresas como a {EMPRESA}" para "empresas de diversos segmentos" — nunca inventa nome de empresa. EN/ES traduzem fielmente a variante PT. */
 export const TEMPLATE_MENSAGEM_CONVITE_REUNIAO_SEM_EMPRESA: Record<Idioma, string> = {
   Português:
     "Boa tarde, {NOME}! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas de diversos segmentos a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
   Espanhol:
-    "Buenos días, {NOME}. En EC Projetos, utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas de diversos sectores a evaluar capacidad y apoyar decisiones en la implantación de proyectos, la expansión y el dimensionamiento de recursos. Trabajamos con players del mercado como Cargill, BAMIN, CBA y ArcelorMittal. ¿Le interesaría una breve conversación para presentarle la utilidad de SIMUL8 en su contexto?",
+    "¡Buenas tardes, {NOME}! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operativas que ayudan a empresas de diversos sectores a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tiene interés en una breve conversación para que pueda presentarle la utilidad de SIMUL8 en su contexto?",
   Inglês:
-    "Good morning, {NOME}. At EC Projetos, we use SIMUL8 to develop operational simulations that help companies across different sectors assess capacity and support decisions on project implementation, expansion, and resource sizing. We've worked with market players such as Cargill, BAMIN, CBA, and ArcelorMittal. Would you be interested in a brief conversation so I can show you how SIMUL8 could apply to your context?",
+    "Good afternoon, {NOME}! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies from different sectors assess capacity and support decisions related to project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the usefulness of SIMUL8 in your context?",
 };
 
 /**

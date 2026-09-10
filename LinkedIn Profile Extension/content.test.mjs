@@ -3528,7 +3528,7 @@ test("mensagemConexaoAtual: usa o idioma sugerido automaticamente (cargo em ingl
   };
   assert.equal(
     sandbox.mensagemConexaoAtual(),
-    "Hello, Adrien! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at BESIX and would like to connect.",
+    "Hello, Adrien! I saw your work at BESIX and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
   );
 });
 
@@ -3550,7 +3550,7 @@ test("onCopiarConviteClick: copia no idioma escolhido manualmente (Espanhol), me
   await sandbox.onCopiarConviteClick();
   assert.equal(
     textoCopiado,
-    "¡Hola, Adrien! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en BESIX y me gustaría conectar.",
+    "¡Hola, Adrien! Vi su trayectoria en BESIX y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
   );
 });
 
@@ -3754,7 +3754,7 @@ test("mensagemConviteReuniaoAtual: sugere idioma automaticamente pelo cargo, IGU
     empresas: { nome: "BESIX" },
     cargo: "Technical Office Engineer | BESIX ECAM - KUL - ICHEC",
   };
-  assert.match(sandbox.mensagemConviteReuniaoAtual(), /^Good morning, Adrien\./);
+  assert.match(sandbox.mensagemConviteReuniaoAtual(), /^Good afternoon, Adrien!/);
 });
 
 test("onCopiarConviteReuniaoClick: copia exatamente a mensagem do perfil atual no idioma escolhido manualmente (Espanhol), nunca envia mensagem ao background", async () => {
@@ -3774,7 +3774,7 @@ test("onCopiarConviteReuniaoClick: copia exatamente a mensagem do perfil atual n
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   sandbox.onConviteReuniaoIdiomaChange({ target: { value: "Espanhol" } });
   await sandbox.onCopiarConviteReuniaoClick();
-  assert.match(textoCopiado, /^Buenos días, Adrien\./);
+  assert.match(textoCopiado, /^¡Buenas tardes, Adrien!/);
   assert.equal(chamadasBackground, 0);
 });
 

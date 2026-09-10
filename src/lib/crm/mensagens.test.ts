@@ -100,10 +100,8 @@ test("gerarMensagensSugeridasContato: mensagemConexao varia por idioma — mesmo
   const es = gerarMensagensSugeridasContato({ nome: "João Silva", empresa: "Vale" }, "Espanhol");
   assert.notEqual(pt.mensagemConexao, en.mensagemConexao);
   assert.notEqual(pt.mensagemConexao, es.mensagemConexao);
-  assert.match(en.mensagemConexao, /Hello, João! I'm with EC Projetos/);
-  assert.match(en.mensagemConexao, /work at Vale/);
-  assert.match(es.mensagemConexao, /¡Hola, João! Soy de EC Projetos/);
-  assert.match(es.mensagemConexao, /trayectoria en Vale/);
+  assert.match(en.mensagemConexao, /Hello, João! I saw your work at Vale/);
+  assert.match(es.mensagemConexao, /¡Hola, João! Vi su trayectoria en Vale/);
   assert.equal(en.idioma, "Inglês");
   assert.notEqual(en.mensagemPrimeiroContato, pt.mensagemPrimeiroContato);
 });
@@ -172,11 +170,11 @@ test("gerarMensagemConexaoPadrao: mesmo caso, em Inglês e Espanhol — conteúd
   const es = gerarMensagemConexaoPadrao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Espanhol");
   assert.equal(
     en,
-    "Hello, Adrien! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at BESIX and would like to connect.",
+    "Hello, Adrien! I saw your work at BESIX and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
   );
   assert.equal(
     es,
-    "¡Hola, Adrien! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en BESIX y me gustaría conectar.",
+    "¡Hola, Adrien! Vi su trayectoria en BESIX y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
   );
 });
 
@@ -261,9 +259,9 @@ test("gerarMensagemPrimeiroContato: TESTE EXATO do produto — Diego / Aegea San
 test("gerarMensagemPrimeiroContato: mesmo caso, em Inglês e Espanhol — conteúdo equivalente, idioma correto", () => {
   const en = gerarMensagemPrimeiroContato({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Inglês");
   const es = gerarMensagemPrimeiroContato({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Espanhol");
-  assert.match(en ?? "", /^Good afternoon, Adrien!/);
+  assert.match(en ?? "", /^Good morning, Adrien!/);
   assert.match(en ?? "", /of BESIX/);
-  assert.match(es ?? "", /^¡Buenas tardes, Adrien!/);
+  assert.match(es ?? "", /^¡Buenos días, Adrien!/);
   assert.match(es ?? "", /de BESIX/);
 });
 
@@ -344,12 +342,10 @@ test("gerarMensagemConviteReuniao: TESTE EXATO do produto — Diego / Aegea Sane
 test("gerarMensagemConviteReuniao: mesmo caso, em Inglês e Espanhol — conteúdo equivalente, idioma correto", () => {
   const en = gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Inglês");
   const es = gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Espanhol");
-  assert.match(en ?? "", /^Good morning, Adrien\./);
+  assert.match(en ?? "", /^Good afternoon, Adrien!/);
   assert.match(en ?? "", /like BESIX/);
-  assert.match(en ?? "", /Cargill, BAMIN, CBA, and ArcelorMittal/);
-  assert.match(es ?? "", /^Buenos días, Adrien\./);
+  assert.match(es ?? "", /^¡Buenas tardes, Adrien!/);
   assert.match(es ?? "", /como BESIX/);
-  assert.match(es ?? "", /Cargill, BAMIN, CBA y ArcelorMittal/);
 });
 
 test("gerarMensagemConviteReuniao: usa só o primeiro nome, nunca o nome completo", () => {
@@ -385,14 +381,18 @@ test("gerarMensagemConviteReuniao: PT NUNCA cita empresas de referência (Cargil
   }
 });
 
-test("gerarMensagemConviteReuniao: EN/ES continuam com as referências de mercado já existentes (não fazem parte desta correção)", () => {
+// Revisão de 2026-09-10: EN/ES viraram TRADUÇÃO FIEL do PT (que nunca citou
+// essas empresas) — a antiga "adaptação comercial" que mantinha Cargill/
+// BAMIN/CBA/ArcelorMittal só em EN/ES foi removida; equivalência de conteúdo
+// com PT agora vale para os 3 idiomas, não só para PT.
+test("gerarMensagemConviteReuniao: EN/ES NUNCA citam empresas de referência (Cargill/BAMIN/CBA/ArcelorMittal) — mesma regra do PT, tradução fiel", () => {
   const en =
     gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Inglês") ?? "";
   const es =
     gerarMensagemConviteReuniao({ nome: "Adrien Vlieghe", empresa: "BESIX" }, "Espanhol") ?? "";
   for (const player of ["Cargill", "BAMIN", "CBA", "ArcelorMittal"]) {
-    assert.ok(en.includes(player), `EN esperava "${player}"`);
-    assert.ok(es.includes(player), `ES esperava "${player}"`);
+    assert.ok(!en.includes(player), `EN não deveria mais citar "${player}"`);
+    assert.ok(!es.includes(player), `ES não deveria mais citar "${player}"`);
   }
 });
 

@@ -144,9 +144,9 @@ test("caso de referência do produto (Adrien Vlieghe / BESIX) nos 3 idiomas: CRM
     Português:
       "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
     Inglês:
-      "Hello, Adrien! I'm with EC Projetos, SIMUL8's partner in Latin America. We use operational simulation to support capacity, implementation, and expansion decisions — I saw your work at BESIX and would like to connect.",
+      "Hello, Adrien! I saw your work at BESIX and would like to introduce myself. I represent EC Projetos, SIMUL8's official partner in Latin America, a simulation software from Minitab. Simulation helps identify bottlenecks, test scenarios, and support decisions. Can we connect?",
     Espanhol:
-      "¡Hola, Adrien! Soy de EC Projetos, partner de SIMUL8 en América Latina. Usamos simulación operacional para apoyar decisiones de capacidad, implantación y expansión — vi tu trayectoria en BESIX y me gustaría conectar.",
+      "¡Hola, Adrien! Vi su trayectoria en BESIX y me gustaría presentarme. Represento a EC Projetos, socio oficial de SIMUL8 en América Latina, software de simulación de Minitab. La simulación ayuda a identificar cuellos de botella, probar escenarios y apoyar decisiones. ¿Podemos conectar?",
   };
   for (const idioma of IDIOMAS_DISPONIVEIS) {
     assert.equal(
@@ -174,9 +174,9 @@ test("(2026-08-20) caso de referência do produto (Adrien Vlieghe / BESIX) para 
     Português:
       "Bom dia, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
     Inglês:
-      "Good afternoon, Adrien! Thank you for connecting. Following the context of the industry and of BESIX, I believe operational simulation with SIMUL8 can help assess capacity and support decisions on implementation, expansion, and resource sizing. I'm happy to share more whenever it makes sense for you.",
+      "Good morning, Adrien! Thank you for connecting. I've been following the context of BESIX and believe we can add value by sharing our knowledge over time. I'd like to take the opportunity to share a brief material about SIMUL8, which we use to simulate operations, queues and inventories, assess capacity, size resources, and support decisions related to project implementation and expansion. If it makes sense, I'm available to talk. All the best!",
     Espanhol:
-      "¡Buenas tardes, Adrien! Gracias por la conexión. Siguiendo el contexto del sector y de BESIX, creo que la simulación operacional con SIMUL8 puede ayudar a evaluar capacidad y apoyar decisiones de implantación, expansión y dimensionamiento de recursos. Quedo a disposición para compartir más cuando tenga sentido para usted.",
+      "¡Buenos días, Adrien! Gracias por la conexión. He estado siguiendo el contexto de BESIX y creo que podemos aportar nuestros conocimientos a lo largo del tiempo. Aprovecho para compartir un breve material sobre SIMUL8, que utilizamos para simular operaciones, colas e inventarios, evaluar capacidad, dimensionar recursos y apoyar decisiones de implantación y expansión de proyectos. Si tiene sentido, quedo a disposición para conversar. ¡Hasta luego!",
   };
   for (const idioma of IDIOMAS_DISPONIVEIS) {
     assert.equal(
@@ -213,9 +213,9 @@ test('(2026-09-02) caso de referência do produto (Adrien Vlieghe / BESIX) para 
     Português:
       "Boa tarde, Adrien! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a BESIX a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
     Inglês:
-      "Good morning, Adrien. At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like BESIX assess capacity and support decisions on project implementation, expansion, and resource sizing. We've worked with market players such as Cargill, BAMIN, CBA, and ArcelorMittal. Would you be interested in a brief conversation so I can show you how SIMUL8 could apply to your context?",
+      "Good afternoon, Adrien! At EC Projetos, we use SIMUL8 to develop operational simulations that help companies like BESIX assess capacity and support decisions related to project implementation, expansion, and resource sizing. Would you be interested in a brief conversation so I can present the usefulness of SIMUL8 in your context?",
     Espanhol:
-      "Buenos días, Adrien. En EC Projetos, utilizamos SIMUL8 para desarrollar simulaciones operacionales que ayudan a empresas como BESIX a evaluar capacidad y apoyar decisiones en la implantación de proyectos, la expansión y el dimensionamiento de recursos. Trabajamos con players del mercado como Cargill, BAMIN, CBA y ArcelorMittal. ¿Le interesaría una breve conversación para presentarle la utilidad de SIMUL8 en su contexto?",
+      "¡Buenas tardes, Adrien! En EC Projetos utilizamos SIMUL8 para desarrollar simulaciones operativas que ayudan a empresas como BESIX a evaluar capacidad y apoyar decisiones en la implantación de proyectos, expansión y dimensionamiento de recursos. ¿Tiene interés en una breve conversación para que pueda presentarle la utilidad de SIMUL8 en su contexto?",
   };
   for (const idioma of IDIOMAS_DISPONIVEIS) {
     assert.equal(
