@@ -37,49 +37,43 @@ respondeu em ~10 s criando um Production Deployment com
 Consolidar os dois repositórios num só é uma decisão pendente do usuário — até
 lá, **sempre empurrar para `ecp`**.
 
-## Estado atual — bloqueio aberto (2026-09-05)
+## Estado atual — FLUXO ATIVO (confirmado em 2026-09-10)
 
-O fluxo acima **ainda não está ativo**. Dois problemas independentes, ambos do
-lado da plataforma/conta — nenhum no código:
+O fluxo alvo do topo deste arquivo **está funcionando**. Push em `main` para
+`ecp` gera Production Deployment automaticamente, sem painel e sem CLI.
 
-### 1. Deployments retornam `readyState: BLOCKED`
+Evidência da release de 2026-09-10 (`5dcd588..d33b5a6`, 34 commits,
+fast-forward puro nos dois remotos):
 
-Qualquer deployment, por qualquer método (CLI ou Git), nasce `BLOCKED`:
-`createdAt` e o `readyStateAt` do build são o mesmo instante, `output: []`,
-build de 0 ms. Não é falha de build, fila nem timeout — a Vercel recusa
-processar na criação.
+- `crm.ecprojetos.com.br` respondeu HTTP 200 (`Server: Vercel`) antes e depois;
+- o bundle trocou em produção logo após o push — os hashes de CSS servidos
+  (`index-CizuVCBb.css`, `styles-XE_RKHkG.css`) batem EXATAMENTE com os do
+  build local do mesmo commit, o que prova qual commit está publicado sem
+  precisar de token nem de painel;
+- o hash do JS de entrada difere de propósito (`vercel` vs.
+  `cloudflare-module`, ver dual-target em Build abaixo) — CSS é independente
+  de preset, por isso é o sinal confiável para conferir a release;
+- 16 rotas verificadas em produção, todas HTTP 200; gate de autenticação
+  levando ao `/login` em todas as protegidas; login renderizando.
 
-A CLI não expõe o motivo literal (`vercel inspect --json` mostra só o estado).
-**Ele aparece no painel**, normalmente como aviso no team/projeto. Causas
-típicas: limite de plano atingido, uso comercial detectado em plano Hobby,
-cobrança pendente ou conta em revisão.
+### O bloqueio `readyState: BLOCKED` foi resolvido
 
-→ Ação: abrir o painel do team **ECProjetos** → Settings/Billing e o Inspect de
-um deployment, e resolver o que estiver sinalizado.
+Entre 2026-09-05 e 2026-09-10 todo deployment nascia `BLOCKED` (build de 0 ms,
+`output: []`) — problema de plataforma/conta, nunca de código, resolvido do
+lado da conta ECProjetos. Registrado aqui porque a causa é invisível na CLI
+(`vercel inspect --json` só mostra o estado) e o sintoma pode voltar se o
+plano/cobrança mudar: se um push deixar de publicar e a CLI mostrar `BLOCKED`,
+o lugar de olhar é Settings/Billing do team, não o repositório.
 
-### 2. ~~Git Integration~~ — RESOLVIDO
+### Achado aberto (não bloqueia deploy)
 
-A integração está conectada a `ECProjetos/mineops-crm` e **funciona**: o push
-em `main` cria Production Deployment automaticamente, com o commit e o autor
-corretos. O `vercel git connect` falhava antes porque eu tentava conectar o
-repositório errado (`gfrozzavasconcelos-dev/…`), ao qual o GitHub App da Vercel
-de fato não tem acesso.
-
-Sobre autoria: o objeto Git está correto (`git cat-file -p <sha>` →
-`gfrozzavasconcelos-dev <gfrozzavasconcelos@gmail.com>`) e a Vercel associou
-`githubCommitAuthorLogin = gfrozzavasconcelos-dev`. **Nunca reescrever
-histórico por causa de e-mail exibido em painel.**
-
-## Depois de destravar a conta
-
-`git push ecp main` já basta — a Production nasce sozinha. A CLI deixa de ser
-necessária.
-
-## CLI — só como exceção
-
-`vercel deploy --prod` fica reservado a recuperação/diagnóstico, nunca como
-release cotidiano. Enquanto o item 1 acima não for resolvido, ela também não
-funciona (o deployment nasce `BLOCKED`).
+Visitante anônimo em `/` dispara `POST /rest/v1/rpc/dashboard_valores_distintos`
+antes de o redirect para `/login` acontecer, e a RLS responde 401. É benigno —
+nenhum dado é exposto (foi a RLS fazendo o trabalho dela) e o usuário chega ao
+login normalmente —, mas é uma requisição desperdiçada e um 401 no console em
+toda visita anônima. Causa: a `useQuery` de `["dashboard","agregados"]` em
+`src/routes/index.tsx` não tem `enabled` amarrado à sessão. Corrigir é mudança
+de código da aplicação, fora do escopo de um ciclo de deploy.
 
 ## Build
 
