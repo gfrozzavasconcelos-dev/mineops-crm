@@ -28,7 +28,7 @@ import {
 import { hojeISO } from "@/lib/crm/atividades";
 import { STATUS_NEGOCIO_EM_ABERTO } from "@/lib/crm/negocios";
 import { comSelectCorrecaoTransicaoStatus } from "@/lib/crm/schemaFlags";
-import { useHistoricoTransicoes } from "@/hooks/useHistoricoTransicoes";
+import { useHistoricoTransicoesDeContatos } from "@/hooks/useHistoricoTransicoes";
 import { ETAPAS_ATIVIDADE_OPORTUNIDADE } from "@/hooks/useAtividadesData";
 import {
   construirParametrosDashboardAgregado,
@@ -69,9 +69,11 @@ const SEM_CONTATOS: readonly ContatoMin[] = Object.freeze([]);
  * Duas consultas independentes: `contatosQ` (só id+status, para
  * Convites/Perdidos) e `agregadosQ` (todo o resto — 1 RPC de 2 chamadas:
  * domínio real de valores + agregação). Uma falha em `agregadosQ` nunca
- * derruba os 2 cards que só dependem de `contatosQ`+`historicoQ` (Convites
- * enviados/Perdidos após agendamento), e vice-versa — mesmo princípio de
+ * derruba os cards que não dependem dela, e vice-versa — mesmo princípio de
  * isolamento por card já usado antes (QueryState/KpiCard abaixo).
+ * "Convites enviados" depende só de `contatosQ`; "Perdidos após agendamento"
+ * depende de `contatosQ` + do histórico estreitado por contato
+ * (`useHistoricoTransicoesDeContatos`, auditoria de 2026-09-10).
  */
 // Chaves em array ["dashboard", "<entidade>"] (em vez de uma string só
 // "dashboard-<entidade>") de propósito: assim, qc.invalidateQueries({ queryKey:
@@ -325,20 +327,30 @@ function Dashboard() {
     if (historicoFalhou) historicoQ.refetch();
   };
 
-  // Histórico de transições — usado só por "Convites enviados"/"Perdidos após
-  // agendamento" (estoque acumulado, precisa da SEQUÊNCIA real de eventos, não
-  // uma contagem simples — por isso não foi movido para dashboard_kpis_agregados,
-  // ver dashboardAgregacao.ts). Buscado por completo. NUNCA MAIS cabe numa
-  // única página de 1000 (achado desta auditoria de performance, medido ao
-  // vivo: já passa de 1000 linhas, 2 páginas) — o comentário anterior (2026-
-  // 08-22) ficou desatualizado com o crescimento real da tabela; corrigido
-  // aqui e por isso ganhou `parallelCount` (mesmo critério de Contatos/
-  // Atividades: dataset grande o bastante para valer a contagem isolada).
-  // FONTE ÚNICA compartilhada com Indicadores Comerciais e "Estágio do funil"
-  // (auditoria de fechamento, 2026-09-05): as três telas faziam a MESMA
-  // varredura completa desta tabela sob chaves diferentes — ver
-  // src/hooks/useHistoricoTransicoes.ts.
-  const historicoQ = useHistoricoTransicoes();
+  // Histórico de transições — usado SÓ por "Perdidos após agendamento"
+  // (pergunta genuinamente histórica: precisa da SEQUÊNCIA real de eventos,
+  // não de uma contagem simples — por isso não está em
+  // dashboard_kpis_agregados, ver dashboardAgregacao.ts).
+  //
+  // ESTREITADO POR CONTATO (auditoria técnica, 2026-09-10, medido no banco
+  // vivo): antes esta tela usava `useHistoricoTransicoes()`, a varredura
+  // COMPLETA da tabela — 2.444 linhas / ~760 KB em 3 requisições — para um
+  // indicador que, por definição, só olha os contatos hoje em "Perdido" (29
+  // de 3.449, 0,84% da base). 96% do que era baixado ia direto para o lixo, e
+  // o custo crescia com a tabela, não com a pergunta. Agora busca só o
+  // histórico desses contatos: 96 linhas / ~30 KB em 1 requisição, MESMO
+  // resultado (14 = 14, conferido com dado real antes da troca).
+  //
+  // A régua NÃO mudou de lugar: `agruparHistoricoPorContato` +
+  // `filtrarContatosQueAlcancaramEtapa` continuam sendo a única fonte da
+  // regra (indicadores.ts) — só recebem menos linhas. Ver
+  // `useHistoricoTransicoesDeContatos` para o porquê de não ser uma RPC
+  // agregada e para a troca aceita em quem navega para Indicadores.
+  const idsPerdidos = useMemo(
+    () => contatos.filter((c) => c.status === "Perdido").map((c) => c.id),
+    [contatos],
+  );
+  const historicoQ = useHistoricoTransicoesDeContatos(idsPerdidos);
   const historicoFalhou = historicoQ.isError;
   const historicoCarregando = historicoQ.isLoading;
   const sequenciasPorContato = useMemo(() => {
@@ -523,8 +535,14 @@ function Dashboard() {
           label="Convites enviados"
           value={convitesEnviados}
           to="/convites-enviados"
-          error={contatosFalhou || historicoFalhou}
-          loading={contatosCarregando || historicoCarregando}
+          // Só `contatosQ` (auditoria técnica, 2026-09-10): este card passou a
+          // depender exclusivamente do status ATUAL na revisão de 2026-09-04
+          // (`contatoContaNaEtapaAtual`, sem histórico), mas as flags de
+          // erro/carregando continuaram citando o histórico — uma falha em
+          // `historico_transicoes_status` mostrava "Erro" num número que não
+          // vem dele. Removida a dependência falsa; nenhum valor muda.
+          error={contatosFalhou}
+          loading={contatosCarregando}
         />
         <KpiCard
           icon={MessageCircle}
