@@ -1,9 +1,41 @@
+import { readFileSync } from "node:fs";
 import js from "@eslint/js";
 import eslintPluginPrettier from "eslint-plugin-prettier/recommended";
 import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
+
+/**
+ * Globais publicados por `LinkedIn Profile Extension/linkedin-utils.js`,
+ * DERIVADOS do próprio arquivo (auditoria técnica, 2026-09-10).
+ *
+ * ACHADO: `background.js`/`content.js` consomem esses globais (script
+ * clássico, sem bundler — o manifest carrega linkedin-utils.js antes deles), e
+ * o ESLint só não acusa `no-undef` se cada nome estiver declarado aqui. A
+ * lista era mantida À MÃO e tinha drifted: dos 140 nomes que o arquivo
+ * publica, 117 não estavam declarados — 38 deles realmente consumidos, ou
+ * seja 38 erros `no-undef` que impediam `npm run lint` de passar. Toda função
+ * nova (ou todo bloco novo gerado por `sync:extension-*`) reabria o mesmo
+ * buraco.
+ *
+ * Derivar do arquivo elimina a classe de problema: o config passa a
+ * acompanhar a fonte automaticamente. Se o regex deixar algum nome de fora, o
+ * resultado é um `no-undef` (falha ruidosa, nunca um falso "ok").
+ */
+function globaisDeLinkedinUtils() {
+  const fonte = readFileSync(
+    new URL("./LinkedIn Profile Extension/linkedin-utils.js", import.meta.url),
+    "utf8",
+  );
+  const nomes = new Set();
+  // Só declarações de TOPO (âncora no início da linha, coluna 0) — é
+  // exatamente o que vira global num script clássico; nada aninhado em função.
+  for (const m of fonte.matchAll(/^(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)) {
+    nomes.add(m[1]);
+  }
+  return Object.fromEntries([...nomes].sort().map((n) => [n, "readonly"]));
+}
 
 export default tseslint.config(
   // `extensions/archive/` foi removida na auditoria de higiene de 2026-09-05:
@@ -133,33 +165,14 @@ export default tseslint.config(
     // background.js e content.js consomem funções/constantes globais definidas em
     // linkedin-utils.js (carregado antes deles, sem módulos) — declaradas aqui só
     // para o ESLint não acusar no-undef; nenhuma delas deve ser importada/exportada.
+    //
+    // A lista é DERIVADA do próprio linkedin-utils.js (ver
+    // `globaisDeLinkedinUtils` no topo): mantida à mão, ela ficava defasada a
+    // cada função/bloco gerado novo — eram 38 `no-undef` acumulados quando esta
+    // auditoria começou.
     files: ["LinkedIn Profile Extension/background.js", "LinkedIn Profile Extension/content.js"],
     languageOptions: {
-      globals: {
-        normalizeLinkedinUrl: "readonly",
-        extrairSlugLinkedin: "readonly",
-        extrairAncoraAsciiSlug: "readonly",
-        normalizeNomeChaveExt: "readonly",
-        normalizeEmpresaChaveExt: "readonly",
-        nomesMuitoDiferentesExt: "readonly",
-        STATUS_OFICIAIS: "readonly",
-        STATUS_COM_CADENCIA_AUTOMATICA: "readonly",
-        isStatusOficial: "readonly",
-        normalizarStatusParaExibicao: "readonly",
-        calcularProximoFollowupPorStatus: "readonly",
-        aplicarRegraFollowupPorStatus: "readonly",
-        statusIndicaAbordagem: "readonly",
-        hojeISO: "readonly",
-        somarDias: "readonly",
-        PRIORIDADE_OFICIAIS: "readonly",
-        isPrioridadeOficial: "readonly",
-        getRotuloReagendarCadencia: "readonly",
-        MOTIVOS_PERDA: "readonly",
-        MOTIVO_PERDA_LABEL: "readonly",
-        AREAS_OFICIAIS: "readonly",
-        isAreaOficial: "readonly",
-        sugerirAreaPorCargo: "readonly",
-      },
+      globals: globaisDeLinkedinUtils(),
     },
   },
   eslintPluginPrettier,

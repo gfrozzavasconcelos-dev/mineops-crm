@@ -1119,7 +1119,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
     },
     SCR_WORKER_START: async () => {
-      if (Boolean((await lerEstado()).rodando)) {
+      if ((await lerEstado()).rodando) {
         return {
           ok: false,
           code: "MODO_LEGADO_EM_ANDAMENTO",

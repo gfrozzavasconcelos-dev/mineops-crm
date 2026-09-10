@@ -42,10 +42,10 @@ function safeDecodeURIComponent(valor, maxIteracoes) {
 // non-breaking hyphen, U+2012 figure dash, U+2013 en dash, U+2014 em dash,
 // U+2212 minus sign. Escapes \u explícitos (nunca caracteres literais no
 // arquivo-fonte) — mesma lista de linkedinIdentity.ts.
-const HIFENS_UNICODE_LINKEDIN = /[‐‑‒–—−]/g;
+const HIFENS_UNICODE_LINKEDIN = /[\u2010\u2011\u2012\u2013\u2014\u2212]/g;
 // Zero-width space/joiners (U+200B-U+200F), marcas de direcionamento de
 // texto LTR/RTL (U+202A-U+202E), BOM (U+FEFF).
-const CARACTERES_INVISIVEIS_LINKEDIN = /[​-‏‪-‮﻿]/g;
+const CARACTERES_INVISIVEIS_LINKEDIN = /[\u200B-\u200F\u202A-\u202E\uFEFF]/g;
 // \p{L}/\p{N} (não só [a-z0-9]) — slugs do LinkedIn podem conter acento
 // (ex.: "adilson-júnior-5941b2231", caso real desta tarefa) mesmo quando
 // colados sem domínio nenhum. MESMA regra de linkedinIdentity.ts.
@@ -173,6 +173,11 @@ function calcularChaveAgressivaLinkedin(rawUrlOuSlug) {
  */
 function extrairAncoraAsciiSlug(slugCanonico, tamanhoMinimo) {
   const minimo = tamanhoMinimo || 4;
+  // `\x00` aqui é o limite inferior da FAIXA ASCII `[^\x00-\x7F]`, que é o
+  // predicado desta função (partir o slug nos trechos NÃO-ASCII) — não é um
+  // caractere de controle esquecido na expressão; trocar por `\x20` mudaria a
+  // semântica. Mesma justificativa do lado TypeScript (linkedinIdentity.ts).
+  // eslint-disable-next-line no-control-regex
   const trechos = slugCanonico.split(/[^\x00-\x7F]+/).filter((t) => t.length >= minimo);
   if (trechos.length === 0) return null;
   return trechos.reduce(
