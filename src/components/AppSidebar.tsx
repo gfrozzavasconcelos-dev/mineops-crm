@@ -11,7 +11,7 @@ import {
   Briefcase,
   FileText,
   Upload,
-  Settings,
+  BookOpen,
   ChevronLeft,
 } from "lucide-react";
 import {
@@ -35,9 +35,10 @@ import { cn } from "@/lib/utils";
  * 2026-08-23) — antes era uma única lista plana de 11 itens sob "Comercial".
  * Mesmas rotas/ícones de sempre, só reorganizados em grupos que espelham como
  * o usuário pensa o fluxo comercial (visão geral -> cadastro -> atividade do
- * dia a dia -> funil -> ferramentas de apoio). "Configurações" saiu da lista
- * principal para o rodapé, ao lado do usuário — não é uma área de trabalho,
- * é configuração da conta/app.
+ * dia a dia -> funil -> ferramentas de apoio). "Orientações" (rota
+ * `/configuracoes`, renomeada de "Configurações" em 2026-09-10 — passou a ser
+ * central de orientação de uso, não administração) fica no rodapé, ao lado do
+ * usuário — não é uma área de trabalho do funil comercial.
  */
 const NAV_GROUPS: { label: string; items: { title: string; url: string; icon: typeof LayoutDashboard }[] }[] = [
   {
@@ -181,10 +182,10 @@ export function AppSidebar() {
       <SidebarFooter className="border-t border-sidebar-border">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild isActive={isActive("/configuracoes")} tooltip="Configurações">
+            <SidebarMenuButton asChild isActive={isActive("/configuracoes")} tooltip="Orientações">
               <Link to="/configuracoes">
-                <Settings className="h-4 w-4" />
-                <span>Configurações</span>
+                <BookOpen className="h-4 w-4" />
+                <span>Orientações</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

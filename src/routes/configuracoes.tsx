@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Building2, Users, MessageSquare, Target, Briefcase } from "lucide-react";
 import { isValidEmail, mensagemErroAmigavel } from "@/lib/crm/format";
 import { useResponsaveisCompletos } from "@/hooks/useResponsaveis";
 import {
@@ -40,8 +40,9 @@ import {
 } from "@/lib/crm/atividades";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Link } from "@tanstack/react-router";
+import { cn } from "@/lib/utils";
 
-export const Route = createFileRoute("/configuracoes")({ component: ConfigPage });
+export const Route = createFileRoute("/configuracoes")({ component: OrientacoesPage });
 
 type Responsavel = { id: string; nome: string; email: string | null; ativo: boolean };
 type ConfigItem = { id: string; tipo: string; valor: string };
@@ -53,46 +54,43 @@ type ConfigItem = { id: string; tipo: string; valor: string };
  * "Fontes de contato" como listas livres em `config_listas`, mas NENHUM fluxo
  * do CRM lê essa tabela — cadastro de empresa, cadastro de contato, filtros,
  * extensão e BI usam as constantes de `src/lib/crm/constants.ts`. O resultado
- * era uma tela que parecia governar o vocabulário e não governava nada: o que
- * fosse digitado aqui não aparecia em lugar nenhum, e o que existisse em
- * `constants.ts` não aparecia aqui. Foi assim que "Farmácia" passou a existir
- * em `config_listas` enquanto o CRM inteiro usava "Indústria Farmacêutica".
- *
- * Essas três passaram a ser exibidas como TAXONOMIAS CANÔNICAS, somente
- * leitura, direto da constante — sem capacidade de divergir. Nenhuma linha de
+ * era uma tela que parecia governar o vocabulário e não governava nada.
+ * Essas três passaram a ser exibidas como referência somente leitura, direto
+ * da constante — sem capacidade de divergir. Nenhuma linha de
  * `config_listas` foi apagada; as antigas só deixaram de ser editáveis.
  */
 const TIPOS = [{ key: "tag", label: "Tags" }];
 
-/**
- * Vocabulários cujo dono é o código (`src/lib/crm/constants.ts`), exibidos
- * aqui só para consulta. Adicionar/remover valor é mudança de código — é o que
- * garante que o mesmo termo valha em cadastro, filtro, BI e extensão.
- */
+/** Vocabulários cujo dono é o código (`constants.ts`) — mostrados só como referência de consulta. */
 const TAXONOMIAS_CANONICAS = [
-  { titulo: "Segmentos (setor da empresa)", valores: [...SEGMENTOS] },
-  { titulo: "Áreas (cargo/função do contato)", valores: [...AREAS] },
-  { titulo: "Senioridade (nível hierárquico)", valores: [...SENIORIDADES] },
-  { titulo: "Serviços/Produtos de interesse", valores: [...SERVICOS_PRODUTOS_CONTATO] },
-  { titulo: "Fontes de contato", valores: [...FONTES] },
+  { titulo: "Segmentos", legenda: "Setor da empresa", valores: [...SEGMENTOS] },
+  { titulo: "Áreas", legenda: "Cargo/função do contato", valores: [...AREAS] },
+  { titulo: "Senioridade", legenda: "Nível hierárquico", valores: [...SENIORIDADES] },
+  {
+    titulo: "Serviços/Produtos",
+    legenda: "Interesse do contato",
+    valores: [...SERVICOS_PRODUTOS_CONTATO],
+  },
+  { titulo: "Fontes", legenda: "Origem do contato", valores: [...FONTES] },
 ];
 
 /**
- * Seções da área administrativa. Só existe seção com conteúdo REAL — nenhuma
- * foi criada para a tela parecer maior. "Geral" é orientação/atalho, não uma
- * lista de preferências fictícias: o CRM hoje não tem preferências de
- * timezone/idioma/aparência persistidas, e inventá-las criaria configuração
- * sem efeito.
+ * Renomeada de "Configurações" para "Orientações" em 2026-09-10 — a página
+ * deixou de ser um painel de administração/config e passou a ser uma central
+ * de orientação de uso ("como opero o CRM?"), com a administração real
+ * (Responsáveis, Tags) reduzida a uma seção secundária no final. Rota
+ * (`/configuracoes`) e nome do arquivo preservados de propósito — nada no
+ * código depende do texto do título, e trocar a URL só criaria um link morto
+ * sem ganho real (ver auditoria desta tarefa).
  */
 const SECOES = [
-  { id: "geral", rotulo: "Geral" },
-  { id: "usuarios", rotulo: "Usuários e responsáveis" },
+  { id: "geral", rotulo: "Visão geral" },
   { id: "processo", rotulo: "Processo comercial" },
   { id: "cadencias", rotulo: "Cadências" },
-  { id: "taxonomias", rotulo: "Taxonomias" },
-  { id: "dados", rotulo: "Dados e importação" },
+  { id: "contatos-empresas", rotulo: "Contatos e empresas" },
   { id: "integracoes", rotulo: "Integrações" },
-  { id: "seguranca", rotulo: "Segurança" },
+  { id: "seguranca", rotulo: "Segurança e acesso" },
+  { id: "administracao", rotulo: "Administração" },
 ] as const;
 type SecaoId = (typeof SECOES)[number]["id"];
 
@@ -111,12 +109,12 @@ const CADENCIAS = [
   {
     origem: "Não aceitou",
     prazo: DIAS_2A_VERIFICACAO_ACEITE,
-    acao: "2ª verificação de aceite",
+    acao: "2ª e última verificação de aceite",
   },
   {
     origem: "Conectado",
     prazo: DIAS_CADENCIA_PRIMEIRA_MENSAGEM,
-    acao: "Cobrar a primeira mensagem (abordagem)",
+    acao: "Enviar a primeira mensagem (abordagem)",
   },
   {
     origem: "Em agendamento",
@@ -125,18 +123,27 @@ const CADENCIAS = [
   },
 ];
 
-function ConfigPage() {
+/** Descrição curta e operacional de cada etapa do funil de Contato — tom de "o que fazer agora", nunca definição técnica. Etapas terminais (Perdido/Ganho) ficam fora daqui, tratadas à parte. */
+const DESCRICAO_ETAPA_CONTATO: Record<string, string> = {
+  "Não conectado": "Ainda não houve conexão com esse contato.",
+  "Convite enviado": "Convite de conexão enviado — acompanhe o aceite pela cadência.",
+  Conectado: "Aceitou a conexão. Próximo passo: enviar a primeira mensagem.",
+  "Em nutrição":
+    "Acompanhamento mais leve, sem cadência automática — envie conteúdo quando fizer sentido.",
+  "Em agendamento": "Há interesse em conversar. Próximo passo: confirmar uma data.",
+  Agendado: "Reunião marcada com o contato.",
+  "Em proposta": "Proposta comercial enviada, aguardando decisão.",
+};
+const DESCRICAO_TERMINAL_CONTATO: Record<string, string> = {
+  Perdido: "Prospecção encerrada sem avanço.",
+  Ganho: "Contato fechado — vira cliente.",
+};
+
+function OrientacoesPage() {
   const qc = useQueryClient();
   // Lança em erro (não descarta silenciosamente) — sem isso, uma falha de rede/RLS
   // ficava indistinguível de "nenhum responsável cadastrado" (achado da auditoria
   // de estabilidade).
-  // Chave própria (não "responsaveis") — esta tela busca select("*") (precisa de
-  // email/ativo para a administração), enquanto ~12 outras telas usam
-  // select("id,nome") sob a chave "responsaveis" para popular dropdown. Chave
-  // compartilhada com formatos diferentes arriscava servir um shape errado do
-  // cache (achado desta auditoria). As mutations abaixo invalidam as DUAS
-  // chaves, para que um responsável novo/removido aqui também atualize os
-  // dropdowns das outras telas.
   const {
     data: responsaveis = [],
     isLoading: responsaveisLoading,
@@ -176,12 +183,6 @@ function ConfigPage() {
   const addResp = useMutation({
     mutationFn: async () => {
       const nome = novoResp.nome.trim();
-      // Mesmo valor trimado usado na validação e na gravação — sem isso, um
-      // e-mail digitado com espaço nas pontas passava na checagem (que
-      // validava a versão trimada) mas era salvo com o espaço (achado da
-      // revisão desta auditoria); e um valor só de espaços seria salvo como
-      // string não vazia em vez de tratado como campo ausente (`|| null`
-      // só descarta string literalmente vazia).
       const email = novoResp.email.trim();
       if (!nome) throw new Error("Nome obrigatório");
       if (email && !isValidEmail(email)) throw new Error("E-mail em formato inválido");
@@ -231,14 +232,13 @@ function ConfigPage() {
   return (
     <PageShell>
       <PageHeader
-        title="Configurações"
-        description="Administração do CRM: pessoas, processo comercial, classificações, dados e integrações."
+        title="Orientações"
+        description="Como usar o MineOps CRM no dia a dia: processo comercial, cadências, dados e integrações."
       />
 
       {/* Navegação interna — Tabs do próprio design system (mesmo componente de
           Indicadores Comerciais). Uma implementação só serve desktop e mobile:
-          a lista quebra linha em telas estreitas, sem rota nova por seção nem
-          router próprio para uma tela de administração. */}
+          a lista quebra linha em telas estreitas, sem rota nova por seção. */}
       <Tabs value={secao} onValueChange={(v) => setSecao(v as SecaoId)} className="mb-4">
         <TabsList variant="primary" className="flex-wrap">
           {SECOES.map((sec) => (
@@ -252,21 +252,206 @@ function ConfigPage() {
       {secao === "geral" && (
         <div className="space-y-4">
           <SecaoInfo
-            titulo="Visão geral"
-            texto="Aqui você administra as pessoas e as listas do CRM. As demais seções apresentam o processo comercial, as classificações e as integrações em uso."
+            titulo="O que é o MineOps CRM"
+            texto="Organiza a prospecção comercial do SIMUL8 em quatro entidades independentes — Empresa, Contato, Oportunidade e Negócio — do primeiro contato até o fechamento."
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Do primeiro contato ao fechamento</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <FluxoEntidades />
+              <p className="text-xs text-muted-foreground mt-3 leading-relaxed">
+                Oportunidade e Negócio são registros separados: uma Oportunidade ganha pode originar
+                um Negócio, mas nenhum dado é fundido automaticamente.
+              </p>
+            </CardContent>
+          </Card>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <ResumoTile rotulo="Responsáveis comerciais" valor={responsaveis.length} />
             <ResumoTile
               rotulo="Etapas do funil de contato"
               valor={STATUS_ABORDAGEM_OFICIAIS.length}
             />
-            <ResumoTile rotulo="Classificações padronizadas" valor={TAXONOMIAS_CANONICAS.length} />
             <ResumoTile rotulo="Regras de acompanhamento" valor={CADENCIAS.length} />
+          </div>
+        </div>
+      )}
+
+      {secao === "processo" && (
+        <div className="space-y-4">
+          <SecaoInfo
+            titulo="Como um contato avança"
+            texto="Veja o que cada etapa significa e qual é o próximo passo esperado."
+          />
+          <FluxoEtapasContato />
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <FluxoCard
+              titulo="Oportunidades"
+              descricaoGeral="Existe a partir de uma reunião marcada — já é concreta, não mais prospecção inicial."
+              etapas={[...ETAPAS_FUNIL]}
+              terminais={["Ganho", "Perdido"]}
+            />
+            <FluxoCard
+              titulo="Negócios"
+              descricaoGeral="Representa uma venda já fechada: contrato, licença ou gestão pós-venda."
+              etapas={[...STATUS_NEGOCIO]}
+              terminais={["Encerrado"]}
+              nota="Uma Oportunidade Ganha pode originar um Negócio — são registros separados, nenhum dado é fundido automaticamente."
+            />
+          </div>
+        </div>
+      )}
+
+      {secao === "cadencias" && (
+        <div className="space-y-4">
+          <SecaoInfo
+            titulo="Quando acompanhar"
+            texto="Veja quando acompanhar cada etapa do contato — os prazos abaixo vêm da mesma regra usada pelas Atividades e pelo Dashboard."
+          />
+          <Card>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-y text-left text-muted-foreground">
+                      <th className="p-3 font-medium">A partir de</th>
+                      <th className="p-3 font-medium">Prazo</th>
+                      <th className="p-3 font-medium">Próxima ação</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {CADENCIAS.map((c) => (
+                      <tr key={c.origem} className="border-b last:border-0">
+                        <td className="p-3 font-medium">{c.origem}</td>
+                        <td className="p-3 tabular-nums">
+                          +{c.prazo} {c.prazo === 1 ? "dia" : "dias"}
+                        </td>
+                        <td className="p-3 text-muted-foreground">{c.acao}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+          <RegraCard
+            titulo="Sem retorno na 2ª verificação"
+            texto="O contato entra em 'Verificações sem aceite', fora da cadência automática — decidir o próximo passo (manter ou encerrar) continua sendo seu."
+          />
+        </div>
+      )}
+
+      {secao === "contatos-empresas" && (
+        <div className="space-y-4">
+          <SecaoInfo
+            titulo="Contatos e empresas"
+            texto="Contato e Empresa são registros independentes — um contato pode existir sem empresa vinculada."
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <OrientacaoBloco
+              situacao="Contato sem empresa"
+              orientacao="Continua válido e pode ser usado normalmente — nenhum vínculo é obrigatório."
+            />
+            <OrientacaoBloco
+              situacao="Empresa não encontrada"
+              orientacao="Não associe por suposição. Confirme antes de vincular um contato a uma empresa diferente da sugerida."
+            />
+            <OrientacaoBloco
+              situacao="Classificação por cargo"
+              orientacao="A área do contato é definida automaticamente a partir do cargo informado."
+            />
+            <OrientacaoBloco
+              situacao="Possíveis duplicidades"
+              orientacao="Revise registros semelhantes antes de considerá-los o mesmo contato ou empresa."
+              link={{ to: "/duplicados", label: "Revisar duplicados" }}
+            />
           </div>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Ferramentas administrativas</CardTitle>
+              <CardTitle className="text-base">Classificações de referência</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {TAXONOMIAS_CANONICAS.map((t) => (
+                <div key={t.titulo}>
+                  <p className="text-sm font-medium">
+                    {t.titulo}{" "}
+                    <span className="text-muted-foreground font-normal">· {t.legenda}</span>
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {t.valores.map((v) => (
+                      <Badge key={v} variant="outline">
+                        {v}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Listas padronizadas, usadas em cadastros, filtros e indicadores. Para incluir ou
+                remover um valor, solicite a alteração ao time técnico.
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {secao === "integracoes" && (
+        <div className="space-y-4">
+          <SecaoInfo
+            titulo="Ferramentas de apoio"
+            texto="Extensões que apoiam a prospecção no LinkedIn. O envio de convites e mensagens é sempre feito por você."
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <IntegracaoCard
+              nome="LinkedIn Profile Extension"
+              quando="Ao visitar o perfil de uma pessoa"
+              papel="Consulte e atualize o contato direto do perfil dele no LinkedIn."
+              nota="Na primeira vez, faça login numa janela dedicada para automatizar a extração de dados."
+            />
+            <IntegracaoCard
+              nome="LinkedIn Scr Extension"
+              quando="Ao explorar uma empresa"
+              papel="Extraia a lista de pessoas dessa empresa para apoiar a triagem e a importação."
+            />
+          </div>
+        </div>
+      )}
+
+      {secao === "seguranca" && (
+        <div className="space-y-4">
+          <SecaoInfo
+            titulo="Acesso e proteção"
+            texto="Resumo simples de como o acesso ao CRM e às integrações é protegido."
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <RegraCard
+              titulo="Acesso individual"
+              texto="Use sua própria conta para acessar o CRM e as integrações."
+            />
+            <RegraCard
+              titulo="Credenciais administrativas"
+              texto="Nunca são usadas dentro das extensões do LinkedIn."
+            />
+            <RegraCard
+              titulo="Login no LinkedIn"
+              texto="Sempre feito por você — nunca de forma automática."
+            />
+            <RegraCard titulo="Convites e mensagens" texto="Só são enviados por uma ação sua." />
+          </div>
+        </div>
+      )}
+
+      {secao === "administracao" && (
+        <div className="space-y-4">
+          <SecaoInfo
+            titulo="Administração"
+            texto="Ações administrativas do CRM — pessoas, tags e atalhos para as ferramentas de dados."
+          />
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Atalhos</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
               <Button asChild variant="outline" size="sm">
@@ -280,143 +465,69 @@ function ConfigPage() {
               </Button>
             </CardContent>
           </Card>
-        </div>
-      )}
 
-      {secao === "usuarios" && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Responsáveis comerciais</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs text-muted-foreground mb-3">
-              Pessoas que podem ser atribuídas como responsáveis por contatos, oportunidades e
-              tarefas. Ao remover alguém, o histórico dos registros anteriores é mantido.
-            </p>
-            <div className="flex flex-wrap gap-2 mb-3">
-              {responsaveis.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex items-center gap-2 border rounded-md px-3 py-1.5 text-sm"
-                >
-                  <span>{r.nome}</span>
-                  {r.email && <span className="text-xs text-muted-foreground">{r.email}</span>}
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-6 w-6"
-                    aria-label={`Remover ${r.nome}`}
-                    onClick={() => setRespToDelete(r)}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Responsáveis comerciais</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-xs text-muted-foreground mb-3">
+                Pessoas que podem ser atribuídas como responsáveis por contatos, oportunidades e
+                tarefas. Ao remover alguém, o histórico dos registros anteriores é mantido.
+              </p>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {responsaveis.map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex items-center gap-2 border rounded-md px-3 py-1.5 text-sm"
                   >
-                    <Trash2 className="h-3 w-3 text-destructive" />
-                  </Button>
-                </div>
-              ))}
-              {responsaveisLoading && (
-                <span className="text-sm text-muted-foreground">Carregando…</span>
-              )}
-              {!responsaveisLoading && responsaveisError && (
-                <span className="text-sm text-destructive">
-                  Erro ao carregar responsáveis — tente atualizar a página.
-                </span>
-              )}
-              {!responsaveisLoading && !responsaveisError && responsaveis.length === 0 && (
-                <span className="text-sm text-muted-foreground">Nenhum responsável</span>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <Input
-                aria-label="Nome do responsável"
-                placeholder="Nome"
-                value={novoResp.nome}
-                onChange={(e) => setNovoResp({ ...novoResp, nome: e.target.value })}
-              />
-              <Input
-                aria-label="E-mail do responsável"
-                placeholder="E-mail (opcional)"
-                value={novoResp.email}
-                onChange={(e) => setNovoResp({ ...novoResp, email: e.target.value })}
-              />
-              <Button disabled={addResp.isPending} onClick={() => addResp.mutate()}>
-                <Plus className="h-4 w-4 mr-1" />
-                Adicionar
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                    <span>{r.nome}</span>
+                    {r.email && <span className="text-xs text-muted-foreground">{r.email}</span>}
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-6 w-6"
+                      aria-label={`Remover ${r.nome}`}
+                      onClick={() => setRespToDelete(r)}
+                    >
+                      <Trash2 className="h-3 w-3 text-destructive" />
+                    </Button>
+                  </div>
+                ))}
+                {responsaveisLoading && (
+                  <span className="text-sm text-muted-foreground">Carregando…</span>
+                )}
+                {!responsaveisLoading && responsaveisError && (
+                  <span className="text-sm text-destructive">
+                    Erro ao carregar responsáveis — tente atualizar a página.
+                  </span>
+                )}
+                {!responsaveisLoading && !responsaveisError && responsaveis.length === 0 && (
+                  <span className="text-sm text-muted-foreground">Nenhum responsável</span>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Nome do responsável"
+                  placeholder="Nome"
+                  value={novoResp.nome}
+                  onChange={(e) => setNovoResp({ ...novoResp, nome: e.target.value })}
+                />
+                <Input
+                  aria-label="E-mail do responsável"
+                  placeholder="E-mail (opcional)"
+                  value={novoResp.email}
+                  onChange={(e) => setNovoResp({ ...novoResp, email: e.target.value })}
+                />
+                <Button disabled={addResp.isPending} onClick={() => addResp.mutate()}>
+                  <Plus className="h-4 w-4 mr-1" />
+                  Adicionar
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
 
-      {secao === "processo" && (
-        <div className="space-y-4">
-          <SecaoInfo
-            titulo="Etapas do processo"
-            texto="Sequências padronizadas utilizadas nos processos comerciais do CRM. Esta seção é apenas para consulta."
-          />
-          <FluxoCard
-            titulo="Contatos — prospecção"
-            etapas={[...STATUS_ABORDAGEM_OFICIAIS]}
-            terminais={["Perdido", "Ganho"]}
-            nota="Perdido e Ganho são desfechos do processo e ficam fora do funil ativo."
-          />
-          <FluxoCard
-            titulo="Oportunidades"
-            etapas={[...ETAPAS_FUNIL]}
-            terminais={["Ganho", "Perdido"]}
-          />
-          <FluxoCard titulo="Negócios" etapas={[...STATUS_NEGOCIO]} terminais={["Encerrado"]} />
-        </div>
-      )}
-
-      {secao === "cadencias" && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Cadência de contato</CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <p className="text-xs text-muted-foreground px-6 pb-3">
-              Intervalos de acompanhamento aplicados a partir da entrada em cada etapa. Esta seção é
-              apenas para consulta.
-            </p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-y text-left text-muted-foreground">
-                    <th className="p-3 font-medium">Origem</th>
-                    <th className="p-3 font-medium">Prazo</th>
-                    <th className="p-3 font-medium">Ação</th>
-                    <th className="p-3 font-medium">Situação</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {CADENCIAS.map((c) => (
-                    <tr key={c.origem} className="border-b last:border-0">
-                      <td className="p-3 font-medium">{c.origem}</td>
-                      <td className="p-3 tabular-nums">
-                        +{c.prazo} {c.prazo === 1 ? "dia" : "dias"}
-                      </td>
-                      <td className="p-3 text-muted-foreground">{c.acao}</td>
-                      <td className="p-3">
-                        <Badge variant="outline">Ativa</Badge>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {secao === "taxonomias" && (
-        <div className="space-y-4">
-          <SecaoInfo
-            titulo="Classificações padronizadas"
-            texto="Listas utilizadas para organizar e segmentar as informações do CRM. Tags pode ser editada aqui; as demais são padronizadas."
-          />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {TAXONOMIAS_CANONICAS.map((t) => (
-              <TaxonomiaCanonicaCard key={t.titulo} titulo={t.titulo} valores={t.valores} />
-            ))}
             {TIPOS.map((t) => (
               <ConfigListCard
                 key={t.key}
@@ -430,83 +541,6 @@ function ConfigPage() {
               />
             ))}
           </div>
-        </div>
-      )}
-
-      {secao === "dados" && (
-        <div className="space-y-4">
-          <RegraCard
-            titulo="Classificação de área e função"
-            texto="O CRM utiliza as informações do contato para aplicar a classificação padronizada de área e função."
-          />
-          <RegraCard
-            titulo="Informações originais"
-            texto="Os dados originais importados são mantidos como referência durante a classificação."
-          />
-          <RegraCard
-            titulo="Revisão de duplicidades"
-            texto="Possíveis registros duplicados são identificados para revisão antes da consolidação."
-          />
-          <RegraCard
-            titulo="Integridade das informações"
-            texto="Datas, responsáveis e vínculos são registrados somente quando há informação disponível."
-          />
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Ferramentas</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-wrap gap-2">
-              <Button asChild variant="outline" size="sm">
-                <Link to="/importar">Importar contatos</Link>
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link to="/duplicados">Revisar duplicados</Link>
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {secao === "integracoes" && (
-        <div className="space-y-4">
-          <SecaoInfo
-            titulo="Integrações disponíveis"
-            texto="Ferramentas que apoiam a captação e a atualização de contatos. O envio de convites e mensagens é sempre feito por você."
-          />
-          <IntegracaoCard
-            nome="LinkedIn Profile Extension"
-            papel="Auxilia no registro e na atualização de contatos a partir de perfis individuais do LinkedIn."
-          />
-          <IntegracaoCard
-            nome="LinkedIn Scr Extension"
-            papel="Extrai listas de perfis para apoiar a triagem e a importação de contatos."
-          />
-          <IntegracaoCard
-            nome="linkedin-worker"
-            papel="Executa localmente tarefas de apoio à extração de informações do LinkedIn."
-            nota="Utiliza um navegador dedicado, no qual você faz o login do LinkedIn."
-          />
-        </div>
-      )}
-
-      {secao === "seguranca" && (
-        <div className="space-y-4">
-          <SecaoInfo
-            titulo="Proteções em uso"
-            texto="Resumo das proteções aplicadas ao acesso e às informações do CRM."
-          />
-          <RegraCard
-            titulo="Acesso protegido"
-            texto="O acesso ao CRM e às suas informações exige autenticação."
-          />
-          <RegraCard
-            titulo="Proteção de credenciais"
-            texto="Credenciais sensíveis são mantidas protegidas e separadas da interface do usuário."
-          />
-          <RegraCard
-            titulo="Autenticação nas integrações"
-            texto="As integrações utilizam a sua própria sessão. O login e as verificações de segurança continuam sendo feitos por você."
-          />
         </div>
       )}
 
@@ -572,34 +606,6 @@ function ConfigPage() {
         </AlertDialogContent>
       </AlertDialog>
     </PageShell>
-  );
-}
-
-/**
- * Card somente leitura de uma taxonomia canônica. Sem input e sem "×": a única
- * forma de mudar o vocabulário é mudar `constants.ts`, e é isso que a legenda
- * diz ao usuário — em vez de oferecer um campo que não faz nada.
- */
-function TaxonomiaCanonicaCard({ titulo, valores }: { titulo: string; valores: string[] }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{titulo}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-wrap gap-1.5 mb-2">
-          {valores.map((v) => (
-            <Badge key={v} variant="outline">
-              {v}
-            </Badge>
-          ))}
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Lista padronizada, utilizada em cadastros, filtros e indicadores. Para incluir ou remover
-          um valor, solicite a alteração ao time técnico.
-        </p>
-      </CardContent>
-    </Card>
   );
 }
 
@@ -677,12 +683,12 @@ function ConfigListCard({
 }
 
 // ---------------------------------------------------------------------------
-// Componentes de apresentação desta tela. Locais de propósito: só a área
-// administrativa os usa, e extrair para `src/components` criaria abstração
-// compartilhada sem um segundo consumidor real.
+// Componentes de apresentação desta tela. Locais de propósito: só esta tela
+// os usa, e extrair para `src/components` criaria abstração compartilhada
+// sem um segundo consumidor real.
 // ---------------------------------------------------------------------------
 
-/** Nota curta de contexto no topo de uma seção. Explica a regra, não decora. */
+/** Nota curta de contexto no topo de uma seção. Explica a ideia central, não decora. */
 function SecaoInfo({ titulo, texto }: { titulo: string; texto: string }) {
   return (
     <div className="rounded-lg border bg-muted/40 px-4 py-3">
@@ -703,17 +709,128 @@ function ResumoTile({ rotulo, valor }: { rotulo: string; valor: number }) {
 }
 
 /**
+ * Fluxo visual Empresa → Contato → Abordagem → Oportunidade → Negócio —
+ * mesmos ícones já usados pelo menu lateral para cada entidade (AppSidebar:
+ * Building2/Empresas, Users/Contatos, MessageSquare/Interações, Target/
+ * Oportunidades, Briefcase/Negócios), para a mesma entidade nunca ter dois
+ * símbolos diferentes no produto. "Abordagem" não é uma entidade própria do
+ * schema — representa a cadência de convite/conexão/mensagens entre Contato
+ * e Oportunidade, por isso reaproveita o ícone de Interações.
+ */
+function FluxoEntidades() {
+  const passos: { icone: typeof Building2; nome: string; legenda: string }[] = [
+    { icone: Building2, nome: "Empresa", legenda: "Organização-alvo, independente do contato." },
+    {
+      icone: Users,
+      nome: "Contato",
+      legenda: "Pessoa que você aborda — com ou sem empresa vinculada.",
+    },
+    {
+      icone: MessageSquare,
+      nome: "Abordagem",
+      legenda: "Cadência de convite, conexão e mensagens.",
+    },
+    { icone: Target, nome: "Oportunidade", legenda: "Reunião marcada em diante — já é concreta." },
+    { icone: Briefcase, nome: "Negócio", legenda: "Venda fechada — contrato, licença, pós-venda." },
+  ];
+  return (
+    <div className="flex flex-wrap items-stretch gap-2">
+      {passos.map((p, i) => (
+        <div key={p.nome} className="flex items-stretch gap-2 flex-1 min-w-[150px]">
+          <div className="flex-1 rounded-lg border px-3 py-2.5">
+            <p.icone className="h-4 w-4 text-accent mb-1.5" aria-hidden="true" />
+            <p className="text-sm font-medium">{p.nome}</p>
+            <p className="text-xs text-muted-foreground mt-0.5 leading-snug">{p.legenda}</p>
+          </div>
+          {i < passos.length - 1 && (
+            <span
+              aria-hidden="true"
+              className="hidden sm:flex items-center text-muted-foreground text-sm shrink-0"
+            >
+              →
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Funil de Contato com etapa clicável — clicar numa etapa mostra a explicação
+ * dela abaixo (primeira etapa selecionada por padrão, nunca uma explicação
+ * escondida por completo). Terminais (Perdido/Ganho) ficam separados do fluxo
+ * ativo, mesma distinção que o domínio faz.
+ */
+function FluxoEtapasContato() {
+  const ativas = STATUS_ABORDAGEM_OFICIAIS.filter((e) => !(e in DESCRICAO_TERMINAL_CONTATO));
+  const [selecionada, setSelecionada] = useState<string>(ativas[0]);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Contatos — prospecção</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {ativas.map((e, i) => (
+            <span key={e} className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelecionada(e)}
+                aria-pressed={selecionada === e}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                  selecionada === e
+                    ? "border-accent bg-accent/10 text-accent"
+                    : "text-foreground hover:bg-muted",
+                )}
+              >
+                {e}
+              </button>
+              {i < ativas.length - 1 && (
+                <span aria-hidden="true" className="text-muted-foreground text-xs">
+                  →
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+        <p className="text-sm text-muted-foreground mt-3 pt-3 border-t leading-relaxed">
+          <span className="font-medium text-foreground">{selecionada}: </span>
+          {DESCRICAO_ETAPA_CONTATO[selecionada]}
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5 mt-3">
+          <span className="text-xs text-muted-foreground">Desfechos:</span>
+          {Object.keys(DESCRICAO_TERMINAL_CONTATO).map((e) => (
+            <Badge
+              key={e}
+              variant="secondary"
+              className="font-normal"
+              title={DESCRICAO_TERMINAL_CONTATO[e]}
+            >
+              {e}
+            </Badge>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
  * Sequência de etapas de um processo, somente leitura. Os desfechos
  * (`terminais`) aparecem separados do fluxo ativo — é a diferença que o
  * domínio faz e que a tela não pode apagar.
  */
 function FluxoCard({
   titulo,
+  descricaoGeral,
   etapas,
   terminais,
   nota,
 }: {
   titulo: string;
+  descricaoGeral?: string;
   etapas: string[];
   terminais: string[];
   nota?: string;
@@ -726,6 +843,9 @@ function FluxoCard({
         <CardTitle className="text-base">{titulo}</CardTitle>
       </CardHeader>
       <CardContent>
+        {descricaoGeral && (
+          <p className="text-sm text-muted-foreground mb-3 leading-relaxed">{descricaoGeral}</p>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           {ativas.map((e, i) => (
             <span key={e} className="flex items-center gap-1.5">
@@ -756,7 +876,7 @@ function FluxoCard({
   );
 }
 
-/** Regra real do CRM, exibida para governança. Não é configuração. */
+/** Regra real do CRM, exibida para orientação. Não é configuração editável. */
 function RegraCard({ titulo, texto }: { titulo: string; texto: string }) {
   return (
     <div className="rounded-lg border px-4 py-3">
@@ -767,18 +887,55 @@ function RegraCard({ titulo, texto }: { titulo: string; texto: string }) {
 }
 
 /**
- * Integração existente e para que ela serve. `nota` é opcional e só aparece
- * quando há algo que afeta o uso (ex.: precisar estar logado no LinkedIn).
- *
- * Sem indicador de status: mostrar "conectado/desconectado" exigiria uma
- * verificação que não existe hoje, e um selo verde que não reflete a realidade
- * é pior do que nenhum.
+ * Orientação contextual "situação → o que fazer" — formato pedido para as
+ * regras que ganham mais clareza como instrução direta do que como card de
+ * texto solto (ex.: "Contato sem empresa", "Empresa não encontrada").
  */
-function IntegracaoCard({ nome, papel, nota }: { nome: string; papel: string; nota?: string }) {
+function OrientacaoBloco({
+  situacao,
+  orientacao,
+  link,
+}: {
+  situacao: string;
+  orientacao: string;
+  link?: { to: string; label: string };
+}) {
+  return (
+    <div className="rounded-lg border px-4 py-3">
+      <p className="text-sm font-medium">{situacao}</p>
+      <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{orientacao}</p>
+      {link && (
+        <Button asChild variant="link" size="sm" className="h-auto p-0 mt-1.5 text-xs">
+          <Link to={link.to}>{link.label} →</Link>
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Integração existente e para que ela serve — formato compacto (ícone/nome +
+ * quando usar + papel), sem detalhe de implementação (nunca menciona
+ * Supabase, service worker, Native Messaging ou token). Sem indicador de
+ * status: mostrar "conectado/desconectado" exigiria uma verificação que não
+ * existe hoje, e um selo que não reflete a realidade é pior que nenhum.
+ */
+function IntegracaoCard({
+  nome,
+  quando,
+  papel,
+  nota,
+}: {
+  nome: string;
+  quando: string;
+  papel: string;
+  nota?: string;
+}) {
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="pb-2">
         <CardTitle className="text-base">{nome}</CardTitle>
+        <p className="text-xs text-muted-foreground">{quando}</p>
       </CardHeader>
       <CardContent>
         <p className="text-sm">{papel}</p>
