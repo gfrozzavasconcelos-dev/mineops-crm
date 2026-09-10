@@ -44,6 +44,12 @@ async function modoNativeMessaging(): Promise<void> {
   const streamLog = fs.createWriteStream(LOG_ARQUIVO, { flags: "a" });
   const logger = criarLogger((linha) => streamLog.write(linha + "\n"));
 
+  // REFERÊNCIA CIRCULAR DELIBERADA: o Orquestrador (abaixo) captura `host` no
+  // callback `onEvento`, e o NativeHost precisa do Orquestrador já construído
+  // — um dos dois tem de ser declarado antes de existir. `const` é impossível
+  // aqui: a atribuição só pode acontecer DEPOIS de criar o orquestrador.
+  // `prefer-const` não enxerga essa restrição (vê só "atribuído uma vez").
+  // eslint-disable-next-line prefer-const
   let host!: NativeHost;
   const orquestrador = new Orquestrador({
     userDataDir: USER_DATA_DIR,
