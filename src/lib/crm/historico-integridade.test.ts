@@ -303,7 +303,7 @@ test("negocios/index.tsx: saveMut (diálogo geral) usa crm_transicao_status_nego
 });
 
 test("tarefas.tsx: toggleMut e saveMut (diálogo geral) usam crm_transicao_tarefa, nunca um .update() direto de status/data_vencimento (GAP 3)", () => {
-  const fonte = ler("src/routes/tarefas.tsx");
+  const fonte = ler("src/routes/tarefas/index.tsx");
   const inicioToggle = fonte.indexOf("const toggleMut = useMutation");
   assert.notEqual(inicioToggle, -1);
   const fimToggle = fonte.indexOf("\n  const ", inicioToggle + 10);
@@ -367,7 +367,7 @@ test("negocios/index.tsx: saveMut (criação) registra o status inicial em histo
 });
 
 test("tarefas.tsx: saveMut (criação) registra o status inicial em historico_transicoes_tarefa (GAP 4)", () => {
-  const fonte = ler("src/routes/tarefas.tsx");
+  const fonte = ler("src/routes/tarefas/index.tsx");
   const inicio = fonte.indexOf("const saveMut = useMutation");
   const fim = fonte.indexOf("\n    onSuccess", inicio + 10);
   const corpo = fonte.slice(inicio, fim === -1 ? undefined : fim);

@@ -147,7 +147,7 @@ export type TarefaLinha = LinhaBase & {
   titulo: string;
   tipo: string | null;
   /** Contatos vinculados via tarefa_contatos (N:N) — uma tarefa pode envolver 0, 1 ou
-   * vários contatos (ver src/routes/tarefas.tsx). */
+   * vários contatos (ver src/routes/tarefas/index.tsx). */
   contatos: ContatoTarefaRow[];
   status: string;
 };

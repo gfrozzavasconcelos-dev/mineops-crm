@@ -323,7 +323,7 @@ function ContatoDetailPage() {
     queryKey: ["tarefas-por-contato", id],
     queryFn: async () => {
       // Vínculo via tarefa_contatos (N:N) — substitui o antigo tarefas.contato_id
-      // (singular, não mais escrito pela aplicação; ver src/routes/tarefas.tsx).
+      // (singular, não mais escrito pela aplicação; ver src/routes/tarefas/index.tsx).
       const { data, error } = await supabase
         .from("tarefa_contatos")
         .select("tarefa:tarefas(id,titulo,status,data_vencimento)")

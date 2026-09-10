@@ -96,7 +96,7 @@ test("nenhuma outra tela do CRM usa a chave [\"responsaveis\", \"email-ativo\"] 
     ["src", "routes", "oportunidades.tsx"],
     ["src", "routes", "negocios", "index.tsx"],
     ["src", "routes", "negocios", "$id.tsx"],
-    ["src", "routes", "tarefas.tsx"],
+    ["src", "routes", "tarefas", "index.tsx"],
     ["src", "routes", "tarefas", "$id.tsx"],
     ["src", "routes", "perdidos.tsx"],
     ["src", "routes", "indicadores-comerciais.tsx"],

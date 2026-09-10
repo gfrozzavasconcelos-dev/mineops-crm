@@ -1045,7 +1045,10 @@ test("geração da cadência (calcularProximoFollowupPorStatus) é dias corridos
 // nunca reimplementando a régua de fim de semana ali.
 // ---------------------------------------------------------------------------
 
-const fonteTarefasTsx = fs.readFileSync(path.join(process.cwd(), "src/routes/tarefas.tsx"), "utf8");
+const fonteTarefasTsx = fs.readFileSync(
+  path.join(process.cwd(), "src/routes/tarefas/index.tsx"),
+  "utf8",
+);
 
 test("tarefas.tsx: usa limiteVencidoAte(hoje) como limite de 'atrasadas'/'hoje' — nunca compara data_vencimento direto contra `hoje` com eq()/lt() (a causa-raiz do bug de fim de semana)", () => {
   assert.match(

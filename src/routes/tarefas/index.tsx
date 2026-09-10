@@ -60,6 +60,7 @@ import { TIPO_TAREFA, STATUS_TAREFA, PRIORIDADE_EMPRESA } from "@/lib/crm/consta
 import { invalidarCacheTarefas } from "@/lib/crm/cacheKeys";
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { TaskLink } from "@/components/tarefas/TaskLink";
+import { IconeObservacaoTarefa } from "@/components/tarefas/IconeObservacaoTarefa";
 import {
   classificarTarefaPorData,
   removerFlagsClienteTarefa,
@@ -77,7 +78,7 @@ import {
 import { JornadaCelula } from "@/components/comercial/JornadaCelula";
 import { useModeloComercialPagina } from "@/hooks/useModeloComercialPagina";
 
-export const Route = createFileRoute("/tarefas")({
+export const Route = createFileRoute("/tarefas/")({
   component: TarefasPage,
   validateSearch: (search: Record<string, unknown>): { view?: string } => ({
     view: typeof search.view === "string" ? search.view : undefined,
@@ -1003,10 +1004,13 @@ function TarefasPage() {
                     t.status === "Concluída" ? "line-through text-muted-foreground" : "font-medium"
                   }
                 >
-                  <div className="max-w-[240px] truncate" title={t.titulo}>
-                    <TaskLink taskId={t.id} titulo={t.titulo}>
-                      {t.titulo}
-                    </TaskLink>
+                  <div className="flex items-center gap-1 min-w-0">
+                    <div className="max-w-[240px] truncate" title={t.titulo}>
+                      <TaskLink taskId={t.id} titulo={t.titulo}>
+                        {t.titulo}
+                      </TaskLink>
+                    </div>
+                    <IconeObservacaoTarefa taskId={t.id} observacoes={t.observacoes} />
                   </div>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">{t.tipo ?? "—"}</TableCell>

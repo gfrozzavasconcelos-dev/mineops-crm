@@ -9,7 +9,6 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as TarefasRouteImport } from './routes/tarefas'
 import { Route as SemResponsavelRouteImport } from './routes/sem-responsavel'
 import { Route as SemAbordagemComercialRouteImport } from './routes/sem-abordagem-comercial'
 import { Route as ResponderamRouteImport } from './routes/responderam'
@@ -39,7 +38,9 @@ import { Route as AtividadesAtrasadasRouteImport } from './routes/atividades-atr
 import { Route as AtividadesRouteImport } from './routes/atividades'
 import { Route as AltaPrioridadeSemAbordagemRouteImport } from './routes/alta-prioridade-sem-abordagem'
 import { Route as AltaPrioridadeRouteImport } from './routes/alta-prioridade'
+import { Route as AdministracaoRouteImport } from './routes/administracao'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as TarefasIndexRouteImport } from './routes/tarefas/index'
 import { Route as NegociosIndexRouteImport } from './routes/negocios/index'
 import { Route as EmpresasIndexRouteImport } from './routes/empresas/index'
 import { Route as ContatosIndexRouteImport } from './routes/contatos/index'
@@ -48,11 +49,6 @@ import { Route as NegociosIdRouteImport } from './routes/negocios/$id'
 import { Route as EmpresasIdRouteImport } from './routes/empresas/$id'
 import { Route as ContatosIdRouteImport } from './routes/contatos/$id'
 
-const TarefasRoute = TarefasRouteImport.update({
-  id: '/tarefas',
-  path: '/tarefas',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SemResponsavelRoute = SemResponsavelRouteImport.update({
   id: '/sem-responsavel',
   path: '/sem-responsavel',
@@ -199,9 +195,19 @@ const AltaPrioridadeRoute = AltaPrioridadeRouteImport.update({
   path: '/alta-prioridade',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdministracaoRoute = AdministracaoRouteImport.update({
+  id: '/administracao',
+  path: '/administracao',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TarefasIndexRoute = TarefasIndexRouteImport.update({
+  id: '/tarefas/',
+  path: '/tarefas/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NegociosIndexRoute = NegociosIndexRouteImport.update({
@@ -220,9 +226,9 @@ const ContatosIndexRoute = ContatosIndexRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 const TarefasIdRoute = TarefasIdRouteImport.update({
-  id: '/$id',
-  path: '/$id',
-  getParentRoute: () => TarefasRoute,
+  id: '/tarefas/$id',
+  path: '/tarefas/$id',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const NegociosIdRoute = NegociosIdRouteImport.update({
   id: '/negocios/$id',
@@ -242,6 +248,7 @@ const ContatosIdRoute = ContatosIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/administracao': typeof AdministracaoRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
@@ -271,7 +278,6 @@ export interface FileRoutesByFullPath {
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
   '/sem-responsavel': typeof SemResponsavelRoute
-  '/tarefas': typeof TarefasRouteWithChildren
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
   '/negocios/$id': typeof NegociosIdRoute
@@ -279,9 +285,11 @@ export interface FileRoutesByFullPath {
   '/contatos/': typeof ContatosIndexRoute
   '/empresas/': typeof EmpresasIndexRoute
   '/negocios/': typeof NegociosIndexRoute
+  '/tarefas/': typeof TarefasIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/administracao': typeof AdministracaoRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
@@ -311,7 +319,6 @@ export interface FileRoutesByTo {
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
   '/sem-responsavel': typeof SemResponsavelRoute
-  '/tarefas': typeof TarefasRouteWithChildren
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
   '/negocios/$id': typeof NegociosIdRoute
@@ -319,10 +326,12 @@ export interface FileRoutesByTo {
   '/contatos': typeof ContatosIndexRoute
   '/empresas': typeof EmpresasIndexRoute
   '/negocios': typeof NegociosIndexRoute
+  '/tarefas': typeof TarefasIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/administracao': typeof AdministracaoRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
@@ -352,7 +361,6 @@ export interface FileRoutesById {
   '/responderam': typeof ResponderamRoute
   '/sem-abordagem-comercial': typeof SemAbordagemComercialRoute
   '/sem-responsavel': typeof SemResponsavelRoute
-  '/tarefas': typeof TarefasRouteWithChildren
   '/contatos/$id': typeof ContatosIdRoute
   '/empresas/$id': typeof EmpresasIdRoute
   '/negocios/$id': typeof NegociosIdRoute
@@ -360,11 +368,13 @@ export interface FileRoutesById {
   '/contatos/': typeof ContatosIndexRoute
   '/empresas/': typeof EmpresasIndexRoute
   '/negocios/': typeof NegociosIndexRoute
+  '/tarefas/': typeof TarefasIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/administracao'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
@@ -394,7 +404,6 @@ export interface FileRouteTypes {
     | '/responderam'
     | '/sem-abordagem-comercial'
     | '/sem-responsavel'
-    | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
     | '/negocios/$id'
@@ -402,9 +411,11 @@ export interface FileRouteTypes {
     | '/contatos/'
     | '/empresas/'
     | '/negocios/'
+    | '/tarefas/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/administracao'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
@@ -434,7 +445,6 @@ export interface FileRouteTypes {
     | '/responderam'
     | '/sem-abordagem-comercial'
     | '/sem-responsavel'
-    | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
     | '/negocios/$id'
@@ -442,9 +452,11 @@ export interface FileRouteTypes {
     | '/contatos'
     | '/empresas'
     | '/negocios'
+    | '/tarefas'
   id:
     | '__root__'
     | '/'
+    | '/administracao'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
@@ -474,7 +486,6 @@ export interface FileRouteTypes {
     | '/responderam'
     | '/sem-abordagem-comercial'
     | '/sem-responsavel'
-    | '/tarefas'
     | '/contatos/$id'
     | '/empresas/$id'
     | '/negocios/$id'
@@ -482,10 +493,12 @@ export interface FileRouteTypes {
     | '/contatos/'
     | '/empresas/'
     | '/negocios/'
+    | '/tarefas/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdministracaoRoute: typeof AdministracaoRoute
   AltaPrioridadeRoute: typeof AltaPrioridadeRoute
   AltaPrioridadeSemAbordagemRoute: typeof AltaPrioridadeSemAbordagemRoute
   AtividadesRoute: typeof AtividadesRoute
@@ -515,24 +528,18 @@ export interface RootRouteChildren {
   ResponderamRoute: typeof ResponderamRoute
   SemAbordagemComercialRoute: typeof SemAbordagemComercialRoute
   SemResponsavelRoute: typeof SemResponsavelRoute
-  TarefasRoute: typeof TarefasRouteWithChildren
   ContatosIdRoute: typeof ContatosIdRoute
   EmpresasIdRoute: typeof EmpresasIdRoute
   NegociosIdRoute: typeof NegociosIdRoute
+  TarefasIdRoute: typeof TarefasIdRoute
   ContatosIndexRoute: typeof ContatosIndexRoute
   EmpresasIndexRoute: typeof EmpresasIndexRoute
   NegociosIndexRoute: typeof NegociosIndexRoute
+  TarefasIndexRoute: typeof TarefasIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/tarefas': {
-      id: '/tarefas'
-      path: '/tarefas'
-      fullPath: '/tarefas'
-      preLoaderRoute: typeof TarefasRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/sem-responsavel': {
       id: '/sem-responsavel'
       path: '/sem-responsavel'
@@ -736,11 +743,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AltaPrioridadeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/administracao': {
+      id: '/administracao'
+      path: '/administracao'
+      fullPath: '/administracao'
+      preLoaderRoute: typeof AdministracaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tarefas/': {
+      id: '/tarefas/'
+      path: '/tarefas'
+      fullPath: '/tarefas/'
+      preLoaderRoute: typeof TarefasIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/negocios/': {
@@ -766,10 +787,10 @@ declare module '@tanstack/react-router' {
     }
     '/tarefas/$id': {
       id: '/tarefas/$id'
-      path: '/$id'
+      path: '/tarefas/$id'
       fullPath: '/tarefas/$id'
       preLoaderRoute: typeof TarefasIdRouteImport
-      parentRoute: typeof TarefasRoute
+      parentRoute: typeof rootRouteImport
     }
     '/negocios/$id': {
       id: '/negocios/$id'
@@ -795,19 +816,9 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface TarefasRouteChildren {
-  TarefasIdRoute: typeof TarefasIdRoute
-}
-
-const TarefasRouteChildren: TarefasRouteChildren = {
-  TarefasIdRoute: TarefasIdRoute,
-}
-
-const TarefasRouteWithChildren =
-  TarefasRoute._addFileChildren(TarefasRouteChildren)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdministracaoRoute: AdministracaoRoute,
   AltaPrioridadeRoute: AltaPrioridadeRoute,
   AltaPrioridadeSemAbordagemRoute: AltaPrioridadeSemAbordagemRoute,
   AtividadesRoute: AtividadesRoute,
@@ -837,13 +848,14 @@ const rootRouteChildren: RootRouteChildren = {
   ResponderamRoute: ResponderamRoute,
   SemAbordagemComercialRoute: SemAbordagemComercialRoute,
   SemResponsavelRoute: SemResponsavelRoute,
-  TarefasRoute: TarefasRouteWithChildren,
   ContatosIdRoute: ContatosIdRoute,
   EmpresasIdRoute: EmpresasIdRoute,
   NegociosIdRoute: NegociosIdRoute,
+  TarefasIdRoute: TarefasIdRoute,
   ContatosIndexRoute: ContatosIndexRoute,
   EmpresasIndexRoute: EmpresasIndexRoute,
   NegociosIndexRoute: NegociosIndexRoute,
+  TarefasIndexRoute: TarefasIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
