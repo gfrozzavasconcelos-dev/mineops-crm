@@ -57,8 +57,10 @@ operacional.
 ### [ATUAL] Lacunas da implementação corrigidas em 2026-08-03
 
 A implementação **não cumpria** a régua acima em 5 pontos. Descoberto ao
-construir a triagem da prospecção em massa (`triagemProspeccao.ts`), medindo
-cargo por cargo contra o texto desta seção:
+construir a triagem da prospecção em massa (`triagemProspeccao.ts`, módulo
+removido na auditoria de 2026-09-10 — as correções de régua abaixo
+permanecem em `classify.ts`/`areaClassifier.ts`, que são a implementação
+vigente), medindo cargo por cargo contra o texto desta seção:
 
 | Cargo | Antes | Depois | Causa |
 |---|---|---|---|

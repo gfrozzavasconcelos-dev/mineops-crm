@@ -58,7 +58,8 @@ Diagnóstico desta tarefa: o código de `prepararLinhaContatoCSV`
 estágio, administrativo…) nunca foi chamada por esse caminho; o único
 consumidor era `triagemProspeccao.ts`, fundação abandonada de um plano de
 fusão de extensões revertido em 2026-08-03 (ver `extensao-linkedin.md`),
-sem nenhuma ligação com `/importar`. O que faltava era a FUNCIONALIDADE
+sem nenhuma ligação com `/importar` — módulo removido na auditoria técnica
+de 2026-09-10, justamente por nunca ter tido consumidor de aplicação. O que faltava era a FUNCIONALIDADE
 pedida: enviar contatos de baixo fit para uma seção de revisão humana
 explícita em vez de tratá-los identicamente aos demais "novo", sem nenhuma
 sinalização.

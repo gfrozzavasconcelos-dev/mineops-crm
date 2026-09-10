@@ -226,9 +226,14 @@ papel distinto e as duas são mantidas e melhoradas em paralelo.
 Histórico: entre 2026-07-29 e 2026-08-03 houve um plano de **fundir** as duas
 numa extensão única de prospecção (colher → triar → comprometer). Esse plano foi
 **revertido pelo usuário em 2026-08-03** antes de qualquer fusão acontecer — só
-a fundação havia sido escrita (`src/lib/crm/triagemProspeccao.ts`, que
-permanece útil como lógica de triagem/rejeição de lixo, mas **não** é ponte
-entre as extensões). Não retomar a fusão sem instrução explícita.
+a fundação havia sido escrita (`src/lib/crm/triagemProspeccao.ts`), e ela foi
+**removida na auditoria técnica de 2026-09-10**: nunca teve consumidor de
+aplicação (só o próprio teste), referenciava um diretório
+`extensions/archive/` que já não existe, e a necessidade real que a motivava
+— sinalizar baixo fit comercial na importação — passou a ser atendida por
+`revisaoImportacao.ts` + `explicarClassificacaoCargo.ts`. Recuperável pelo
+histórico do git se a fusão for retomada. Não retomar a fusão sem instrução
+explícita.
 
 `LinkedIn Profile Extension/` README completo:
 `LinkedIn Profile Extension/README.md`.
