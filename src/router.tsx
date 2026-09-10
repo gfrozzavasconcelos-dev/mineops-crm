@@ -27,6 +27,20 @@ export const getRouter = () => {
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
+    // Prefetch do CHUNK da rota ao passar o mouse/foco no link (auditoria de
+    // performance, 2026-09-10). Cada rota é um chunk próprio de 20–49 KB
+    // (contatos 41 KB, indicadores 49 KB, leads 27 KB…) que, sem isso, só
+    // começava a baixar DEPOIS do clique — o download entrava inteiro no
+    // caminho crítico clique→pintura. Com "intent" ele chega antes.
+    //
+    // Custo em requisições ao banco: ZERO. Nenhuma rota deste CRM usa
+    // `loader`/`beforeLoad` com consulta (as duas únicas com `beforeLoad` —
+    // alta-prioridade-sem-abordagem e conectados-sem-mensagem — são
+    // `redirect()` puro, síncrono); todo dado vem de `useQuery` dentro do
+    // componente, que só monta na navegação real. Ou seja: preload aqui
+    // busca código, nunca dado — não conflita com o trabalho de redução de
+    // requests das auditorias anteriores.
+    defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
   });
 
