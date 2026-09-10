@@ -1,9 +1,23 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
-@import "@fontsource/inter/400.css";
-@import "@fontsource/inter/500.css";
-@import "@fontsource/inter/600.css";
+/* Inter SELF-HOSPEDADA, só os subsets latinos (auditoria de performance,
+ * 2026-09-10). Os entrypoints genéricos (`inter/400.css`) declaram TODOS os
+ * subsets do Google Fonts — vietnamese, greek, greek-ext, cyrillic,
+ * cyrillic-ext — e o Vite emitia os arquivos de todos eles: 544 KB de
+ * woff/woff2 no artefato de build que nenhum contato deste CRM (PT/EN/ES)
+ * chega a baixar, porque o browser respeita `unicode-range` e nunca pede um
+ * subset cujos glifos não aparecem na página. `latin` cobre todo o
+ * português/espanhol (á â ã ç é ê í ó ô õ ú ü ñ estão em U+00C0–00FF) e
+ * `latin-ext` cobre nomes europeus de fornecedores (Š, Ł, ő…). Glifo fora
+ * dos dois cai no stack de fallback (`ui-sans-serif, system-ui`) — legível,
+ * só não em Inter. */
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-ext-400.css";
+@import "@fontsource/inter/latin-ext-500.css";
+@import "@fontsource/inter/latin-ext-600.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -9,12 +9,23 @@
  * @fontsource/inter em src/styles.css.
  *
  * Continua carregando SÓ em /login: este CSS é importado apenas por
- * login.tsx e o Vite faz code-splitting por rota. */
-@import "@fontsource/montserrat/400.css";
-@import "@fontsource/montserrat/500.css";
-@import "@fontsource/montserrat/600.css";
-@import "@fontsource/montserrat/700.css";
-@import "@fontsource/montserrat/800.css";
+ * login.tsx e o Vite faz code-splitting por rota.
+ *
+ * Só os subsets latinos (auditoria de performance, 2026-09-10 — mesmo achado
+ * de src/styles.css): o entrypoint genérico declara também vietnamese/greek/
+ * cyrillic, cujos arquivos o Vite emitia sem que nenhum browser os peça
+ * (`unicode-range`). A tela de login não tem conteúdo dinâmico nenhum — só
+ * rótulos em português —, então aqui o recorte é ainda mais seguro. */
+@import "@fontsource/montserrat/latin-400.css";
+@import "@fontsource/montserrat/latin-500.css";
+@import "@fontsource/montserrat/latin-600.css";
+@import "@fontsource/montserrat/latin-700.css";
+@import "@fontsource/montserrat/latin-800.css";
+@import "@fontsource/montserrat/latin-ext-400.css";
+@import "@fontsource/montserrat/latin-ext-500.css";
+@import "@fontsource/montserrat/latin-ext-600.css";
+@import "@fontsource/montserrat/latin-ext-700.css";
+@import "@fontsource/montserrat/latin-ext-800.css";
 
 /*
  * Estilo exclusivo da tela de login — importado só por login.tsx. O Vite já
