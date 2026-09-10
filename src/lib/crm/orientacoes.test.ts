@@ -1,10 +1,14 @@
 // ---------------------------------------------------------------------------
-// "Configurações" virou "Orientações" (2026-09-10): a tela deixou de ser
-// administração/config e passou a ensinar como operar o CRM. Estes testes
-// travam, por inspeção de código-fonte (mesma técnica de
-// `taxonomiaCanonica.test.ts`), que a mudança é só de nomenclatura/UX e que
-// nenhuma regra comercial foi reescrita à mão dentro da tela — ela continua
-// consumindo `src/lib/crm/constants.ts`, `situacao.ts` e `atividades.ts`.
+// "Configurações" virou "Orientações" (2026-09-10) e depois foi reduzida a
+// só quatro macroáreas (2026-09-10, 2ª rodada): Processo Comercial,
+// Cadências, Dados/Classificações, Ferramentas de Apoio — Visão Geral,
+// Segurança e Acesso, Contatos e Empresas e Administração saíram da página
+// (o CRUD real de Responsáveis/Tags foi para a rota própria
+// `/administracao`). Estes testes travam, por inspeção de código-fonte
+// (mesma técnica de `taxonomiaCanonica.test.ts`), que a mudança é só de
+// nomenclatura/organização/UX e que nenhuma regra comercial foi reescrita à
+// mão dentro da tela — ela continua consumindo `src/lib/crm/constants.ts`,
+// `situacao.ts` e `atividades.ts`.
 //
 // Rodar: npx tsx --test src/lib/crm/orientacoes.test.ts
 // ---------------------------------------------------------------------------
@@ -22,6 +26,7 @@ function semComentarios(fonte: string): string {
 
 const sidebar = ler("src", "components", "AppSidebar.tsx");
 const pagina = semComentarios(ler("src", "routes", "configuracoes.tsx"));
+const administracao = semComentarios(ler("src", "routes", "administracao.tsx"));
 
 test("Orientações aparece no menu, no lugar do antigo rótulo 'Configurações'", () => {
   assert.match(sidebar, /tooltip="Orientações"/);
@@ -35,9 +40,38 @@ test("PageHeader da tela usa o título 'Orientações'", () => {
 });
 
 test("nenhum texto visível da tela ainda chama a página de 'Configurações'", () => {
-  // Aceita "Configurações" só se NÃO for rótulo de tela (ex.: nenhuma ocorrência esperada aqui).
   assert.doesNotMatch(pagina, />Configurações</);
   assert.doesNotMatch(pagina, /title="Configurações"/);
+});
+
+test("a página contém somente as quatro macroáreas autorizadas", () => {
+  for (const titulo of [
+    "Processo comercial",
+    "Cadências",
+    "Dados e classificações",
+    "Ferramentas de apoio",
+  ]) {
+    assert.ok(pagina.includes(`titulo="${titulo}"`), `área obrigatória ausente: ${titulo}`);
+  }
+});
+
+test("Visão Geral, Segurança e Acesso, Contatos e Empresas e Administração saíram da página", () => {
+  for (const termo of [
+    "Visão geral",
+    "Segurança e acesso",
+    "Contatos e empresas",
+    "Contato sem empresa",
+    "Empresa não encontrada",
+    'titulo="Administração"',
+    "Responsáveis comerciais",
+    "Acesso e proteção",
+  ]) {
+    assert.ok(!pagina.includes(termo), `"${termo}" precisava ter sido removido da página`);
+  }
+});
+
+test("a página não usa mais navegação por abas (virou página contínua, sem estado de seção)", () => {
+  assert.doesNotMatch(pagina, /from "@\/components\/ui\/tabs"/);
 });
 
 test("o funil de Contatos usa a lista oficial de status, nunca uma lista redigitada", () => {
@@ -72,20 +106,12 @@ test("a tabela de cadências lê os prazos reais de atividades.ts, nunca número
   }
 });
 
-test("atalhos administrativos apontam para rotas reais existentes no repositório", () => {
-  for (const rota of [
-    ["src", "routes", "importar.tsx"],
-    ["src", "routes", "duplicados.tsx"],
-    ["src", "routes", "indicadores-comerciais.tsx"],
-  ]) {
-    assert.ok(fs.existsSync(path.join(raiz, ...rota)), `rota ausente: ${rota.join("/")}`);
-  }
-  assert.match(pagina, /to="\/importar"/);
-  assert.match(pagina, /to="\/duplicados"/);
-  assert.match(pagina, /to="\/indicadores-comerciais"/);
+test("'Revisar duplicados' aponta para a rota real existente", () => {
+  assert.ok(fs.existsSync(path.join(raiz, "src", "routes", "duplicados.tsx")));
+  assert.match(pagina, /to:\s*"\/duplicados"/);
 });
 
-test("a tela de Integrações nunca expõe nome de componente técnico ao usuário", () => {
+test("a tela de Ferramentas de Apoio nunca expõe nome de componente técnico ao usuário", () => {
   for (const termo of [
     "linkedin-worker",
     "Supabase",
@@ -101,12 +127,19 @@ test("a tela de Integrações nunca expõe nome de componente técnico ao usuár
   }
 });
 
-test("CRUD administrativo (Responsáveis e Tags) continua operando sobre as tabelas reais", () => {
-  assert.match(pagina, /from\("responsaveis"\)/);
-  assert.match(pagina, /from\("config_listas"\)/);
+test("elementos interativos-chave têm rótulo/estado acessível", () => {
+  assert.ok(pagina.includes("aria-pressed={selecionada"));
+  assert.ok(pagina.includes("aria-labelledby="));
 });
 
-test("elementos interativos-chave têm rótulo acessível", () => {
-  assert.ok(pagina.includes("aria-label={`Remover"));
-  assert.ok(pagina.includes("aria-pressed={selecionada"));
+test("o CRUD administrativo (Responsáveis e Tags) saiu de Orientações e vive em /administracao", () => {
+  assert.doesNotMatch(pagina, /from\("responsaveis"\)/);
+  assert.doesNotMatch(pagina, /from\("config_listas"\)/);
+  assert.match(administracao, /from\("responsaveis"\)/);
+  assert.match(administracao, /from\("config_listas"\)/);
+});
+
+test("/administracao é alcançável a partir do menu lateral", () => {
+  assert.match(sidebar, /to="\/administracao"/);
+  assert.match(sidebar, /<span>Administração<\/span>/);
 });

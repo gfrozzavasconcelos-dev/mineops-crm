@@ -29,6 +29,7 @@ function semComentarios(fonte: string): string {
 }
 
 const configuracoes = semComentarios(ler("src", "routes", "configuracoes.tsx"));
+const administracao = semComentarios(ler("src", "routes", "administracao.tsx"));
 
 test("SEGMENTOS contém 'Indústria de Celulose' e a grafia oficial de farmacêutica — nunca 'Farmácia'", () => {
   assert.ok(SEGMENTOS.includes("Indústria de Celulose"));
@@ -39,8 +40,11 @@ test("SEGMENTOS contém 'Indústria de Celulose' e a grafia oficial de farmacêu
   );
 });
 
-test("/configuracoes NÃO oferece mais edição livre de segmento/área/fonte em config_listas", () => {
-  const tiposEditaveis = configuracoes.match(/const TIPOS = \[[\s\S]*?\];/);
+test("/administracao NÃO oferece mais edição livre de segmento/área/fonte em config_listas", () => {
+  // TIPOS (a lista de tipos editáveis de config_listas) mudou de arquivo em
+  // 2026-09-10: saiu de /configuracoes (que virou central de orientação, sem
+  // CRUD) para /administracao — mesma regra, rota nova.
+  const tiposEditaveis = administracao.match(/const TIPOS = \[[\s\S]*?\];/);
   assert.ok(tiposEditaveis, "a lista de tipos editáveis precisa continuar explícita");
   for (const proibido of ["segmento", "area", "fonte"]) {
     assert.ok(
@@ -72,14 +76,14 @@ test("nenhum consumidor de setor/área/fonte lê config_listas — só a própri
   varrer("src");
 
   const consumidores = arquivos.filter((f) => {
-    if (f.endsWith("src/routes/configuracoes.tsx")) return false;
+    if (f.endsWith("src/routes/administracao.tsx")) return false;
     if (f.endsWith("src/integrations/supabase/types.ts")) return false; // tipos gerados
     return semComentarios(ler(f)).includes("config_listas");
   });
   assert.deepEqual(
     consumidores,
     [],
-    "config_listas voltou a ser lida fora de /configuracoes — taxonomia paralela de novo",
+    "config_listas voltou a ser lida fora de /administracao — taxonomia paralela de novo",
   );
 });
 
