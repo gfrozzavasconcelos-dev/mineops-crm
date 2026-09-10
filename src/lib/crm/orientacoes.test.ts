@@ -2,9 +2,10 @@
 // "Configurações" virou "Orientações" (2026-09-10) e depois foi reduzida a
 // só quatro macroáreas (2026-09-10, 2ª rodada): Processo Comercial,
 // Cadências, Dados/Classificações, Ferramentas de Apoio — Visão Geral,
-// Segurança e Acesso, Contatos e Empresas e Administração saíram da página
-// (o CRUD real de Responsáveis/Tags foi para a rota própria
-// `/administracao`). Estes testes travam, por inspeção de código-fonte
+// Segurança e Acesso, Contatos e Empresas e Administração saíram da página.
+// A rota `/administracao` (destino temporário do CRUD de Responsáveis/Tags)
+// foi removida do produto por pedido explícito (mesmo dia) — essa edição não
+// tem mais tela nenhuma. Estes testes travam, por inspeção de código-fonte
 // (mesma técnica de `taxonomiaCanonica.test.ts`), que a mudança é só de
 // nomenclatura/organização/UX e que nenhuma regra comercial foi reescrita à
 // mão dentro da tela — ela continua consumindo `src/lib/crm/constants.ts`,
@@ -26,7 +27,6 @@ function semComentarios(fonte: string): string {
 
 const sidebar = ler("src", "components", "AppSidebar.tsx");
 const pagina = semComentarios(ler("src", "routes", "configuracoes.tsx"));
-const administracao = semComentarios(ler("src", "routes", "administracao.tsx"));
 
 test("Orientações aparece no menu, no lugar do antigo rótulo 'Configurações'", () => {
   assert.match(sidebar, /tooltip="Orientações"/);
@@ -132,14 +132,16 @@ test("elementos interativos-chave têm rótulo/estado acessível", () => {
   assert.ok(pagina.includes("aria-labelledby="));
 });
 
-test("o CRUD administrativo (Responsáveis e Tags) saiu de Orientações e vive em /administracao", () => {
+test("o CRUD administrativo (Responsáveis e Tags) saiu de Orientações e não tem mais tela nenhuma", () => {
   assert.doesNotMatch(pagina, /from\("responsaveis"\)/);
   assert.doesNotMatch(pagina, /from\("config_listas"\)/);
-  assert.match(administracao, /from\("responsaveis"\)/);
-  assert.match(administracao, /from\("config_listas"\)/);
 });
 
-test("/administracao é alcançável a partir do menu lateral", () => {
-  assert.match(sidebar, /to="\/administracao"/);
-  assert.match(sidebar, /<span>Administração<\/span>/);
+test("/administracao foi removida — nem arquivo de rota, nem link no menu lateral", () => {
+  assert.ok(
+    !fs.existsSync(path.join(raiz, "src", "routes", "administracao.tsx")),
+    "administracao.tsx precisava ter sido removido junto com a página",
+  );
+  assert.doesNotMatch(sidebar, /to="\/administracao"/);
+  assert.doesNotMatch(sidebar, /<span>Administração<\/span>/);
 });

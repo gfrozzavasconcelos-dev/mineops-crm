@@ -38,7 +38,6 @@ import { Route as AtividadesAtrasadasRouteImport } from './routes/atividades-atr
 import { Route as AtividadesRouteImport } from './routes/atividades'
 import { Route as AltaPrioridadeSemAbordagemRouteImport } from './routes/alta-prioridade-sem-abordagem'
 import { Route as AltaPrioridadeRouteImport } from './routes/alta-prioridade'
-import { Route as AdministracaoRouteImport } from './routes/administracao'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as TarefasIndexRouteImport } from './routes/tarefas/index'
 import { Route as NegociosIndexRouteImport } from './routes/negocios/index'
@@ -195,11 +194,6 @@ const AltaPrioridadeRoute = AltaPrioridadeRouteImport.update({
   path: '/alta-prioridade',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AdministracaoRoute = AdministracaoRouteImport.update({
-  id: '/administracao',
-  path: '/administracao',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -248,7 +242,6 @@ const ContatosIdRoute = ContatosIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/administracao': typeof AdministracaoRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
@@ -289,7 +282,6 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/administracao': typeof AdministracaoRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
@@ -331,7 +323,6 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/administracao': typeof AdministracaoRoute
   '/alta-prioridade': typeof AltaPrioridadeRoute
   '/alta-prioridade-sem-abordagem': typeof AltaPrioridadeSemAbordagemRoute
   '/atividades': typeof AtividadesRoute
@@ -374,7 +365,6 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/administracao'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
@@ -415,7 +405,6 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/administracao'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
@@ -456,7 +445,6 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/administracao'
     | '/alta-prioridade'
     | '/alta-prioridade-sem-abordagem'
     | '/atividades'
@@ -498,7 +486,6 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AdministracaoRoute: typeof AdministracaoRoute
   AltaPrioridadeRoute: typeof AltaPrioridadeRoute
   AltaPrioridadeSemAbordagemRoute: typeof AltaPrioridadeSemAbordagemRoute
   AtividadesRoute: typeof AtividadesRoute
@@ -743,13 +730,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AltaPrioridadeRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/administracao': {
-      id: '/administracao'
-      path: '/administracao'
-      fullPath: '/administracao'
-      preLoaderRoute: typeof AdministracaoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/': {
       id: '/'
       path: '/'
@@ -818,7 +798,6 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AdministracaoRoute: AdministracaoRoute,
   AltaPrioridadeRoute: AltaPrioridadeRoute,
   AltaPrioridadeSemAbordagemRoute: AltaPrioridadeSemAbordagemRoute,
   AtividadesRoute: AtividadesRoute,

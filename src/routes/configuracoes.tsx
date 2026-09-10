@@ -32,8 +32,8 @@ export const Route = createFileRoute("/configuracoes")({ component: OrientacoesP
  * Cadências, Dados/Classificações, Ferramentas de Apoio) e removeu o
  * restante. Página virou contínua (sem Tabs) — com só quatro seções curtas,
  * rolar é mais simples que clicar. O CRUD de Responsáveis/Tags que morava na
- * antiga aba "Administração" foi para a rota própria `/administracao`
- * (link no rodapé do menu lateral), por não ser conteúdo de orientação.
+ * antiga aba "Administração" foi removido do produto (pedido explícito,
+ * 2026-09-10) — não há mais tela para editar essas listas pela UI.
  */
 
 /** Vocabulários cujo dono é o código (`constants.ts`) — mostrados só como referência de consulta. */

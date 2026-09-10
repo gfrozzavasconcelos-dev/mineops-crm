@@ -9,8 +9,10 @@
 // no CRM real.
 //
 // Estes testes travam as duas pontas: as constantes seguem sendo a fonte
-// única, e a tela de configurações não pode voltar a oferecer edição livre
-// desses três vocabulários.
+// única, e nenhuma tela pode voltar a oferecer edição livre desses três
+// vocabulários. Atualização de 2026-09-10: a rota `/administracao`, que por
+// algumas horas hospedou o CRUD de `config_listas` (Tags), foi removida do
+// produto por pedido explícito — hoje NENHUMA tela edita `config_listas`.
 //
 // Rodar: npx tsx --test src/lib/crm/taxonomiaCanonica.test.ts
 // ---------------------------------------------------------------------------
@@ -29,7 +31,6 @@ function semComentarios(fonte: string): string {
 }
 
 const configuracoes = semComentarios(ler("src", "routes", "configuracoes.tsx"));
-const administracao = semComentarios(ler("src", "routes", "administracao.tsx"));
 
 test("SEGMENTOS contém 'Indústria de Celulose' e a grafia oficial de farmacêutica — nunca 'Farmácia'", () => {
   assert.ok(SEGMENTOS.includes("Indústria de Celulose"));
@@ -40,18 +41,11 @@ test("SEGMENTOS contém 'Indústria de Celulose' e a grafia oficial de farmacêu
   );
 });
 
-test("/administracao NÃO oferece mais edição livre de segmento/área/fonte em config_listas", () => {
-  // TIPOS (a lista de tipos editáveis de config_listas) mudou de arquivo em
-  // 2026-09-10: saiu de /configuracoes (que virou central de orientação, sem
-  // CRUD) para /administracao — mesma regra, rota nova.
-  const tiposEditaveis = administracao.match(/const TIPOS = \[[\s\S]*?\];/);
-  assert.ok(tiposEditaveis, "a lista de tipos editáveis precisa continuar explícita");
-  for (const proibido of ["segmento", "area", "fonte"]) {
-    assert.ok(
-      !tiposEditaveis[0].includes(`"${proibido}"`),
-      `"${proibido}" tem dono em constants.ts — não pode voltar a ser lista livre de config_listas`,
-    );
-  }
+test("/administracao foi removida — não existe mais nenhuma tela editando config_listas", () => {
+  assert.ok(
+    !fs.existsSync(path.join(raiz, "src", "routes", "administracao.tsx")),
+    "administracao.tsx precisava ter sido removido junto com a página",
+  );
 });
 
 test("/configuracoes exibe as três taxonomias canônicas lendo as CONSTANTES, nunca uma lista redigitada", () => {
@@ -64,7 +58,7 @@ test("/configuracoes exibe as três taxonomias canônicas lendo as CONSTANTES, n
   }
 });
 
-test("nenhum consumidor de setor/área/fonte lê config_listas — só a própria tela de configurações", () => {
+test("nenhum arquivo do CRM lê config_listas — a tabela não tem mais consumidor nenhum", () => {
   const arquivos: string[] = [];
   const varrer = (dir: string) => {
     for (const e of fs.readdirSync(path.join(raiz, dir), { withFileTypes: true })) {
@@ -76,14 +70,13 @@ test("nenhum consumidor de setor/área/fonte lê config_listas — só a própri
   varrer("src");
 
   const consumidores = arquivos.filter((f) => {
-    if (f.endsWith("src/routes/administracao.tsx")) return false;
     if (f.endsWith("src/integrations/supabase/types.ts")) return false; // tipos gerados
     return semComentarios(ler(f)).includes("config_listas");
   });
   assert.deepEqual(
     consumidores,
     [],
-    "config_listas voltou a ser lida fora de /administracao — taxonomia paralela de novo",
+    "config_listas voltou a ser lida em algum lugar — taxonomia paralela de novo",
   );
 });
 

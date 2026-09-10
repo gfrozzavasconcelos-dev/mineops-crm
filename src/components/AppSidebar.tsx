@@ -12,7 +12,6 @@ import {
   FileText,
   Upload,
   BookOpen,
-  UserCog,
   ChevronLeft,
 } from "lucide-react";
 import {
@@ -38,10 +37,11 @@ import { cn } from "@/lib/utils";
  * o usuário pensa o fluxo comercial (visão geral -> cadastro -> atividade do
  * dia a dia -> funil -> ferramentas de apoio). "Orientações" (rota
  * `/configuracoes`, renomeada de "Configurações" em 2026-09-10 — passou a ser
- * central de orientação de uso, não administração) e "Administração" (rota
- * `/administracao`, criada em 2026-09-10 para hospedar o CRUD de
- * Responsáveis/Tags que saiu de Orientações) ficam no rodapé, ao lado do
- * usuário — não são áreas de trabalho do funil comercial.
+ * central de orientação de uso, não administração) fica no rodapé, ao lado do
+ * usuário — não é uma área de trabalho do funil comercial. A rota
+ * `/administracao` (CRUD de Responsáveis/Tags) existiu brevemente em
+ * 2026-09-10 e foi removida a pedido explícito — nenhuma tela oferece mais
+ * essa edição; ver histórico do commit se precisar recuperar.
  */
 const NAV_GROUPS: { label: string; items: { title: string; url: string; icon: typeof LayoutDashboard }[] }[] = [
   {
@@ -189,18 +189,6 @@ export function AppSidebar() {
               <Link to="/configuracoes">
                 <BookOpen className="h-4 w-4" />
                 <span>Orientações</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              isActive={isActive("/administracao")}
-              tooltip="Administração"
-            >
-              <Link to="/administracao">
-                <UserCog className="h-4 w-4" />
-                <span>Administração</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
