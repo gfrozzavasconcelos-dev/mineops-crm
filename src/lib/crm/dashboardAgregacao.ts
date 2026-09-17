@@ -175,6 +175,23 @@ export type KpisAgregadosDashboard = {
   contatos_em_agendamento: number;
   leads_prm: number;
   verificacoes_sem_aceite: number;
+  /** NÃO usado pelos cards "Empresas sem abordagem/conexão/agendamento" do
+   * Dashboard desde 2026-09-15 ("sem conexão") / 2026-09-16 ("sem abordagem"/
+   * "sem agendamento", decisão de produto que também revisou "sem conexão").
+   * A RPC contava `empresas_sem_abordagem`/`empresas_sem_agendamento` só pelo
+   * literal de status ATUAL (nem reconhecia "Agendado"/"Em proposta"/"Ganho"
+   * como posteriores a "Em agendamento") e `empresas_sem_conexao` também só
+   * pelo status atual (sem sobreviver a uma regressão para "Perdido" — mesma
+   * classe de bug de derivarModeloComercial). Os 3 cards agora usam
+   * `empresasSemAbordagem`/`empresasSemConexao`/`empresasSemAgendamento`
+   * (src/routes/index.tsx), que chamam `isEmpresaSemAbordagemAtual`/
+   * `isEmpresaSemAgendamentoAtual`/`isEmpresaSemConexao` (situacao.ts) — as
+   * duas primeiras são ESTADO ATUAL puro (nunca histórico); só "sem conexão"
+   * ainda depende do histórico real (conexão é fato persistente, não só
+   * estado atual — ver comentário na função). Estes 3 campos continuam sendo
+   * devolvidos pela RPC (nenhuma migration foi feita nestas correções) mas
+   * ficam sem consumidor real; removê-los da função exige migration/
+   * autorização separada. */
   empresas_sem_abordagem: number;
   empresas_sem_conexao: number;
   empresas_sem_agendamento: number;

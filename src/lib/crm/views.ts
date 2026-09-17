@@ -6,6 +6,26 @@
 // arquivo, não de forma.
 // ---------------------------------------------------------------------------
 
+// "conversa-ativa"/"sem-conversa-ativa"/"abordagem-em-andamento" REMOVIDAS
+// desta régua (2026-09-12, a pedido explícito do usuário) e CONTINUAM
+// removidas: eram agrupamentos GENÉRICOS que misturavam vários status
+// oficiais de Contato (STATUS_ABORDAGEM_OFICIAIS, situacao.ts) sob um rótulo
+// próprio, divergente do vocabulário real do CRM — substituídas por um filtro
+// de multisseleção sobre os 9 status oficiais de Contato, direto na listagem
+// de Empresas (ver resolverIdsPorStatusContato, situacao.ts, e o cabeçalho
+// filtrável da coluna "Status" em empresas/index.tsx — renomeada de "Situação"
+// em 2026-09-16, mesma implementação).
+//
+// "sem-abordagem"/"sem-conexao"/"sem-agendamento" também foram removidas em
+// 2026-09-12 pelo mesmo motivo, mas REINTRODUZIDAS em 2026-09-16 (decisão de
+// produto explícita do usuário, que substitui a de 2026-09-12 especificamente
+// para estas 3) — não como o agrupamento genérico antigo, e sim com a
+// semântica precisa e testada de isEmpresaSemAbordagemAtual/
+// isEmpresaSemAgendamentoAtual/isEmpresaSemConexao (situacao.ts), a MESMA
+// usada pelos 3 cards equivalentes do Dashboard (contador e drill-down
+// resolvem a mesma população, nunca duas regras). "sem-contatos" permanece:
+// nunca foi removida — não é um agrupamento de status de Contato, é a
+// ausência deles.
 export type EmpresaView =
   | "geral"
   | "prioridade-alta"
@@ -15,24 +35,15 @@ export type EmpresaView =
   | "oportunidade-aberta"
   | "cliente"
   | "sem-fit"
-  | "sem-abordagem"
   | "sem-contatos"
-  | "sem-conversa-ativa"
-  | "conversa-ativa"
-  | "abordagem-em-andamento"
+  | "nao-mapeadas"
+  | "sem-abordagem"
   | "sem-conexao"
-  | "sem-agendamento"
-  | "nao-mapeadas";
+  | "sem-agendamento";
 
 export const EMPRESAS_VIEWS: { key: EmpresaView; label: string }[] = [
   { key: "geral", label: "Geral" },
   { key: "prioridade-alta", label: "Prioridade alta" },
-  { key: "abordagem-em-andamento", label: "Abordagem em andamento" },
-  { key: "sem-abordagem", label: "Sem abordagem" },
-  { key: "conversa-ativa", label: "Com conversa ativa" },
-  { key: "sem-conversa-ativa", label: "Sem conversa ativa" },
-  { key: "sem-conexao", label: "Sem conexão" },
-  { key: "sem-agendamento", label: "Sem agendamento" },
   { key: "nao-mapeadas", label: "Não mapeadas" },
   { key: "em-mapeamento", label: "Em mapeamento" },
   { key: "abordagem-iniciada", label: "Abordagem iniciada" },
@@ -41,6 +52,9 @@ export const EMPRESAS_VIEWS: { key: EmpresaView; label: string }[] = [
   { key: "cliente", label: "Cliente" },
   { key: "sem-fit", label: "Sem fit" },
   { key: "sem-contatos", label: "Sem contatos cadastrados" },
+  { key: "sem-abordagem", label: "Sem abordagem" },
+  { key: "sem-conexao", label: "Sem conexão" },
+  { key: "sem-agendamento", label: "Sem agendamento" },
 ];
 const EMPRESAS_VIEW_KEYS = new Set<string>(EMPRESAS_VIEWS.map((v) => v.key));
 export function isEmpresaView(v: string | undefined): v is EmpresaView {

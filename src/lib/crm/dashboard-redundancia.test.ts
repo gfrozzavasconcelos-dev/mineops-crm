@@ -50,10 +50,13 @@ test("os 5 rótulos removidos por duplicação em 2026-09-02 continuam sem uma s
 test("cada campo agregados.* de um card já auditado por redundância alimenta um único card no Dashboard (nunca 2 cards lendo o mesmo agregado)", () => {
   // Campos cuja repetição já foi auditada e resolvida nesta tarefa — cada um
   // deve aparecer exatamente 1 vez no arquivo inteiro (1 card = 1 leitura).
+  // "agregados?.empresas_sem_abordagem"/"_sem_conexao"/"_sem_agendamento" NÃO
+  // entram aqui desde a correção client-side de 2026-09-15/2026-09-16 (ver
+  // dashboard-empresas-sem-conexao.test.ts/dashboard-empresas-sem-abordagem-
+  // agendamento.test.ts, que já travam "0 ocorrências" para os três).
   const camposUnicos = [
     "agregados?.atividades_hoje",
     "agregados?.atividades_atrasadas",
-    "agregados?.empresas_sem_abordagem",
     "agregados?.empresas_nao_mapeadas",
     "agregados?.oportunidades_abertas",
   ];

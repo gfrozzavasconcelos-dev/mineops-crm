@@ -307,9 +307,8 @@ export function isStatusAbordagemReconhecido(status: string | null | undefined):
 
 /**
  * Fonte ÚNICA de "conversa ativa" — usada pelo card "Responderam", pelo card
- * "Em conversa ativa" do Dashboard, pela página dedicada /em-conversa, pelos
- * indicadores de empresa (isEmpresaEmConversaAtiva) e pela página da Empresa
- * (agruparContatosEmpresa). Nenhum outro lugar deve comparar strings de status
+ * "Em conversa ativa" do Dashboard, pela página dedicada /em-conversa e pela
+ * página da Empresa (agruparContatosEmpresa). Nenhum outro lugar deve comparar strings de status
  * para decidir "conversa ativa" — sempre importar isConversaAtiva/esta lista.
  *
  * Recalibrada na reestruturação de ponta a ponta (2026-08-08): os 3 status
@@ -761,102 +760,144 @@ export function isEmpresaSemContatos(contatosDaEmpresa: { status: string }[]): b
   return contatosDaEmpresa.length === 0;
 }
 
+// isEmpresaEmConversaAtiva/isEmpresaSemConversaAtiva/isEmpresaComAbordagemEmAndamento
+// REMOVIDAS (2026-09-12, a pedido explícito do usuário): eram agrupamentos
+// GENÉRICOS que misturavam vários status oficiais de Contato sob um rótulo
+// próprio, por trás das views "Abordagem em andamento"/"Com conversa ativa"/
+// "Sem conversa ativa" da listagem de Empresas (EMPRESAS_VIEWS, views.ts).
+// Continuam removidas — fora do escopo desta tarefa. `agruparContatosEmpresa`
+// (grupos da página individual da Empresa) NUNCA as chamou — é construída
+// direto sobre isContatoComunicacaoEmAndamento/isConversaAtiva/isEmAgendamento/
+// isContatoAbordadoEncerrado, sem alteração.
+//
+// isEmpresaSemAbordagem/isEmpresaComConexao/isEmpresaSemConexao/
+// isEmpresaComAgendamento/isEmpresaSemAgendamento também foram removidas em
+// 2026-09-12 pelo mesmo motivo (agrupamento genérico) — mas os 3 cards do
+// Dashboard que dependiam delas ("Empresas sem abordagem/conexão/
+// agendamento") REINTRODUZEM essa classificação em 2026-09-16 (decisão de
+// produto explícita do usuário, que SUBSTITUI a de 2026-09-12 especificamente
+// para estes 3 indicadores) — agora com semântica PRECISA e testada, nunca a
+// generalização antiga:
+//   - `isEmpresaSemAbordagemAtual`/`isEmpresaSemAgendamentoAtual` (abaixo):
+//     estado ATUAL sobre um ÚNICO literal de status ("Em nutrição"/"Em
+//     agendamento"), nunca histórico de passagem por etapa — resolve
+//     `filtrarContatosQueAlcancaramEtapa` ter sido usada indevidamente aqui
+//     entre 2026-09-15 e 2026-09-16 (misturava marco histórico com estado
+//     operacional atual, o bug que motivou esta reavaliação).
+//   - `isEmpresaSemConexao` (abaixo): conceitualmente DIFERENTE — reaproveita
+//     `isContatoConectadoOuAbordado` (estado atual) + evidência histórica
+//     persistente para contatos hoje "Perdido" (fato que não pode ser apagado
+//     por uma regressão de status, mesma classe de correção já aplicada em
+//     `derivarModeloComercial`/`STATUS_COM_CONEXAO`, modeloComercial.ts).
+// `resolverIdsPorStatusContato` (abaixo) continua servindo o filtro genérico
+// de "Status do contato" da listagem — os dois mecanismos coexistem, cada um
+// para o seu indicador.
+
 /**
- * Empresa em conversa ativa: usa a MESMA regra ampla isConversaAtiva()/
- * STATUS_CONVERSA_ATIVA já aplicada no card "Contatos em conversa ativa" da
- * página da Empresa (ver agruparContatosEmpresa) — fonte única, nenhuma régua
- * divergente entre página da Empresa, Dashboard e listagens filtradas.
+ * FONTE ÚNICA de "empresa possui contato ATUALMENTE no status oficial S"
+ * (2026-09-16, decisão de produto explícita do usuário: unifica o filtro
+ * "Situação" da listagem de Empresas e os cards "sem abordagem"/"sem
+ * agendamento" do Dashboard sob a MESMA comparação, nunca duas leituras
+ * independentes do mesmo literal). Conceito: EXISTS contato WHERE
+ * contato.empresa_id = empresa.id AND normalizarStatusAbordagem(contato.status)
+ * = S. Normaliza o status do contato (mesma função usada por
+ * `resolverIdsPorStatusContato`/`statusComercialEmpresa` — nunca uma segunda
+ * leitura do literal cru) para que dado legado real (ex.: "Abordado", "1º
+ * MENSAGEM ENVIADA" → "Em nutrição"; "Apresentação enviada" → "Em
+ * agendamento") conte igual nos dois lugares.
+ */
+export function empresaPossuiContatoNoStatusAtual(
+  contatosDaEmpresa: readonly { status: string }[],
+  statusAtual: string,
+): boolean {
+  return contatosDaEmpresa.some((c) => normalizarStatusAbordagem(c.status) === statusAtual);
+}
+
+/**
+ * "Empresas sem abordagem" (Dashboard + filtro "Situação"/view "sem-abordagem"
+ * da listagem de Empresas) — REGRA DE PRODUTO (2026-09-16, decisão explícita
+ * do usuário, substitui qualquer versão anterior baseada em histórico/etapa
+ * alcançada). Complemento empresarial EXATO de
+ * `empresaPossuiContatoNoStatusAtual(contatos, "Em nutrição")`: condição de
+ * ESTADO ATUAL, nunca histórico — um contato que já esteve em "Em nutrição" e
+ * hoje está em outro status NÃO conta.
+ */
+export function isEmpresaSemAbordagemAtual(
+  contatosDaEmpresa: readonly { status: string }[],
+): boolean {
+  // Guarda defensiva (mesmo padrão histórico de isEmpresaSemConexao/
+  // isEmpresaComConexao, removidas em 2026-09-12): empresa sem NENHUM contato
+  // nunca entra num indicador "sem X" — sem isso, um array vazio faria
+  // `.some()` retornar false e a negação virar `true` por vacuidade. Os
+  // resolvers do card nunca expõem esse caso (contatosPorEmpresa só tem
+  // chave para empresa com contato), mas o filtro "Situação" pode receber um
+  // array vazio explícito — a guarda protege os dois chamadores por igual.
+  if (contatosDaEmpresa.length === 0) return false;
+  return !empresaPossuiContatoNoStatusAtual(contatosDaEmpresa, "Em nutrição");
+}
+
+/**
+ * "Empresas sem agendamento" (Dashboard + filtro "Situação"/view
+ * "sem-agendamento") — complemento empresarial EXATO de
+ * `empresaPossuiContatoNoStatusAtual(contatos, "Em agendamento")`.
+ * "Agendado"/"Em proposta"/"Ganho" são etapas POSTERIORES na cadência oficial
+ * (STATUS_ABORDAGEM_OFICIAIS) e deliberadamente NÃO contam como "Em
+ * agendamento" ativo — o objetivo do card é agendamento ATIVO agora, não
+ * "já passou por ali alguma vez" (decisão explícita do usuário, 2026-09-16).
+ */
+export function isEmpresaSemAgendamentoAtual(
+  contatosDaEmpresa: readonly { status: string }[],
+): boolean {
+  // Mesma guarda defensiva de isEmpresaSemAbordagemAtual — ver ali.
+  if (contatosDaEmpresa.length === 0) return false;
+  return !empresaPossuiContatoNoStatusAtual(contatosDaEmpresa, "Em agendamento");
+}
+
+/**
+ * "Empresas sem conexão" (Dashboard + listagem de Empresas, view
+ * "sem-conexao") — conceitualmente DIFERENTE das duas funções acima: reponde
+ * "em quais empresas ainda não existe ninguém que possa ser considerado
+ * conectado?". Fonte canônica confirmada no domínio existente (nenhuma nova
+ * inventada): `isContatoConectadoOuAbordado` (estado atual — "Conectado" ou
+ * qualquer etapa POSTERIOR que só existe depois de conectar, ver
+ * STATUS_COMUNICACAO_ATIVA_ENVIADA acima) cobre o caso corrente; para um
+ * contato hoje "Perdido" (alcançável a partir de QUALQUER etapa, inclusive
+ * sem nunca ter conectado — por isso fica de fora de
+ * STATUS_COMUNICACAO_ATIVA_ENVIADA de propósito), o chamador informa se essa
+ * EMPRESA já tem evidência histórica persistente de conexão (calculada via
+ * `filtrarContatosQueAlcancaramEtapa`/`STATUS_IMPLICAM_CONECTADO`,
+ * indicadores.ts — mesma técnica de `derivarModeloComercial`/
+ * `STATUS_COM_CONEXAO`, modeloComercial.ts). Recebe esse booleano já resolvido
+ * (nunca o histórico bruto) para esta função continuar pura e não depender de
+ * indicadores.ts (evita import circular — indicadores.ts já depende deste
+ * arquivo).
  *
- * Não considera o campo `status` da empresa nem vínculo a negócio/oportunidade
- * (ver situacaoEmpresa(), régua diferente usada para o badge de "situação da
- * abordagem").
- */
-export function isEmpresaEmConversaAtiva(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isConversaAtiva(c.status));
-}
-
-/** Empresa com contatos vinculados, porém nenhum em conversa ativa (empresas sem contato ficam de fora). */
-export function isEmpresaSemConversaAtiva(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.length > 0 && !isEmpresaEmConversaAtiva(contatosDaEmpresa);
-}
-
-/**
- * Empresa com pelo menos um contato em "abordagem em andamento" — mesma
- * classificação centralizada em isContatoComunicacaoEmAndamento (acima), fonte
- * única também usada pelo card "Contatos já abordados — em andamento" da
- * página da Empresa. Conta cada empresa uma única vez mesmo com vários
- * contatos nessa situação (some() é booleano, não soma ocorrências).
- */
-export function isEmpresaComAbordagemEmAndamento(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isContatoComunicacaoEmAndamento(c.status));
-}
-
-/**
- * "Sem abordagem" (Dashboard, seção Empresas — antes "Sem abordagem em
- * andamento"): empresa com pelo menos um contato mapeado e NENHUM deles com
- * qualquer evidência de comunicação ativa enviada pela EC — reusa o MESMO
- * binário canônico de contato (`isComunicacaoAtivaEnviada`), nunca uma régua
- * própria de empresa divergente da de contato.
+ * MESMA função usada pela opção "Não conectado" do filtro "Situação"
+ * (`resolverIdsPorStatusContato`, abaixo) — por isso o card "Empresas sem
+ * conexão" e o filtro "Não conectado" SEMPRE representam exatamente a mesma
+ * população (invariante travado em dashboard-empresas-sem-conexao.test.ts).
+ * "Não conectado" NUNCA é `contato.status === "Não conectado"` isolado — essa
+ * comparação ingênua é o bug que esta função resolve.
  *
- * `length > 0` é OBRIGATÓRIO: empresa sem nenhum contato mapeado NUNCA entra
- * aqui (fica em "Empresas não mapeadas" quando `mapeada !== true`, nunca
- * infla este indicador) — diferente da antiga "Sem abordagem em andamento"
- * (removida nesta tarefa), cuja régua ternária EM CONVERSA/EM ABORDAGEM/SEM
- * ABORDAGEM incluía empresa sem contato por vacuidade. A coluna "Situação"
- * da listagem de Empresas (`classificarSituacaoEmpresa`) continua com a
- * régua ternária antiga, sem alteração — são indicadores independentes.
- *
- * Não confundir com "Empresas em conversa ativa"/"sem conversa ativa"
- * (isEmpresaEmConversaAtiva/isEmpresaSemConversaAtiva) — métrica
- * independente, baseada na régua mais estreita de conversa ativa
- * (STATUS_CONVERSA_ATIVA), preservada sem alteração.
+ * Limitação conhecida e documentada (não introduzida agora, pré-existente):
+ * `isContatoConectadoOuAbordado` não normaliza aliases legados específicos de
+ * "Conectado" (ex.: "Conexão aceita"/"Convite aceito") como
+ * `normalizarStatusAbordagem` faz — um contato real com um desses literais
+ * (não confirmados em volume na base) seria tratado como conectado pelo
+ * checkbox "Conectado" (que normaliza) mas não por esta função (que não
+ * normaliza, mesmo comportamento de `isContatoConectadoOuAbordado` em todo o
+ * resto do domínio). Corrigir isso exigiria alterar uma função largamente
+ * consumida (Abordados, Mensagens enviadas, etc.) — fora do escopo desta
+ * tarefa; documentado aqui para não ser reintroduzido como bug "novo" depois.
  */
-export function isEmpresaSemAbordagem(contatosDaEmpresa: { status: string }[]): boolean {
-  // isContatoJaAbordado (nunca isComunicacaoAtivaEnviada isolado) — MESMA
-  // régua do card "Abordados"/"Ainda não abordados" de contato (2026-08-20, a
-  // pedido explícito do usuário): um só contato "Perdido" na empresa já
-  // desqualifica ela de "sem abordagem" (perder pressupõe que já houve
-  // abordagem, mesmo sem uma mensagem especificamente registrada).
-  return contatosDaEmpresa.length > 0 && !contatosDaEmpresa.some((c) => isContatoJaAbordado(c));
-}
-
-/**
- * "Empresas sem conexão" (Dashboard, seção Empresas): reusa
- * `isContatoConectadoOuAbordado` — universo de "conectados" já usado pelo card
- * "Sem abordagem comercial" da página de Contatos (Seção 5) — nunca o literal
- * `status === "Conectado"`, pois todo status igual ou posterior a "Abordado"
- * (isComunicacaoAtivaEnviada) já implica conexão prévia por definição.
- *
- * Limitação já conhecida e documentada (não introduzida por esta métrica):
- * "Perdido" fica de fora de `isContatoConectadoOuAbordado` porque é alcançável
- * a partir de QUALQUER etapa, inclusive direto de "Convite enviado" sem nunca
- * ter conectado — então uma empresa cujo único contato passou por
- * Conectado → Perdido aparece aqui como "sem conexão", mesma limitação que já
- * existe em STATUS_COM_CONEXAO (modeloComercial.ts) e em isSemAbordagemComercial.
- */
-export function isEmpresaComConexao(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isContatoConectadoOuAbordado(c.status));
-}
-
-/** Empresa com contatos vinculados, porém nenhum conectado (empresas sem contato ficam de fora — ver isEmpresaComConexao). */
-export function isEmpresaSemConexao(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.length > 0 && !isEmpresaComConexao(contatosDaEmpresa);
-}
-
-/**
- * Empresa com pelo menos um contato no status literal "Em agendamento"
- * (isEmAgendamento — régua ESTRITA, restrita em 2026-08-20, nunca
- * "Agendado"/"Em proposta" nem legado). Card "Empresas sem agendamento"
- * (Dashboard, 2026-08-22): empresas com contatos vinculados, porém nenhum em
- * agendamento — mesmo padrão de isEmpresaSemConexao (empresas sem contato
- * ficam de fora, vacuamente).
- */
-export function isEmpresaComAgendamento(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.some((c) => isEmAgendamento(c.status));
-}
-
-export function isEmpresaSemAgendamento(contatosDaEmpresa: { status: string }[]): boolean {
-  return contatosDaEmpresa.length > 0 && !isEmpresaComAgendamento(contatosDaEmpresa);
+export function isEmpresaSemConexao(
+  contatosDaEmpresa: readonly { status: string }[],
+  empresaTemEvidenciaHistoricaDeConexao: boolean,
+): boolean {
+  // Mesma guarda defensiva de isEmpresaSemAbordagemAtual — ver ali.
+  if (contatosDaEmpresa.length === 0) return false;
+  if (empresaTemEvidenciaHistoricaDeConexao) return false;
+  return !contatosDaEmpresa.some((c) => isContatoConectadoOuAbordado(c.status));
 }
 
 /**
@@ -1176,59 +1217,32 @@ export function agruparContatosEmpresa<T extends { status: string }>(
 }
 
 // ---------------------------------------------------------------------------
-// Views de Empresas baseadas em agregação de contatos (sem-abordagem, sem-
-// contatos, sem-conversa-ativa, conversa-ativa) — não existe migration/RPC no
-// banco para isso, então a página de Empresas resolve o filtro em duas etapas:
-// 1) busca leve de contatos (empresa_id, status) e do universo de ids de
-//    empresa; 2) esta função reduz isso a uma LISTA DE IDS; 3) a lista vira
-//    `.in("id", ids)` numa query server-side com paginação real (.range()).
-// A tabela `empresas` em si NUNCA é buscada por completo — nenhuma regra de
-// negócio muda aqui, é exatamente isEmpresaSemAbordagem/
-// isEmpresaSemContatos/isEmpresaSemConversaAtiva/isEmpresaEmConversaAtiva/
-// isEmpresaComAbordagemEmAndamento já existentes acima, só que devolvendo os
-// ids que casam em vez de um boolean por empresa. "nao-mapeadas" NÃO entra
-// aqui — depende só de `empresas.mapeada` (coluna própria), filtrada
-// diretamente na query paginada (ver aplicarFiltrosEmpresas em empresas/index.tsx),
-// sem precisar de agregação de contatos.
+// Views de Empresas baseadas em agregação de contatos — não existe
+// migration/RPC no banco para isso, então a página de Empresas resolve o
+// filtro em duas etapas: 1) busca leve de contatos (empresa_id, status) e do
+// universo de ids de empresa; 2) esta função reduz isso a uma LISTA DE IDS;
+// 3) a lista vira `.in("id", ids)` numa query server-side com paginação real
+// (.range()). A tabela `empresas` em si NUNCA é buscada por completo.
+//
+// Só "sem-contatos" resta aqui (2026-09-12): as demais views agregadas que
+// existiam (sem-abordagem, sem-conversa-ativa, conversa-ativa, abordagem-em-
+// andamento, sem-conexao, sem-agendamento) foram REMOVIDAS a pedido explícito
+// do usuário — eram agrupamentos genéricos que misturavam vários status
+// oficiais de Contato sob um rótulo próprio, em vez do status real. Ver
+// resolverIdsPorStatusContato logo abaixo, que as substitui com um filtro de
+// multisseleção sobre STATUS_ABORDAGEM_OFICIAIS. "nao-mapeadas" continua fora
+// daqui — depende só de `empresas.mapeada` (coluna própria), filtrada
+// diretamente na query paginada (ver aplicarFiltrosEmpresas em
+// empresas/index.tsx), sem precisar de agregação de contatos.
 // ---------------------------------------------------------------------------
 
-export const VIEWS_EMPRESA_COM_AGREGACAO = new Set([
-  "sem-abordagem",
-  "sem-contatos",
-  "sem-conversa-ativa",
-  "conversa-ativa",
-  "abordagem-em-andamento",
-  "sem-conexao",
-  "sem-agendamento",
-]);
+export const VIEWS_EMPRESA_COM_AGREGACAO = new Set(["sem-contatos"]);
 
 /**
- * Resolve uma view agregada de Empresas para a lista de ids que casam com ela.
- * `contatosPorEmpresa` deve conter TODOS os contatos agrupados por empresa_id
- * (mesmo mapa usado para os indicadores por linha) — `todosEmpresaIds` é o
- * universo completo de ids de empresa, necessário para "sem-contatos" (única
- * view que precisa saber quais empresas não têm NENHUMA linha em
- * `contatosPorEmpresa`) e, desde a correção abaixo, também para qualquer outra
- * view cujo predicado já classifique uma empresa SEM NENHUM contato como
- * pertencente a ela. Retorna `null` se `view` não for uma das views agregadas
- * (o chamador deve tratar `null` como "não aplicar este filtro").
- *
- * Correção (divergência entre o card do Dashboard e a listagem de /empresas):
- * uma empresa sem nenhum contato NUNCA aparece como chave em
- * `contatosPorEmpresa` — `Object.entries(contatosPorEmpresa)` simplesmente não
- * a visita. O Dashboard soma essa empresa corretamente (usa
- * `contatosPorEmpresa[e.id] ?? []`, iterando sobre TODAS as empresas), então
- * para uma view "de ausência" (ex.: a antiga régua de "sem-abordagem", que
- * era vacuamente verdadeira para quem não tem contato nenhum) a listagem
- * podia ficar diferente do card. `isEmpresaSemAbordagem` (atual) já exige
- * `length > 0`, então nem precisa mais dessa generalização para esta view
- * específica — mas a checagem abaixo continua útil para qualquer view futura
- * com a mesma característica.
- * "sem-conversa-ativa" não tinha esse problema porque sua régua exige
- * `length > 0` (empresa sem contato fica de fora das duas métricas de
- * conversa, por decisão de produto já documentada em isEmpresaSemConversaAtiva).
- * A checagem `predicado([])` abaixo generaliza a correção para qualquer view
- * futura com a mesma característica, sem precisar listar nomes de view aqui.
+ * Resolve a view agregada "sem-contatos" de Empresas para a lista de ids que
+ * casam com ela — empresas ausentes do mapa `contatosPorEmpresa` (nenhuma
+ * linha de contato vinculada). Retorna `null` para qualquer outra `view` (o
+ * chamador deve tratar `null` como "não aplicar este filtro").
  */
 export function resolverIdsPorViewAgregada(
   view: string,
@@ -1236,29 +1250,103 @@ export function resolverIdsPorViewAgregada(
   todosEmpresaIds: string[],
 ): string[] | null {
   if (!VIEWS_EMPRESA_COM_AGREGACAO.has(view)) return null;
-
   const comContatos = new Set(Object.keys(contatosPorEmpresa));
-  const semNenhumContato = () => todosEmpresaIds.filter((id) => !comContatos.has(id));
+  return todosEmpresaIds.filter((id) => !comContatos.has(id));
+}
 
-  if (view === "sem-contatos") {
-    return semNenhumContato();
-  }
-
-  const preditos: Record<string, (lista: { status: string }[]) => boolean> = {
-    "sem-abordagem": isEmpresaSemAbordagem,
-    "sem-conversa-ativa": isEmpresaSemConversaAtiva,
-    "conversa-ativa": isEmpresaEmConversaAtiva,
-    "abordagem-em-andamento": isEmpresaComAbordagemEmAndamento,
-    "sem-conexao": isEmpresaSemConexao,
-    "sem-agendamento": isEmpresaSemAgendamento,
-  };
-  const predicado = preditos[view];
-  const idsComContatoQueCasam = Object.entries(contatosPorEmpresa)
-    .filter(([, lista]) => predicado(lista))
+/**
+ * Filtro de "Status do contato" da listagem de Empresas (2026-09-12,
+ * substitui os agrupamentos genéricos acima; semântica de "Não conectado"
+ * corrigida em 2026-09-16, decisão explícita do usuário) — multisseleção
+ * sobre os 9 status oficiais de Contato (STATUS_ABORDAGEM_OFICIAIS). Semântica
+ * cumulativa (OR entre as opções marcadas), mesmo padrão já usado pelos
+ * demais campos desta página (status/segmento/prioridade/responsável, ver
+ * aplicarFiltrosEmpresas em empresas/index.tsx) — a empresa aparece se
+ * satisfizer QUALQUER uma das opções selecionadas, contada uma única vez.
+ *
+ * 8 das 9 opções ("Convite enviado", "Conectado", "Em nutrição", "Em
+ * agendamento", "Agendado", "Em proposta", "Perdido", "Ganho") são EXISTÊNCIA
+ * de status ATUAL — `empresaPossuiContatoNoStatusAtual` (acima), nunca
+ * histórico. Diferente das antigas views "sem-X", uma empresa sem nenhum
+ * contato nunca pode casar com uma lista de status não vazia, então esse
+ * ramo não precisa do universo completo de ids de empresa.
+ *
+ * "Não conectado" é a EXCEÇÃO deliberada (bug real corrigido nesta tarefa):
+ * NÃO significa "existe contato com status literal 'Não conectado'" — isso
+ * inflava o filtro com empresas que tinham outro contato claramente
+ * conectado (ex.: um "Não conectado" + um "Em nutrição" aparecia errado aqui).
+ * Significa `isEmpresaSemConexao` (acima) — a MESMA função do card "Empresas
+ * sem conexão" — para que filtro e card representem sempre a mesma população
+ * (invariante travado em dashboard-empresas-sem-conexao.test.ts).
+ * `idsEmpresaComEvidenciaHistoricaDeConexao` (default vazio) só importa
+ * quando "Não conectado" está selecionado — mesmo parâmetro que
+ * `resolverIdsEmpresasSemConexao` já recebe, calculado pelo chamador.
+ */
+export function resolverIdsPorStatusContato(
+  statusSelecionados: readonly string[],
+  contatosPorEmpresa: Record<string, { status: string }[]>,
+  idsEmpresaComEvidenciaHistoricaDeConexao: ReadonlySet<string> = new Set(),
+): string[] {
+  const selecionados = new Set(statusSelecionados);
+  const naoConectadoSelecionado = selecionados.has("Não conectado");
+  const statusAtuaisSelecionados = [...selecionados].filter((s) => s !== "Não conectado");
+  return Object.entries(contatosPorEmpresa)
+    .filter(([empresaId, lista]) => {
+      if (statusAtuaisSelecionados.some((s) => empresaPossuiContatoNoStatusAtual(lista, s))) {
+        return true;
+      }
+      return (
+        naoConectadoSelecionado &&
+        isEmpresaSemConexao(lista, idsEmpresaComEvidenciaHistoricaDeConexao.has(empresaId))
+      );
+    })
     .map(([id]) => id);
+}
 
-  if (!predicado([])) return idsComContatoQueCasam;
-  return [...idsComContatoQueCasam, ...semNenhumContato()];
+// ---------------------------------------------------------------------------
+// Resolução de ids de empresa para os 3 cards "Empresas sem abordagem/
+// conexão/agendamento" (Dashboard, routes/index.tsx) e para as views
+// homônimas da listagem de Empresas (routes/empresas/index.tsx) — MESMA fonte
+// para contador e drill-down, por construção (nenhum dos dois lados reimplementa
+// a regra: os dois chamam a função abaixo com os dados que já carregam).
+// População-base preservada da implementação anterior (RPC
+// `dashboard_kpis_agregados`, ver dashboardAgregacao.ts): só entram empresas
+// com PELO MENOS 1 contato — `contatosPorEmpresa` já é, por construção (nunca
+// tem chave para empresa sem contato), esse universo.
+// ---------------------------------------------------------------------------
+
+export function resolverIdsEmpresasSemAbordagemAtual(
+  contatosPorEmpresa: Record<string, { status: string }[]>,
+): string[] {
+  return Object.entries(contatosPorEmpresa)
+    .filter(([, contatos]) => isEmpresaSemAbordagemAtual(contatos))
+    .map(([id]) => id);
+}
+
+export function resolverIdsEmpresasSemAgendamentoAtual(
+  contatosPorEmpresa: Record<string, { status: string }[]>,
+): string[] {
+  return Object.entries(contatosPorEmpresa)
+    .filter(([, contatos]) => isEmpresaSemAgendamentoAtual(contatos))
+    .map(([id]) => id);
+}
+
+/**
+ * `idsEmpresaComEvidenciaHistoricaDeConexao` — ids de empresa que já têm, por
+ * construção de quem chama, pelo menos 1 contato "Perdido" cujo histórico
+ * real prova conexão alcançada antes da perda (ver `isEmpresaSemConexao`
+ * acima para a régua completa). Nunca calculado aqui: pertence a
+ * indicadores.ts (filtrarContatosQueAlcancaramEtapa/STATUS_IMPLICAM_CONECTADO).
+ */
+export function resolverIdsEmpresasSemConexao(
+  contatosPorEmpresa: Record<string, { status: string }[]>,
+  idsEmpresaComEvidenciaHistoricaDeConexao: ReadonlySet<string>,
+): string[] {
+  return Object.entries(contatosPorEmpresa)
+    .filter(([empresaId, contatos]) =>
+      isEmpresaSemConexao(contatos, idsEmpresaComEvidenciaHistoricaDeConexao.has(empresaId)),
+    )
+    .map(([id]) => id);
 }
 
 // ---------------------------------------------------------------------------

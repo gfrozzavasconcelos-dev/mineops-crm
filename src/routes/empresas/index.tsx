@@ -45,15 +45,25 @@ import { Plus, Building2 } from "lucide-react";
 import { DebouncedSearchInput } from "@/components/DebouncedSearchInput";
 import { usePendingKeys } from "@/hooks/usePendingKeys";
 import { useResponsaveis } from "@/hooks/useResponsaveis";
-import { SEGMENTOS, STATUS_EMPRESA, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
+import { SEGMENTOS, PRIORIDADE_EMPRESA } from "@/lib/crm/constants";
 import {
   contatosStats,
   statusComercialEmpresa,
   type StatusAbordagem,
   VIEWS_EMPRESA_COM_AGREGACAO,
   resolverIdsPorViewAgregada,
+  resolverIdsPorStatusContato,
+  resolverIdsEmpresasSemAbordagemAtual,
+  resolverIdsEmpresasSemAgendamentoAtual,
+  resolverIdsEmpresasSemConexao,
   isEmpresaNaoMapeada,
+  STATUS_ABORDAGEM_OFICIAIS,
 } from "@/lib/crm/situacao";
+import {
+  agruparHistoricoPorContato,
+  filtrarContatosQueAlcancaramEtapa,
+} from "@/lib/crm/indicadores";
+import { useHistoricoTransicoesDeContatos } from "@/hooks/useHistoricoTransicoes";
 import { getSituacaoNegociosEmpresa } from "@/lib/crm/negocios";
 import { fetchAllRows } from "@/lib/crm/fetchAll";
 import { invalidarCacheEmpresas } from "@/lib/crm/cacheKeys";
@@ -68,10 +78,16 @@ import { EMPRESAS_VIEWS, isEmpresaView, type EmpresaView } from "@/lib/crm/views
 // selects do Card do topo e os cabeçalhos acionáveis leem/escrevem exatamente
 // estes campos (ver setFiltro em EmpresasPage).
 export type EmpresasSearch = {
-  status?: string;
   segmento?: string;
   prioridade?: string;
   responsavelId?: string;
+  /** Status REAL de Contato (STATUS_ABORDAGEM_OFICIAIS, situacao.ts) — filtro
+   * cumulativo (OR): empresa com pelo menos um contato em qualquer um dos
+   * status selecionados. Substitui as antigas views genéricas "Abordagem em
+   * andamento"/"Sem abordagem"/"Com conversa ativa"/etc. (removidas em
+   * 2026-09-12, a pedido explícito do usuário) — nunca uma segunda lista de
+   * status hardcoded, sempre os mesmos 9 status oficiais. */
+  statusContato?: string;
   q?: string;
   view?: string;
 };
@@ -79,10 +95,10 @@ export type EmpresasSearch = {
 export const Route = createFileRoute("/empresas/")({
   component: EmpresasPage,
   validateSearch: (search: Record<string, unknown>): EmpresasSearch => ({
-    status: typeof search.status === "string" ? search.status : undefined,
     segmento: typeof search.segmento === "string" ? search.segmento : undefined,
     prioridade: typeof search.prioridade === "string" ? search.prioridade : undefined,
     responsavelId: typeof search.responsavelId === "string" ? search.responsavelId : undefined,
+    statusContato: typeof search.statusContato === "string" ? search.statusContato : undefined,
     q: typeof search.q === "string" ? search.q : undefined,
     view: typeof search.view === "string" ? search.view : undefined,
   }),
@@ -119,41 +135,35 @@ type View = EmpresaView;
 const VIEWS = EMPRESAS_VIEWS;
 const isView = isEmpresaView;
 
-/** Título/subtítulo contextual das views vindas de cards do Dashboard (Parte 7 do pedido) — texto exato, não o genérico "Filtro: X". */
+/** Título/subtítulo contextual das views vindas de cards do Dashboard (Parte 7 do pedido) — texto exato, não o genérico "Filtro: X".
+ * "abordagem-em-andamento"/"conversa-ativa"/"sem-conversa-ativa" removidas
+ * (2026-09-12) e continuam removidas: eram os agrupamentos genéricos por trás
+ * dessas views — ver comentário em views.ts. "sem-abordagem"/"sem-conexao"/
+ * "sem-agendamento" foram removidas no mesmo momento mas REINTRODUZIDAS em
+ * 2026-09-16 com semântica precisa (isEmpresaSemAbordagemAtual/
+ * isEmpresaSemAgendamentoAtual/isEmpresaSemConexao, situacao.ts) — textos
+ * abaixo descrevem exatamente essa regra, nunca a antiga generalização. */
 const VIEW_CONTEXTUAL: Partial<Record<View, { title: string; subtitle: string }>> = {
-  "abordagem-em-andamento": {
-    title: "Empresas — abordagem em andamento",
-    subtitle:
-      "Empresas com pelo menos um contato em abordagem em andamento — mensagem enviada, aguardando avanço.",
-  },
-  "sem-abordagem": {
-    title: "Sem abordagem",
-    subtitle:
-      "Empresas com contatos mapeados em que nenhum deles tem qualquer evidência de comunicação ativa enviada pela EC.",
-  },
   "sem-contatos": {
     title: "Empresas sem contatos",
     subtitle: "Empresas cadastradas sem funcionários associados.",
   },
-  "conversa-ativa": {
-    title: "Empresas em conversa ativa",
-    subtitle: "Empresas com pelo menos um contato em conversa comercial ativa.",
-  },
-  "sem-conversa-ativa": {
-    title: "Empresas sem conversa ativa",
-    subtitle: "Empresas sem nenhum contato em conversa comercial ativa no momento.",
-  },
-  "sem-conexao": {
-    title: "Empresas sem conexão",
-    subtitle: "Empresas com contatos mapeados em que nenhum deles aceitou a conexão ainda.",
-  },
-  "sem-agendamento": {
-    title: "Empresas sem agendamento",
-    subtitle: 'Empresas com contatos mapeados em que nenhum deles está no status "Em agendamento".',
-  },
   "nao-mapeadas": {
     title: "Empresas não mapeadas",
     subtitle: 'Empresas cujo status "Mapeada" ainda não foi marcado.',
+  },
+  "sem-abordagem": {
+    title: "Empresas sem abordagem",
+    subtitle: 'Empresas em que nenhum contato está HOJE com o status "Em nutrição".',
+  },
+  "sem-conexao": {
+    title: "Empresas sem conexão",
+    subtitle:
+      "Empresas em que nenhum contato está conectado hoje nem há evidência histórica de conexão alcançada antes de uma perda.",
+  },
+  "sem-agendamento": {
+    title: "Empresas sem agendamento",
+    subtitle: 'Empresas em que nenhum contato está HOJE com o status "Em agendamento".',
   },
 };
 
@@ -174,13 +184,20 @@ function EmpresasPage() {
   function toggleFiltroLista(campo: keyof EmpresasSearch, atual: string[], valor: string) {
     setFiltro({ [campo]: serializarListaFiltro(alternarValorLista(atual, valor)) });
   }
-  // Status/Segmento/Prioridade/Responsável são filtros CUMULATIVOS: a URL
+  // Segmento/Prioridade/Responsável são filtros CUMULATIVOS: a URL
   // guarda uma lista separada por vírgula e cada campo combina suas opções como OU
   // (Rodada 8, Parte 1 do pedido) — mesmo modelo de contatos/index.tsx.
-  const fStatusList = useMemo(() => parseListaFiltro(search.status), [search.status]);
   const fSegmentoList = useMemo(() => parseListaFiltro(search.segmento), [search.segmento]);
   const fPrioridadeList = useMemo(() => parseListaFiltro(search.prioridade), [search.prioridade]);
   const fRespList = useMemo(() => parseListaFiltro(search.responsavelId), [search.responsavelId]);
+  // Status REAL de Contato (STATUS_ABORDAGEM_OFICIAIS) — mesmo padrão
+  // cumulativo dos demais campos acima, resolvido via resolverIdsPorStatusContato
+  // (situacao.ts) mais abaixo, já que depende de agregação de contatos (sem
+  // coluna própria em `empresas`, ver mesmo racional de idsDaViewAgregada).
+  const fStatusContatoList = useMemo(
+    () => parseListaFiltro(search.statusContato),
+    [search.statusContato],
+  );
   const view: View = isView(search.view) ? search.view : "geral";
 
   // `q` (URL) é a única fonte de verdade da busca — debounce e estado de
@@ -209,10 +226,10 @@ function EmpresasPage() {
     setPage(1);
   }, [
     buscaDebounced,
-    search.status,
     search.segmento,
     search.prioridade,
     search.responsavelId,
+    search.statusContato,
     view,
   ]);
 
@@ -294,22 +311,17 @@ function EmpresasPage() {
   }, [negociosMin]);
 
   const viewPrecisaAgregacao = VIEWS_EMPRESA_COM_AGREGACAO.has(view);
-  // Universo de ids de empresa — buscado sempre que a view ativa é uma das
-  // agregadas. Necessário não só para "sem-contatos", mas para QUALQUER view
-  // cujo predicado já classifique uma empresa sem nenhum contato como
-  // pertencente a ela (ex.: "sem-abordagem" — ver correção em
-  // resolverIdsPorViewAgregada, situacao.ts): sem o universo completo de ids,
-  // essas empresas nunca apareceriam como chave em `contatosPorEmpresa` e a
-  // listagem ficaria com uma contagem menor que o card do Dashboard. select("id")
-  // é a mesma técnica já usada no Dashboard para contagens leves — nunca as
-  // demais colunas da empresa.
+  // Universo de ids de empresa — buscado sempre que a view ativa é a única
+  // agregada que resta ("sem-contatos"): precisa saber quais empresas não têm
+  // NENHUMA linha em `contatosPorEmpresa`. select("id") é a mesma técnica já
+  // usada no Dashboard para contagens leves — nunca as demais colunas da empresa.
   const { data: todosEmpresaIds = [], isLoading: todosEmpresaIdsLoading } = useQuery({
     queryKey: ["empresas-ids"],
     // fetchAllRows (auditoria de métricas, 2026-09-02): `.select()` puro sem
     // `.range()` trunca em 1000 linhas (teto padrão do PostgREST) — mesma
     // classe de bug já corrigida nas outras consultas desta página (linhas
-    // acima). Universo incompleto de ids faria "sem-abordagem"/"sem-contatos"
-    // etc. sub-contar empresas reais acima de 1000 linhas.
+    // acima). Universo incompleto de ids faria "sem-contatos" sub-contar
+    // empresas reais acima de 1000 linhas.
     queryFn: async () => (await fetchAllRows<{ id: string }>("empresas", "id")).map((e) => e.id),
     enabled: viewPrecisaAgregacao,
   });
@@ -317,13 +329,123 @@ function EmpresasPage() {
     viewPrecisaAgregacao && (contatosStatusLoading || todosEmpresaIdsLoading);
   // null enquanto a agregação ainda não carregou (evita filtrar com uma lista de
   // ids vazia/incompleta por 1 render e mostrar "0 resultados" à toa); resolvida
-  // via resolverIdsPorViewAgregada (situacao.ts) — mesmas regras de negócio de
-  // sempre (isEmpresaSemAbordagem/isEmpresaSemContatos/...), só que devolvendo
-  // ids em vez de um boolean por empresa, para virar um .in() na query server-side.
+  // via resolverIdsPorViewAgregada (situacao.ts).
   const idsDaViewAgregada = useMemo(() => {
     if (!viewPrecisaAgregacao || agregacaoCarregando) return null;
     return resolverIdsPorViewAgregada(view, contatosPorEmpresa, todosEmpresaIds);
   }, [viewPrecisaAgregacao, agregacaoCarregando, view, contatosPorEmpresa, todosEmpresaIds]);
+
+  // Filtro "Status do contato" (multisseleção sobre STATUS_ABORDAGEM_OFICIAIS,
+  // ver cabeçalho da coluna "Status" abaixo — antiga "Situação", renomeada
+  // visualmente em 2026-09-16, mesma implementação) e views "sem-abordagem"/
+  // "sem-conexao"/"sem-agendamento" (2026-09-16, REINTRODUZIDAS com semântica
+  // precisa — ver VIEW_CONTEXTUAL acima e situacao.ts) — drill-down exato dos
+  // 3 cards equivalentes do Dashboard (routes/index.tsx): as duas telas
+  // chamam as MESMAS funções de situacao.ts sobre os dados que cada uma já
+  // carrega, nunca uma segunda regra.
+  //
+  // "Não conectado" (opção do filtro "Status", antiga "Situação") e a view "sem-conexao" são a
+  // ÚNICA parte deste bloco que precisa de evidência HISTÓRICA de conexão
+  // (bug real corrigido em 2026-09-16, decisão explícita do usuário):
+  // `isEmpresaSemConexao` (situacao.ts) não é `contato.status === "Não
+  // conectado"` isolado — uma empresa com um contato "Não conectado" e outro
+  // claramente conectado NUNCA deve aparecer aqui. As demais 8 opções do
+  // filtro e as views "sem-abordagem"/"sem-agendamento" são estado ATUAL puro,
+  // resolvido só com `contatosPorEmpresa` (já carregado incondicionalmente).
+  const statusContatoAtivo = fStatusContatoList.length > 0;
+  const statusContatoIncluiNaoConectado = fStatusContatoList.includes("Não conectado");
+  // Busca ESTREITADA (só contatos "Perdido", só quando realmente precisa),
+  // mesmo princípio de useHistoricoTransicoesDeContatos (auditoria de
+  // 2026-09-10, ver hook).
+  const precisaEvidenciaHistoricaDeConexao =
+    view === "sem-conexao" || statusContatoIncluiNaoConectado;
+  const { data: perdidosComEmpresa = [], isLoading: perdidosComEmpresaLoading } = useQuery({
+    queryKey: ["empresas", "perdidos-para-conexao"],
+    enabled: precisaEvidenciaHistoricaDeConexao,
+    queryFn: () =>
+      fetchAllRows<{ id: string; empresa_id: string | null }>("contatos", "id,empresa_id", (q) =>
+        q.eq("status", "Perdido"),
+      ),
+  });
+  const idsContatosPerdidos = useMemo(
+    () => (precisaEvidenciaHistoricaDeConexao ? perdidosComEmpresa.map((c) => c.id) : []),
+    [precisaEvidenciaHistoricaDeConexao, perdidosComEmpresa],
+  );
+  const historicoPerdidosQ = useHistoricoTransicoesDeContatos(idsContatosPerdidos);
+  const conexaoHistoricaCarregando =
+    precisaEvidenciaHistoricaDeConexao &&
+    (perdidosComEmpresaLoading || historicoPerdidosQ.isLoading);
+  // Ids de empresa com pelo menos 1 contato "Perdido" cujo histórico real
+  // prova conexão alcançada ANTES da perda — mesma técnica de
+  // routes/index.tsx (empresaIdsComEvidenciaHistoricaDeConexao), reaproveitada
+  // aqui, nunca duplicada como uma segunda régua independente. Consumida
+  // tanto pela view "sem-conexao" (idsPorEstadoAtualEmpresa) quanto pela opção
+  // "Não conectado" do filtro "Status" (idsPorStatusContato, abaixo).
+  const empresaIdsComEvidenciaHistoricaDeConexao = useMemo(() => {
+    if (!precisaEvidenciaHistoricaDeConexao || conexaoHistoricaCarregando) return null;
+    const statusAtualReal = new Map(perdidosComEmpresa.map((c) => [c.id, "Perdido"]));
+    const sequencias = new Map(
+      agruparHistoricoPorContato(historicoPerdidosQ.data ?? [], statusAtualReal).map((s) => [
+        s.contatoId,
+        s,
+      ]),
+    );
+    const idsContatoConectaram = new Set(
+      filtrarContatosQueAlcancaramEtapa(
+        perdidosComEmpresa.map((c) => ({ id: c.id, status: "Perdido" })),
+        sequencias,
+        "Conectado",
+      )
+        .filter((item) => item.comprovado)
+        .map((item) => item.contato.id),
+    );
+    const ids = new Set<string>();
+    for (const c of perdidosComEmpresa) {
+      if (c.empresa_id && idsContatoConectaram.has(c.id)) ids.add(c.empresa_id);
+    }
+    return ids;
+  }, [
+    precisaEvidenciaHistoricaDeConexao,
+    conexaoHistoricaCarregando,
+    perdidosComEmpresa,
+    historicoPerdidosQ.data,
+  ]);
+
+  const idsPorStatusContato = useMemo(() => {
+    if (!statusContatoAtivo || contatosStatusLoading) return null;
+    if (statusContatoIncluiNaoConectado && empresaIdsComEvidenciaHistoricaDeConexao === null) {
+      return null;
+    }
+    return resolverIdsPorStatusContato(
+      fStatusContatoList,
+      contatosPorEmpresa,
+      empresaIdsComEvidenciaHistoricaDeConexao ?? undefined,
+    );
+  }, [
+    statusContatoAtivo,
+    contatosStatusLoading,
+    fStatusContatoList,
+    contatosPorEmpresa,
+    statusContatoIncluiNaoConectado,
+    empresaIdsComEvidenciaHistoricaDeConexao,
+  ]);
+
+  const viewPrecisaEstadoAtualEmpresa =
+    view === "sem-abordagem" || view === "sem-agendamento" || view === "sem-conexao";
+  const idsPorEstadoAtualEmpresa = useMemo(() => {
+    if (contatosStatusLoading) return null;
+    if (view === "sem-abordagem") return resolverIdsEmpresasSemAbordagemAtual(contatosPorEmpresa);
+    if (view === "sem-agendamento")
+      return resolverIdsEmpresasSemAgendamentoAtual(contatosPorEmpresa);
+    if (view === "sem-conexao") {
+      if (empresaIdsComEvidenciaHistoricaDeConexao === null) return null;
+      return resolverIdsEmpresasSemConexao(
+        contatosPorEmpresa,
+        empresaIdsComEvidenciaHistoricaDeConexao,
+      );
+    }
+    return null;
+  }, [view, contatosStatusLoading, contatosPorEmpresa, empresaIdsComEvidenciaHistoricaDeConexao]);
 
   const buscaSan = useMemo(() => sanitizeSearchText(buscaDebounced), [buscaDebounced]);
 
@@ -336,10 +458,10 @@ function EmpresasPage() {
   // caso em que os dois números realmente divergem.
   const semFiltrosAtivos =
     !buscaSan &&
-    fStatusList.length === 0 &&
     fSegmentoList.length === 0 &&
     fPrioridadeList.length === 0 &&
-    fRespList.length === 0;
+    fRespList.length === 0 &&
+    fStatusContatoList.length === 0;
   const { data: totalEmpresasCadastradas = 0 } = useQuery({
     queryKey: ["empresas-total-count"],
     enabled: view === "geral" && !semFiltrosAtivos,
@@ -360,7 +482,6 @@ function EmpresasPage() {
     if (buscaSan) q = q.ilike("nome", `%${escapeIlike(buscaSan)}%`);
     // Filtros cumulativos — várias opções no MESMO campo combinam como OU (.in()),
     // nunca substituem umas às outras.
-    if (fStatusList.length > 0) q = q.in("status", fStatusList);
     if (fSegmentoList.length > 0) q = q.in("segmento", fSegmentoList);
     if (fPrioridadeList.length > 0) q = q.in("prioridade", fPrioridadeList);
     if (fRespList.length > 0) {
@@ -371,6 +492,12 @@ function EmpresasPage() {
       else if (semResp) q = q.is("responsavel_id", null);
       else q = q.in("responsavel_id", idsReais);
     }
+    // Status REAL de Contato — filtro cumulativo independente da `view`
+    // (pode combinar com "geral", "prioridade-alta" etc., mesmo padrão dos
+    // demais campos acima). idsPorStatusContato não é null aqui (query só
+    // fica enabled quando resolvido) nem vazio (tratado no early-return de
+    // cada queryFn abaixo).
+    if (statusContatoAtivo) q = q.in("id", idsPorStatusContato as string[]);
 
     switch (view) {
       case "prioridade-alta":
@@ -394,16 +521,18 @@ function EmpresasPage() {
       case "sem-fit":
         q = q.eq("status", "Sem fit");
         break;
-      case "sem-abordagem":
       case "sem-contatos":
-      case "sem-conversa-ativa":
-      case "conversa-ativa":
-      case "abordagem-em-andamento":
-      case "sem-conexao":
-      case "sem-agendamento":
         // idsDaViewAgregada não é null aqui (query só fica enabled quando resolvido)
         // nem vazio (tratado no early-return de cada queryFn abaixo).
         q = q.in("id", idsDaViewAgregada as string[]);
+        break;
+      case "sem-abordagem":
+      case "sem-conexao":
+      case "sem-agendamento":
+        // idsPorEstadoAtualEmpresa não é null aqui (query só fica enabled quando
+        // resolvido) nem vazio (tratado no early-return de cada queryFn abaixo) —
+        // mesma população que os 3 cards equivalentes do Dashboard contam.
+        q = q.in("id", idsPorEstadoAtualEmpresa as string[]);
         break;
       case "nao-mapeadas":
         // Coluna própria de empresas (não depende de contatos) — filtro direto,
@@ -417,16 +546,25 @@ function EmpresasPage() {
 
   const filtrosSemPagina = {
     buscaSan,
-    fStatusList,
     fSegmentoList,
     fPrioridadeList,
     fRespList,
+    fStatusContatoList,
     view,
     idsDaViewAgregada,
+    idsPorStatusContato,
+    idsPorEstadoAtualEmpresa,
   };
-  const empresasQueryEnabled = !viewPrecisaAgregacao || idsDaViewAgregada !== null;
-  const listaVaziaPorViewAgregada =
-    viewPrecisaAgregacao && idsDaViewAgregada !== null && idsDaViewAgregada.length === 0;
+  const empresasQueryEnabled =
+    (!viewPrecisaAgregacao || idsDaViewAgregada !== null) &&
+    (!statusContatoAtivo || idsPorStatusContato !== null) &&
+    (!viewPrecisaEstadoAtualEmpresa || idsPorEstadoAtualEmpresa !== null);
+  const listaVaziaPorFiltroAgregado =
+    (viewPrecisaAgregacao && idsDaViewAgregada !== null && idsDaViewAgregada.length === 0) ||
+    (statusContatoAtivo && idsPorStatusContato !== null && idsPorStatusContato.length === 0) ||
+    (viewPrecisaEstadoAtualEmpresa &&
+      idsPorEstadoAtualEmpresa !== null &&
+      idsPorEstadoAtualEmpresa.length === 0);
 
   // Contagem separada da busca de linhas — recalcula só quando os FILTROS mudam,
   // nunca ao virar de página (achado da auditoria de performance: count:"exact"
@@ -444,7 +582,7 @@ function EmpresasPage() {
     staleTime: 15_000,
     enabled: empresasQueryEnabled,
     queryFn: async ({ signal }) => {
-      if (listaVaziaPorViewAgregada) return 0;
+      if (listaVaziaPorFiltroAgregado) return 0;
       const q = aplicarFiltrosEmpresas(
         supabase.from("empresas").select("id", { count: "exact", head: true }).abortSignal(signal),
       );
@@ -467,15 +605,16 @@ function EmpresasPage() {
     placeholderData: keepPreviousData,
     // Mesmo staleTime curto e mesmo racional da query de total acima.
     staleTime: 15_000,
-    // Views agregadas só podem resolver a query quando idsDaViewAgregada já foi
-    // calculado (não-null) — evita disparar a busca paginada com um filtro
-    // incompleto (e mostrar "0 resultados" por 1 frame) enquanto a agregação
-    // de contatos ainda está carregando.
+    // Filtros agregados (view "sem-contatos" ou status do contato) só podem
+    // resolver a query quando os ids já foram calculados (não-null) — evita
+    // disparar a busca paginada com um filtro incompleto (e mostrar "0
+    // resultados" por 1 frame) enquanto a agregação de contatos ainda está
+    // carregando.
     enabled: empresasQueryEnabled,
     queryFn: async ({ signal }) => {
-      // Views agregadas com lista vazia = nenhuma empresa casa — responde sem
-      // round-trip ao Supabase (evita ambiguidade de .in("id", []) no PostgREST).
-      if (listaVaziaPorViewAgregada) return [] as Empresa[];
+      // Lista vazia = nenhuma empresa casa — responde sem round-trip ao
+      // Supabase (evita ambiguidade de .in("id", []) no PostgREST).
+      if (listaVaziaPorFiltroAgregado) return [] as Empresa[];
       // select() explícito (não "*"): created_at/updated_at não são lidos em nenhum
       // lugar desta tela nem do EmpresaDialog — todas as demais colunas são exibidas,
       // filtradas ou editadas.
@@ -496,15 +635,30 @@ function EmpresasPage() {
     },
   });
 
-  const isLoading = empresasLoading || totalLoading || agregacaoCarregando;
+  // idsPorStatusContato === null cobre tanto "contatosStatus ainda carregando"
+  // quanto, quando "Não conectado" está selecionado, "evidência histórica de
+  // conexão ainda carregando" — mesmo padrão de estadoAtualEmpresaCarregando.
+  const statusContatoCarregando = statusContatoAtivo && idsPorStatusContato === null;
+  const estadoAtualEmpresaCarregando =
+    viewPrecisaEstadoAtualEmpresa && idsPorEstadoAtualEmpresa === null;
+  const isLoading =
+    empresasLoading ||
+    totalLoading ||
+    agregacaoCarregando ||
+    statusContatoCarregando ||
+    estadoAtualEmpresaCarregando;
 
-  // Coluna "Situação" — status canônico mais avançado entre os contatos
-  // vinculados (statusComercialEmpresa, situacao.ts — substitui
-  // `classificarSituacaoEmpresa`/"EM CONVERSA"/"EM ABORDAGEM"/"SEM ABORDAGEM",
-  // removidas nesta tarefa: fechamento da taxonomia canônica de 2026-09-04,
-  // nunca mais um vocabulário próprio divergente do status literal). Não é um
-  // campo salvo na empresa, então não é editável aqui. Calculada só para a
-  // página atual (≤ PAGE_SIZE linhas) — nunca para a base inteira.
+  // Coluna "Status" (renomeada de "Situação" em 2026-09-16 — a antiga coluna
+  // "Status", empresas.status/STATUS_EMPRESA com valores como "Não iniciada",
+  // saiu da tabela por não agregar informação operacional útil; nome interno
+  // da variável NÃO foi alterado, só o rótulo visual) — status canônico mais
+  // avançado entre os contatos vinculados (statusComercialEmpresa,
+  // situacao.ts — substitui `classificarSituacaoEmpresa`/"EM CONVERSA"/"EM
+  // ABORDAGEM"/"SEM ABORDAGEM", removidas em tarefa anterior: fechamento da
+  // taxonomia canônica de 2026-09-04, nunca mais um vocabulário próprio
+  // divergente do status literal). Não é um campo salvo na empresa, então não
+  // é editável aqui. Calculada só para a página atual (≤ PAGE_SIZE linhas) —
+  // nunca para a base inteira.
   const situacaoContatosPorEmpresa = useMemo(() => {
     const map: Record<string, StatusAbordagem | "sem_contatos"> = {};
     empresasPage.forEach((e) => {
@@ -627,13 +781,6 @@ function EmpresasPage() {
     const list: { key: string; label: string; onRemove: () => void }[] = [];
     // Cada opção selecionada de um campo cumulativo é o SEU PRÓPRIO chip — removível
     // individualmente, sem afetar as demais opções do mesmo campo (Parte 1 do pedido).
-    fStatusList.forEach((v) =>
-      list.push({
-        key: `status-${v}`,
-        label: `Status: ${v}`,
-        onRemove: () => toggleFiltroLista("status", fStatusList, v),
-      }),
-    );
     fSegmentoList.forEach((v) =>
       list.push({
         key: `segmento-${v}`,
@@ -655,19 +802,26 @@ function EmpresasPage() {
         onRemove: () => toggleFiltroLista("responsavelId", fRespList, v),
       }),
     );
+    fStatusContatoList.forEach((v) =>
+      list.push({
+        key: `status-contato-${v}`,
+        label: `Status do contato: ${v}`,
+        onRemove: () => toggleFiltroLista("statusContato", fStatusContatoList, v),
+      }),
+    );
     // Chip de "view" removido: o próprio ViewSelector já mostra a visão ativa
     // no botão ("Visão: X") — um chip repetiria a mesma informação (achado da
     // limpeza de interface). "Limpar todos" continua voltando view para geral.
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fStatusList, fSegmentoList, fPrioridadeList, fRespList, view, respMap]);
+  }, [fSegmentoList, fPrioridadeList, fRespList, fStatusContatoList, view, respMap]);
 
   function limparTodosFiltros() {
     setFiltro({
-      status: undefined,
       segmento: undefined,
       prioridade: undefined,
       responsavelId: undefined,
+      statusContato: undefined,
       view: undefined,
     });
   }
@@ -745,12 +899,12 @@ function EmpresasPage() {
                 </TableHead>
                 <TableHead>Empresa</TableHead>
                 {/* Progressive disclosure por largura real do container (redesign
-                  "Precision Enterprise" — Empresas): Empresa, Status, Situação,
-                  Negócios, Responsável e Ações são o núcleo de account
-                  management desta grade e nunca escondem. Segmento/País-UF/
-                  Prioridade/Mapeada entram progressivamente em containers mais
-                  largos (mesmo idioma de contatos/index.tsx — @container do
-                  PageShell, nunca media query nem redução de fonte). */}
+                  "Precision Enterprise" — Empresas): Empresa, Status, Negócios,
+                  Responsável e Ações são o núcleo de account management desta
+                  grade e nunca escondem. Segmento/País-UF/Prioridade/Mapeada
+                  entram progressivamente em containers mais largos (mesmo
+                  idioma de contatos/index.tsx — @container do PageShell,
+                  nunca media query nem redução de fonte). */}
                 <TableHead className="hidden @[1500px]:table-cell">
                   <FilterableColumnHeader
                     label="Segmento"
@@ -767,21 +921,6 @@ function EmpresasPage() {
                   </FilterableColumnHeader>
                 </TableHead>
                 <TableHead className="hidden @[1250px]:table-cell">País/UF</TableHead>
-                <TableHead>
-                  <FilterableColumnHeader
-                    label="Status"
-                    active={fStatusList.length > 0}
-                    onClear={() => setFiltro({ status: undefined })}
-                  >
-                    {() => (
-                      <MultiSelectFilterList
-                        values={fStatusList}
-                        options={STATUS_EMPRESA.map((s) => ({ value: s, label: s }))}
-                        onToggle={(v) => toggleFiltroLista("status", fStatusList, v)}
-                      />
-                    )}
-                  </FilterableColumnHeader>
-                </TableHead>
                 <TableHead className="hidden @[1400px]:table-cell">
                   <FilterableColumnHeader
                     label="Prioridade"
@@ -797,7 +936,31 @@ function EmpresasPage() {
                     )}
                   </FilterableColumnHeader>
                 </TableHead>
-                <TableHead>Situação</TableHead>
+                {/* Antigo header "Situação" (2026-09-16, decisão explícita do
+                    usuário: a antiga coluna "Status" — empresas.status, valores
+                    tipo "Não iniciada" — saiu da tabela por não agregar
+                    informação operacional útil; esta coluna assume o nome
+                    visual "Status". A implementação (fStatusContatoList/
+                    resolverIdsPorStatusContato/statusComercialEmpresa) é
+                    EXATAMENTE a mesma — só o rótulo mudou, nenhuma regra nova).
+                    `empresas.status` continua existindo (editável em
+                    EmpresaFormDialog/$id.tsx) — só deixou de ter coluna própria
+                    nesta tabela. */}
+                <TableHead>
+                  <FilterableColumnHeader
+                    label="Status"
+                    active={fStatusContatoList.length > 0}
+                    onClear={() => setFiltro({ statusContato: undefined })}
+                  >
+                    {() => (
+                      <MultiSelectFilterList
+                        values={fStatusContatoList}
+                        options={STATUS_ABORDAGEM_OFICIAIS.map((s) => ({ value: s, label: s }))}
+                        onToggle={(v) => toggleFiltroLista("statusContato", fStatusContatoList, v)}
+                      />
+                    )}
+                  </FilterableColumnHeader>
+                </TableHead>
                 <TableHead>Negócios</TableHead>
                 <TableHead className="text-center hidden @[1100px]:table-cell">Mapeada</TableHead>
                 <TableHead>
@@ -826,14 +989,14 @@ function EmpresasPage() {
             <TableBody>
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
+                  <TableCell colSpan={10} className="text-center text-muted-foreground py-8">
                     Carregando…
                   </TableCell>
                 </TableRow>
               )}
               {isError && (
                 <TableRow>
-                  <TableCell colSpan={11} className="text-center text-destructive py-8">
+                  <TableCell colSpan={10} className="text-center text-destructive py-8">
                     Erro ao carregar empresas.{" "}
                     <button
                       type="button"
@@ -848,7 +1011,7 @@ function EmpresasPage() {
               )}
               {!isLoading && !isError && total === 0 && (
                 <TableRow>
-                  <TableCell colSpan={11}>
+                  <TableCell colSpan={10}>
                     <EmptyState
                       icon={Building2}
                       title="Nenhuma empresa encontrada."
@@ -928,16 +1091,6 @@ function EmpresasPage() {
                             estado: estado || null,
                           });
                         }}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <InlineBadgeSelect
-                        value={e.status}
-                        options={STATUS_EMPRESA}
-                        renderBadge={(v) => <StatusBadge value={v} />}
-                        disabled={salvandoCampo.has(`${e.id}:status`)}
-                        ariaLabel={`Alterar status de ${e.nome}`}
-                        onSave={(v) => salvarCampo(e.id, "status", { status: v })}
                       />
                     </TableCell>
                     <TableCell className="hidden @[1400px]:table-cell">

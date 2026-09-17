@@ -25,6 +25,11 @@ import {
   contatoContaNaEtapaAtual,
   type TransicaoStatus,
 } from "@/lib/crm/indicadores";
+import {
+  resolverIdsEmpresasSemAbordagemAtual,
+  resolverIdsEmpresasSemAgendamentoAtual,
+  resolverIdsEmpresasSemConexao,
+} from "@/lib/crm/situacao";
 import { hojeISO } from "@/lib/crm/atividades";
 import { STATUS_NEGOCIO_EM_ABERTO } from "@/lib/crm/negocios";
 import { comSelectCorrecaoTransicaoStatus } from "@/lib/crm/schemaFlags";
@@ -41,16 +46,19 @@ export const Route = createFileRoute("/")({
   component: Dashboard,
 });
 
-// Contato só precisa de id+status neste arquivo desde a agregação server-side
-// (2026-08-26, fecha o P1 "Dashboard carrega tabelas inteiras e agrega no
-// cliente" da auditoria Raio-X) — os dois únicos cálculos que ainda precisam
-// de linha-a-linha de contato são "Convites enviados"/"Perdidos após
+// Contato só precisa de id+status+empresa_id neste arquivo desde a agregação
+// server-side (2026-08-26, fecha o P1 "Dashboard carrega tabelas inteiras e
+// agrega no cliente" da auditoria Raio-X) — os cálculos que ainda precisam de
+// linha-a-linha de contato são "Convites enviados"/"Perdidos após
 // agendamento" (dependem da SEQUÊNCIA real de historico_transicoes_status,
 // nunca uma contagem simples por status — ver dashboardAgregacao.ts para o
-// porquê disso não foi movido para SQL). Todo o resto (empresas, tarefas,
-// oportunidades, negócios inteiros, e a maioria dos campos de contato) saiu
-// daqui — agora vem pronto de dashboard_kpis_agregados.
-type ContatoMin = { id: string; status: string };
+// porquê disso não foi movido para SQL) e, desde 2026-09-15, "Empresas sem
+// conexão" (mesma razão — ver comentário em `empresasSemConexao` abaixo).
+// `empresa_id` é usado SÓ por este último; os outros dois nunca agrupam por
+// empresa. Todo o resto (empresas, tarefas, oportunidades, negócios inteiros,
+// e a maioria dos campos de contato) saiu daqui — agora vem pronto de
+// dashboard_kpis_agregados.
+type ContatoMin = { id: string; status: string; empresa_id: string | null };
 
 /**
  * Fallback ESTÁVEL de "ainda não carregou / falhou" (auditoria técnica,
@@ -66,14 +74,15 @@ type ContatoMin = { id: string; status: string };
 const SEM_CONTATOS: readonly ContatoMin[] = Object.freeze([]);
 
 /**
- * Duas consultas independentes: `contatosQ` (só id+status, para
- * Convites/Perdidos) e `agregadosQ` (todo o resto — 1 RPC de 2 chamadas:
- * domínio real de valores + agregação). Uma falha em `agregadosQ` nunca
- * derruba os cards que não dependem dela, e vice-versa — mesmo princípio de
- * isolamento por card já usado antes (QueryState/KpiCard abaixo).
- * "Convites enviados" depende só de `contatosQ`; "Perdidos após agendamento"
- * depende de `contatosQ` + do histórico estreitado por contato
- * (`useHistoricoTransicoesDeContatos`, auditoria de 2026-09-10).
+ * Duas consultas independentes: `contatosQ` (id+status+empresa_id, para
+ * Convites/Perdidos/Empresas sem conexão) e `agregadosQ` (todo o resto — 1 RPC
+ * de 2 chamadas: domínio real de valores + agregação). Uma falha em
+ * `agregadosQ` nunca derruba os cards que não dependem dela, e vice-versa —
+ * mesmo princípio de isolamento por card já usado antes (QueryState/KpiCard
+ * abaixo). "Convites enviados" depende só de `contatosQ`; "Perdidos após
+ * agendamento"/"Empresas sem conexão" dependem de `contatosQ` + do histórico
+ * estreitado por contato (`useHistoricoTransicoesDeContatos`, auditoria de
+ * 2026-09-10).
  */
 // Chaves em array ["dashboard", "<entidade>"] (em vez de uma string só
 // "dashboard-<entidade>") de propósito: assim, qc.invalidateQueries({ queryKey:
@@ -104,7 +113,9 @@ function useDashboardData() {
     // `staleTime` nunca bloqueia invalidação.
     staleTime: 2 * 60_000,
     queryFn: () =>
-      fetchAllRows<ContatoMin>("contatos", "id,status", undefined, { parallelCount: true }),
+      fetchAllRows<ContatoMin>("contatos", "id,status,empresa_id", undefined, {
+        parallelCount: true,
+      }),
   });
   const agregadosQ = useQuery({
     queryKey: ["dashboard", "agregados"],
@@ -315,8 +326,6 @@ function Dashboard() {
   // segurança, para uma falha isolada nunca escurecer cards que não dependem dela).
   const atividadesFalhou = agregadosFalhou;
   const atividadesCarregando = agregadosCarregando;
-  const empresasAgrupadasFalhou = agregadosFalhou;
-  const empresasAgrupadasCarregando = agregadosCarregando;
   const oportunidadesAbertasFalhou = agregadosFalhou;
   const oportunidadesAbertasCarregando = agregadosCarregando;
   const altaPrioridadeFalhou = agregadosFalhou;
@@ -385,6 +394,62 @@ function Dashboard() {
       "Em agendamento",
     ).filter((item) => item.comprovado).length;
   }, [contatos, sequenciasPorContato]);
+
+  // "Empresas sem abordagem/conexão/agendamento" (cards, 2026-08-19/22) —
+  // REGRA DE PRODUTO REFEITA (2026-09-16, decisão explícita do usuário, que
+  // substitui qualquer versão anterior — inclusive a client-side de
+  // 2026-09-15/16 que reaproveitava `filtrarContatosQueAlcancaramEtapa` para
+  // os 3: essa versão misturava marco HISTÓRICO com estado OPERACIONAL atual,
+  // certo só para "conexão", errado para os outros dois). Classificação
+  // centralizada em situacao.ts (nunca duplicada aqui/na listagem de
+  // Empresas): `isEmpresaSemAbordagemAtual`/`isEmpresaSemAgendamentoAtual` são
+  // ESTADO ATUAL puro (status literal "Em nutrição"/"Em agendamento", nunca
+  // histórico); `isEmpresaSemConexao` é a exceção deliberada — conexão é fato
+  // persistente, então some com evidência histórica de quem está "Perdido"
+  // hoje (mesma técnica de `derivarModeloComercial`/`STATUS_COM_CONEXAO`,
+  // modeloComercial.ts). Contador AQUI e listagem filtrada em
+  // routes/empresas/index.tsx chamam as MESMAS funções — nunca duas réguas.
+  const contatosPorEmpresa = useMemo(() => {
+    const map: Record<string, ContatoMin[]> = {};
+    for (const c of contatos) {
+      if (!c.empresa_id) continue;
+      (map[c.empresa_id] ??= []).push(c);
+    }
+    return map;
+  }, [contatos]);
+  const empresasSemAbordagem = useMemo(
+    () => resolverIdsEmpresasSemAbordagemAtual(contatosPorEmpresa).length,
+    [contatosPorEmpresa],
+  );
+  const empresasSemAgendamento = useMemo(
+    () => resolverIdsEmpresasSemAgendamentoAtual(contatosPorEmpresa).length,
+    [contatosPorEmpresa],
+  );
+  // Ids de empresa com pelo menos 1 contato "Perdido" cujo histórico real
+  // prova conexão alcançada ANTES da perda — única entrada que
+  // `isEmpresaSemConexao` não consegue decidir só pelo status atual (ver
+  // comentário na função, situacao.ts). `filtrarContatosQueAlcancaramEtapa`
+  // continua sendo a ferramenta certa AQUI (nunca para abordagem/agendamento
+  // acima): "conexão alguma vez" é exatamente a pergunta que ela responde.
+  const empresaIdsComEvidenciaHistoricaDeConexao = useMemo(() => {
+    const perdidos = contatos.filter((c) => c.status === "Perdido");
+    const idsContatoConectaram = new Set(
+      filtrarContatosQueAlcancaramEtapa(perdidos, sequenciasPorContato, "Conectado")
+        .filter((item) => item.comprovado)
+        .map((item) => item.contato.id),
+    );
+    const ids = new Set<string>();
+    for (const c of perdidos) {
+      if (c.empresa_id && idsContatoConectaram.has(c.id)) ids.add(c.empresa_id);
+    }
+    return ids;
+  }, [contatos, sequenciasPorContato]);
+  const empresasSemConexao = useMemo(
+    () =>
+      resolverIdsEmpresasSemConexao(contatosPorEmpresa, empresaIdsComEvidenciaHistoricaDeConexao)
+        .length,
+    [contatosPorEmpresa, empresaIdsComEvidenciaHistoricaDeConexao],
+  );
 
   return (
     <PageShell>
@@ -589,35 +654,45 @@ function Dashboard() {
           error={agregadosFalhou}
           loading={agregadosCarregando}
         />
+        {/* `search={{view:"sem-X"}}` nos 3 cards abaixo (RESTAURADO 2026-09-16,
+            decisão explícita do usuário que revoga a de 2026-09-12 para estas
+            3 views específicas — ver views.ts/views.test.ts): o clique agora
+            filtra routes/empresas/index.tsx para a MESMA população contada
+            aqui — as duas telas chamam as mesmas funções de situacao.ts
+            (resolverIdsEmpresasSemAbordagemAtual/...SemAgendamentoAtual/
+            ...SemConexao), nunca uma regra na rota e outra no destino do
+            clique. "sem abordagem"/"sem agendamento" precisam só de `contatos`
+            (estado atual, sem histórico); "sem conexão" também depende do
+            histórico dos "Perdido" (evidência persistente de conexão). */}
         <KpiCard
           icon={AlertTriangle}
           label="Empresas sem abordagem"
-          value={agregados?.empresas_sem_abordagem ?? 0}
+          value={empresasSemAbordagem}
           tone="warning"
           to="/empresas"
           search={{ view: "sem-abordagem" }}
-          error={empresasAgrupadasFalhou}
-          loading={empresasAgrupadasCarregando}
+          error={contatosFalhou}
+          loading={contatosCarregando}
         />
         <KpiCard
           icon={AlertTriangle}
           label="Empresas sem conexão"
-          value={agregados?.empresas_sem_conexao ?? 0}
+          value={empresasSemConexao}
           tone="warning"
           to="/empresas"
           search={{ view: "sem-conexao" }}
-          error={empresasAgrupadasFalhou}
-          loading={empresasAgrupadasCarregando}
+          error={contatosFalhou || historicoFalhou}
+          loading={contatosCarregando || historicoCarregando}
         />
         <KpiCard
           icon={AlertTriangle}
           label="Empresas sem agendamento"
-          value={agregados?.empresas_sem_agendamento ?? 0}
+          value={empresasSemAgendamento}
           tone="warning"
           to="/empresas"
           search={{ view: "sem-agendamento" }}
-          error={empresasAgrupadasFalhou}
-          loading={empresasAgrupadasCarregando}
+          error={contatosFalhou}
+          loading={contatosCarregando}
         />
       </KpiSection>
 

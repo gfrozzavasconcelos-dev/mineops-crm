@@ -2,18 +2,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EMPRESAS_VIEWS, isEmpresaView, CONTATOS_VIEWS, isContatoView } from "./views.ts";
 
-// Régua exata pedida na limpeza de interface — 14 visões, mesma ordem/rótulo
-// que a faixa de Tabs mostrava antes. Qualquer alteração aqui é uma alteração
-// de regra comercial, não só visual.
+// Régua exata da listagem de Empresas — mesma ordem/rótulo de EMPRESAS_VIEWS.
+// Qualquer alteração aqui é uma alteração de regra comercial, não só visual.
+//
+// "abordagem-em-andamento"/"conversa-ativa"/"sem-conversa-ativa" REMOVIDAS
+// (2026-09-12, a pedido explícito do usuário) e continuam removidas: eram
+// agrupamentos genéricos que misturavam vários status oficiais de Contato sob
+// um rótulo próprio — substituídas por um filtro real de multisseleção sobre
+// STATUS_ABORDAGEM_OFICIAIS (resolverIdsPorStatusContato, situacao.ts), nunca
+// uma segunda lista de status hardcoded.
+//
+// "sem-abordagem"/"sem-conexao"/"sem-agendamento" também foram removidas em
+// 2026-09-12 pelo mesmo motivo, mas REINTRODUZIDAS em 2026-09-16 (decisão de
+// produto explícita do usuário, que substitui a de 2026-09-12 especificamente
+// para estas 3 — ver views.ts). Agora com semântica precisa
+// (isEmpresaSemAbordagemAtual/isEmpresaSemAgendamentoAtual/isEmpresaSemConexao,
+// situacao.ts), nunca o agrupamento genérico antigo.
 const EMPRESAS_ESPERADAS: [string, string][] = [
   ["geral", "Geral"],
   ["prioridade-alta", "Prioridade alta"],
-  ["abordagem-em-andamento", "Abordagem em andamento"],
-  ["sem-abordagem", "Sem abordagem"],
-  ["conversa-ativa", "Com conversa ativa"],
-  ["sem-conversa-ativa", "Sem conversa ativa"],
-  ["sem-conexao", "Sem conexão"],
-  ["sem-agendamento", "Sem agendamento"],
   ["nao-mapeadas", "Não mapeadas"],
   ["em-mapeamento", "Em mapeamento"],
   ["abordagem-iniciada", "Abordagem iniciada"],
@@ -22,6 +29,9 @@ const EMPRESAS_ESPERADAS: [string, string][] = [
   ["cliente", "Cliente"],
   ["sem-fit", "Sem fit"],
   ["sem-contatos", "Sem contatos cadastrados"],
+  ["sem-abordagem", "Sem abordagem"],
+  ["sem-conexao", "Sem conexão"],
+  ["sem-agendamento", "Sem agendamento"],
 ];
 
 const CONTATOS_ESPERADAS: [string, string][] = [
@@ -42,12 +52,19 @@ const CONTATOS_ESPERADAS: [string, string][] = [
   ["perdidos", "Perdidos"],
 ];
 
-test("EMPRESAS_VIEWS: nenhuma das visões da faixa antiga foi perdida na limpeza de interface (+ 'sem-conexao'/'sem-agendamento', adicionadas na reestruturação dos cards de Empresas do Dashboard)", () => {
-  assert.equal(EMPRESAS_VIEWS.length, 16);
+test("EMPRESAS_VIEWS: exatamente as visões esperadas (2026-09-16: sem-abordagem/sem-conexao/sem-agendamento reintroduzidas com semântica precisa)", () => {
+  assert.equal(EMPRESAS_VIEWS.length, 13);
   for (const [key, label] of EMPRESAS_ESPERADAS) {
     const encontrada = EMPRESAS_VIEWS.find((v) => v.key === key);
     assert.ok(encontrada, `visão "${key}" (${label}) não existe mais em EMPRESAS_VIEWS`);
     assert.equal(encontrada!.label, label, `rótulo de "${key}" mudou`);
+  }
+});
+
+test("EMPRESAS_VIEWS: os agrupamentos genéricos AINDA removidos não voltam a existir (abordagem-em-andamento/conversa-ativa/sem-conversa-ativa — sem-abordagem/sem-conexao/sem-agendamento foram reintroduzidas de propósito em 2026-09-16, não valem mais aqui)", () => {
+  const chaves: string[] = EMPRESAS_VIEWS.map((v) => v.key);
+  for (const removida of ["abordagem-em-andamento", "conversa-ativa", "sem-conversa-ativa"]) {
+    assert.ok(!chaves.includes(removida), `"${removida}" não deveria ter voltado a EMPRESAS_VIEWS`);
   }
 });
 

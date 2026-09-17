@@ -294,11 +294,13 @@ test("o Dashboard NÃO busca mais responsavel_id/fonte de contatos — a agrega�
   // inteiras e agrega no cliente"): index.tsx buscava responsavel_id/fonte só
   // para recalcular em memória o que agora vem pronto de
   // dashboard_kpis_agregados. A consulta de contatos deste arquivo fica
-  // restrita a id+status — o único uso restante client-side é Convites
-  // enviados/Perdidos após agendamento, que dependem da SEQUÊNCIA real do
-  // histórico, não de responsavel_id/fonte.
+  // restrita a id+status+empresa_id (empresa_id acrescentado em 2026-09-15
+  // — correção real do card "Empresas sem conexão", ver
+  // dashboard-empresas-sem-conexao.test.ts) — o único uso client-side além
+  // disso é Convites enviados/Perdidos após agendamento, que dependem da
+  // SEQUÊNCIA real do histórico, não de responsavel_id/fonte.
   const fonte = ler("index.tsx");
-  assert.match(fonte, /fetchAllRows<ContatoMin>\("contatos",\s*"id,status"/);
+  assert.match(fonte, /fetchAllRows<ContatoMin>\("contatos",\s*"id,status,empresa_id"/);
   assert.doesNotMatch(
     fonte,
     /"id,status,prioridade,proximo_followup,empresa_id,responsavel_id,fonte"/,
