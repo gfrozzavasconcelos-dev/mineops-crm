@@ -3357,7 +3357,7 @@ test("mensagemConexaoAtual: Adrien Vlieghe + BESIX -> texto EXATAMENTE igual ao 
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   assert.equal(
     sandbox.mensagemConexaoAtual(),
-    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me conectar. Represento a EC Projetos, consultoria nas áreas de engenharia, economia e sustentabilidade para projetos estruturantes, e parceira oficial na América Latina do SIMUL8, software de simulação da Minitab.",
   );
 });
 
@@ -3366,7 +3366,7 @@ test("mensagemConexaoAtual: empresa não resolvida (contato sem empresas vincula
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: null };
   assert.equal(
     sandbox.mensagemConexaoAtual(),
-    "Olá, Adrien! Vi sua atuação profissional e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+    "Olá, Adrien! Vi sua atuação profissional e gostaria de me conectar. Represento a EC Projetos, consultoria nas áreas de engenharia, economia e sustentabilidade para projetos estruturantes, e parceira oficial na América Latina do SIMUL8, software de simulação da Minitab.",
   );
 });
 
@@ -3403,7 +3403,7 @@ test("onCopiarConviteClick: copia exatamente a mensagem do perfil atual, nunca e
   await sandbox.onCopiarConviteClick();
   assert.equal(
     textoCopiado,
-    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me apresentar. Represento a EC Projetos, parceira oficial na América Latina do SIMUL8, software de simulação da Minitab. A simulação ajuda a identificar gargalos, testar cenários e apoiar decisões. Podemos nos conectar?",
+    "Olá, Adrien! Vi sua atuação na BESIX e gostaria de me conectar. Represento a EC Projetos, consultoria nas áreas de engenharia, economia e sustentabilidade para projetos estruturantes, e parceira oficial na América Latina do SIMUL8, software de simulação da Minitab.",
   );
   assert.equal(
     chamadasBackground,
@@ -3601,7 +3601,7 @@ test("mensagemAbordagemAtual: Adrien Vlieghe + BESIX -> texto EXATAMENTE igual a
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   assert.equal(
     sandbox.mensagemAbordagemAtual(),
-    "Bom dia, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que podemos agregar nossos conhecimentos ao longo do tempo. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
+    "Olá, Adrien! Obrigado pela conexão. Tenho acompanhado o contexto da BESIX e acredito que existe sinergia nas nossas áreas de atuação. Aproveito para compartilhar um material breve sobre o SIMUL8, que utilizamos para simular operações, filas e estoques, avaliar capacidade, dimensionar recursos e apoiar decisões de implantação e expansão de projetos. Caso faça sentido, fico à disposição para conversar. Até mais!",
   );
 });
 
@@ -3635,7 +3635,7 @@ test("onCopiarAbordagemClick: copia exatamente a mensagem do perfil atual, nunca
   sandbox.garantirWidget();
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   await sandbox.onCopiarAbordagemClick();
-  assert.match(textoCopiado, /^Bom dia, Adrien!/);
+  assert.match(textoCopiado, /^Olá, Adrien!/);
   assert.equal(
     chamadasBackground,
     0,
@@ -3729,7 +3729,7 @@ test("mensagemConviteReuniaoAtual: Adrien Vlieghe + BESIX -> texto EXATAMENTE ig
   sandbox.state.contact = { nome: "Adrien Vlieghe", empresas: { nome: "BESIX" } };
   assert.equal(
     sandbox.mensagemConviteReuniaoAtual(),
-    "Boa tarde, Adrien! Na EC Projetos, usamos o SIMUL8 para desenvolver simulações operacionais que ajudam empresas como a BESIX a avaliar capacidade e apoiar decisões na implantação de projetos, expansão e dimensionamento de recursos. Você tem interesse numa breve conversa para que eu possa apresentar a utilidade do SIMUL8 em seu contexto?",
+    "Olá, Adrien! Temos modelado plantas industriais e terminais para antecipar filas e gargalos na recepção, expedição, produção e armazenagem. Já fizemos isso na Vale, CBA, BAMIN, Cargill, ArcelorMittal, Suzano e em alguns dos maiores terminais de contêineres do Brasil.\n\nVocê teria disponibilidade para agendar uma conversa nos próximos dias? Te mostro como a simulação funciona na prática e a gente vê onde ela entra nas suas atividades e o que dá para ganhar com isso.\n\nFico no aguardo!",
   );
 });
 
