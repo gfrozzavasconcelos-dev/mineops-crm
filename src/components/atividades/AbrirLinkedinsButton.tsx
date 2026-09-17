@@ -15,6 +15,11 @@ import {
   type ContatoParaLinkedin,
 } from "@/lib/crm/linkedinBatch";
 
+/** Texto do trigger — compartilhado pelas duas formas (rótulo e só-ícone) para
+ * que a variante compacta nunca descreva o botão de um jeito diferente. */
+const TITULO_TRIGGER = "Abre os perfis do LinkedIn dos contatos atualmente filtrados.";
+const ARIA_TRIGGER = "Abrir perfis do LinkedIn dos contatos filtrados";
+
 /**
  * Abre em novas abas os perfis do LinkedIn do conjunto de contatos recebido
  * via prop (Seções 11-15 do pedido) — quem chama já aplicou busca/filtros/aba
@@ -23,8 +28,26 @@ import {
  * a mesma URL duas vezes na mesma operação; detecta bloqueio de pop-up sem
  * tentar contornar a proteção do navegador. Não fala com o CRM/Supabase —
  * só window.open local.
+ *
+ * TODA a abertura acontece SÍNCRONA dentro do onClick, de propósito: o
+ * navegador só autoriza vários window.open enquanto durar a ativação do
+ * gesto do usuário. Qualquer `await` antes de abrir (ex.: buscar a lista de
+ * contatos na hora do clique) consome a ativação e faz o navegador bloquear
+ * as abas — é por isso que a lista de contatos chega pronta por prop.
  */
-export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinkedin[] }) {
+export function AbrirLinkedinsButton({
+  contatos,
+  compacto = false,
+}: {
+  contatos: ContatoParaLinkedin[];
+  /**
+   * Trigger só com ícone, para cabeçalho estreito — as colunas do Pipeline de
+   * /leads têm 280px e o rótulo textual empurraria o contador da etapa para
+   * fora. Muda SÓ o botão: diálogo, lotes, contagens e dedupe são
+   * exatamente os mesmos das Atividades.
+   */
+  compacto?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [fase, setFase] = useState<"confirmando" | "abrindo" | "concluido" | "bloqueado" | "vazio">(
     "confirmando",
@@ -106,16 +129,29 @@ export function AbrirLinkedinsButton({ contatos }: { contatos: ContatoParaLinked
 
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={abrirClique}
-        title="Abre os perfis do LinkedIn dos contatos atualmente filtrados."
-        aria-label="Abrir perfis do LinkedIn dos contatos filtrados"
-      >
-        <ExternalLink className="h-4 w-4 mr-1.5" />
-        {rotuloBotaoPrincipal}
-      </Button>
+      {compacto ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0"
+          onClick={abrirClique}
+          title={TITULO_TRIGGER}
+          aria-label={ARIA_TRIGGER}
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+        </Button>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={abrirClique}
+          title={TITULO_TRIGGER}
+          aria-label={ARIA_TRIGGER}
+        >
+          <ExternalLink className="h-4 w-4 mr-1.5" />
+          {rotuloBotaoPrincipal}
+        </Button>
+      )}
 
       <Dialog
         open={open}

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useEmpresasMin } from "@/hooks/useEmpresasMin";
 import { useResponsaveis } from "@/hooks/useResponsaveis";
@@ -22,6 +22,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { SortableHeader } from "@/components/SortableHeader";
+import {
+  proximoEstadoOrdenacao,
+  compararDataComNullPorUltimo,
+  construirRankOrdenado,
+  type SortDirection,
+} from "@/lib/crm/ordenacao";
 import { StatusBadge, PriorityBadge } from "@/components/StatusBadge";
 import { ListPagination } from "@/components/ListPagination";
 import { EmptyState } from "@/components/EmptyState";
@@ -29,8 +36,19 @@ import { VoltarDashboardButton } from "@/components/dashboard/VoltarDashboardBut
 import { ContatoNomeLinkedin } from "@/components/contatos/ContatoNomeLinkedin";
 import { Users } from "lucide-react";
 import { formatDateBR, sanitizeSearchText, escapeIlike } from "@/lib/crm/format";
+import { PRIORIDADE_CONTATO } from "@/lib/crm/constants";
+import { fetchAllRows } from "@/lib/crm/fetchAll";
 
 const PAGE_SIZE = 50;
+
+// Fonte ÚNICA da hierarquia real de prioridade de Contato (nunca alfabética —
+// "Alta" > "Média" > "Baixa" > "Descartar", nesta ordem declarada em
+// constants.ts) — construirRankOrdenado (ordenacao.ts) é o mesmo utilitário
+// que qualquer nova tela ordenável deve reaproveitar, nunca um
+// `Object.fromEntries` redigitado por tela.
+const PRIORIDADE_RANK = construirRankOrdenado(PRIORIDADE_CONTATO);
+
+type SortField = "nome" | "empresa" | "cargo" | "prioridade" | "proximo_followup" | "responsavel";
 
 type Contato = {
   id: string;
@@ -81,10 +99,18 @@ export function ContatosDedicatedView({
   const [fEmpresa, setFEmpresa] = useState("all");
   const [fResponsavel, setFResponsavel] = useState("all");
   const [page, setPage] = useState(1);
+  const [sortField, setSortField] = useState<SortField | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>(null);
 
   useEffect(() => {
     setPage(1);
   }, [buscaDebounced, fEmpresa, fResponsavel]);
+
+  function handleSort(campo: SortField) {
+    const next = proximoEstadoOrdenacao(campo, sortField, sortDir);
+    setSortField(next.campo as SortField | null);
+    setSortDir(next.direcao);
+  }
 
   const { data: empresas = [] } = useEmpresasMin();
   const { data: responsaveis = [] } = useResponsaveis();
@@ -97,45 +123,87 @@ export function ContatosDedicatedView({
     [responsaveis],
   );
 
+  // Busca a POPULAÇÃO INTEIRA que casa com o critério fixo + filtros (nunca
+  // só a página visível): ordenar reduzindo ao que está carregado inflaria
+  // "Empresa"/"Responsável" (nomes só existem via empresaMap/respMap, PostgREST
+  // não pode ordenar por eles sem `!inner()` — que ESCONDERIA contato sem
+  // vínculo, ver leadsPipeline.ts — ou por "Prioridade" (hierarquia real
+  // Alta > Média > Baixa, nunca alfabética, sem coluna/enum própria no banco
+  // para o Postgres ordenar sozinho). fetchAllRows (mesma função usada por
+  // Dashboard/Empresas/Oportunidades/Tarefas para datasets deste porte — um
+  // critério fixo aqui é sempre um SUBCONJUNTO focado da tabela `contatos`,
+  // nunca a tabela inteira) pagina em lotes de 1000 por baixo, então isto
+  // troca "servidor pagina 50, ordenado só por nome" por "servidor filtra,
+  // cliente ordena/pagina a coleção COMPLETA" — a única forma de a ordenação
+  // representar a coleção inteira sem migration/view nova.
   const {
-    data: resultado,
+    data: todasAsLinhas = [],
     isLoading,
     isError,
   } = useQuery({
-    queryKey: ["contatos-dedicado", title, buscaDebounced, fEmpresa, fResponsavel, page],
-    // Evita flicker de loading ao trocar de página/filtro — mesmo padrão de contatos/index.tsx (achado da auditoria de publicação).
-    placeholderData: keepPreviousData,
-    // staleTime curto — mesmo achado/racional de contatos/index.tsx (auditoria
-    // de performance, 2026-09-03): overhead de transporte domina o custo de
-    // cada request neste ambiente. Evita refazer a busca ao revisitar a mesma
-    // combinação de filtros em poucos segundos.
+    queryKey: ["contatos-dedicado", title, buscaDebounced, fEmpresa, fResponsavel],
     staleTime: 15_000,
-    queryFn: async ({ signal }) => {
-      let q = supabase
-        .from("contatos")
-        .select(
-          "id,nome,empresa_id,cargo,status,prioridade,proximo_followup,responsavel_id,linkedin,fonte",
-          { count: "exact" },
-        )
-        .abortSignal(signal);
-      q = aplicarCriterio(q);
-      const termo = sanitizeSearchText(buscaDebounced);
-      if (termo) {
-        const pattern = `%${escapeIlike(termo)}%`;
-        q = q.or(`nome.ilike.${pattern},cargo.ilike.${pattern}`);
-      }
-      if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
-      if (fResponsavel !== "all") q = q.eq("responsavel_id", fResponsavel);
-      const from = (page - 1) * PAGE_SIZE;
-      const { data, error, count } = await q.order("nome").range(from, from + PAGE_SIZE - 1);
-      if (error) throw error;
-      return { rows: (data ?? []) as Contato[], count: count ?? 0 };
-    },
+    queryFn: () =>
+      fetchAllRows<Contato>(
+        "contatos",
+        "id,nome,empresa_id,cargo,status,prioridade,proximo_followup,responsavel_id,linkedin,fonte",
+        (q) => {
+          q = aplicarCriterio(q);
+          const termo = sanitizeSearchText(buscaDebounced);
+          if (termo) {
+            const pattern = `%${escapeIlike(termo)}%`;
+            q = q.or(`nome.ilike.${pattern},cargo.ilike.${pattern}`);
+          }
+          if (fEmpresa !== "all") q = q.eq("empresa_id", fEmpresa);
+          if (fResponsavel !== "all") q = q.eq("responsavel_id", fResponsavel);
+          return q;
+        },
+      ),
   });
 
-  const rows = resultado?.rows ?? [];
-  const total = resultado?.count ?? 0;
+  const linhasOrdenadas = useMemo(() => {
+    if (!sortField) return todasAsLinhas;
+    const mul = sortDir === "desc" ? -1 : 1;
+    const arr = [...todasAsLinhas];
+    arr.sort((a, b) => {
+      switch (sortField) {
+        case "nome":
+          return mul * a.nome.localeCompare(b.nome);
+        case "cargo":
+          return mul * (a.cargo || "").localeCompare(b.cargo || "");
+        case "empresa":
+          return (
+            mul *
+            (empresaMap[a.empresa_id ?? ""] ?? "").localeCompare(
+              empresaMap[b.empresa_id ?? ""] ?? "",
+            )
+          );
+        case "responsavel":
+          return (
+            mul *
+            (respMap[a.responsavel_id ?? ""] ?? "").localeCompare(
+              respMap[b.responsavel_id ?? ""] ?? "",
+            )
+          );
+        case "prioridade":
+          return (
+            mul * ((PRIORIDADE_RANK[a.prioridade] ?? 99) - (PRIORIDADE_RANK[b.prioridade] ?? 99))
+          );
+        case "proximo_followup":
+          return compararDataComNullPorUltimo(a.proximo_followup, b.proximo_followup, mul);
+        default:
+          return 0;
+      }
+    });
+    return arr;
+  }, [todasAsLinhas, sortField, sortDir, empresaMap, respMap]);
+
+  const total = todasAsLinhas.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rows = useMemo(
+    () => linhasOrdenadas.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [linhasOrdenadas, page],
+  );
 
   return (
     <PageShell>
@@ -192,13 +260,43 @@ export function ContatosDedicatedView({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Contato</TableHead>
-              <TableHead>Empresa</TableHead>
-              <TableHead>Cargo</TableHead>
+              <SortableHeader
+                label="Contato"
+                active={sortField === "nome"}
+                direction={sortField === "nome" ? sortDir : null}
+                onSort={() => handleSort("nome")}
+              />
+              <SortableHeader
+                label="Empresa"
+                active={sortField === "empresa"}
+                direction={sortField === "empresa" ? sortDir : null}
+                onSort={() => handleSort("empresa")}
+              />
+              <SortableHeader
+                label="Cargo"
+                active={sortField === "cargo"}
+                direction={sortField === "cargo" ? sortDir : null}
+                onSort={() => handleSort("cargo")}
+              />
               <TableHead>Status</TableHead>
-              <TableHead>Prioridade</TableHead>
-              <TableHead>Próximo follow-up</TableHead>
-              <TableHead>Responsável</TableHead>
+              <SortableHeader
+                label="Prioridade"
+                active={sortField === "prioridade"}
+                direction={sortField === "prioridade" ? sortDir : null}
+                onSort={() => handleSort("prioridade")}
+              />
+              <SortableHeader
+                label="Próximo follow-up"
+                active={sortField === "proximo_followup"}
+                direction={sortField === "proximo_followup" ? sortDir : null}
+                onSort={() => handleSort("proximo_followup")}
+              />
+              <SortableHeader
+                label="Responsável"
+                active={sortField === "responsavel"}
+                direction={sortField === "responsavel" ? sortDir : null}
+                onSort={() => handleSort("responsavel")}
+              />
             </TableRow>
           </TableHeader>
           <TableBody>

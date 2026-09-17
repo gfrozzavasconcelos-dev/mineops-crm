@@ -31,6 +31,7 @@ import { ContatosDedicatedView } from "@/components/contatos/ContatosDedicatedVi
 import { getLinkedinHref } from "@/lib/crm/format";
 import { MotivoPerdaDialog } from "@/components/MotivoPerdaDialog";
 import { ConflitoEmpresaDialog } from "@/components/ConflitoEmpresaDialog";
+import { AbrirLinkedinsButton } from "@/components/atividades/AbrirLinkedinsButton";
 import { useConflitoEmpresaEmAgendamento } from "@/hooks/useConflitoEmpresaEmAgendamento";
 import { ChevronDown, ChevronRight, Filter, LayoutGrid, Linkedin, List, X } from "lucide-react";
 import { STATUS_ABORDAGEM_OFICIAIS } from "@/lib/crm/situacao";
@@ -920,12 +921,31 @@ function KanbanColumn({
       }}
     >
       <div className="px-3 py-2 border-b shrink-0">
-        <div className="flex items-baseline justify-between gap-2">
+        {/* `items-center` (era `items-baseline`): o trigger de "Abrir
+            LinkedIns" ao lado do contador não tem texto, então não há
+            baseline com que se alinhar. */}
+        <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium truncate" title={coluna.status}>
             {coluna.status}
           </span>
-          <span className="text-xs text-muted-foreground tabular-nums shrink-0">
-            {coluna.total}
+          <span className="flex items-center gap-0.5 shrink-0">
+            {/* Abertura em lotes de 10 — MESMO componente/lógica das
+                Atividades (AbrirLinkedinsButton + linkedinBatch.ts): lote de
+                10, dedupe por href, nunca reabre um perfil já aberto na
+                mesma operação, ignora quem não tem LinkedIn válido e detecta
+                bloqueio de pop-up.
+
+                ESCOPO: os leads já CARREGADOS desta etapa — que é exatamente
+                o contrato documentado do componente ("quem chama já aplicou
+                busca/filtros"), portanto já respeita busca, filtros, etapa
+                selecionada e categoria de Atenção. Não é a etapa inteira de
+                propósito: a lista precisa estar pronta ANTES do clique (ver o
+                comentário sobre ativação de gesto em AbrirLinkedinsButton), e
+                baixar a população para o navegador é justamente o que este
+                board evita (ver useLeadsPipeline.ts). "Carregar mais" no pé da
+                coluna estende o conjunto e o lote acompanha. */}
+            {coluna.linhas.length > 0 && <AbrirLinkedinsButton contatos={coluna.linhas} compacto />}
+            <span className="text-xs text-muted-foreground tabular-nums">{coluna.total}</span>
           </span>
         </div>
       </div>
